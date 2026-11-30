@@ -143,7 +143,7 @@ function createWebApi(socket: WebUiSocket): RendererAPI {
     // ---- External links / meta (desktop-only; no-op on web) ---------------
     OpenDiscordInviteLinkInBrowser: async () =>
       window.open('https://discord.gg/showtrak', '_blank'),
-    OpenShowTrakWebsiteInBrowser: async () => window.open('https://showtrak.io', '_blank'),
+    OpenShowTrakWebsiteInBrowser: async () => window.open('https://showtrak.co.uk', '_blank'),
     OpenShowTrakGithubInBrowser: async () => window.open('https://github.com/ShowTrak', '_blank'),
     OpenNpmPackageInBrowser: async (PackageName) =>
       window.open(`https://www.npmjs.com/package/${PackageName}`, '_blank'),
