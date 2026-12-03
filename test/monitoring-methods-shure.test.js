@@ -441,10 +441,10 @@ test('shure parser stays linear on a hostile 64 KB buffer of unterminated frames
   const { Messages } = m._internal.SplitMessages(hostile);
   const ms = Number(process.hrtime.bigint() - started) / 1e6;
   assert.deepEqual(Messages, []);
-  // ~55 ms normally; V8 coverage (npm run test:coverage sets NODE_V8_COVERAGE)
-  // makes this loop ~5x slower. A quadratic split of 64 KB takes seconds, so the
-  // looser bound under coverage still catches the regression this guards.
-  const BudgetMs = process.env.NODE_V8_COVERAGE ? 1000 : 200;
+  // ~55 ms normally, but V8 coverage (NODE_V8_COVERAGE) makes this loop ~5x
+  // slower and a busy CI runner has taken 234 ms. A quadratic split of 64 KB
+  // takes seconds, so a 1 s bound still catches the regression this guards.
+  const BudgetMs = 1000;
   assert.ok(ms < BudgetMs, `split took ${ms.toFixed(1)}ms`);
   // A real frame after the junk is still found once later traffic pushes the
   // junk past the frame bound (until then it is held as a possibly-partial frame).
