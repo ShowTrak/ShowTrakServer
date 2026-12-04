@@ -114,7 +114,7 @@
     "express": "^5.3.0",
     "mqtt": "^5.16.1",
     "net-snmp": "^3.29.3",
-    "node-osc": "^11.7.1",
+    "node-osc": "^11.7.2",
     "picocolors": "^1.1.1",
     "socket.io": "^4.8.4",
     "sqlite3": "^6.0.1"
