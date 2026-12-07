@@ -345,7 +345,8 @@ body.mode-edit #ADD_MONITORING_TARGET_DROPDOWN {
   display: grid;
   gap: 10px;
   max-height: calc(min(62vh, 560px) - 58px);
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 .fog-task-item {
   display: grid;
@@ -478,15 +479,18 @@ body.mode-edit #ADD_MONITORING_TARGET_DROPDOWN {
 #ALERTS_TRAY .alerts-list {
   padding: var(--panel-pad);
   display: grid;
+  /* As wide as the tray, however long a device name in an alert is. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   max-height: calc(min(62vh, 560px) - 58px);
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 .alert-item {
   --alert-accent: rgb(var(--warning-soft-rgb) / 0.9);
   position: relative;
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 10px;
   align-items: center;
   background:
@@ -539,8 +543,10 @@ body.mode-edit #ADD_MONITORING_TARGET_DROPDOWN {
 }
 .alert-item .alert-content {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: center;
   min-height: 26px;
+  overflow-wrap: anywhere;
   font-size: var(--fs-sm);
   line-height: 1.3;
   color: var(--text-strong);
@@ -1321,6 +1327,19 @@ input[type='number']::-webkit-inner-spin-button {
   padding-bottom: 0;
 }
 
+/* A title that is a name (a client, a monitor, a check) can be any length: it
+   is cut off with an ellipsis so the close button stays inside the dialog. */
+.st-modal-header-title {
+  min-width: 0;
+}
+
+.st-modal-header-title h6 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Light ghost background, used for modal section headings */
 .bg-ghost-light {
   background-color: rgba(255, 255, 255, 0.1) !important;
@@ -1507,11 +1526,16 @@ input[type='number']::-webkit-inner-spin-button {
   flex-basis: 10rem;
 }
 
+/* The pane scrolls down only, never sideways. A value with nowhere to break (a
+   serial number, a mount point, a device name) wraps wherever it has to, and
+   anything that still cannot fit is cut off. */
 .client-info-content {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
+  overflow-wrap: anywhere;
   padding-right: 0.25rem;
 }
 
@@ -1553,6 +1577,7 @@ input[type='number']::-webkit-inner-spin-button {
 
 .client-info-action-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 
@@ -1612,6 +1637,11 @@ input[type='number']::-webkit-inner-spin-button {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The name is a block of its own, so it needs its own ellipsis. */
+.monitor-settings-check-body > div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .monitor-settings-check.is-editable {
   cursor: pointer;
   transition: background-color 140ms ease;
@@ -1642,6 +1672,19 @@ input[type='number']::-webkit-inner-spin-button {
   font-size: var(--fs-xs);
   color: var(--text-subtle);
   text-align: left;
+}
+
+/* The Script Editor's list of variables. The click-to-copy name keeps its full
+   width and the description beside it is what gets cut off; a name wider than
+   the row itself wraps inside its button. A grid rather than the row's own
+   flex, where a name that may not shrink would push the row wider instead. */
+#SCRIPT_MANAGER_VARIABLE_LIST > div {
+  display: grid !important;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+#SCRIPT_MANAGER_VARIABLE_LIST .st-variable-copy code {
+  overflow-wrap: anywhere;
 }
 
 .GROUP_TITLE {
@@ -1769,6 +1812,7 @@ input[type='number']::-webkit-inner-spin-button {
 
 .mac-address-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 .mac-address-item {
@@ -1788,9 +1832,14 @@ input[type='number']::-webkit-inner-spin-button {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The interface name gives way before the address does. */
 .mac-address-item .mac-address-iface {
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: var(--fs-xs);
   color: var(--text-subtle);
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .mac-address-item .mac-address-tag {

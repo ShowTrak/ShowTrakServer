@@ -87,9 +87,24 @@ body.compact-mode .group-column-grid {
   display: none;
 }
 
+/* The show file's name is whatever the file was called: a long one is cut off
+   rather than running under the window buttons at either end of the bar. */
 #APPLICATION_NAVBAR_FILE {
   color: var(--text-soft);
   font-weight: 600;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#APPLICATION_NAVBAR_LOGO,
+#APPLICATION_NAVBAR_TITLE,
+#APPLICATION_NAVBAR_STATUS {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 /* Hide entirely when no file is open so the flex gap does not leave a space. */
@@ -114,6 +129,10 @@ body.compact-mode .group-column-grid {
   border-radius: var(--menu-r);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
   padding: var(--menu-pad);
+  /* As wide as its longest entry, up to this: a script with a very long name
+     is cut off with an ellipsis (.context-title) rather than stretching the
+     menu off the window. */
+  max-width: min(24rem, calc(100vw - 16px));
   max-height: min(70vh, 460px);
   overflow-y: auto;
   overflow-x: hidden;
@@ -294,8 +313,56 @@ body.compact-mode .group-column-grid {
 .modal-body {
   color: white;
   display: grid;
+  /* One column, exactly as wide as the dialog. The default (auto) column grows
+     with the longest unbroken name, address or value inside it, which pushes
+     the title bar and its close button out of the dialog. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
   padding: var(--panel-pad);
+  /* Such a value wraps wherever it has to rather than running on. */
+  overflow-wrap: anywhere;
+}
+
+/* The same for the one-column list grids (Bootstrap's .d-grid) inside a
+   dialog. :where() gives this no specificity, so a grid that sets its own
+   columns always wins. */
+:where(.modal-body .d-grid) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* So are the lists in the trays, toasts, pickers and menus, which sit in a
+   panel of a set width and must stay that width. */
+:where(
+  #FOG_TRAY .fog-list,
+  .fog-task-item,
+  .alert-multiselect-menu,
+  .alert-scope-tree,
+  .alert-scope-branch,
+  .alert-scope-children,
+  .scope-picker-section,
+  .client-info-variable,
+  .tag-picker,
+  #EXECUTION_TOAST .exec-toast-body,
+  .exec-deploy-summary,
+  .exec-deploy-failures ul,
+  .exec-deploy-failures li,
+  .exec-console,
+  .exec-completed-list,
+  #ALERTS_TOAST_HOST,
+  .alert-toast.single-line .alert-content,
+  .script-manager-issues,
+  .freekiosk-alarms-body
+) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Outside a dialog, the same wrapping for whatever a tray or a toast names. */
+#ALERTS_TRAY,
+#FOG_TRAY,
+#ALERTS_TOAST_HOST,
+#EXECUTION_TOAST,
+#SHOWTRAK_CONFIRM_TOAST {
+  overflow-wrap: anywhere;
 }
 
 /* Every modal dims and blurs the page behind it, like ShowTrak Portal. The
@@ -1157,7 +1224,11 @@ button.btn:focus {
    the header row rather than floating at the card's vertical centre. */
 .SHOWTRAK_AUDIO_CARD {
   display: grid;
+  /* Not the default auto column: the card stays as wide as its list however
+     long a device's name, serial number or error text is. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.15rem;
+  overflow-wrap: anywhere;
 }
 
 .SHOWTRAK_AUDIO_CARD_HEADER {

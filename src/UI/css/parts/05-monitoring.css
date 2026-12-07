@@ -1186,6 +1186,12 @@ body.mode-edit .CLIENT_TILE_COG:focus-visible {
 .group-manager-client-row {
   padding: 7px 8px;
 }
+/* Header and rows share the gap so their columns stay aligned; it keeps a name
+   that is cut off from running into the hostname beside it. */
+.group-manager-client-header,
+.group-manager-client-row {
+  gap: 8px;
+}
 .group-manager-client-col {
   min-width: 0;
   display: inline-block;
