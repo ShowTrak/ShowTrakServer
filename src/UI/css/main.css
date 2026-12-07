@@ -7767,6 +7767,16 @@ body.is-web:not(.mode-edit) #ADD_MONITORING_TARGET_DROPDOWN {
     align-items: stretch !important;
   }
 
+  /* The Discover section (clients waiting to be adopted, shown in Edit mode) is
+     built like a group but sits outside the group grid, so it is stacked and
+     inset the same way here. Left as a row, its full-width title squeezed the
+     tiles off the side of the screen. */
+  body.mobile-view #PENDING_ADOPTION_SECTION {
+    flex-direction: column;
+    align-items: stretch;
+    padding-inline: 0.5rem;
+  }
+
   /* Bring the group title back as a full-width horizontal header above the list.
      compact-mode hides it and the base rules render it as a narrow vertical rail;
      both are undone here. */
