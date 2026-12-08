@@ -596,17 +596,25 @@ test('live levels: meters stream, the check reads over the same connection, and 
     stop();
     await waitFor(() => unit.stats.open === 0);
     const sets = unit.received.filter((l) => l.startsWith('SET'));
-    assert.ok(sets.includes('SET METER/TOTAL:10000 METER/INTERVAL:100'), sets.join('\n'));
+    // Only the inputs this view shows are switched on (input 5 already was),
+    // at the monitor view's rate.
+    const inputsExcept5 = [1, 2, 3, 4, 6, 7, 8];
+    assert.equal(sets[0], `SET ${inputsExcept5.map((n) => `ANLGIN/${n}/METER/PRE:ON`).join(' ')}`);
+    assert.equal(sets[1], 'SET METER/TOTAL:30000 METER/INTERVAL:100');
+    assert.ok(
+      sets.every((l) => !/MIX\/\d\/METER|ANLGOUT\/\d\/METER/.test(l)),
+      sets.join('\n')
+    );
+    // No viewer can move a fader, so none is read.
+    assert.ok(
+      unit.received.every((l) => !/FADER/.test(l)),
+      unit.received.join('\n')
+    );
     assert.equal(sets[sets.length - 2], 'SET METER/TOTAL:0');
-    // Input 5's meter switch was already on, so it is left on.
+    // Put back as they were: input 5's switch was already on, so it is left on.
     assert.equal(
       sets[sets.length - 1],
-      'SET ' +
-        [
-          ...[1, 2, 3, 4, 6, 7, 8].map((n) => `ANLGIN/${n}/METER/PRE:OFF`),
-          ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `MIX/${n}/METER:OFF`),
-          ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `ANLGOUT/${n}/METER:OFF`),
-        ].join(' ')
+      `SET ${inputsExcept5.map((n) => `ANLGIN/${n}/METER/PRE:OFF`).join(' ')}`
     );
     assert.equal(unit.state['ANLGIN/5/METER/PRE'], 'ON');
     assert.equal(unit.state['ANLGIN/1/METER/PRE'], 'OFF');
@@ -717,6 +725,61 @@ test('output levels: their own toggle, names from the settings, and a tile-only 
     stopA();
     stopB();
     await waitFor(() => unit.stats.open === 0);
+  });
+});
+
+test('a tile meters only its channels at the tile rate; a view coming and going re-works the set', async () => {
+  const M = load();
+  const levels = { 'ANLGOUT/1/METER': '80000000', 'ANLGOUT/2/METER': '4026E73C', 1: '80000000' };
+  await withUnit({ levels, single: true }, async (unit) => {
+    const sets = () => unit.received.filter((l) => l.startsWith('SET'));
+    const gets = () => unit.received.filter((l) => l.startsWith('GET'));
+    const tile = [];
+    const stopTile = M.StartLiveLevels(
+      target(unit.port, { ShowTileLevels: true, TileChannels: ['out:1', 'out:2'] }),
+      (f) => tile.push(f)
+    );
+    await waitFor(() => tile.find((f) => f.State === 'live' && f.Channels[0].Db === 0));
+    assert.deepEqual(sets(), [
+      'SET ANLGOUT/1/METER:ON ANLGOUT/2/METER:ON',
+      'SET METER/TOTAL:30000 METER/INTERVAL:250',
+    ]);
+    // A tile has no faders, so only the meter switches were read.
+    assert.equal(gets().length, 1);
+
+    // The monitor view opens with input control: inputs metered at the view's
+    // rate, and the inputs' faders and mutes (only) read.
+    const view = [];
+    const stopView = M.StartLiveLevels(
+      target(unit.port, { ReadLevels: true, InputControl: true }),
+      (f) => view.push(f)
+    );
+    await waitFor(() => sets().includes('SET METER/TOTAL:30000 METER/INTERVAL:100'));
+    const inputsOn = `SET ${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `ANLGIN/${n}/METER/PRE:ON`).join(' ')}`;
+    assert.ok(sets().includes(inputsOn), sets().join('\n'));
+    const controls = await waitFor(() => gets().find((l) => /FADER/.test(l)));
+    assert.ok(/ANLGIN\/8\/MUTE/.test(controls) && !/ANLGOUT|MIX/.test(controls), controls);
+    await waitFor(() => view.find((f) => f.State === 'live' && f.Channels[0].Db === 0));
+
+    // The view closes: its inputs go off again and the rate drops back.
+    stopView();
+    await waitFor(() => sets()[sets().length - 1] === 'SET METER/TOTAL:30000 METER/INTERVAL:250');
+    assert.ok(
+      sets().includes(
+        `SET ${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `ANLGIN/${n}/METER/PRE:OFF`).join(' ')}`
+      ),
+      sets().join('\n')
+    );
+    assert.equal(unit.stats.connections, 1);
+
+    stopTile();
+    await waitFor(() => unit.stats.open === 0);
+    assert.deepEqual(sets().slice(-2), [
+      'SET METER/TOTAL:0',
+      'SET ANLGOUT/1/METER:OFF ANLGOUT/2/METER:OFF',
+    ]);
+    assert.equal(unit.state['ANLGOUT/1/METER'], 'OFF');
+    assert.equal(unit.state['ANLGIN/1/METER/PRE'], 'OFF');
   });
 });
 

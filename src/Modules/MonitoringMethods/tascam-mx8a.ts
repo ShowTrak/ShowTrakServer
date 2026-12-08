@@ -46,6 +46,10 @@ import type {
 } from './types';
 import type { MonitorLiveLevelChange, MonitorLiveLevelResult } from '@showtrak/protocol';
 import { AddressPortError } from './_target-checks';
+import { CreateLogger } from '../Logger';
+import * as PingMethod from './ping';
+
+const Logger = CreateLogger('TASCAM MX-8A');
 
 const ID = 'tascam-mx8a';
 const DEFAULT_PORT = 54726;
@@ -777,15 +781,30 @@ async function QueryOverLive(
     // session of our own meanwhile.
     return QueryOwnSession(Config, Channels);
   }
+  if (Outcome === 'done') NoteAnswered(Config);
   if (Outcome === 'timeout') {
     Snapshot.Incomplete = `The unit did not finish ${Stage} in time`;
     // A read stuck on the shared connection would hold up every later one.
-    RestartLive(Live);
+    RestartLive(Live, `the check's ${Stage} took longer than ${BudgetMs} ms`);
   }
   return { Reachable: true, LatencyMs: Date.now() - StartedAt, Snapshot };
 }
 
-function QueryOwnSession(Config: MxConfig, Channels: MonitoredChannel[]): Promise<MxProbe> {
+async function QueryOwnSession(Config: MxConfig, Channels: MonitoredChannel[]): Promise<MxProbe> {
+  const Probe = await QueryOwnSessionOnce(Config, Channels);
+  if (Probe.Reachable) {
+    if (Probe.Snapshot.Login !== 'unexpected')
+      NoteAnswered(Config, Probe.Snapshot.Login === 'busy');
+    if (Probe.Snapshot.Login === 'ok' && Probe.Snapshot.Incomplete) {
+      Logger.warn(
+        `${Config.Address}: logged in but ${Probe.Snapshot.Incomplete.replace(/^The unit/, 'the unit')}`
+      );
+    }
+  } else NoteSilent(Config, Probe.Error);
+  return Probe;
+}
+
+function QueryOwnSessionOnce(Config: MxConfig, Channels: MonitoredChannel[]): Promise<MxProbe> {
   const Snapshot = EmptySnapshot();
   let Stage = 'the login';
   const StartedAt = Date.now();
@@ -911,32 +930,48 @@ async function Run(Target: MonitoringTargetLike): Promise<MonitoringResult> {
 // --- Live levels ---------------------------------------------------------------------
 //
 // While someone is watching (the monitor's view with Show live input / output
-// levels on, or a dashboard tile with Show output levels on the tile), one
-// connection per unit is held open (see src/main/monitoring-live.ts):
+// levels on, or a dashboard tile with Show levels on the tile), one connection
+// per unit is held open (see src/main/monitoring-live.ts):
 //
 //   1. GET ANLGIN/1..8/METER/PRE MIX/1..8/METER ANLGOUT/1..8/METER
 //                                     what the meter switches were, to put back
-//   2. GET .../FADER, .../MUTE        fader and mute state, for live control
-//   3. SET ...:ON                     pre-fader input, mix bus and output meters on
-//   4. SET METER/TOTAL:10000 METER/INTERVAL:100, again every 5 s: the unit sends
-//      `METER ANLGIN/<n>/METER/PRE:<hex> ... MIX/<n>/METER ... ANLGOUT/<n>/METER:<hex>` every 100 ms
+//   2. SET <key>:ON|OFF ...           only the meters someone is shown switched on
+//   3. SET METER/TOTAL:30000 METER/INTERVAL:<100|250>, again every 10 s: the unit
+//      sends `METER <key>:<hex> ...` for the switched-on meters every INTERVAL ms
 //      for TOTAL ms after each.
+//   4. GET .../FADER, .../MUTE        fader and mute state, only for the groups a
+//                                     viewer has live control of, and again every
+//                                     30 s while they do.
 //
-// Inputs, mix buses and outputs are always metered together: they arrive on the
-// same line, so the extra groups cost nothing, and checks on the same unit that want
-// different groups share the one connection the unit allows. Each subscriber's
-// frames carry only the groups its own check asks for.
+// Keep this light. Units held this way (all 24 meters every 100 ms, and every
+// fader and mute read every 5 s) were seen to stop answering on the network
+// altogether, ping included, after minutes to hours, until power-cycled. So:
+// only the channels some viewer shows are metered; a dashboard tile (the usual
+// long-lived viewer) gets 4 updates a second, the monitor view 10; and faders
+// and mutes are read only while someone can move them, relying otherwise on the
+// unit's NOTIFY lines. The set is re-worked whenever a viewer comes or goes.
+// Each subscriber's frames carry only the groups its own check asks for.
 //
 // The meter value is a 32-bit linear amplitude, 0x80000000 = 0 dBFS (spec
 // appendix 5.3). On the last viewer leaving, METER/TOTAL:0 stops the stream and
-// any switch that was off is turned off again before the connection closes.
+// every switch this connection changed is put back before the connection closes.
 // The scheduled check reads over this same connection meanwhile (QueryUnit).
 
-const LIVE_METER_INTERVAL_MS = 100;
-const LIVE_METER_TOTAL_MS = 10_000;
-const LIVE_RENEW_MS = 5_000;
+// The monitor view's meters, and the dashboard tiles' (the spec's minimum is 100).
+const LIVE_VIEW_INTERVAL_MS = 100;
+const LIVE_TILE_INTERVAL_MS = 250;
+const LIVE_METER_TOTAL_MS = 30_000;
+const LIVE_RENEW_MS = 10_000;
+// Faders and mutes, re-read while a viewer has live control (NOTIFY covers most
+// changes; this catches any the unit does not announce).
+const LIVE_CONTROLS_REFRESH_MS = 30_000;
+// A viewer coming or going re-works the metered set after this settles (a
+// settings save stops and starts every stream in one go).
+const LIVE_RESYNC_DELAY_MS = 200;
 const LIVE_RETRY_MS = 5_000;
-const LIVE_IDLE_MS = 10_000;
+// Meters arrive at least every 250 ms and the renew is answered every 10 s, so
+// this much silence means the unit has stopped answering.
+const LIVE_IDLE_MS = 25_000;
 const LIVE_FRAME_MS = 100;
 // No meter line for this long while live reads as no levels.
 const LIVE_STALE_MS = 2_000;
@@ -1054,6 +1089,31 @@ interface LiveSession {
   RetrySoon: boolean;
   // The current connection, settled once it has closed.
   Connection: Promise<void> | null;
+  // Set while metering: re-work the metered set for the current viewers.
+  Resync: (() => void) | null;
+  ResyncTimer: ReturnType<typeof setTimeout> | null;
+  // The current connection's figures, for the log.
+  Stats: LiveStats | null;
+  // Why the current connection is being ended on purpose, for the log.
+  EndReason: string | null;
+}
+
+interface LiveStats {
+  Number: number;
+  StartedAt: number;
+  LoggedInAt: number | null;
+  MeterLines: number;
+  Commands: number;
+  ReplyMsTotal: number;
+  SlowestReplyMs: number;
+  // Since the last hourly summary.
+  Hour: {
+    StartedAt: number;
+    MeterLines: number;
+    Commands: number;
+    ReplyMsTotal: number;
+    SlowestReplyMs: number;
+  };
 }
 
 // --- One unit, one connection ---------------------------------------------------------
@@ -1087,6 +1147,165 @@ const LastClosedAt = new Map<string, number>();
 
 function MarkUnitReleased(Key: string): void {
   LastClosedAt.set(Key, Date.now());
+}
+
+// --- Diagnostics (the server log) ------------------------------------------------------
+//
+// Per unit: one line when it stops answering, with whether it still answers ping
+// (one that does not has stopped on the network altogether, not just on its
+// control port), a reminder every 15 minutes while it stays silent, and one line
+// when it answers again. Another controller taking the unit's only connection is
+// logged when it starts and ends. The live connection logs its own life: up,
+// what it meters, an hourly summary, slow replies, and why and after how long it
+// closed. Nothing here is logged per probe, so a unit that is down for days
+// costs a few lines an hour.
+
+const DOWN_REMINDER_MS = 15 * 60_000;
+const SLOW_REPLY_MS = 1000;
+const SLOW_REPLY_LOG_GAP_MS = 60_000;
+const LIVE_SUMMARY_MS = 60 * 60_000;
+
+interface UnitDiag {
+  LastAnswerAt: number | null;
+  DownSince: number | null;
+  FailedAttempts: number;
+  LastReminderAt: number;
+  BusySince: number | null;
+  LastSlowLogAt: number;
+  Connections: number;
+}
+
+const Diags = new Map<string, UnitDiag>();
+
+function DiagFor(Key: string): UnitDiag {
+  let Diag = Diags.get(Key);
+  if (!Diag) {
+    Diag = {
+      LastAnswerAt: null,
+      DownSince: null,
+      FailedAttempts: 0,
+      LastReminderAt: 0,
+      BusySince: null,
+      LastSlowLogAt: 0,
+      Connections: 0,
+    };
+    Diags.set(Key, Diag);
+  }
+  return Diag;
+}
+
+function FormatDuration(Ms: number): string {
+  const Seconds = Math.max(0, Math.round(Ms / 1000));
+  if (Seconds < 90) return `${Seconds}s`;
+  const Minutes = Math.round(Seconds / 60);
+  if (Minutes < 90) return `${Minutes} min`;
+  return `${Math.floor(Minutes / 60)}h ${Minutes % 60}m`;
+}
+
+// Local time of day, as the log's own timestamps are.
+function ClockTime(At: number): string {
+  return new Date(At).toTimeString().slice(0, 8);
+}
+
+// The unit answered on its control port (including "Another User Already Connected").
+function NoteAnswered(Config: MxConfig, Busy = false): void {
+  const Diag = DiagFor(LiveKey(Config));
+  const Now = Date.now();
+  if (Diag.DownSince != null) {
+    Logger.info(
+      `${Config.Address}: answering again after ${FormatDuration(Now - Diag.DownSince)} without an answer (${Diag.FailedAttempts} failed attempt${Diag.FailedAttempts === 1 ? '' : 's'})`
+    );
+    Diag.DownSince = null;
+    Diag.FailedAttempts = 0;
+  }
+  if (Busy && Diag.BusySince == null) {
+    Diag.BusySince = Now;
+    Logger.info(
+      `${Config.Address}: another controller (MX Connect or a control system) holds the unit's only control connection`
+    );
+  } else if (!Busy && Diag.BusySince != null) {
+    Logger.info(
+      `${Config.Address}: the other controller let go of the control connection after ${FormatDuration(Now - Diag.BusySince)}`
+    );
+    Diag.BusySince = null;
+  }
+  Diag.LastAnswerAt = Now;
+}
+
+// No answer at all: a connect that failed or timed out, or a connection the unit
+// closed without a word.
+function NoteSilent(Config: MxConfig, Reason: string): void {
+  const Diag = DiagFor(LiveKey(Config));
+  const Now = Date.now();
+  Diag.FailedAttempts++;
+  if (Diag.DownSince == null) {
+    Diag.DownSince = Now;
+    Diag.LastReminderAt = Now;
+    Logger.warn(
+      `${Config.Address}: stopped answering (${Reason}). Last answer: ${
+        Diag.LastAnswerAt != null
+          ? `${ClockTime(Diag.LastAnswerAt)}, ${FormatDuration(Now - Diag.LastAnswerAt)} ago`
+          : 'none since the server started'
+      }`
+    );
+    void LogPing(Config.Address);
+  } else if (Now - Diag.LastReminderAt >= DOWN_REMINDER_MS) {
+    Diag.LastReminderAt = Now;
+    Logger.warn(
+      `${Config.Address}: still not answering after ${FormatDuration(Now - Diag.DownSince)} (${Diag.FailedAttempts} failed attempts, latest: ${Reason})`
+    );
+    void LogPing(Config.Address);
+  }
+}
+
+// Whether a silent unit still answers ping says whether it has stopped on the
+// network altogether or only on its control port.
+async function LogPing(Address: string): Promise<void> {
+  try {
+    const Result = await PingMethod.Run({ Address, Settings: { Timeout: 1500 } });
+    Logger.info(
+      Result.Success
+        ? `${Address}: answers ping (${Result.LatencyMs} ms) but not on its control port`
+        : `${Address}: does not answer ping either (${Result.Error || 'no reply'}), so it is off, disconnected, or has stopped responding on the network`
+    );
+  } catch {
+    // A diagnostic only.
+  }
+}
+
+function NewLiveStats(Number_: number): LiveStats {
+  const Now = Date.now();
+  return {
+    Number: Number_,
+    StartedAt: Now,
+    LoggedInAt: null,
+    MeterLines: 0,
+    Commands: 0,
+    ReplyMsTotal: 0,
+    SlowestReplyMs: 0,
+    Hour: { StartedAt: Now, MeterLines: 0, Commands: 0, ReplyMsTotal: 0, SlowestReplyMs: 0 },
+  };
+}
+
+function RecordReply(Live: LiveSession, Command: string, Ms: number): void {
+  const Stats = Live.Stats;
+  if (!Stats) return;
+  for (const Bucket of [Stats, Stats.Hour]) {
+    Bucket.Commands++;
+    Bucket.ReplyMsTotal += Ms;
+    if (Ms > Bucket.SlowestReplyMs) Bucket.SlowestReplyMs = Ms;
+  }
+  if (Ms < SLOW_REPLY_MS) return;
+  const Diag = DiagFor(Live.Key);
+  const Now = Date.now();
+  if (Now - Diag.LastSlowLogAt < SLOW_REPLY_LOG_GAP_MS) return;
+  Diag.LastSlowLogAt = Now;
+  Logger.warn(`${Live.Config.Address}: took ${Ms} ms to answer "${Command.slice(0, 60)}"`);
+}
+
+function DescribeLiveStats(Stats: LiveStats | LiveStats['Hour']): string {
+  const Average = Stats.Commands ? Math.round(Stats.ReplyMsTotal / Stats.Commands) : 0;
+  return `${Stats.MeterLines} meter lines, ${Stats.Commands} commands, replies ${Average} ms on average and ${Stats.SlowestReplyMs} ms at worst`;
 }
 
 // Wait out UNIT_RELEASE_MS since our last connection to the unit closed.
@@ -1272,6 +1491,54 @@ function Serialise(
   };
 }
 
+// The meter switches some viewer needs on: the groups its monitor view shows and
+// the channels its tile shows (LiveFrame's own rule).
+function WantedMeterKeys(Live: LiveSession): Set<string> {
+  const Keys = new Set<string>();
+  for (const Wanted of Live.Subscribers.values()) {
+    for (const Channel of METER_CHANNELS) {
+      const InView =
+        (Channel.Group === 'Inputs' && Wanted.Inputs) ||
+        (Channel.Group === 'Outputs' && Wanted.Outputs);
+      if (InView || Wanted.TileChannels.includes(Channel.ID)) Keys.add(Channel.MeterKey);
+    }
+  }
+  return Keys;
+}
+
+// The monitor view's rate while one is open; the tiles' slower rate otherwise.
+function WantedIntervalMs(Live: LiveSession): number {
+  for (const Wanted of Live.Subscribers.values()) {
+    if (Wanted.Inputs || Wanted.Outputs) return LIVE_VIEW_INTERVAL_MS;
+  }
+  return LIVE_TILE_INTERVAL_MS;
+}
+
+// Fader and mute keys of the groups some viewer has live control of.
+function ControlKeys(Live: LiveSession): string[] {
+  let Inputs = false;
+  let Outputs = false;
+  for (const Wanted of Live.Subscribers.values()) {
+    Inputs = Inputs || Wanted.InputControl;
+    Outputs = Outputs || Wanted.OutputControl;
+  }
+  return METER_CHANNELS.filter(
+    (C) => (C.Group === 'Inputs' && Inputs) || (C.Group === 'Outputs' && Outputs)
+  ).flatMap((C) => [C.FaderKey, C.MuteKey]);
+}
+
+// A viewer came or went: re-work the metered set once things settle.
+function ScheduleResync(Live: LiveSession): void {
+  if (Live.ResyncTimer) clearTimeout(Live.ResyncTimer);
+  Live.ResyncTimer = setTimeout(() => {
+    Live.ResyncTimer = null;
+    // Nobody left: the connection is lingering in case a viewer comes straight
+    // back, and is put back as it was when it closes.
+    if (!Live.Stopped && Live.Resync && Live.Subscribers.size) Live.Resync();
+  }, LIVE_RESYNC_DELAY_MS);
+  if (typeof Live.ResyncTimer.unref === 'function') Live.ResyncTimer.unref();
+}
+
 function ConnectLive(Live: LiveSession): void {
   Live.End = null;
   Live.Cancel = null;
@@ -1287,74 +1554,166 @@ function ConnectLive(Live: LiveSession): void {
 }
 
 function RunLiveConnection(Live: LiveSession): void {
+  const Address = Live.Config.Address;
+  const Diag = DiagFor(Live.Key);
+  const Stats = NewLiveStats(Diag.Connections + 1);
+  Live.Stats = Stats;
+  Live.EndReason = null;
+  // How the connection ended when the unit (not this server) ended it.
+  let EndedBy: string | null = null;
   const Connection = RunMxSession<void>({
     Config: Live.Config,
     Persistent: true,
-    OnPushed: (Line) => ApplyMeterLine(Live, Line),
+    OnPushed: (Line) => {
+      if (/^METER\b/i.test(Line)) {
+        Stats.MeterLines++;
+        Stats.Hour.MeterLines++;
+      }
+      ApplyMeterLine(Live, Line);
+    },
     OnStart: (Cancel) => {
       Live.Cancel = Cancel;
     },
-    OnEnded: (Kind, Spoke) =>
-      SetLiveProblem(
-        Live,
-        !Spoke
-          ? Kind === 'timeout'
-            ? 'No reply from the MX-8A'
-            : 'Connection closed before any reply'
-          : Kind === 'timeout'
-            ? 'The unit stopped answering'
-            : 'The unit closed the connection'
-      ),
+    OnEnded: (Kind, Spoke) => {
+      EndedBy = !Spoke
+        ? Kind === 'timeout'
+          ? 'No reply from the MX-8A'
+          : 'Connection closed before any reply'
+        : Kind === 'timeout'
+          ? 'The unit stopped answering'
+          : 'The unit closed the connection';
+      if (!Spoke || Kind === 'timeout') NoteSilent(Live.Config, `live connection: ${EndedBy}`);
+      SetLiveProblem(Live, EndedBy);
+    },
     OnError: (Message) => {
-      if (Message !== 'Cancelled') SetLiveProblem(Live, Message);
+      if (Message === 'Cancelled') return;
+      EndedBy = Message;
+      if (Stats.LoggedInAt == null) NoteSilent(Live.Config, `live connection: ${Message}`);
+      SetLiveProblem(Live, Message);
     },
     OnLogin: async (State, Reply, RawAsk) => {
+      NoteAnswered(Live.Config, State === 'busy');
       if (State === 'busy') return SetLiveProblem(Live, BUSY_ERROR);
       if (State === 'refused') return SetLiveProblem(Live, 'The unit refused the password');
       if (State === 'unexpected') {
         return SetLiveProblem(Live, `Unexpected reply "${Reply.slice(0, 60)}"`);
       }
-      const Ask = Serialise(RawAsk);
+      Diag.Connections++;
+      Stats.LoggedInAt = Date.now();
+      // Timed from the write to the reply: the unit's own answer time.
+      const Ask = Serialise(async (Command: string) => {
+        const SentAt = Date.now();
+        const Answer = await RawAsk(Command);
+        RecordReply(Live, Command, Date.now() - SentAt);
+        return Answer;
+      });
       const MeterKeys = METER_CHANNELS.map((C) => C.MeterKey);
       const Before = await GetValues(Ask, MeterKeys);
-      const RefreshControls = async () => {
-        ApplyControlValues(
-          Live,
-          await GetValues(
-            Ask,
-            METER_CHANNELS.map((C) => C.FaderKey)
-          )
-        );
-        ApplyControlValues(
-          Live,
-          await GetValues(
-            Ask,
-            METER_CHANNELS.map((C) => C.MuteKey)
-          )
-        );
+      // Each switch as the unit had it (null: not read), and as it is now.
+      const Was = new Map(MeterKeys.map((Key) => [Key, OnOff(Before[Key])]));
+      const Now = new Map(Was);
+      let IntervalMs = 0;
+      let ControlsReadAt = 0;
+      let ControlsFor = '';
+      let Described = '';
+      const Renew = () => `SET METER/TOTAL:${LIVE_METER_TOTAL_MS} METER/INTERVAL:${IntervalMs}`;
+      const ReadControls = async () => {
+        const Keys = ControlKeys(Live);
+        ControlsFor = Keys.join(' ');
+        ControlsReadAt = Date.now();
+        if (Keys.length) ApplyControlValues(Live, await GetValues(Ask, Keys));
       };
-      await RefreshControls();
-      const Renew = `SET METER/TOTAL:${LIVE_METER_TOTAL_MS} METER/INTERVAL:${LIVE_METER_INTERVAL_MS}`;
+      // Bring the unit in line with the current viewers: switch on what they
+      // show and off what nobody does, set the rate, and read the faders and
+      // mutes of any group that has just gained live control.
+      const Sync = async () => {
+        const Want = WantedMeterKeys(Live);
+        const Changes = MeterKeys.filter((Key) =>
+          Want.has(Key) ? Now.get(Key) !== true : Now.get(Key) === true
+        );
+        if (Changes.length) {
+          await Ask(
+            `SET ${Changes.map((Key) => `${Key}:${Want.has(Key) ? 'ON' : 'OFF'}`).join(' ')}`
+          );
+          for (const Key of Changes) Now.set(Key, Want.has(Key));
+        }
+        const Interval = WantedIntervalMs(Live);
+        if (Interval !== IntervalMs) {
+          IntervalMs = Interval;
+          await Ask(Renew());
+        }
+        const Controls = ControlKeys(Live);
+        if (Controls.length && Controls.join(' ') !== ControlsFor) await ReadControls();
+        else if (!Controls.length) ControlsFor = '';
+        const Description = `metering ${Want.size} channel${Want.size === 1 ? '' : 's'} every ${IntervalMs} ms${
+          Controls.length ? `, faders and mutes of ${Controls.length / 2} read every 30 s` : ''
+        }`;
+        if (Description !== Described) {
+          Logger.info(
+            Described
+              ? `${Address}: now ${Description}`
+              : `${Address}: live connection up (connection ${Stats.Number} since the server started), ${Description}`
+          );
+          Described = Description;
+        }
+      };
       const Restore = async () => {
         Live.Ask = null;
+        Live.Resync = null;
         await Ask('SET METER/TOTAL:0');
-        const WasOff = MeterKeys.filter((Key) => OnOff(Before[Key]) === false);
-        if (WasOff.length) await Ask(`SET ${WasOff.map((Key) => `${Key}:OFF`).join(' ')}`);
+        const Back = MeterKeys.filter(
+          (Key) => Was.get(Key) != null && Now.get(Key) !== Was.get(Key)
+        );
+        if (Back.length) {
+          await Ask(`SET ${Back.map((Key) => `${Key}:${Was.get(Key) ? 'ON' : 'OFF'}`).join(' ')}`);
+        }
       };
-      await Ask(`SET ${MeterKeys.map((Key) => `${Key}:ON`).join(' ')}`);
-      await Ask(Renew);
+      await Sync();
       if (Live.Stopped) return Restore();
 
       Live.Ask = Ask;
+      let Syncing: Promise<void> | null = null;
+      Live.Resync = () => {
+        // One at a time; a change while one runs is picked up by a second pass.
+        const Run = (Syncing || Promise.resolve()).then(Sync).catch(() => undefined);
+        Syncing = Run;
+        void Run.then(() => {
+          if (Syncing === Run) Syncing = null;
+        });
+      };
       let Release: () => void = () => undefined;
       const Released = new Promise<void>((Resolve) => (Release = Resolve));
       Live.End = Release;
-      // The renew keeps meters flowing; the refresh catches a fader or mute moved
-      // where the unit sends no NOTIFY.
+      // The renew keeps meters flowing. A renew still waiting for its answer is
+      // not stacked on: commands never pile up behind a slow unit.
+      let Renewing = false;
       const RenewTimer = setInterval(() => {
-        Ask(Renew)
-          .then(RefreshControls)
-          .catch(() => undefined);
+        const Now_ = Date.now();
+        if (Now_ - Stats.Hour.StartedAt >= LIVE_SUMMARY_MS) {
+          Logger.info(
+            `${Address}: live connection up ${FormatDuration(Now_ - (Stats.LoggedInAt ?? Stats.StartedAt))}; last hour: ${DescribeLiveStats(Stats.Hour)}`
+          );
+          Stats.Hour = {
+            StartedAt: Now_,
+            MeterLines: 0,
+            Commands: 0,
+            ReplyMsTotal: 0,
+            SlowestReplyMs: 0,
+          };
+        }
+        if (Renewing) return;
+        Renewing = true;
+        Ask(Renew())
+          .then(async () => {
+            if (
+              ControlKeys(Live).length &&
+              Date.now() - ControlsReadAt >= LIVE_CONTROLS_REFRESH_MS
+            ) {
+              await ReadControls();
+            }
+          })
+          .catch(() => undefined)
+          .finally(() => (Renewing = false));
       }, LIVE_RENEW_MS);
       if (typeof RenewTimer.unref === 'function') RenewTimer.unref();
       await Released;
@@ -1364,6 +1723,14 @@ function RunLiveConnection(Live: LiveSession): void {
       return Restore();
     },
   }).then(() => {
+    if (Stats.LoggedInAt != null) {
+      const Reason = EndedBy || Live.EndReason || 'closed by the server';
+      const Line = `${Address}: live connection ${Stats.Number} closed after ${FormatDuration(Date.now() - Stats.LoggedInAt)} (${Reason}); ${DescribeLiveStats(Stats)}`;
+      if (EndedBy) Logger.warn(Line);
+      else Logger.info(Line);
+    }
+    Live.Resync = null;
+    Live.Stats = null;
     MarkUnitReleased(Live.Key);
     Live.Ask = null;
     // A dropped connection leaves its wait pending; release it so its renew
@@ -1392,13 +1759,20 @@ function RunLiveConnection(Live: LiveSession): void {
 
 // Drop and remake the connection, keeping the viewers. Cancelled outright: a
 // graceful end would queue its restore behind whatever is stuck.
-function RestartLive(Live: LiveSession): void {
+function RestartLive(Live: LiveSession, Reason: string): void {
   if (Live.Stopped) return;
+  if (Live.Ask) {
+    Live.EndReason = `restarted: ${Reason}`;
+    Logger.warn(`${Live.Config.Address}: restarting the live connection: ${Reason}`);
+  }
   if (Live.Cancel) Live.Cancel();
 }
 
 function StopLive(Live: LiveSession): void {
   Live.Stopped = true;
+  Live.EndReason = 'nobody is viewing the levels any more';
+  if (Live.ResyncTimer) clearTimeout(Live.ResyncTimer);
+  Live.ResyncTimer = null;
   if (LiveSessions.get(Live.Key) === Live) LiveSessions.delete(Live.Key);
   if (Live.LingerTimer) clearTimeout(Live.LingerTimer);
   Live.LingerTimer = null;
@@ -1473,6 +1847,10 @@ function StartLiveLevels(
       LingerTimer: null,
       RetrySoon: false,
       Connection: null,
+      Resync: null,
+      ResyncTimer: null,
+      Stats: null,
+      EndReason: null,
     };
     Created.FrameTimer = setInterval(() => EmitLive(Created), LIVE_FRAME_MS);
     if (typeof Created.FrameTimer.unref === 'function') Created.FrameTimer.unref();
@@ -1495,14 +1873,19 @@ function StartLiveLevels(
       Session.State = 'connecting';
       Session.Message = null;
       ConnectLive(Session);
-    } else RestartLive(Session);
+    } else RestartLive(Session, 'the password was changed');
   }
   const Wanted = ParseLevelsWanted(Target);
   Session.Subscribers.set(OnFrame, Wanted);
+  ScheduleResync(Session);
   OnFrame(LiveFrame(Session, Wanted));
   return () => {
     if (!Session.Subscribers.delete(OnFrame)) return;
-    if (Session.Subscribers.size || Session.Stopped) return;
+    if (Session.Stopped) return;
+    if (Session.Subscribers.size) {
+      ScheduleResync(Session);
+      return;
+    }
     Session.LingerTimer = setTimeout(() => {
       Session.LingerTimer = null;
       if (!Session.Subscribers.size) StopLive(Session);
@@ -1574,7 +1957,7 @@ async function SetLiveLevel(
     ]);
     if (Answer === null) {
       // Whatever is stuck on the shared connection would hold up everything after it.
-      RestartLive(Live);
+      RestartLive(Live, `a fader or mute change took longer than ${BudgetMs} ms`);
       return {
         Success: false,
         Error: 'The unit did not answer in time. The change may or may not have been applied.',
@@ -1825,7 +2208,10 @@ async function SendOverLive(
       }),
     ]);
     if (Line === null) {
-      RestartLive(Live);
+      RestartLive(
+        Live,
+        `an action took longer than ${Math.max(500, Live.Config.TimeoutMs | 0)} ms`
+      );
       return {
         Success: false,
         Error: 'The unit did not answer in time. The command may or may not have been applied.',
