@@ -76,7 +76,13 @@ function makeSocket({ uuid = 'client-1', adopted = true, encrypted = false, key 
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-async function setup({ mode = 'Preferred', known = ['client-1'], keys = {}, terminal } = {}) {
+async function setup({
+  mode = 'Preferred',
+  known = ['client-1'],
+  keys = {},
+  terminal,
+  elevation,
+} = {}) {
   const state = { mode };
   const calls = { transport: [], disconnected: [], trusted: [], pending: [] };
   const store = new Map(Object.entries(keys));
@@ -114,6 +120,9 @@ async function setup({ mode = 'Preferred', known = ['client-1'], keys = {}, term
           HandleExit: () => {},
           HandleDisconnect: () => {},
         },
+      },
+      '../ElevationManager': {
+        Manager: elevation || { SetAvailability: () => {}, HandleDisconnect: () => {} },
       },
       '../SecureTransport': SecureTransport,
       // The policy module's own view of SecureTransport (it asks for the certificate).
@@ -190,6 +199,7 @@ test('Preferred: a plain client is offered the certificate, and is otherwise unt
     Deltas: true,
     ExecutionOutput: true,
     Terminal: true,
+    Elevation: true,
     Secure: OFFER,
   });
   assert.equal(socket.Blocked, false);
@@ -208,6 +218,7 @@ test('Off: the capability reply is exactly what it was before encryption existed
     Deltas: true,
     ExecutionOutput: true,
     Terminal: true,
+    Elevation: true,
   });
 });
 
@@ -563,4 +574,57 @@ test("a session's connection closing is always passed on, even with a newer one 
   await socket.trigger('disconnect', 'ping timeout');
   assert.deepEqual(terminal.Calls, [['HandleDisconnect', socket.id]]);
   assert.deepEqual(H.calls.disconnected, [], 'and the client itself stays online');
+});
+
+// --- Running as administrator -------------------------------------------------
+//
+// Same shape as the terminal: a client says what it can do on this connection,
+// and the server keeps that only for as long as the connection lasts.
+
+function recordingElevation() {
+  const Calls = [];
+  return {
+    Calls,
+    SetAvailability: (socket, availability) =>
+      Calls.push(['SetAvailability', socket.id, availability]),
+    HandleDisconnect: (socket) => Calls.push(['HandleDisconnect', socket.id]),
+  };
+}
+
+test('what an adopted client says about administrator rights is kept, tidied up', async () => {
+  const elevation = recordingElevation();
+  const H = await setup({ elevation });
+  const socket = await H.connect({ encrypted: true, key: KEY_A });
+  assert.ok(socket.handlers().includes('ElevationAvailability'));
+
+  await socket.trigger('ElevationAvailability', { Available: true, Mode: 'helper', Extra: 1 });
+  await socket.trigger('ElevationAvailability', { Available: false, Reason: 'not-installed' });
+  // Not an answer at all: dropped.
+  await socket.trigger('ElevationAvailability', 'yes please');
+  assert.deepEqual(elevation.Calls, [
+    ['SetAvailability', socket.id, { Available: true, Reason: null, Mode: 'helper' }],
+    ['SetAvailability', socket.id, { Available: false, Reason: 'not-installed', Mode: null }],
+  ]);
+});
+
+test('a client waiting to be adopted, or refused, is not asked about administrator rights', async () => {
+  const elevation = recordingElevation();
+  const Waiting = await setup({ elevation, known: [] });
+  const socket = await Waiting.connect({ adopted: false, encrypted: true });
+  await socket.trigger('ElevationAvailability', { Available: true, Mode: 'native' });
+  assert.deepEqual(elevation.Calls, []);
+
+  const Refused = await setup({ elevation, mode: 'Required' });
+  const plain = await Refused.connect();
+  assert.equal(plain.Blocked, true);
+  assert.ok(!plain.handlers().includes('ElevationAvailability'));
+});
+
+test("what a connection said goes with it, even with the client's next one already open", async () => {
+  const elevation = recordingElevation();
+  const H = await setup({ elevation });
+  const socket = await H.connect({ encrypted: true, key: KEY_A });
+  H.rooms.set('client-1', new Set(['sock-next']));
+  await socket.trigger('disconnect', 'ping timeout');
+  assert.deepEqual(elevation.Calls, [['HandleDisconnect', socket.id]]);
 });

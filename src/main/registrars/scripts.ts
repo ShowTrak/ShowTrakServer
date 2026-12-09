@@ -133,13 +133,22 @@ function register(): void {
         ValidTargets,
         ValidResetList
       );
-      const ScriptName = await AuditBefore(
-        async () => (await ScriptManager.Get(ValidScripts))?.Name || ValidScripts
-      );
+      const Ran = await AuditBefore(async () => {
+        const Script = await ScriptManager.Get(ValidScripts);
+        return {
+          Name: Script?.Name || ValidScripts,
+          Elevated: !!Script && Script.Elevated === true,
+        };
+      });
+      const ScriptName = Ran?.Name;
+      // A run with administrator rights is recorded as one.
       await RecordDispatch(
         ValidTargets,
         Dispatch,
-        () => Line('Ran script ', Value(ScriptName || ValidScripts)),
+        () =>
+          Ran?.Elevated
+            ? Line('Ran script ', Value(ScriptName || ValidScripts), ' as administrator')
+            : Line('Ran script ', Value(ScriptName || ValidScripts)),
         ValidScripts
       );
       return [null, true];
@@ -299,6 +308,7 @@ function register(): void {
           ? s.Timeout
           : SCRIPT_EXECUTION_DEFAULT_TIMEOUT_MS,
       enabled: !!s.isEnabled,
+      elevated: s.Elevated === true,
       valid: !!s.isValid,
       parseError: 'ParseError' in s ? s.ParseError || null : null,
       platforms: s.Platforms || {},

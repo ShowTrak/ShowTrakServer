@@ -25,10 +25,13 @@ interface DispatchableScript {
   Timeout?: number;
   Platforms?: Record<string, unknown>;
   CompatiblePlatforms?: string[];
+  /** Run as administrator on the client (see ../ElevationManager). */
+  Elevated?: boolean;
 }
 
 import { Manager as ScriptManager } from '../ScriptManager';
 import { Manager as ClientManager } from '../ClientManager';
+import { DescribeElevationBlock, GetElevationBlockReason } from '../../common/elevation';
 
 interface ScriptExecution {
   Internal: boolean;
@@ -137,18 +140,37 @@ function ResolveDispatchBlockReason(Script: DispatchableScript, Client: Client):
     return `${PlatformKey} script file "${PlatformPath}" was not found.`;
   }
 
+  // A script set to run as administrator is only sent to a client that said it
+  // can (and to none that predates the setting, which would run it without):
+  // run without the rights it was written for, it would fail half way through
+  // whatever it was meant to do.
+  if (Script.Elevated === true) {
+    const Reason = GetElevationBlockReason(Client);
+    if (Reason) return `Cannot run as administrator: ${DescribeElevationBlock(Reason)}`;
+  }
+
   return null;
+}
+
+/** What goes to the client with a run, beyond which script (ExecuteScriptOptions). */
+export interface DispatchOptions {
+  Elevated: boolean;
 }
 
 // Injected by the Server layer: performs the actual socket emit that starts a
 // script on a client. Kept as a seam so this manager can own every queue and
 // dispatch decision (enqueue, completion, timeout) in one place rather than
 // scattering the "dispatch the next queued script" logic across call sites.
-let DispatchHandler: ((UUID: string, RequestID: string, ScriptID: string) => void) | null = null;
+type DispatchHandlerFunction = (
+  UUID: string,
+  RequestID: string,
+  ScriptID: string,
+  Options: DispatchOptions
+) => void;
 
-function SetDispatchHandler(
-  Handler: (UUID: string, RequestID: string, ScriptID: string) => void
-): void {
+let DispatchHandler: DispatchHandlerFunction | null = null;
+
+function SetDispatchHandler(Handler: DispatchHandlerFunction): void {
   DispatchHandler = Handler;
 }
 
@@ -201,10 +223,16 @@ function PumpClient(UUID: string | null | undefined): void {
   // time a script spent waiting in the queue is not counted against it.
   Next.Timer.Start = Date.now();
   Next.StatusText = 'Pending';
-  LogOf(Next).Stage('Sent to client', Next.Timer.Start);
+  const Elevated = !!Next.Script && Next.Script.Elevated === true;
+  LogOf(Next).Stage(
+    Elevated ? 'Sent to client, to run as administrator' : 'Sent to client',
+    Next.Timer.Start
+  );
   Manager.SetTimeout(Next.RequestID, Next.Timeout || SCRIPT_EXECUTION_DEFAULT_TIMEOUT_MS);
   if (DispatchHandler) {
-    DispatchHandler(UUID, Next.RequestID, String(Next.Script ? Next.Script.ID : ''));
+    // Said with every run, either way: the server's word at this moment is
+    // what counts, not the catalog the client happens to hold.
+    DispatchHandler(UUID, Next.RequestID, String(Next.Script ? Next.Script.ID : ''), { Elevated });
   } else {
     Logger.warn('No dispatch handler registered; queued script will not start');
   }

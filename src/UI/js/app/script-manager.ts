@@ -397,6 +397,12 @@ export function RenderScriptManagerList() {
     const InvalidBadge = Script.valid
       ? ''
       : '<span class="badge bg-danger text-light ms-2">Invalid</span>';
+    // Said in the list, so nobody has to open a script to find out it runs
+    // with administrator rights.
+    const AdministratorBadge =
+      Script.valid && Script.elevated
+        ? '<span class="badge bg-warning text-dark ms-2 flex-shrink-0" title="Runs as administrator on clients"><i class="bi bi-shield-lock"></i> Administrator</span>'
+        : '';
 
     const RightContent = Script.valid
       ? `<div class="script-manager-os-list">${RenderScriptManagerOSChips(Script)}</div>`
@@ -424,6 +430,7 @@ export function RenderScriptManagerList() {
           <div class="d-flex align-items-center">
             <span class="text-bold script-manager-item-name">${Safe(Script.name || Script.id)}</span>
             ${InvalidBadge}
+            ${AdministratorBadge}
           </div>
           ${DescriptionLine}
         </div>
@@ -523,6 +530,7 @@ export function PopulateScriptManagerEditor(Data: ScriptEditable) {
 
   $('#SCRIPT_MANAGER_FIELD_CONFIRM').val(Data.confirmation || 'None');
   $('#SCRIPT_MANAGER_FIELD_ENABLED').prop('checked', !!Data.enabled);
+  $('#SCRIPT_MANAGER_FIELD_ELEVATED').prop('checked', Data.elevated === true);
   const timeoutMs =
     typeof Data.timeoutMs === 'number' && Number.isFinite(Data.timeoutMs) && Data.timeoutMs > 0
       ? Data.timeoutMs
@@ -705,6 +713,7 @@ export function CollectScriptManagerFields() {
     confirmation: ReadConfirmationLevel(),
     timeoutMs: timeoutSeconds * 1000,
     enabled: $('#SCRIPT_MANAGER_FIELD_ENABLED').is(':checked'),
+    elevated: $('#SCRIPT_MANAGER_FIELD_ELEVATED').is(':checked'),
     platforms: Platforms,
     arguments: Arguments,
     consoleFilter: {

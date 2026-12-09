@@ -25,6 +25,7 @@ import { Manager as VariableManager } from '../VariableManager';
 import { Manager as BroadcastManager } from '../Broadcast';
 import { Manager as SecureTransport } from '../SecureTransport';
 import { Manager as TerminalManager } from '../TerminalManager';
+import { Manager as ElevationManager } from '../ElevationManager';
 import { IsObject } from '@showtrak/protocol/common';
 import { IsEncryptedSocket } from '../SecureTransport/listener';
 import {
@@ -834,10 +835,13 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
         // Terminal: this server understands the Live Terminal events. Said
         // whether or not the feature is switched on, so a client's answer is
         // already here when the operator switches it on.
+        // Elevation: this server can ask for a script to be run as
+        // administrator, and wants to know whether the client can.
         Callback({
           Deltas: true,
           ExecutionOutput: true,
           Terminal: true,
+          Elevation: true,
           ...(Offer ? { Secure: Offer } : {}),
         });
       }
@@ -902,6 +906,13 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
       } catch (Err) {
         Logger.error('Failed to end terminal sessions on disconnect:', Err);
       }
+      // The same for what it said about administrator rights: the next
+      // connection says it again.
+      try {
+        ElevationManager.HandleDisconnect(socket);
+      } catch (Err) {
+        Logger.error('Failed to clear administrator availability on disconnect:', Err);
+      }
       if (!socket.UUID) {
         Logger.log('Socket disconnected without UUID:', socket.id, reason);
         return;
@@ -945,6 +956,17 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
         TerminalManager.SetAvailability(socket, Availability);
       }
     );
+    // --- Administrator rights (see ElevationManager) ------------------------------
+    // Whether this client can run a script as administrator on this connection.
+    GuardedOn(
+      'ElevationAvailability',
+      (Availability) => [SocketValidation.ElevationAvailability(Availability)],
+      (Availability: ReturnType<typeof SocketValidation.ElevationAvailability>) => {
+        if (!socket.Adopted) return;
+        ElevationManager.SetAvailability(socket, Availability);
+      }
+    );
+
     GuardedOn(
       'TerminalOutput',
       (SessionID, Data) => [

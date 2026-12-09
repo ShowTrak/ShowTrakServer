@@ -19,6 +19,7 @@ import {
 } from './state';
 import { HandleNonFatalError } from './utils';
 import { GetClientConnectionDisplayText, GetClientStatusDisplayText } from './client-list';
+import { GetClientElevationDisplay } from './lib/client-list-layout';
 import {
   HideStatusTimelineTooltip,
   LoadHistorySamplesForContext,
@@ -245,6 +246,9 @@ export function RenderClientInfoDetails(Client: ClientView) {
     // The refusal wording is longer than the field: the tooltip carries all of it.
     const ConnectionText = GetClientConnectionDisplayText(Client);
     $('#CLIENT_INFO_CONNECTION').val(ConnectionText).attr('title', ConnectionText);
+    const Elevation = GetClientElevationDisplay(Client);
+    $('#CLIENT_INFO_ELEVATION').val(Elevation.Text).attr('title', Elevation.Title);
+    $('#CLIENT_INFO_ELEVATION_WRAPPER').toggleClass('d-none', !!Client.Integrated);
     // Only a key mismatch has something to reset.
     $('#CLIENT_INFO_RESET_KEY').toggleClass('d-none', Client.EncryptionBlock !== 'key');
   } catch (err) {

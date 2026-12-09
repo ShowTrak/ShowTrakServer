@@ -247,12 +247,14 @@ export async function BuildContextMenuOptions(
           ActsOnSelection: true,
           Action: async function () {
             const Plural = Targets.length == 1 ? '' : 's';
+            // A script that runs with administrator rights says so when it asks.
+            const AsAdministrator = Script.Elevated === true ? ' as administrator' : '';
             // Servers predating levels only send the boolean.
             const Level = Script.ConfirmationLevel || (Script.Confirmation ? 'Standard' : 'None');
             if (Level === 'Critical') {
               const Confirmation = await CriticalConfirmationDialog({
                 title: Script.Name,
-                message: `Are you sure you want to run "${Script.Name}" on ${Targets.length} client${Plural}?`,
+                message: `Are you sure you want to run "${Script.Name}"${AsAdministrator} on ${Targets.length} client${Plural}?`,
                 items: Targets.map((UUID) => {
                   const Client = RemoteClients.find((c) => c.UUID === UUID);
                   return (Client && (Client.Nickname || Client.Hostname)) || UUID;
@@ -262,7 +264,7 @@ export async function BuildContextMenuOptions(
               if (!Confirmation) return false;
             } else if (Level === 'Standard') {
               const Confirmation = await ConfirmationDialog(
-                `Are you sure you want to run "${Script.Name}" on ${Targets.length} client${Plural}?`,
+                `Are you sure you want to run "${Script.Name}"${AsAdministrator} on ${Targets.length} client${Plural}?`,
                 { ConfirmLabel: 'Run Script' }
               );
               if (!Confirmation) return false;

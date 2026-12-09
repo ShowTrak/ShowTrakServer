@@ -1544,8 +1544,11 @@ test('Server Manager dispatches scripts, bulk requests, and group messages', asy
         ClearSettled: async () => queue.push('clear'),
         AddToQueue: async (uuid, scriptId) => {
           const requestId = `req-${uuid}-${scriptId}`;
-          // Idle client → the real PumpClient would dispatch immediately.
-          if (dispatchHandler) dispatchHandler(uuid, requestId, scriptId);
+          // Idle client → the real PumpClient would dispatch immediately,
+          // saying each time whether the script is to run as administrator.
+          if (dispatchHandler) {
+            dispatchHandler(uuid, requestId, scriptId, { Elevated: uuid === 'b' });
+          }
           return requestId;
         },
         GetExecution: async () => null,
@@ -1645,6 +1648,11 @@ test('Server Manager dispatches scripts, bulk requests, and group messages', asy
   // Variables ride along as the third argument so the client can inject them.
   const dispatched = emits.find((e) => e.room === 'a' && e.event === 'ExecuteScript');
   assert.deepEqual(dispatched.args[2], {});
+  // Whether to run as administrator is said with every run, as a fourth
+  // argument an older client never looks at.
+  assert.deepEqual(dispatched.args[3], { Elevated: false });
+  const elevated = emits.find((e) => e.room === 'b' && e.event === 'ExecuteScript');
+  assert.deepEqual(elevated.args[3], { Elevated: true });
 
   emits.length = 0;
   await Manager.ExecuteBulkRequest('WOL', ['a'], 'Wake on LAN');
@@ -2217,9 +2225,14 @@ test('the server advertises delta support to a client that asks', async () => {
   await H.socket.trigger('GetServerCapabilities', (caps) => (capabilities = caps));
   // The client treats a missing reply as "no deltas" (and no console output),
   // so this acknowledgement is the entire opt-in mechanism for both. The same
-  // goes for the Live Terminal: a client only says what it can offer to a
-  // server that says it understands.
-  assert.deepEqual(capabilities, { Deltas: true, ExecutionOutput: true, Terminal: true });
+  // goes for the Live Terminal, and for running as administrator: a client
+  // only says what it can offer to a server that says it understands.
+  assert.deepEqual(capabilities, {
+    Deltas: true,
+    ExecutionOutput: true,
+    Terminal: true,
+    Elevation: true,
+  });
 });
 
 test('delta events reach their ClientManager appliers', async () => {

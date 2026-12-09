@@ -642,6 +642,8 @@ test('Scripts:GetManagerList projects each script with defaults filled in', asyn
   assert.equal(Row.parseError, null);
   assert.deepEqual(Row.platforms, {});
   assert.deepEqual(Row.issues, []);
+  // Only a script that says so runs as administrator.
+  assert.equal(Row.elevated, false);
 });
 
 test('Scripts:GetManagerList keeps supplied values and includes invalid scripts', async () => {
@@ -660,9 +662,11 @@ test('Scripts:GetManagerList keeps supplied values and includes invalid scripts'
       isValid: false,
       ParseError: 'bad yaml',
       ValidationErrors: ['missing platform'],
+      Elevated: true,
     },
   ];
   const [Row] = await GetHandler('Scripts:GetManagerList')(null);
+  assert.equal(Row.elevated, true);
   assert.equal(Row.colour, 2);
   assert.equal(Row.icon, 'gear');
   assert.equal(Row.timeoutMs, 1234);

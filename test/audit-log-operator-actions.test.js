@@ -51,7 +51,10 @@ const serverMgr = recordingManager({
   SendMessageByGroup: async () => {},
 });
 const scriptMgr = recordingManager({
-  Get: () => ({ ID: 'restart-qlab', Name: 'Restart QLab' }),
+  Get: (ID) =>
+    ID === 'install-driver'
+      ? { ID, Name: 'Install Driver', Elevated: true }
+      : { ID: 'restart-qlab', Name: 'Restart QLab' },
 });
 const wolMgr = recordingManager({
   Wake: (Mac) => (state.wakeFailures.has(Mac) ? [`no route to ${Mac}`] : [null]),
@@ -164,6 +167,31 @@ for (const Source of ['Desktop', 'Web UI (10.0.0.12)', 'ShowTrak Remote (Tom’s
     );
   });
 }
+
+test('a script run as administrator is logged as one', async () => {
+  const Before = await Actions();
+  await RunWithAuditSource('Desktop', () =>
+    GetHandler('ExecuteScript')(null, 'install-driver', [UUID_A], true)
+  );
+  const Logged = await NewActions(Before);
+  assert.deepEqual(
+    Logged.map((Entry) => [Entry.EntityName, Text(Entry)]),
+    [['CONSOLE-01', 'Ran script Install Driver as administrator']]
+  );
+});
+
+test('a client that could not run it as administrator is logged with the reason', async () => {
+  const Reason =
+    'Cannot run as administrator: The administrator helper is not installed on this client. Install it from the ShowTrak Client window on that machine.';
+  state.dispatch = { failed: [{ UUID: UUID_A, message: Reason }] };
+  const Before = await Actions();
+  await RunWithAuditSource('Desktop', () =>
+    GetHandler('ExecuteScript')(null, 'install-driver', [UUID_A], true)
+  );
+  const [Entry] = await NewActions(Before);
+  assert.equal(Entry.Severity, 'error');
+  assert.deepEqual(Entry.Details, [Reason]);
+});
 
 test('a script that failed on a client is logged as an error with the reason', async () => {
   state.dispatch = { failed: [{ UUID: UUID_B, message: 'Client is offline' }] };

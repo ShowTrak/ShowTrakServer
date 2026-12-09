@@ -395,8 +395,8 @@ const io = new WebServer<ClientToServerEvents, ServerToClientEvents>(Server, {
 // The ScriptExecutionManager owns the per-client sequential queue and decides
 // which script to start next; this is the seam it uses to actually emit the
 // dispatch to the client socket (on enqueue, completion, or timeout).
-SetScriptDispatchHandler((UUID: string, RequestID: string, ScriptID: string) => {
-  Logger.log('ExecuteScript dispatch', { ScriptID, UUID, RequestID });
+SetScriptDispatchHandler((UUID: string, RequestID: string, ScriptID: string, Options) => {
+  Logger.log('ExecuteScript dispatch', { ScriptID, UUID, RequestID, ...Options });
   // Show variables ride along with the dispatch, resolved HERE rather than at
   // enqueue time: a script that waited its turn behind another must run with the
   // values that were current when it actually started, not when it was queued.
@@ -413,7 +413,12 @@ SetScriptDispatchHandler((UUID: string, RequestID: string, ScriptID: string) => 
       return {};
     })
     .then((Variables) => {
-      io.to(UUID).emit('ExecuteScript', RequestID, ScriptID, Variables);
+      // The options are a fourth argument an older client never looks at. One
+      // that would have to (a script set to run as administrator) is never
+      // sent the run at all: see ResolveDispatchBlockReason.
+      io.to(UUID).emit('ExecuteScript', RequestID, ScriptID, Variables, {
+        Elevated: Options.Elevated === true,
+      });
     });
 });
 

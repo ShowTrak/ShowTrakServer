@@ -61,6 +61,8 @@ interface ScriptEditableInput {
   confirm?: unknown;
   timeoutMs?: unknown;
   enabled?: unknown;
+  /** Run as administrator on the client. Left out: the script keeps what it has. */
+  elevated?: unknown;
   platforms?: unknown;
   arguments?: unknown;
   consoleFilter?: unknown;
@@ -135,6 +137,7 @@ class Script implements ScriptCatalogScript {
   CompatiblePlatforms: string[];
   Files: ScriptFileEntry[];
   isEnabled: boolean;
+  Elevated: boolean;
   isValid: true;
   ValidationErrors: string[];
   Config: ScriptConfig;
@@ -177,6 +180,8 @@ class Script implements ScriptCatalogScript {
     this.Files = AllFilesInFolder;
 
     this.isEnabled = Config.Enabled || false;
+    // Run as administrator on the client (see ScriptExecutionManager).
+    this.Elevated = Config.Elevated === true;
     this.isValid = true;
     this.ValidationErrors = ValidationErrors || [];
     // Full normalized config, used by the Script Manager UI.
@@ -200,6 +205,7 @@ class InvalidScript implements ScriptCatalogInvalidScript {
   CompatiblePlatforms: string[];
   Files: ScriptFileEntry[];
   isEnabled: boolean;
+  Elevated: boolean;
   isValid: false;
   ParseError: string;
   RawText: string;
@@ -220,6 +226,7 @@ class InvalidScript implements ScriptCatalogInvalidScript {
     this.CompatiblePlatforms = [];
     this.Files = [];
     this.isEnabled = false;
+    this.Elevated = false;
     this.isValid = false;
     this.ParseError = ParseError;
     this.RawText = typeof RawText === 'string' ? RawText : '';
@@ -678,6 +685,7 @@ function ScriptAuditView(Script: ScriptEditable): Record<string, string | number
     Icon: Script.icon,
     'Before Running': CONFIRMATION_NAMES[Script.confirmation] || Script.confirmation,
     Enabled: Script.enabled,
+    'Run as Administrator': Script.elevated === true,
     Timeout: Seconds(Script.timeoutMs / 1000),
     'Console Filter':
       Filter && Filter.Mode && Filter.Mode !== 'none'
@@ -750,6 +758,7 @@ Manager.GetEditable = async (ID: string): Promise<Result<ScriptEditable>> => {
     confirmation: Script.ConfirmationLevel,
     timeoutMs: Timeout,
     enabled: !!Script.isEnabled,
+    elevated: Script.Elevated === true,
     platforms: Script.Platforms || {},
     arguments: Script.Arguments || {},
     consoleFilter:
@@ -816,6 +825,13 @@ Manager.SaveFields = async (
     : Fields.confirm
       ? 'Standard'
       : 'None';
+  // An editor that does not know the setting (an older Remote or Web UI) says
+  // nothing about it: the script keeps what it has, rather than quietly losing
+  // its administrator rights on an unrelated edit.
+  const Elevated =
+    typeof Fields.elevated === 'boolean'
+      ? Fields.elevated
+      : !!Existing && Existing.Elevated === true;
 
   const RawConfig = {
     Name: Fields.name,
@@ -827,6 +843,7 @@ Manager.SaveFields = async (
     ...(Confirmation === 'Critical' ? { ConfirmationStyle: 'Critical' } : {}),
     Timeout: Fields.timeoutMs,
     Enabled: !!Fields.enabled,
+    ...(Elevated ? { Elevated: true } : {}),
     Platforms: {
       Windows: Platforms.Windows,
       macOS: Platforms.macOS,

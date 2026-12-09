@@ -1,6 +1,10 @@
 // Client
 // In-memory representation of a connected ShowTrak client.
-import type { ClientEncryptionBlock, ClientTerminalView } from '@showtrak/protocol';
+import type {
+  ClientElevationView,
+  ClientEncryptionBlock,
+  ClientTerminalView,
+} from '@showtrak/protocol';
 import type {
   ValidatedApplicationDelta,
   ValidatedAudioDevices,
@@ -453,6 +457,9 @@ class Client {
   // What the client's current connection said about the Live Terminal (null
   // until it does; older clients never do). Runtime only.
   Terminal: ClientTerminalView | null;
+  // What the client's current connection said about running things as
+  // administrator (null until it does; older clients never do). Runtime only.
+  Elevation: ClientElevationView | null;
   ScriptsFingerprint: string | null;
   NetworkInterfaces: NormalizedNetworkInterface[];
 
@@ -608,6 +615,7 @@ class Client {
     this.Encrypted = null;
     this.EncryptionBlock = null;
     this.Terminal = null;
+    this.Elevation = null;
     this.Integrated = false;
     this.IntegratedActions = [];
     this.IntegratedDegradedReason = null;
@@ -694,6 +702,11 @@ class Client {
   SetTerminal(Terminal: ClientTerminalView | null) {
     if (JSON.stringify(this.Terminal) === JSON.stringify(Terminal)) return;
     this.Terminal = Terminal;
+    BroadcastManager.emit('ClientUpdated', this);
+  }
+  SetElevation(Elevation: ClientElevationView | null) {
+    if (JSON.stringify(this.Elevation) === JSON.stringify(Elevation)) return;
+    this.Elevation = Elevation;
     BroadcastManager.emit('ClientUpdated', this);
   }
   SetIdentifying(Identifying: unknown) {

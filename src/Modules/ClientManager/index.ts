@@ -30,7 +30,11 @@ import { NormalizeMacAddress, IsExternalMacAddress } from '../MacAddress';
 import { Manager as BroadcastManager } from '../Broadcast';
 import { Manager as UUIDManager } from '../UUID';
 import { Manager as SecureTransport } from '../SecureTransport';
-import type { ClientEncryptionBlock, ClientTerminalView } from '@showtrak/protocol';
+import type {
+  ClientElevationView,
+  ClientEncryptionBlock,
+  ClientTerminalView,
+} from '@showtrak/protocol';
 // Safe direction: VariableManager depends only on DB/Broadcast/Utils, never on
 // ClientManager, so this import cannot close a cycle.
 import { Manager as VariableManager } from '../VariableManager';
@@ -134,6 +138,7 @@ export interface ClientManagerType {
   ): Promise<Result<boolean>>;
   ResetEncryptionKey(UUID: string): Promise<Result<boolean>>;
   SetTerminal(UUID: string, Terminal: ClientTerminalView | null): Promise<Result<boolean>>;
+  SetElevation(UUID: string, Elevation: ClientElevationView | null): Promise<Result<boolean>>;
   Heartbeat(UUID: string, Data: ValidatedHeartbeat, IP: string): Promise<Result<string>>;
   SystemInfo(UUID: string, Data: ValidatedSystemInfo, IP: string): Promise<Result<string>>;
   SetUSBDeviceList(UUID: string, DeviceList: ValidatedUSBDevice[]): Promise<Result<string>>;
@@ -793,6 +798,16 @@ Manager.SetTerminal = async (UUID: string, Terminal: ClientTerminalView | null) 
   if (Err) return Fail(Err);
   if (!Target) return Fail('Client Not Found');
   Target.SetTerminal(Terminal);
+  return Ok(true);
+};
+
+// Whether the client's current connection can run things as administrator (see
+// ElevationManager). Runtime state only: nothing is stored.
+Manager.SetElevation = async (UUID: string, Elevation: ClientElevationView | null) => {
+  const [Err, Target] = await Manager.Get(UUID);
+  if (Err) return Fail(Err);
+  if (!Target) return Fail('Client Not Found');
+  Target.SetElevation(Elevation);
   return Ok(true);
 };
 

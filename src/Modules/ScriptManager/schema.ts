@@ -301,6 +301,21 @@ function NormalizeScriptConfig(
     }
   }
 
+  // Elevated -------------------------------------------------------------
+  // Run as administrator on the client. Written only when true: a script that
+  // does not ask for it keeps the Script.json it has always had (no checksum
+  // churn, no mass redeploy), and reads the same to every older release.
+  if (data.Elevated === true) {
+    config.Elevated = true;
+  } else if ('Elevated' in config) {
+    delete config.Elevated;
+    if (data.Elevated !== false) {
+      errors.push(
+        '"Elevated" was not true or false; the script runs without administrator rights.'
+      );
+    }
+  }
+
   // Enabled --------------------------------------------------------------
   if (typeof data.Enabled === 'boolean') {
     config.Enabled = data.Enabled;

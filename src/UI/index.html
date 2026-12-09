@@ -1329,6 +1329,27 @@ Loading licence...</pre>
                   </div>
                 </div>
 
+                <div
+                  class="bg-ghost p-2 rounded d-flex justify-content-between align-items-center gap-2"
+                >
+                  <div class="d-grid">
+                    <span>Run as Administrator</span>
+                    <span class="text-sm text-muted mb-0"
+                      >Run with administrator rights on clients: root on macOS and Linux, elevated
+                      on Windows. Each client needs its administrator helper installed (from the
+                      ShowTrak Client window) and an encrypted connection. A client that cannot is
+                      not sent the script.</span
+                    >
+                  </div>
+                  <div class="form-check form-switch">
+                    <input
+                      class="form-check-input"
+                      type="checkbox"
+                      id="SCRIPT_MANAGER_FIELD_ELEVATED"
+                    />
+                  </div>
+                </div>
+
                 <div class="bg-ghost p-2 rounded d-grid gap-1">
                   <label for="SCRIPT_MANAGER_FIELD_TIMEOUT_SECONDS" class="text-sm mb-0"
                     >Timeout (seconds)</label
@@ -2954,6 +2975,17 @@ Loading licence...</pre>
                         disabled
                       />
                       <label for="CLIENT_INFO_CONNECTION">Connection</label>
+                    </div>
+                    <!-- Whether a script can be run as administrator here.
+                         Hidden for SDK clients, which run no local agent. -->
+                    <div class="form-floating" id="CLIENT_INFO_ELEVATION_WRAPPER">
+                      <input
+                        type="text"
+                        class="form-control disabled"
+                        id="CLIENT_INFO_ELEVATION"
+                        disabled
+                      />
+                      <label for="CLIENT_INFO_ELEVATION">Run as Administrator</label>
                     </div>
                     <!-- Shown only while the server is refusing the client
                          because its key does not match the one on record. -->

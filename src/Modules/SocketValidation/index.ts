@@ -26,6 +26,7 @@ import {
   normalizeUSBLocation,
 } from '../ClientManager/usb';
 import type {
+  ElevationAvailability as ElevationAvailabilityPayload,
   TerminalAvailability as TerminalAvailabilityPayload,
   USBDeviceState,
 } from '@showtrak/protocol';
@@ -770,6 +771,25 @@ function TerminalAvailability(value: unknown): TerminalAvailabilityPayload {
   };
 }
 
+const ELEVATION_UNAVAILABLE_REASONS = new Set(['not-installed', 'unencrypted', 'unsupported']);
+
+// Whether a client can run things as administrator. Anything unrecognised
+// reads as "it cannot".
+function ElevationAvailability(value: unknown): ElevationAvailabilityPayload {
+  if (!isPlainObject(value)) fail('ElevationAvailability must be an object');
+  const Available = value.Available === true;
+  const Reason =
+    typeof value.Reason === 'string' && ELEVATION_UNAVAILABLE_REASONS.has(value.Reason)
+      ? (value.Reason as ElevationAvailabilityPayload['Reason'])
+      : null;
+  return {
+    Available,
+    Reason: Available ? null : Reason || 'unsupported',
+    // The client itself being an administrator is the only other way.
+    Mode: Available ? (value.Mode === 'native' ? 'native' : 'helper') : null,
+  };
+}
+
 // One batch of a shell's output. Rejected when oversized, never cut: this is a
 // stream of terminal control sequences, and half of one corrupts the screen.
 function TerminalOutput(value: unknown): string {
@@ -857,6 +877,7 @@ export const Manager = {
   ExecutionOutput,
   TerminalSessionID,
   TerminalAvailability,
+  ElevationAvailability,
   TerminalOutput,
   TerminalExit,
 };

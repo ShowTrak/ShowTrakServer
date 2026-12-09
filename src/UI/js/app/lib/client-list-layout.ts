@@ -18,6 +18,7 @@ import type {
   MonitoringTargetView,
 } from '@showtrak/protocol';
 import { SCRIPT_COLOURS } from './script-colours';
+import { DescribeElevationBlock, GetElevationBlockReason } from '../../../../common/elevation';
 
 /** A single tile in a group's merged order, across every client-like type. */
 export type MergedTileEntry =
@@ -67,6 +68,37 @@ export function GetClientConnectionDisplayText(
   if (Client.Encrypted === true) return 'Encrypted';
   if (Client.Encrypted === false) return 'Not encrypted';
   return 'Connected';
+}
+
+/**
+ * Whether a script can be run as administrator on the client, for the view
+ * modal: a few words for the field, and the whole sentence for its tooltip.
+ */
+export function GetClientElevationDisplay(Client: Partial<ClientView> | null | undefined): {
+  Text: string;
+  Title: string;
+} {
+  const Reason = GetElevationBlockReason(Client);
+  if (Reason === null) {
+    const Native = !!Client && !!Client.Elevation && Client.Elevation.Mode === 'native';
+    return Native
+      ? {
+          Text: 'Available - the client runs as administrator',
+          Title: 'ShowTrak Client itself runs as administrator on this machine.',
+        }
+      : {
+          Text: 'Available - administrator helper installed',
+          Title: 'The administrator helper is installed on this client.',
+        };
+  }
+  const Words: Record<typeof Reason, string> = {
+    offline: 'Unknown while offline',
+    'client-too-old': 'Needs ShowTrak Client 3.32.0 or newer',
+    'not-installed': 'Not available - administrator helper not installed',
+    unencrypted: 'Not available - connection not encrypted',
+    unsupported: 'Not available on this client',
+  };
+  return { Text: Words[Reason], Title: DescribeElevationBlock(Reason) };
 }
 
 /**
