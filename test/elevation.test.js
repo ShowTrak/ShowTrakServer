@@ -358,6 +358,30 @@ test('the check is made again when a queued script gets its turn', async () => {
   await Drain();
 });
 
+test('a run through the helper is given longer before the client is taken to have gone silent', async () => {
+  // The helper may have to be started first, which the client does not count
+  // against the script (it says so itself when the helper does not start).
+  const Waits = async (client, script) => {
+    const { Manager, Drain } = loadExecutions({ client });
+    const Asked = [];
+    const Real = Manager.SetTimeout;
+    Manager.SetTimeout = (RequestID, Timeout, ...Rest) => {
+      Asked.push(Timeout);
+      return Real(RequestID, Timeout, ...Rest);
+    };
+    await Manager.AddToQueue('uuid-1', script);
+    await Drain();
+    return Asked.at(-1);
+  };
+  const NATIVE = { Available: true, Reason: null, Mode: 'native' };
+  // The script's own timeout (5 seconds here), as ever, for an ordinary run.
+  assert.equal(await Waits({ Elevation: CAN }, 'plain-script'), 5000);
+  assert.equal(await Waits({ Elevation: CAN }, 'admin-script'), 5000 + 45000);
+  // A client that is itself an administrator starts it at once, like any other.
+  assert.equal(await Waits({ Elevation: NATIVE }, 'admin-script'), 5000);
+  assert.equal(await Waits({ Elevation: NATIVE }, 'plain-script'), 5000);
+});
+
 test('the console of a run as administrator says so', async () => {
   const { Manager, Drain } = loadExecutions({ client: { Elevation: CAN } });
   const RequestID = await Manager.AddToQueue('uuid-1', 'admin-script');

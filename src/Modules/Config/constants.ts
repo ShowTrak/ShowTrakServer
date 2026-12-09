@@ -19,6 +19,13 @@ export const ARTNET_PORT = 6454;
 // declare its own `Timeout`.
 export const SCRIPT_EXECUTION_DEFAULT_TIMEOUT_MS = 15000;
 
+// Added to a script's timeout when it is sent to run as administrator through
+// a client's helper. The helper may have to be started first, which the client
+// does not count against the script (it gives the helper up to 40 seconds and
+// says so itself when that fails), so the server waits that much longer before
+// deciding the client has gone silent.
+export const SCRIPT_ELEVATED_START_ALLOWANCE_MS = 45000;
+
 // Fallback handler timeout for an integrated event when the client's SDK does
 // not declare its own `TimeoutMs`, plus the bounds a declared one is clamped to.
 export const INTEGRATED_EVENT_DEFAULT_TIMEOUT_MS = 15000;

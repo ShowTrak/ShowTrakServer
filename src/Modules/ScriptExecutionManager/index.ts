@@ -3,7 +3,10 @@
 // - Provides queue semantics with timeouts and progress updates
 import { CreateLogger } from '../Logger';
 import type { Client } from '../ClientManager/client';
-import { SCRIPT_EXECUTION_DEFAULT_TIMEOUT_MS } from '../Config/constants';
+import {
+  SCRIPT_ELEVATED_START_ALLOWANCE_MS,
+  SCRIPT_EXECUTION_DEFAULT_TIMEOUT_MS,
+} from '../Config/constants';
 import { Manager as BroadcastManager } from '../Broadcast';
 import { Manager as UUIDManager } from '../UUID';
 import { ExecutionLog } from './output-log';
@@ -228,7 +231,16 @@ function PumpClient(UUID: string | null | undefined): void {
     Elevated ? 'Sent to client, to run as administrator' : 'Sent to client',
     Next.Timer.Start
   );
-  Manager.SetTimeout(Next.RequestID, Next.Timeout || SCRIPT_EXECUTION_DEFAULT_TIMEOUT_MS);
+  // Run through the client's helper, the script's own time only starts once
+  // the helper has it running (see SCRIPT_ELEVATED_START_ALLOWANCE_MS). A
+  // client that is itself an administrator starts it at once, like any other.
+  const ThroughHelper =
+    Elevated && (!Next.Client.Elevation || Next.Client.Elevation.Mode !== 'native');
+  Manager.SetTimeout(
+    Next.RequestID,
+    (Next.Timeout || SCRIPT_EXECUTION_DEFAULT_TIMEOUT_MS) +
+      (ThroughHelper ? SCRIPT_ELEVATED_START_ALLOWANCE_MS : 0)
+  );
   if (DispatchHandler) {
     // Said with every run, either way: the server's word at this moment is
     // what counts, not the catalog the client happens to hold.
