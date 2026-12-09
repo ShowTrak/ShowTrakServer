@@ -140,8 +140,16 @@ test('export writes the identity where the operator chose, and records it', asyn
   assert.equal(File.ExportedFrom, os.hostname());
   if (process.platform !== 'win32') assert.equal(fs.statSync(exportPath()).mode & 0o777, 0o600);
 
-  // Offered under a name that says which machine it is of.
-  assert.match(saveDialogArgs[0][1], /^ShowTrak Server Identity - .+\.ShowTrakIdentity$/);
+  // Offered under this machine's host name, with no dots but the extension's.
+  assert.equal(saveDialogArgs[0][0], 'Export Server Identity');
+  const Offered = saveDialogArgs[0][1];
+  assert.match(Offered, /^[A-Za-z0-9_-]+\.ShowTrakIdentity$/);
+  assert.equal(Offered.split('.').length, 2);
+  const Short = os
+    .hostname()
+    .split('.')[0]
+    .replace(/[^A-Za-z0-9_-]+/g, '-');
+  if (/^[A-Za-z0-9_]/.test(Short)) assert.ok(Offered.startsWith(Short.slice(0, 60)));
   assert.equal(audit.length, 1);
   assert.equal(
     PlainText(audit[0].Summary),

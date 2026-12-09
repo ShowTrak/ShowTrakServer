@@ -82,13 +82,15 @@ function ErrorText(Err: unknown, Fallback: string): string {
   return Err instanceof Error && Err.message ? Err.message : Fallback;
 }
 
-// A host name as part of a file name: nothing a file system would refuse.
-function FileNamePart(Text: string): string {
-  return (
-    Text.replace(/[^A-Za-z0-9._-]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 60) || 'Server'
-  );
+// The default name of an exported file: this machine's host name, up to its
+// first dot ("foh-server.local" is "foh-server"), and nothing a file system
+// would refuse.
+function DefaultFileName(HostName: string): string {
+  const Short = (HostName.split('.')[0] || '')
+    .replace(/[^A-Za-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+  return `${Short || 'ShowTrak-Server'}.${FILE_EXTENSION}`;
 }
 
 function Record(Summary: ReturnType<typeof Line>, Details: string[]): Promise<void> {
@@ -114,7 +116,7 @@ function register(): void {
           null,
         ];
       }
-      const DefaultName = `ShowTrak Server Identity - ${FileNamePart(os.hostname())}.${FILE_EXTENSION}`;
+      const DefaultName = DefaultFileName(os.hostname());
       const { canceled, filePath } = await FileSelectorManager.SaveIdentityDialog(
         'Export Server Identity',
         DefaultName
