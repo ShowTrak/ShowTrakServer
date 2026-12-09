@@ -74,7 +74,13 @@ import {
   resolveCriticalStorageEntry,
 } from './storage';
 import type { ClientMacAddressRow, SystemCheckRow } from '../DB/rows';
-import { RecordEdit, RecordUpdate } from '../AuditLog/edits';
+import { RecordAction, RecordEdit, RecordUpdate } from '../AuditLog/edits';
+import { Manager as AuditLog } from '../AuditLog';
+import {
+  CreateRefusalTracker,
+  NormaliseAddress,
+  REFUSAL_HOLD_MS,
+} from '../SecureTransport/certificate-refusals';
 import { Device, Entity, Line, Value } from '../AuditLog/message';
 import { DiffFields, type FieldSpec } from '../AuditLog/diff';
 import { ClientDisplayName } from '../AuditLog/status';
@@ -137,6 +143,12 @@ export interface ClientManagerType {
     Transport: { Encrypted?: boolean | null; Block?: ClientEncryptionBlock | null }
   ): Promise<Result<boolean>>;
   ResetEncryptionKey(UUID: string): Promise<Result<boolean>>;
+  // A TLS connection from this address was abandoned before it carried
+  // anything (see SecureTransport/certificate-refusals).
+  NoteAbandonedSecureConnection(Address: string, Now?: number): void;
+  // A client was let in with a key other than the one on record, which was
+  // replaced (only happens while encryption is not Required).
+  NoteEncryptionKeyReplaced(UUID: string): Promise<void>;
   SetTerminal(UUID: string, Terminal: ClientTerminalView | null): Promise<Result<boolean>>;
   SetElevation(UUID: string, Elevation: ClientElevationView | null): Promise<Result<boolean>>;
   Heartbeat(UUID: string, Data: ValidatedHeartbeat, IP: string): Promise<Result<string>>;
@@ -773,8 +785,70 @@ Manager.SetTransport = async (
   const [Err, Target] = await Manager.Get(UUID);
   if (Err) return Fail(Err);
   if (!Target) return Fail('Client Not Found');
+  // It is here, talking: whatever its address was seen doing before is over.
+  StopShowingCertificateRefusal(Target);
   Target.SetTransport(Transport);
   return Ok(true);
+};
+
+// Clients shown as refusing this server's certificate, and when each stops
+// being shown so unless it is seen doing it again.
+const CertificateRefusals = CreateRefusalTracker();
+const CertificateRefusalTimers = new Map<string, NodeJS.Timeout>();
+
+function StopShowingCertificateRefusal(Target: Client): void {
+  const Timer = CertificateRefusalTimers.get(Target.UUID);
+  if (Timer) clearTimeout(Timer);
+  CertificateRefusalTimers.delete(Target.UUID);
+  if (Target.IP) CertificateRefusals.Forget(Target.IP);
+}
+
+Manager.NoteAbandonedSecureConnection = (Address: string, Now: number = Date.now()) => {
+  const IP = NormaliseAddress(Address);
+  if (!IP) return;
+  // Only a client that is known at that address and is not connected. What
+  // anything else does to the port is not a client refusing this server.
+  const Residents = ClientList.filter(
+    (Resident) =>
+      !Resident.Integrated &&
+      !Resident.Online &&
+      (Resident.EncryptionBlock === null || Resident.EncryptionBlock === 'certificate') &&
+      NormaliseAddress(Resident.IP) === IP
+  );
+  if (!Residents.length) return;
+  if (!CertificateRefusals.Note(IP, Now)) return;
+  for (const Resident of Residents) {
+    if (Resident.EncryptionBlock !== 'certificate') {
+      Logger.warn(
+        `Client ${Resident.UUID} at ${IP} keeps abandoning encrypted connections: ` +
+          "it trusts a different server's certificate"
+      );
+    }
+    Resident.SetTransport({ Block: 'certificate' });
+    const Previous = CertificateRefusalTimers.get(Resident.UUID);
+    if (Previous) clearTimeout(Previous);
+    const Timer = setTimeout(() => {
+      CertificateRefusalTimers.delete(Resident.UUID);
+      if (Resident.EncryptionBlock === 'certificate') Resident.SetTransport({ Block: null });
+    }, REFUSAL_HOLD_MS);
+    if (typeof Timer.unref === 'function') Timer.unref();
+    CertificateRefusalTimers.set(Resident.UUID, Timer);
+  }
+};
+
+Manager.NoteEncryptionKeyReplaced = async (UUID: string) => {
+  const [Err, Target] = await Manager.Get(UUID);
+  if (Err || !Target) return;
+  // Nobody asked for this from any surface: it is something that happened.
+  AuditLog.Record({
+    ...ClientAuditBase(Target),
+    Category: 'status',
+    Severity: 'warning',
+    Summary: Line(Entity(ClientDisplayName(Target)), ' presented a new encryption key'),
+    Details: [
+      'The key on record was replaced. Expected after the client was reset or adopted again.',
+    ],
+  });
 };
 
 // Forget the key a client proves itself with, so the next one it presents is
@@ -786,6 +860,13 @@ Manager.ResetEncryptionKey = async (UUID: string) => {
   if (!Target) return Fail('Client Not Found');
   SecureTransport.ForgetClientKey(UUID);
   Logger.log(`Encryption key reset for client ${UUID}`);
+  await AuditStep(() =>
+    RecordAction({
+      ...ClientAuditBase(Target),
+      Summary: Line('Reset the encryption key of ', Entity(ClientDisplayName(Target))),
+      Details: ['The next key it presents is taken on trust.'],
+    })
+  );
   // Its connections are dropped so it comes back and presents its key afresh.
   BroadcastManager.emit('ClientEncryptionKeyReset', UUID);
   return Ok(true);

@@ -50,6 +50,11 @@ export async function OpenServerIdentityExport(): Promise<void> {
   }
   ShowError('IDENTITY_EXPORT_ERROR', null);
   $('#IDENTITY_EXPORT_FINGERPRINT').text(State ? State.Fingerprint : '');
+  $('#IDENTITY_EXPORT_ENCRYPTION').text(
+    State && State.ClientEncryption
+      ? `The Client Encryption setting (${State.ClientEncryption}) goes with it, and is applied on the machine that imports the file.`
+      : ''
+  );
   openModal(EXPORT_MODAL);
 }
 
@@ -94,15 +99,25 @@ function DescribeFile(Info: ServerIdentityFileInfo): void {
       Date_,
       Info.ServerVersion ? `ShowTrak Server ${Info.ServerVersion}` : '',
       Clients,
+      Info.ClientEncryption ? `Client Encryption ${Info.ClientEncryption}` : '',
     ]
       .filter(Boolean)
       .join(' - ')
   );
   $('#IDENTITY_IMPORT_FINGERPRINT').text(Info.Fingerprint);
+  // The Client Encryption setting comes with the identity: said only when
+  // importing would change it.
+  const Encryption =
+    Info.ClientEncryption && Info.ClientEncryption !== Info.CurrentClientEncryption
+      ? ` Client Encryption will be set to ${Info.ClientEncryption}, as it was on the server the file came from${
+          Info.CurrentClientEncryption ? ` (it is ${Info.CurrentClientEncryption} here now)` : ''
+        }.`
+      : '';
   $('#IDENTITY_IMPORT_NOTE').text(
-    Info.IsCurrent
+    (Info.IsCurrent
       ? 'This is the identity this server already has. Importing it changes nothing but the record of client keys.'
-      : "Importing replaces this server's own identity with the one in the file, after a restart. Clients adopted by this server as it is now will need their encryption reset or to be adopted again. The identity being replaced is kept in the Storage folder. Do not run the old and the new server at the same time."
+      : "Importing replaces this server's own identity with the one in the file, after a restart. Clients adopted by this server as it is now will need their encryption reset or to be adopted again. The identity being replaced is kept in the Storage folder. Do not run the old and the new server at the same time.") +
+      Encryption
   );
 }
 

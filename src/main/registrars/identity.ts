@@ -24,7 +24,10 @@ import { Manager as FileSelectorManager } from '../../Modules/FileSelectorManage
 import { Manager as SecureTransport } from '../../Modules/SecureTransport';
 import { Manager as IdentityTransfer } from '../../Modules/IdentityTransfer';
 import { IdentityFiles } from '../file-associations';
+import { GetClientEncryptionMode } from '../../Modules/SecureTransport/policy';
 import {
+  CLIENT_ENCRYPTION_VALUES,
+  type ClientEncryptionValue,
   FILE_EXTENSION,
   IdentityFileError,
   MAX_FILE_BYTES,
@@ -50,9 +53,15 @@ const CANCELLED = 'Cancelled By User';
 // seen what it is and said to import it.
 let Picked: { FilePath: string; Payload: IdentityPayload } | null = null;
 
+// The Client Encryption setting in force, as the setting itself spells it.
+async function CurrentClientEncryption(): Promise<ClientEncryptionValue> {
+  const Mode = await GetClientEncryptionMode();
+  return CLIENT_ENCRYPTION_VALUES.find((Known) => Known.toLowerCase() === Mode) || 'Preferred';
+}
+
 // Read a file as an identity and hold it. What it says about itself, or why
 // it cannot be used.
-function Choose(FilePath: string): [string | null, ServerIdentityFileInfo | null] {
+async function Choose(FilePath: string): Promise<[string | null, ServerIdentityFileInfo | null]> {
   Picked = null;
   try {
     if (fs.statSync(FilePath).size > MAX_FILE_BYTES) {
@@ -70,6 +79,8 @@ function Choose(FilePath: string): [string | null, ServerIdentityFileInfo | null
         Fingerprint: Header.Fingerprint,
         ClientKeyCount: Header.ClientKeyCount,
         IsCurrent: Header.Fingerprint === SecureTransport.GetFingerprint(),
+        ClientEncryption: Header.ClientEncryption,
+        CurrentClientEncryption: await CurrentClientEncryption(),
       },
     ];
   } catch (Err) {
@@ -102,6 +113,7 @@ function register(): void {
     return {
       Fingerprint: SecureTransport.GetFingerprint(),
       PendingImportFingerprint: IdentityTransfer.PendingImportFingerprint(),
+      ClientEncryption: await CurrentClientEncryption(),
     };
   });
 
@@ -123,7 +135,7 @@ function register(): void {
       );
       if (canceled || !filePath) return [CANCELLED, null];
       try {
-        const Payload = IdentityTransfer.ReadCurrent();
+        const Payload = IdentityTransfer.ReadCurrent(await CurrentClientEncryption());
         const Text = WriteIdentityFile(Payload, {
           ExportedAt: Date.now(),
           ExportedFrom: os.hostname(),
@@ -137,6 +149,7 @@ function register(): void {
         await Record(Line('Exported the server identity to ', Value(path.basename(filePath))), [
           filePath,
           `Certificate SHA-256 ${Fingerprint}`,
+          `Client Encryption ${Payload.ClientEncryption}`,
         ]);
         return [
           null,
@@ -144,6 +157,7 @@ function register(): void {
             FilePath: filePath,
             Fingerprint,
             ClientKeyCount: Object.keys(Payload.ClientKeys).length,
+            ClientEncryption: Payload.ClientEncryption,
           },
         ];
       } catch (Err) {
@@ -191,11 +205,24 @@ function register(): void {
         IdentityTransfer.StageImport(Chosen.Payload);
         Picked = null;
         const Fingerprint = IdentityTransfer.PendingImportFingerprint() || '';
+        const Encryption = Chosen.Payload.ClientEncryption;
+        const Was = await CurrentClientEncryption();
         await Record(
           Line('Imported a server identity from ', Value(path.basename(Chosen.FilePath))),
-          [Chosen.FilePath, `Certificate SHA-256 ${Fingerprint}`, 'In use after a restart']
+          [
+            Chosen.FilePath,
+            `Certificate SHA-256 ${Fingerprint}`,
+            ...(Encryption
+              ? [
+                  Encryption === Was
+                    ? `Client Encryption stays ${Encryption}`
+                    : `Client Encryption changes from ${Was} to ${Encryption}`,
+                ]
+              : []),
+            'In use after a restart',
+          ]
         );
-        return [null, { Fingerprint }];
+        return [null, { Fingerprint, ClientEncryption: Encryption }];
       } catch (Err) {
         Logger.error('Failed to import a server identity:', Err);
         return [ErrorText(Err, 'The identity could not be imported.'), null];

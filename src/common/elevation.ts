@@ -10,7 +10,7 @@
  * to compile wherever a client's reported state is passed in.
  */
 export type ElevationBlockReason =
-  'offline' | 'client-too-old' | 'not-installed' | 'unencrypted' | 'unsupported';
+  'offline' | 'client-too-old' | 'not-installed' | 'unencrypted' | 'unsupported' | 'start-failed';
 
 /** The part of a client's reported administrator state this file reads. */
 export interface ElevationReport {
@@ -47,6 +47,8 @@ const BLOCK_MESSAGES: Record<ElevationBlockReason, string> = {
   unencrypted:
     'Running a script as administrator needs an encrypted connection to this client. Set Client Encryption to Preferred or Required in Settings.',
   unsupported: 'This client has no way to run a script as administrator.',
+  'start-failed':
+    'The administrator helper is installed on this client, but it did not start. The client keeps trying on its own; its log says why.',
 };
 
 /** A sentence for the operator. */

@@ -771,7 +771,12 @@ function TerminalAvailability(value: unknown): TerminalAvailabilityPayload {
   };
 }
 
-const ELEVATION_UNAVAILABLE_REASONS = new Set(['not-installed', 'unencrypted', 'unsupported']);
+const ELEVATION_UNAVAILABLE_REASONS = new Set([
+  'not-installed',
+  'unencrypted',
+  'unsupported',
+  'start-failed',
+]);
 
 // Whether a client can run things as administrator. Anything unrecognised
 // reads as "it cannot".

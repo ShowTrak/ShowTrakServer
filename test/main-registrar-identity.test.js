@@ -76,6 +76,11 @@ const restore = installModuleMocks([
     value: { handleRpcShutdown: async (Confirmed) => lifecycle.push(`shutdown:${Confirmed}`) },
   },
   {
+    // The real one reads the settings, which need the show database.
+    match: matchesModule('/SecureTransport/policy'),
+    value: { GetClientEncryptionMode: async () => state.mode },
+  },
+  {
     match: matchesModule('/AuditLog/edits'),
     value: { RecordEdit: async (Entry) => audit.push(Entry) },
   },
@@ -109,6 +114,7 @@ test.beforeEach(() => {
     filePaths: [path.join(Outside, 'export.ShowTrakIdentity')],
   };
   state.requested = null;
+  state.mode = 'preferred';
   audit.length = 0;
   logged.length = 0;
   lifecycle.length = 0;
@@ -121,6 +127,7 @@ test("the state is this server's fingerprint, with nothing waiting", async () =>
   assert.deepEqual(await call('ServerIdentity:GetState'), {
     Fingerprint: SecureTransport.GetFingerprint(),
     PendingImportFingerprint: null,
+    ClientEncryption: 'Preferred',
   });
 });
 
@@ -132,6 +139,7 @@ test('export writes the identity where the operator chose, and records it', asyn
     FilePath: exportPath(),
     Fingerprint: SecureTransport.GetFingerprint(),
     ClientKeyCount: 1,
+    ClientEncryption: 'Preferred',
   });
   const File = JSON.parse(fs.readFileSync(exportPath(), 'utf8'));
   assert.equal(File.Format, 'ShowTrakServerIdentity');
@@ -271,7 +279,10 @@ test('an import waits for a restart, is recorded, and stops a second export', as
   audit.length = 0;
   const [Err, Result] = await call('ServerIdentity:Import');
   assert.equal(Err, null);
-  assert.deepEqual(Result, { Fingerprint: SecureTransport.GetFingerprint() });
+  assert.deepEqual(Result, {
+    Fingerprint: SecureTransport.GetFingerprint(),
+    ClientEncryption: 'Preferred',
+  });
 
   assert.ok(fs.existsSync(pendingPath));
   assert.equal(
@@ -289,6 +300,52 @@ test('an import waits for a restart, is recorded, and stops a second export', as
   assert.deepEqual(await call('ServerIdentity:Import'), ['Choose an identity file first.', null]);
   const [ExportErr] = await call('ServerIdentity:Export');
   assert.match(String(ExportErr), /waiting for a restart/);
+});
+
+test('the Client Encryption setting is exported, shown before importing, and recorded', async () => {
+  // Exported from a server set to Required.
+  state.mode = 'required';
+  const [, Exported] = await call('ServerIdentity:Export');
+  assert.equal(Exported.ClientEncryption, 'Required');
+  assert.equal(JSON.parse(fs.readFileSync(exportPath(), 'utf8')).ClientEncryption, 'Required');
+  assert.ok(audit[0].Details.includes('Client Encryption Required'));
+  assert.equal((await call('ServerIdentity:GetState')).ClientEncryption, 'Required');
+
+  // Opened on a server that is on Preferred: both are said, so the dialog can
+  // say what importing changes.
+  state.mode = 'preferred';
+  const [, Info] = await call('ServerIdentity:PickImport');
+  assert.equal(Info.ClientEncryption, 'Required');
+  assert.equal(Info.CurrentClientEncryption, 'Preferred');
+  audit.length = 0;
+  const [, Result] = await call('ServerIdentity:Import');
+  assert.equal(Result.ClientEncryption, 'Required');
+  assert.ok(audit[0].Details.includes('Client Encryption changes from Preferred to Required'));
+  await call('ServerIdentity:CancelImport');
+
+  // The same on both: said as staying.
+  state.mode = 'required';
+  await call('ServerIdentity:PickImport');
+  audit.length = 0;
+  await call('ServerIdentity:Import');
+  assert.ok(audit[0].Details.includes('Client Encryption stays Required'));
+});
+
+test('a file from before the setting was carried says nothing about it', async () => {
+  await call('ServerIdentity:Export');
+  const File = JSON.parse(fs.readFileSync(exportPath(), 'utf8'));
+  delete File.ClientEncryption;
+  fs.writeFileSync(exportPath(), JSON.stringify(File));
+  const [Err, Info] = await call('ServerIdentity:PickImport');
+  assert.equal(Err, null);
+  assert.equal(Info.ClientEncryption, null);
+  audit.length = 0;
+  const [, Result] = await call('ServerIdentity:Import');
+  assert.equal(Result.ClientEncryption, null);
+  assert.equal(
+    audit[0].Details.some((Line) => /Client Encryption/.test(Line)),
+    false
+  );
 });
 
 test('an import can be discarded before the restart', async () => {

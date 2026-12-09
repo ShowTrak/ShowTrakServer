@@ -10,6 +10,10 @@
 // and takes effect the next time the app starts, before anything has read the
 // old one. What it replaces is kept (Storage/identity-backups), so an import
 // made by mistake can be put back by hand.
+//
+// The Client Encryption setting travels with the identity and is put in place
+// at the same moment, straight into the install settings file: the settings
+// have not been loaded yet when an import is applied.
 import path from 'path';
 import fs from 'fs';
 
@@ -19,7 +23,8 @@ import { Manager as SecureTransport } from '../SecureTransport';
 import { CertificateFingerprint } from '../SecureTransport/certificate';
 import { CreateLogger } from '../Logger';
 import { ReplaceFileSync } from '@showtrak/protocol/runtime';
-import { ValidatePayload, type IdentityPayload } from './format';
+import { IsObject } from '@showtrak/protocol/common';
+import { ValidatePayload, type ClientEncryptionValue, type IdentityPayload } from './format';
 
 const Logger = CreateLogger('IdentityTransfer');
 
@@ -29,6 +34,37 @@ const BACKUP_FOLDER = 'identity-backups';
 const IDENTITY_FILE = 'server-identity.json';
 const TLS_FILE = 'server-tls.json';
 const CLIENT_KEYS_FILE = 'client-keys.json';
+// Where install-level settings are kept (see SettingsManager/install-settings).
+const INSTALL_SETTINGS_FILE = 'install-settings.json';
+const CLIENT_ENCRYPTION_SETTING = 'CLIENT_ENCRYPTION';
+
+// The Client Encryption setting as stored, or null when it never was (the
+// server is then on the default).
+function StoredClientEncryption(): string | null {
+  try {
+    const Parsed: unknown = JSON.parse(fs.readFileSync(InStorage(INSTALL_SETTINGS_FILE), 'utf8'));
+    const Value = IsObject(Parsed) ? Parsed[CLIENT_ENCRYPTION_SETTING] : null;
+    return typeof Value === 'string' ? Value : null;
+  } catch {
+    return null;
+  }
+}
+
+// Every other install setting is left as it is. A file that cannot be read is
+// treated as the settings store treats it: as empty.
+function WriteClientEncryption(Value: ClientEncryptionValue): void {
+  let All: Record<string, unknown> = {};
+  try {
+    const Parsed: unknown = JSON.parse(fs.readFileSync(InStorage(INSTALL_SETTINGS_FILE), 'utf8'));
+    if (IsObject(Parsed) && !Array.isArray(Parsed)) All = Parsed;
+  } catch {
+    /* intentional: no settings file yet */
+  }
+  ReplaceFileSync(
+    InStorage(INSTALL_SETTINGS_FILE),
+    JSON.stringify({ ...All, [CLIENT_ENCRYPTION_SETTING]: Value }, null, 2)
+  );
+}
 
 function InStorage(Name: string): string {
   return path.join(AppDataManager.GetStorageDirectory(), Name);
@@ -51,8 +87,8 @@ function Stamp(Now: Date): string {
 // Copies what is about to be replaced into a folder of its own. Returns the
 // folder, or null when there was nothing to keep.
 function BackUpCurrent(Now: Date): string | null {
-  const Present = [IDENTITY_FILE, TLS_FILE, CLIENT_KEYS_FILE].filter((Name) =>
-    fs.existsSync(InStorage(Name))
+  const Present = [IDENTITY_FILE, TLS_FILE, CLIENT_KEYS_FILE, INSTALL_SETTINGS_FILE].filter(
+    (Name) => fs.existsSync(InStorage(Name))
   );
   if (Present.length === 0) return null;
   let Folder = path.join(InStorage(BACKUP_FOLDER), Stamp(Now));
@@ -76,11 +112,17 @@ export interface AppliedImport {
   Fingerprint: string;
   /** Where the identity it replaced was kept, or null when there was none. */
   BackupDirectory: string | null;
+  /** The Client Encryption setting that came with it and is now in force, or null. */
+  ClientEncryption: ClientEncryptionValue | null;
 }
 
 export const Manager = {
-  /** This installation's identity as it stands, created first if it has none. */
-  ReadCurrent(): IdentityPayload {
+  /**
+   * This installation's identity as it stands, created first if it has none.
+   * `ClientEncryption` is the setting in force, which the caller reads from
+   * the running settings.
+   */
+  ReadCurrent(ClientEncryption: ClientEncryptionValue | null = null): IdentityPayload {
     const Identity = ServerIdentityManager.GetIdentity();
     const Tls = SecureTransport.GetIdentity();
     return {
@@ -91,6 +133,7 @@ export const Manager = {
         CreatedAt: Tls.CreatedAt,
       },
       ClientKeys: SecureTransport.ListClientKeys(),
+      ClientEncryption,
     };
   },
 
@@ -107,6 +150,16 @@ export const Manager = {
     try {
       const Parsed: unknown = JSON.parse(fs.readFileSync(InStorage(PENDING_FILE), 'utf8'));
       return CertificateFingerprint(ValidatePayload(Parsed).Tls.Certificate);
+    } catch {
+      return null;
+    }
+  },
+
+  /** The Client Encryption setting an import that is waiting would bring, or null. */
+  PendingImportClientEncryption(): ClientEncryptionValue | null {
+    try {
+      const Parsed: unknown = JSON.parse(fs.readFileSync(InStorage(PENDING_FILE), 'utf8'));
+      return ValidatePayload(Parsed).ClientEncryption;
     } catch {
       return null;
     }
@@ -161,6 +214,8 @@ export const Manager = {
       );
       ReplaceFileSync(InStorage(IDENTITY_FILE), JSON.stringify(Payload.Identity, null, 2));
       WritePrivateFile(InStorage(CLIENT_KEYS_FILE), JSON.stringify(Payload.ClientKeys, null, 2));
+      const Previous = StoredClientEncryption();
+      if (Payload.ClientEncryption) WriteClientEncryption(Payload.ClientEncryption);
       fs.rmSync(PendingPath, { force: true });
       const Fingerprint = CertificateFingerprint(Payload.Tls.Certificate);
       Logger.log(
@@ -168,7 +223,13 @@ export const Manager = {
           BackupDirectory ? `; the previous one was kept in ${BackupDirectory}` : ''
         }`
       );
-      return { Fingerprint, BackupDirectory };
+      if (Payload.ClientEncryption) {
+        Logger.log(
+          `Client Encryption is ${Payload.ClientEncryption}, as on the server the identity came from` +
+            (Previous && Previous !== Payload.ClientEncryption ? ` (was ${Previous})` : '')
+        );
+      }
+      return { Fingerprint, BackupDirectory, ClientEncryption: Payload.ClientEncryption };
     } catch (Err) {
       Logger.error('The imported server identity could not be put in place:', Err);
       return null;

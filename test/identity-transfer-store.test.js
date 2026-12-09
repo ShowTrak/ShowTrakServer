@@ -113,6 +113,82 @@ test('a replacement machine becomes the old server after a restart, and not befo
   assert.equal(load(NewDir).Transfer.ApplyPendingImport(), null);
 });
 
+const SETTINGS = 'install-settings.json';
+const settings = (Dir) => JSON.parse(fs.readFileSync(file(Dir, SETTINGS), 'utf8'));
+
+test('the Client Encryption setting comes across with the identity', (t) => {
+  const OldDir = makeStorage(t);
+  const NewDir = makeStorage(t);
+  const Old = load(OldDir);
+  // The new machine has settings of its own, one of them this one.
+  fs.writeFileSync(
+    file(NewDir, SETTINGS),
+    JSON.stringify({ CLIENT_ENCRYPTION: 'Preferred', SERVER_PORT: 3000 })
+  );
+  const Fresh = load(NewDir);
+  Fresh.Identity.GetIdentityToken();
+
+  const Exported = Old.Transfer.ReadCurrent('Required');
+  assert.equal(Exported.ClientEncryption, 'Required');
+  Fresh.Transfer.StageImport(Exported);
+  // Not before the restart: the running server is still as it was set.
+  assert.equal(settings(NewDir).CLIENT_ENCRYPTION, 'Preferred');
+  assert.equal(Fresh.Transfer.PendingImportClientEncryption(), 'Required');
+
+  const Restarted = load(NewDir);
+  const Applied = Restarted.Transfer.ApplyPendingImport(new Date('2026-12-09T22:00:00Z'));
+  assert.equal(Applied.ClientEncryption, 'Required');
+  // Every other install setting is left alone.
+  assert.deepEqual(settings(NewDir), { CLIENT_ENCRYPTION: 'Required', SERVER_PORT: 3000 });
+  // What it was is kept with the identity it replaced.
+  assert.equal(
+    JSON.parse(fs.readFileSync(path.join(Applied.BackupDirectory, SETTINGS), 'utf8'))
+      .CLIENT_ENCRYPTION,
+    'Preferred'
+  );
+  assert.ok(
+    Restarted.logs.some(
+      (Line) => /Client Encryption is Required/.test(Line[1]) && /was Preferred/.test(Line[1])
+    )
+  );
+});
+
+test('a machine with no settings yet gets the setting too, and Off is carried like the rest', (t) => {
+  const OldDir = makeStorage(t);
+  const NewDir = makeStorage(t);
+  const Old = load(OldDir);
+  load(NewDir).Transfer.StageImport(Old.Transfer.ReadCurrent('Off'));
+  assert.equal(fs.existsSync(file(NewDir, SETTINGS)), false);
+  const Applied = load(NewDir).Transfer.ApplyPendingImport();
+  assert.equal(Applied.ClientEncryption, 'Off');
+  assert.deepEqual(settings(NewDir), { CLIENT_ENCRYPTION: 'Off' });
+});
+
+test('an identity that carries no setting leaves the one here alone', (t) => {
+  const OldDir = makeStorage(t);
+  const NewDir = makeStorage(t);
+  const Old = load(OldDir);
+  fs.writeFileSync(file(NewDir, SETTINGS), JSON.stringify({ CLIENT_ENCRYPTION: 'Required' }));
+  const Exported = Old.Transfer.ReadCurrent();
+  assert.equal(Exported.ClientEncryption, null);
+  load(NewDir).Transfer.StageImport(Exported);
+  assert.equal(load(NewDir).Transfer.PendingImportClientEncryption(), null);
+  const Applied = load(NewDir).Transfer.ApplyPendingImport();
+  assert.equal(Applied.ClientEncryption, null);
+  assert.deepEqual(settings(NewDir), { CLIENT_ENCRYPTION: 'Required' });
+});
+
+test('a settings file that cannot be read does not stop the import', (t) => {
+  const OldDir = makeStorage(t);
+  const NewDir = makeStorage(t);
+  const Old = load(OldDir);
+  fs.writeFileSync(file(NewDir, SETTINGS), '{ not json');
+  load(NewDir).Transfer.StageImport(Old.Transfer.ReadCurrent('Required'));
+  const Applied = load(NewDir).Transfer.ApplyPendingImport();
+  assert.equal(Applied.Fingerprint, Old.Secure.GetFingerprint());
+  assert.deepEqual(settings(NewDir), { CLIENT_ENCRYPTION: 'Required' });
+});
+
 test('the identity an import replaces is kept beside it', (t) => {
   const OldDir = makeStorage(t);
   const NewDir = makeStorage(t);

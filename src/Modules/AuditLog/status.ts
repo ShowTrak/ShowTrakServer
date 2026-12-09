@@ -191,6 +191,8 @@ export interface ClientStatusLike {
   StorageStatus?: { Volumes?: unknown } | null;
   RunningApplications?: { Items?: unknown; Status?: { State?: unknown } | null } | null;
   ResourceAlarms?: unknown;
+  Encrypted?: unknown;
+  EncryptionBlock?: unknown;
 }
 
 type ClientDomain = 'usb' | 'display' | 'audio' | 'network' | 'storage' | 'apps';
@@ -211,7 +213,34 @@ export interface ClientAuditState {
   Alarms: Map<string, string>;
   // Likewise the ResourceAlarms list the alarms were last judged from.
   AlarmSource?: unknown;
+  // Why it and the server are not talking, while that is so (see
+  // ClientView.EncryptionBlock).
+  Block?: string | null;
+  // Whether its connection was encrypted when last known. Kept across a
+  // disconnect, so coming back the other way is noticed.
+  Encrypted?: boolean;
 }
+
+// A client and the server not talking because of encryption, one line each.
+const BLOCK_WORDS: Record<string, { Summary: string; Details: string[] }> = {
+  required: {
+    Summary: ' refused: encryption is required and it connected without it',
+    Details: ['Client Encryption is set to Required.'],
+  },
+  key: {
+    Summary: ' refused: its encryption key does not match the one on record',
+    Details: [
+      'If the client was reset or reinstalled, reset its encryption key from its Info tab.',
+    ],
+  },
+  certificate: {
+    Summary: " is refusing this server: it trusts a different server's certificate",
+    Details: [
+      "If this machine replaced the old server, import the old server's identity (save menu > Import Server Identity).",
+      'Otherwise reset the client at its own machine and adopt it again.',
+    ],
+  },
+};
 
 type Row = Record<string, unknown>;
 
@@ -490,6 +519,15 @@ export function DiffClientStatus(
     Entries.push({ ...GetBase(), Category: 'status', Severity, Summary: Line(...Parts), Details });
   const NameEntity = () => Entity(GetBase().EntityName);
 
+  // Before anything about being online: a client that is refused, or is
+  // refusing, never gets that far.
+  const Block = Text(Client.EncryptionBlock) || null;
+  if (Block !== (State.Block ?? null)) {
+    const Words = Block ? BLOCK_WORDS[Block] : null;
+    if (Words) Say('warning', [NameEntity(), Words.Summary], Words.Details);
+    Edit().Block = Block;
+  }
+
   const Online = !!Client.Online;
   if (!Online) {
     if (State.Online) Say('warning', [NameEntity(), ' Disconnected']);
@@ -509,6 +547,18 @@ export function DiffClientStatus(
     const Next = Edit();
     Next.Online = true;
     Next.EverOnline = true;
+  }
+
+  // Encrypted or not is only known once the connection has been judged, a
+  // moment after it is online, and is nothing to report the first time: what
+  // is logged is a client that used to connect one way and now connects the
+  // other.
+  if (typeof Client.Encrypted === 'boolean' && Client.Encrypted !== State.Encrypted) {
+    if (State.Encrypted !== undefined) {
+      if (Client.Encrypted) Say('success', [NameEntity(), ' connection is now encrypted']);
+      else Say('warning', [NameEntity(), ' connection is no longer encrypted']);
+    }
+    Edit().Encrypted = Client.Encrypted;
   }
 
   // Inside the start-up window the client holds what it infers as faults, and

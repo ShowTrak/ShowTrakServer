@@ -6,7 +6,11 @@
 // own key. A replacement machine that opens the same show file without these is
 // a stranger: clients that pinned the old certificate refuse it.
 //
-// The file holds all three, as readable JSON. One of them is the private key,
+// With them goes the Client Encryption setting (Off, Preferred, Required). It
+// is kept with the installation too, and a replacement server that came up on
+// the default would quietly be less strict than the one it replaces.
+//
+// The file holds all of it, as readable JSON. One of them is the private key,
 // and whoever has the file can pass for this server to every client. It is not
 // encrypted (the operator asked for a file that simply opens, with nothing to
 // remember or lose): it is to be looked after like a key, and the export
@@ -24,6 +28,16 @@ export const MAX_FILE_BYTES = 8 * 1024 * 1024;
 
 const CLIENT_KEY_HASH = /^[0-9a-f]{64}$/;
 
+/** The values of the Client Encryption setting, as it stores them. */
+export const CLIENT_ENCRYPTION_VALUES = ['Off', 'Preferred', 'Required'] as const;
+export type ClientEncryptionValue = (typeof CLIENT_ENCRYPTION_VALUES)[number];
+
+function ReadClientEncryption(Value: unknown): ClientEncryptionValue | null {
+  if (typeof Value !== 'string') return null;
+  const Wanted = Value.trim().toLowerCase();
+  return CLIENT_ENCRYPTION_VALUES.find((Known) => Known.toLowerCase() === Wanted) || null;
+}
+
 export interface IdentityPayload {
   /** The token clients lock on to (Storage/server-identity.json). */
   Identity: { Token: string; CreatedAt: number };
@@ -31,6 +45,11 @@ export interface IdentityPayload {
   Tls: { Certificate: string; PrivateKey: string; CreatedAt: number };
   /** A hash of each client's own key (Storage/client-keys.json). */
   ClientKeys: Record<string, { Hash: string; SetAt: number }>;
+  /**
+   * The Client Encryption setting the server had. Null in a file made before
+   * it was carried: the importing server then keeps its own.
+   */
+  ClientEncryption: ClientEncryptionValue | null;
 }
 
 /** What the file says about itself. */
@@ -42,6 +61,7 @@ export interface IdentityFileHeader {
   /** SHA-256 of the certificate, colon-separated hex. */
   Fingerprint: string;
   ClientKeyCount: number;
+  ClientEncryption: ClientEncryptionValue | null;
 }
 
 export type IdentityFileProblem =
@@ -77,7 +97,12 @@ export function ValidatePayload(Value: unknown): IdentityPayload {
     throw new IdentityFileError('damaged');
   };
   if (!IsObject(Value)) return Fail();
-  const { Identity, Tls, ClientKeys } = Value;
+  const { Identity, Tls, ClientKeys, ClientEncryption } = Value;
+  // Absent is an older file. Present and not one of the three is not something
+  // to guess at: this decides whether unencrypted clients are let in.
+  if (ClientEncryption !== undefined && ClientEncryption !== null) {
+    if (ReadClientEncryption(ClientEncryption) === null) return Fail();
+  }
   if (!IsObject(Identity) || typeof Identity.Token !== 'string' || !Identity.Token.trim()) {
     return Fail();
   }
@@ -107,6 +132,7 @@ export function ValidatePayload(Value: unknown): IdentityPayload {
       CreatedAt: Time(Tls.CreatedAt),
     },
     ClientKeys: Keys,
+    ClientEncryption: ReadClientEncryption(ClientEncryption),
   };
 }
 
@@ -125,6 +151,7 @@ export function WriteIdentityFile(
       ServerVersion: About.ServerVersion,
       Fingerprint: CertificateFingerprint(Whole.Tls.Certificate),
       ClientKeyCount: Object.keys(Whole.ClientKeys).length,
+      ...(Whole.ClientEncryption ? { ClientEncryption: Whole.ClientEncryption } : {}),
       Identity: Whole.Identity,
       Tls: Whole.Tls,
       ClientKeys: Whole.ClientKeys,
@@ -165,6 +192,7 @@ export function ReadIdentityFile(Text: string): {
         typeof Parsed.ServerVersion === 'string' ? Parsed.ServerVersion.slice(0, 64) : '',
       Fingerprint: CertificateFingerprint(Payload.Tls.Certificate),
       ClientKeyCount: Object.keys(Payload.ClientKeys).length,
+      ClientEncryption: Payload.ClientEncryption,
     },
     Payload,
   };

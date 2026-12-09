@@ -27,6 +27,7 @@ async function startServer(t, options = {}) {
       return Identity;
     },
     ...(options.FirstByteTimeoutMs ? { FirstByteTimeoutMs: options.FirstByteTimeoutMs } : {}),
+    ...(options.OnAbandoned ? { OnAbandoned: options.OnAbandoned } : {}),
   });
   await new Promise((resolve) => Server.listen(0, '127.0.0.1', resolve));
   t.after(() => {
@@ -78,6 +79,89 @@ test('a client that trusts a different certificate does not get through', async 
   await assert.rejects(get(https, { port: Port, path: '/', ...pinned(Other.Certificate) }));
   // Nor does one with no pin at all: nothing vouches for a self-signed certificate.
   await assert.rejects(get(https, { port: Port, path: '/' }));
+});
+
+// What a client that pinned another server's certificate looks like from here,
+// in each TLS version it might speak.
+function hangUpOn(Port, Certificate, Version) {
+  return new Promise((resolve) => {
+    const Socket = tls.connect({
+      host: '127.0.0.1',
+      port: Port,
+      minVersion: Version,
+      maxVersion: Version,
+      ...pinned(Certificate),
+    });
+    Socket.on('secureConnect', () => resolve('connected'));
+    Socket.on('error', (Err) => resolve(Err.code));
+  });
+}
+
+async function waitFor(check, what) {
+  for (let i = 0; i < 200; i += 1) {
+    if (check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.fail(`timed out waiting for ${what}`);
+}
+
+test('a client that hangs up on the certificate is reported, in TLS 1.3 and 1.2', async (t) => {
+  const Abandoned = [];
+  const { Port } = await startServer(t, { OnAbandoned: (Address) => Abandoned.push(Address) });
+  const Other = CreateServerCertificate();
+  for (const [Index, Version] of ['TLSv1.3', 'TLSv1.2'].entries()) {
+    assert.notEqual(await hangUpOn(Port, Other.Certificate, Version), 'connected');
+    await waitFor(() => Abandoned.length === Index + 1, `${Version} to be reported`);
+  }
+  assert.deepEqual(Abandoned, ['127.0.0.1', '127.0.0.1']);
+});
+
+test('a peer that hangs up during the handshake does not leave its socket open here', async (t) => {
+  const { Port, Server } = await startServer(t);
+  const Other = CreateServerCertificate();
+  const open = () =>
+    new Promise((resolve) => Server.getConnections((_Err, Count) => resolve(Count)));
+  for (const Version of ['TLSv1.3', 'TLSv1.2', 'TLSv1.3']) {
+    await hangUpOn(Port, Other.Certificate, Version);
+  }
+  let Left = await open();
+  for (let i = 0; i < 200 && Left > 0; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    Left = await open();
+  }
+  assert.equal(Left, 0);
+});
+
+test('a connection that carried a request is not reported, and neither is plain HTTP', async (t) => {
+  const Abandoned = [];
+  const { Port, Identity, Server } = await startServer(t, {
+    OnAbandoned: (Address) => Abandoned.push(Address),
+  });
+  await get(https, { port: Port, path: '/hello', ...pinned(Identity.Certificate) });
+  await get(http, { port: Port, path: '/hello' });
+  // A plain connection that comes and goes without a word is not TLS at all.
+  await new Promise((resolve) => {
+    const Socket = net.connect(Port, '127.0.0.1', () => Socket.end());
+    Socket.on('close', resolve);
+  });
+  Server.closeAllConnections();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(Abandoned, []);
+});
+
+test("a listener that throws when told is not the connection's problem", async (t) => {
+  let Told = 0;
+  const { Port, Identity } = await startServer(t, {
+    OnAbandoned: () => {
+      Told += 1;
+      throw new Error('nobody home');
+    },
+  });
+  const Other = CreateServerCertificate();
+  await hangUpOn(Port, Other.Certificate, 'TLSv1.3');
+  await waitFor(() => Told === 1, 'the listener to be told');
+  const Reply = await get(https, { port: Port, path: '/after', ...pinned(Identity.Certificate) });
+  assert.equal(Reply.Body, 'tls /after');
 });
 
 test('TLS 1.3 is negotiated, and nothing below 1.2 is accepted', async (t) => {

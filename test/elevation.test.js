@@ -35,7 +35,7 @@ test('a client can run as administrator only when its live connection said so', 
     'client-too-old'
   );
   assert.equal(Common.GetElevationBlockReason(null), 'client-too-old');
-  for (const Reason of ['not-installed', 'unencrypted', 'unsupported']) {
+  for (const Reason of ['not-installed', 'unencrypted', 'unsupported', 'start-failed']) {
     assert.equal(
       Common.GetElevationBlockReason({ Online: true, Elevation: { Available: false, Reason } }),
       Reason
@@ -51,7 +51,14 @@ test('a client can run as administrator only when its live connection said so', 
 });
 
 test('every reason has a sentence for the operator, with no em dash in it', () => {
-  const Reasons = ['offline', 'client-too-old', 'not-installed', 'unencrypted', 'unsupported'];
+  const Reasons = [
+    'offline',
+    'client-too-old',
+    'not-installed',
+    'unencrypted',
+    'unsupported',
+    'start-failed',
+  ];
   const Sentences = Reasons.map((Reason) => Common.DescribeElevationBlock(Reason));
   assert.equal(new Set(Sentences).size, Reasons.length);
   for (const Sentence of Sentences) {
@@ -413,6 +420,19 @@ test("a client's view says whether scripts can run as administrator there, and w
   assert.match(Missing.Text, /not installed/);
   // The tooltip is the whole sentence, with what to do about it.
   assert.equal(Missing.Title, Common.DescribeElevationBlock('not-installed'));
+
+  // Installed and not starting is its own thing: installing again is not the cure.
+  const Stuck = Layout.GetClientElevationDisplay({
+    Online: true,
+    Elevation: { Available: false, Reason: 'start-failed', Mode: null },
+  });
+  assert.equal(Stuck.Text, 'Not available - administrator helper did not start');
+  assert.equal(Stuck.Title, Common.DescribeElevationBlock('start-failed'));
+  assert.match(Stuck.Title, /keeps trying/);
+  assert.deepEqual(
+    SocketValidation.ElevationAvailability({ Available: false, Reason: 'start-failed' }),
+    { Available: false, Reason: 'start-failed', Mode: null }
+  );
 
   assert.match(Layout.GetClientElevationDisplay({ Online: true }).Text, /3\.32\.0/);
   assert.match(Layout.GetClientElevationDisplay({ Online: false, Elevation: CAN }).Text, /offline/);

@@ -55,6 +55,8 @@ const Server = HTTP.createServer();
 // (see SecureTransport). Plain HTTP is handled exactly as before.
 AttachSecureListener(Server, {
   GetCredentials: () => SecureTransport.GetIdentity(),
+  // A client that pinned another server's certificate hangs up on this one.
+  OnAbandoned: (Address) => ClientManager.NoteAbandonedSecureConnection(Address),
 });
 // The bind attempt in flight, if any: an 'error' while one is pending is that
 // bind failing (EADDRINUSE when another program holds the port).

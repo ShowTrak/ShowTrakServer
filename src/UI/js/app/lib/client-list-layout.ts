@@ -48,8 +48,15 @@ export function GetClientStatusDisplayText(Client: Partial<ClientView> | null | 
     return Client.Initialising ? 'Starting Up' : 'Online';
   }
   // The machine is there and trying to connect, which "Offline" would hide.
-  if (Client && Client.EncryptionBlock) return 'Refused';
+  if (Client && Client.EncryptionBlock) return BlockedStatusWord(Client.EncryptionBlock);
   return 'Offline';
+}
+
+// The machine is there and trying, which "Offline" would hide. Refused is the
+// server turning the client away; Refusing is the client turning the server
+// away (it trusts another server's certificate).
+function BlockedStatusWord(Block: string): string {
+  return Block === 'certificate' ? 'Refusing' : 'Refused';
 }
 
 /**
@@ -63,6 +70,9 @@ export function GetClientConnectionDisplayText(
   if (Client.EncryptionBlock === 'key') return 'Refused - its encryption key does not match';
   if (Client.EncryptionBlock === 'required') {
     return 'Refused - encryption is required and this client is not using it';
+  }
+  if (Client.EncryptionBlock === 'certificate') {
+    return "Refusing this server - it trusts a different server's certificate";
   }
   if (!Client.Online) return 'Not connected';
   if (Client.Encrypted === true) return 'Encrypted';
@@ -97,6 +107,7 @@ export function GetClientElevationDisplay(Client: Partial<ClientView> | null | u
     'not-installed': 'Not available - administrator helper not installed',
     unencrypted: 'Not available - connection not encrypted',
     unsupported: 'Not available on this client',
+    'start-failed': 'Not available - administrator helper did not start',
   };
   return { Text: Words[Reason], Title: DescribeElevationBlock(Reason) };
 }
@@ -121,7 +132,7 @@ export function GetClientCompactStatusLabel(
     return Client.Initialising ? 'Starting Up' : 'Online';
   }
   if (Client && Client.Unassigned) return 'Unassigned';
-  if (Client && Client.EncryptionBlock) return 'Refused';
+  if (Client && Client.EncryptionBlock) return BlockedStatusWord(Client.EncryptionBlock);
   return 'Offline';
 }
 

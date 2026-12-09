@@ -23,6 +23,7 @@ function makePayload() {
       'client-a': { Hash: 'a'.repeat(64), SetAt: 1700000000002 },
       'client-b': { Hash: 'b'.repeat(64), SetAt: 1700000000003 },
     },
+    ClientEncryption: 'Required',
   };
 }
 
@@ -45,7 +46,46 @@ test('a file reads back as exactly the identity that was exported', () => {
     ...ABOUT,
     Fingerprint: CertificateFingerprint(Payload.Tls.Certificate),
     ClientKeyCount: 2,
+    ClientEncryption: 'Required',
   });
+});
+
+test('the Client Encryption setting goes with the identity', () => {
+  for (const Setting of Format.CLIENT_ENCRYPTION_VALUES) {
+    const Payload = { ...makePayload(), ClientEncryption: Setting };
+    const Text = Format.WriteIdentityFile(Payload, ABOUT);
+    assert.equal(JSON.parse(Text).ClientEncryption, Setting);
+    const Read = Format.ReadIdentityFile(Text);
+    assert.equal(Read.Payload.ClientEncryption, Setting);
+    assert.equal(Read.Header.ClientEncryption, Setting);
+  }
+  // However it was typed into a file by hand, it is the setting's own spelling.
+  const Typed = JSON.parse(Format.WriteIdentityFile(makePayload(), ABOUT));
+  Typed.ClientEncryption = ' required ';
+  assert.equal(Format.ReadIdentityFile(JSON.stringify(Typed)).Payload.ClientEncryption, 'Required');
+});
+
+test('a file from before the setting was carried still imports, and brings none', () => {
+  const Old = JSON.parse(Format.WriteIdentityFile(makePayload(), ABOUT));
+  delete Old.ClientEncryption;
+  const Read = Format.ReadIdentityFile(JSON.stringify(Old));
+  assert.equal(Read.Payload.ClientEncryption, null);
+  assert.equal(Read.Header.ClientEncryption, null);
+  // And an identity with none writes a file without the line at all.
+  const Text = Format.WriteIdentityFile({ ...makePayload(), ClientEncryption: null }, ABOUT);
+  assert.equal('ClientEncryption' in JSON.parse(Text), false);
+});
+
+test('a setting that is not one of the three is damage, not a guess', () => {
+  for (const Bad of ['Strict', '', 'On', 3, true, {}, ['Required']]) {
+    const File = JSON.parse(Format.WriteIdentityFile(makePayload(), ABOUT));
+    File.ClientEncryption = Bad;
+    assert.equal(
+      problemOf(() => Format.ReadIdentityFile(JSON.stringify(File))),
+      'damaged',
+      JSON.stringify(Bad)
+    );
+  }
 });
 
 test('the file is readable JSON that says what it is', () => {
@@ -158,7 +198,12 @@ test('an identity read back carries nothing it was not meant to', () => {
     Identity: { ...Payload.Identity, Extra: 'x' },
     ClientKeys: { c: { Hash: 'c'.repeat(64), SetAt: 5, Key: 'never stored' } },
   });
-  assert.deepEqual(Object.keys(Cleaned).sort(), ['ClientKeys', 'Identity', 'Tls']);
+  assert.deepEqual(Object.keys(Cleaned).sort(), [
+    'ClientEncryption',
+    'ClientKeys',
+    'Identity',
+    'Tls',
+  ]);
   assert.deepEqual(Cleaned.Identity, Payload.Identity);
   assert.deepEqual(Cleaned.ClientKeys, { c: { Hash: 'c'.repeat(64), SetAt: 5 } });
 });

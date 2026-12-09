@@ -245,7 +245,13 @@ export function RenderClientInfoDetails(Client: ClientView) {
     $('#CLIENT_INFO_STATUS').val(GetClientStatusDisplayText(Client));
     // The refusal wording is longer than the field: the tooltip carries all of it.
     const ConnectionText = GetClientConnectionDisplayText(Client);
-    $('#CLIENT_INFO_CONNECTION').val(ConnectionText).attr('title', ConnectionText);
+    // A client refusing this server has nothing to press here: the tooltip
+    // says what does put it right.
+    const ConnectionHelp =
+      Client.EncryptionBlock === 'certificate'
+        ? `${ConnectionText}. If this machine replaced the old server, import the old server's identity (save menu > Import Server Identity). Otherwise reset the client at its own machine and adopt it again.`
+        : ConnectionText;
+    $('#CLIENT_INFO_CONNECTION').val(ConnectionText).attr('title', ConnectionHelp);
     const Elevation = GetClientElevationDisplay(Client);
     $('#CLIENT_INFO_ELEVATION').val(Elevation.Text).attr('title', Elevation.Title);
     $('#CLIENT_INFO_ELEVATION_WRAPPER').toggleClass('d-none', !!Client.Integrated);

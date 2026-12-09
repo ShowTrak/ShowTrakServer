@@ -443,3 +443,106 @@ test('a heartbeat with the same lists hands the state back untouched and judges 
   // The earlier state is never mutated.
   assert.equal(First.State.Domains.usb.get('serial:ABC123').Connected, true);
 });
+
+// ---- Encryption ---------------------------------------------------------------
+
+const Details = (Diff, Snapshots) => {
+  let State;
+  return Snapshots.map((Snapshot) => {
+    const Result = Diff(State, Snapshot);
+    State = Result.State;
+    return Result.Entries.map((Entry) => ({
+      Text: Text(Entry),
+      Severity: Entry.Severity,
+      Category: Entry.Category,
+    }));
+  });
+};
+
+test('a client the server refuses is logged once, with why, and not again while it stays refused', () => {
+  const Refused = (Block) => client({ Online: false, EncryptionBlock: Block });
+  const Produced = Details(DiffClientStatus, [
+    Refused('required'),
+    Refused('required'),
+    Refused(null),
+    Refused('key'),
+    Refused(null),
+  ]);
+  assert.deepEqual(Produced, [
+    [
+      {
+        Text: 'CONSOLE-01 refused: encryption is required and it connected without it',
+        Severity: 'warning',
+        Category: 'status',
+      },
+    ],
+    [],
+    [],
+    [
+      {
+        Text: 'CONSOLE-01 refused: its encryption key does not match the one on record',
+        Severity: 'warning',
+        Category: 'status',
+      },
+    ],
+    [],
+  ]);
+});
+
+test('a client refusing this server is logged with what puts it right', () => {
+  const First = DiffClientStatus(
+    undefined,
+    client({ Online: false, EncryptionBlock: 'certificate' })
+  );
+  assert.deepEqual(Texts(First.Entries), [
+    "CONSOLE-01 is refusing this server: it trusts a different server's certificate",
+  ]);
+  assert.match(First.Entries[0].Details.join(' '), /Import Server Identity/);
+  assert.match(First.Entries[0].Details.join(' '), /reset the client at its own machine/);
+  for (const Entry of First.Entries) {
+    assert.equal(JSON.stringify(Entry).includes('\u2014'), false, 'no em dash');
+  }
+  // It connects after all: that is the ordinary line, and nothing more.
+  const Then = DiffClientStatus(First.State, client({ EncryptionBlock: null, Encrypted: true }));
+  assert.deepEqual(Texts(Then.Entries), ['CONSOLE-01 Connected']);
+});
+
+test('a kind of refusal this server does not know is kept track of and says nothing', () => {
+  const Produced = run(DiffClientStatus, [
+    client({ Online: false, EncryptionBlock: 'something-new' }),
+    client({ Online: false, EncryptionBlock: 'something-new' }),
+  ]);
+  assert.deepEqual(Produced, [[], []]);
+});
+
+test('a connection changing between encrypted and not is logged; how it first connected is not', () => {
+  const Produced = Details(DiffClientStatus, [
+    // Online a moment before the connection has been judged.
+    client({ Encrypted: null }),
+    client({ Encrypted: false }),
+    // The hand-over to TLS, as a newly adopted client does.
+    client({ Encrypted: true }),
+    client({ Encrypted: true }),
+    client({ Online: false, Encrypted: null }),
+    // Back the same way: nothing but the reconnect.
+    client({ Encrypted: null }),
+    client({ Encrypted: true }),
+    client({ Online: false, Encrypted: null }),
+    // Back in plain HTTP: said.
+    client({ Encrypted: false }),
+  ]);
+  const Lines = Produced.map((Entries) => Entries.map((Entry) => Entry.Text));
+  assert.deepEqual(Lines, [
+    ['CONSOLE-01 Connected'],
+    [],
+    ['CONSOLE-01 connection is now encrypted'],
+    [],
+    ['CONSOLE-01 Disconnected'],
+    ['CONSOLE-01 Reconnected'],
+    [],
+    ['CONSOLE-01 Disconnected'],
+    ['CONSOLE-01 Reconnected', 'CONSOLE-01 connection is no longer encrypted'],
+  ]);
+  assert.equal(Produced[2][0].Severity, 'success');
+  assert.equal(Produced[8][1].Severity, 'warning');
+});

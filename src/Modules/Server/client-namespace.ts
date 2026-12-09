@@ -418,6 +418,7 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
               `Client ${socket.UUID} presented a new key; replacing the one on record ` +
                 '(it was reset or adopted again)'
             );
+            void ClientManager.NoteEncryptionKeyReplaced(socket.UUID);
           }
         }
         // Not awaited: the handlers below must be in place before the

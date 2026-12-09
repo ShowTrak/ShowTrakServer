@@ -84,7 +84,7 @@ async function setup({
   elevation,
 } = {}) {
   const state = { mode };
-  const calls = { transport: [], disconnected: [], trusted: [], pending: [] };
+  const calls = { transport: [], disconnected: [], trusted: [], pending: [], keyReplaced: [] };
   const store = new Map(Object.entries(keys));
   const broadcast = new EventEmitter();
   const sockets = new Map();
@@ -148,6 +148,9 @@ async function setup({
           },
           Disconnected: async (uuid, options) => {
             calls.disconnected.push([uuid, options]);
+          },
+          NoteEncryptionKeyReplaced: async (uuid) => {
+            calls.keyReplaced.push(uuid);
           },
         },
       },
@@ -249,6 +252,17 @@ test('Preferred: a changed key replaces the one on record', async () => {
   const socket = await H.connect({ encrypted: true, key: KEY_B });
   assert.equal(socket.Blocked, false);
   assert.equal(H.store.get('client-1'), KEY_B);
+  // Said in the audit log: it is either a reset client or somebody else.
+  assert.deepEqual(H.calls.keyReplaced, ['client-1']);
+});
+
+test('a key that is the first, or the same, is nothing to report', async () => {
+  const First = await setup();
+  await First.connect({ encrypted: true, key: KEY_A });
+  assert.deepEqual(First.calls.keyReplaced, []);
+  const Same = await setup({ keys: { 'client-1': KEY_A } });
+  await Same.connect({ encrypted: true, key: KEY_A });
+  assert.deepEqual(Same.calls.keyReplaced, []);
 });
 
 test('a key claimed over plain HTTP is never recorded', async () => {
