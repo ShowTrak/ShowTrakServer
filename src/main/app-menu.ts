@@ -39,6 +39,15 @@ function buildMacAppMenuTemplate(deps: AppMenuDeps): MenuItemConstructorOptions[
     },
     { type: 'separator' },
     {
+      label: 'Export Server Identity...',
+      click: () => sendAppMenuAction('SHOWTRAK_MODEL_CORE_IDENTITY_EXPORT'),
+    },
+    {
+      label: 'Import Server Identity...',
+      click: () => sendAppMenuAction('SHOWTRAK_MODEL_CORE_IDENTITY_IMPORT'),
+    },
+    { type: 'separator' },
+    {
       label: 'Show Mode',
       accelerator: 'CmdOrCtrl+1',
       click: () => setMode('SHOW'),

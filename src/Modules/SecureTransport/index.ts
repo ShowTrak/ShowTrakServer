@@ -231,6 +231,15 @@ export const Manager = {
     return true;
   },
 
+  /** Every client key on record, as stored (hashes only): see ../IdentityTransfer. */
+  ListClientKeys(): Record<string, { Hash: string; SetAt: number }> {
+    const Keys: Record<string, { Hash: string; SetAt: number }> = {};
+    for (const [UUID, Record] of LoadClientKeys()) {
+      Keys[UUID] = { Hash: Record.Hash, SetAt: Record.SetAt };
+    }
+    return Keys;
+  },
+
   /** Test seam: drop the in-memory copies so the files are read again. */
   ResetCacheForTests(): void {
     cachedIdentity = null;

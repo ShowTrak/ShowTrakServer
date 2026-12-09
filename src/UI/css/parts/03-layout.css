@@ -1551,3 +1551,20 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
   background: var(--surface-2);
   color: #ffffff;
 }
+
+/* Server identity dialogs (server-identity.ts). A fingerprint is 95 characters
+   with no spaces and a file name can be any length: both wrap inside the box
+   rather than widen the dialog. */
+.identity-fingerprint {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  user-select: text;
+}
+
+.identity-file-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}

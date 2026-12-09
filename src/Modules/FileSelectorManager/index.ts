@@ -13,11 +13,19 @@ const AUDIO_FILE_FILTER = {
   extensions: ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac', 'opus'],
 };
 
+// A server's identity, exported to move it to another machine (see
+// ../IdentityTransfer). The extension is spelled out here because this module
+// is loaded by code that has no use for the rest of that one.
+const IDENTITY_FILE_FILTER = {
+  name: 'ShowTrak Server Identity',
+  extensions: ['ShowTrakIdentity'],
+};
+
 // The open/save pickers should reopen where the user last was. Electron's dialog
 // no longer restores the last-used directory implicitly (with no defaultPath it
 // falls back to the OS Downloads folder), so we persist the last directory per
 // picker category ourselves and pass it back in as `defaultPath`.
-type DialogCategory = 'show' | 'audio';
+type DialogCategory = 'show' | 'audio' | 'identity';
 
 function DirectoryStorePath(): string {
   return path.join(AppDataManager.GetStorageDirectory(), 'dialog-directories.json');
@@ -91,6 +99,30 @@ export const Manager = {
       properties: ['createDirectory', 'showOverwriteConfirmation'],
     });
     if (!Result.canceled) RememberDirectory('show', Result.filePath);
+    return Result;
+  },
+
+  async SaveIdentityDialog(Title: string, DefaultName: string) {
+    const LastDirectory = GetLastDirectory('identity');
+    const Result = await dialog.showSaveDialog({
+      title: Title,
+      defaultPath: LastDirectory ? path.join(LastDirectory, DefaultName) : DefaultName,
+      filters: [IDENTITY_FILE_FILTER],
+      properties: ['createDirectory', 'showOverwriteConfirmation'],
+    });
+    if (!Result.canceled) RememberDirectory('identity', Result.filePath);
+    return Result;
+  },
+
+  async OpenIdentityDialog(Title: string) {
+    const Result = await dialog.showOpenDialog({
+      title: Title,
+      filters: [IDENTITY_FILE_FILTER],
+      properties: ['openFile'],
+      message: Title,
+      defaultPath: GetLastDirectory('identity'),
+    });
+    if (!Result.canceled) RememberDirectory('identity', Result.filePaths[0]);
     return Result;
   },
 };

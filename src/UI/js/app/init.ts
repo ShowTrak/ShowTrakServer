@@ -49,6 +49,7 @@ import {
   SaveShowAs,
   SetUpdateManagerDownloadProgress,
 } from './modals';
+import { InitServerIdentity } from './server-identity';
 import {
   BuildNetworkDiscoveryChecks,
   HandleNetworkDiscoveryEvent,
@@ -621,6 +622,8 @@ export async function Init() {
   $('#SHOWTRAK_MODEL_CORE_BACKUPSFOLDER').on('click', async () => {
     await window.API.OpenBackupsFolder();
   });
+
+  InitServerIdentity();
 
   $('#SHOWTRAK_MODEL_CORE_SAVEAS').on('click', async () => {
     await SaveShowAs();

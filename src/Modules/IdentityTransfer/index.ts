@@ -1,0 +1,177 @@
+// Moving a server's identity to another machine.
+//
+// Export: what this installation is to its clients (see ./format) is written
+// to one passphrase-protected file.
+//
+// Import: the identity in such a file replaces this installation's own. That
+// cannot be done under a running server: the token, the certificate and the
+// mDNS record were all read when it started, and clients are connected on
+// them. So an import is only set aside here (Storage/server-identity-import.json)
+// and takes effect the next time the app starts, before anything has read the
+// old one. What it replaces is kept (Storage/identity-backups), so an import
+// made by mistake can be put back by hand.
+import path from 'path';
+import fs from 'fs';
+
+import { Manager as AppDataManager } from '../AppData';
+import { Manager as ServerIdentityManager } from '../ServerIdentity';
+import { Manager as SecureTransport } from '../SecureTransport';
+import { CertificateFingerprint } from '../SecureTransport/certificate';
+import { CreateLogger } from '../Logger';
+import { ReplaceFileSync } from '@showtrak/protocol/runtime';
+import { ValidatePayload, type IdentityPayload } from './format';
+
+const Logger = CreateLogger('IdentityTransfer');
+
+const PENDING_FILE = 'server-identity-import.json';
+const BACKUP_FOLDER = 'identity-backups';
+// The files an identity is, as the modules that own them read them.
+const IDENTITY_FILE = 'server-identity.json';
+const TLS_FILE = 'server-tls.json';
+const CLIENT_KEYS_FILE = 'client-keys.json';
+
+function InStorage(Name: string): string {
+  return path.join(AppDataManager.GetStorageDirectory(), Name);
+}
+
+// Private to this user, as the key file is (see SecureTransport).
+function WritePrivateFile(FilePath: string, Text: string): void {
+  ReplaceFileSync(FilePath, Text);
+  try {
+    fs.chmodSync(FilePath, 0o600);
+  } catch {
+    /* intentional: best-effort (not meaningful on Windows) */
+  }
+}
+
+function Stamp(Now: Date): string {
+  return Now.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+}
+
+// Copies what is about to be replaced into a folder of its own. Returns the
+// folder, or null when there was nothing to keep.
+function BackUpCurrent(Now: Date): string | null {
+  const Present = [IDENTITY_FILE, TLS_FILE, CLIENT_KEYS_FILE].filter((Name) =>
+    fs.existsSync(InStorage(Name))
+  );
+  if (Present.length === 0) return null;
+  let Folder = path.join(InStorage(BACKUP_FOLDER), Stamp(Now));
+  for (let Attempt = 2; fs.existsSync(Folder); Attempt += 1) {
+    Folder = path.join(InStorage(BACKUP_FOLDER), `${Stamp(Now)}-${Attempt}`);
+  }
+  fs.mkdirSync(Folder, { recursive: true, mode: 0o700 });
+  for (const Name of Present) {
+    const Copy = path.join(Folder, Name);
+    fs.copyFileSync(InStorage(Name), Copy);
+    try {
+      fs.chmodSync(Copy, 0o600);
+    } catch {
+      /* intentional: best-effort (not meaningful on Windows) */
+    }
+  }
+  return Folder;
+}
+
+export interface AppliedImport {
+  Fingerprint: string;
+  /** Where the identity it replaced was kept, or null when there was none. */
+  BackupDirectory: string | null;
+}
+
+export const Manager = {
+  /** This installation's identity as it stands, created first if it has none. */
+  ReadCurrent(): IdentityPayload {
+    const Identity = ServerIdentityManager.GetIdentity();
+    const Tls = SecureTransport.GetIdentity();
+    return {
+      Identity: { Token: Identity.Token, CreatedAt: Identity.CreatedAt },
+      Tls: {
+        Certificate: Tls.Certificate,
+        PrivateKey: Tls.PrivateKey,
+        CreatedAt: Tls.CreatedAt,
+      },
+      ClientKeys: SecureTransport.ListClientKeys(),
+    };
+  },
+
+  /** Set an identity aside, to become this installation's at the next start. */
+  StageImport(Payload: IdentityPayload): void {
+    WritePrivateFile(InStorage(PENDING_FILE), JSON.stringify(ValidatePayload(Payload), null, 2));
+    Logger.log(
+      `An imported server identity is waiting for a restart (SHA-256 ${CertificateFingerprint(Payload.Tls.Certificate)})`
+    );
+  },
+
+  /** The fingerprint of an import that is waiting for a restart, or null. */
+  PendingImportFingerprint(): string | null {
+    try {
+      const Parsed: unknown = JSON.parse(fs.readFileSync(InStorage(PENDING_FILE), 'utf8'));
+      return CertificateFingerprint(ValidatePayload(Parsed).Tls.Certificate);
+    } catch {
+      return null;
+    }
+  },
+
+  /** Drop an import that has not taken effect yet. */
+  DiscardPendingImport(): boolean {
+    const Existed = fs.existsSync(InStorage(PENDING_FILE));
+    fs.rmSync(InStorage(PENDING_FILE), { force: true });
+    return Existed;
+  },
+
+  /**
+   * Make an import that was set aside this installation's identity. Called
+   * once, as the app starts, before anything has read the identity. Returns
+   * what was done, or null when nothing was waiting (or it could not be used).
+   */
+  ApplyPendingImport(Now: Date = new Date()): AppliedImport | null {
+    const PendingPath = InStorage(PENDING_FILE);
+    let Text: string;
+    try {
+      Text = fs.readFileSync(PendingPath, 'utf8');
+    } catch {
+      return null;
+    }
+    let Payload: IdentityPayload;
+    try {
+      Payload = ValidatePayload(JSON.parse(Text));
+    } catch {
+      // Whole when it was set aside, so damaged since. The identity in use is
+      // left alone, and so is the next start.
+      Logger.error('The imported server identity could not be read and was discarded');
+      fs.rmSync(PendingPath, { force: true });
+      return null;
+    }
+    try {
+      const BackupDirectory = BackUpCurrent(Now);
+      // The pending file goes last: a start that is cut short part way does
+      // the whole thing again, rather than leaving a certificate of one
+      // server beside the token of another.
+      WritePrivateFile(
+        InStorage(TLS_FILE),
+        JSON.stringify(
+          {
+            Certificate: Payload.Tls.Certificate,
+            PrivateKey: Payload.Tls.PrivateKey,
+            CreatedAt: Payload.Tls.CreatedAt,
+          },
+          null,
+          2
+        )
+      );
+      ReplaceFileSync(InStorage(IDENTITY_FILE), JSON.stringify(Payload.Identity, null, 2));
+      WritePrivateFile(InStorage(CLIENT_KEYS_FILE), JSON.stringify(Payload.ClientKeys, null, 2));
+      fs.rmSync(PendingPath, { force: true });
+      const Fingerprint = CertificateFingerprint(Payload.Tls.Certificate);
+      Logger.log(
+        `Imported server identity is now in use (SHA-256 ${Fingerprint})${
+          BackupDirectory ? `; the previous one was kept in ${BackupDirectory}` : ''
+        }`
+      );
+      return { Fingerprint, BackupDirectory };
+    } catch (Err) {
+      Logger.error('The imported server identity could not be put in place:', Err);
+      return null;
+    }
+  },
+};

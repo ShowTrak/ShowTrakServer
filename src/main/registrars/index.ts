@@ -8,6 +8,7 @@
 
 import { register as registerSystem } from './system';
 import { register as registerShow } from './show';
+import { register as registerIdentity } from './identity';
 import { register as registerUpdates } from './updates';
 import { register as registerGroups } from './groups';
 import { register as registerClients } from './clients';
@@ -30,6 +31,7 @@ import { register as registerAuditLog } from './audit-log';
 function RegisterAllHandlers(): void {
   registerSystem();
   registerShow();
+  registerIdentity();
   registerUpdates();
   registerGroups();
   registerClients();

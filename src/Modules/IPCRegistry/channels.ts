@@ -124,6 +124,14 @@ const INVOKE_CHANNELS = [
   'Show:ResolveUpgrade',
   'Show:OpenRequested',
 
+  // Server identity (export / import, to move to another machine)
+  'ServerIdentity:GetState',
+  'ServerIdentity:Export',
+  'ServerIdentity:PickImport',
+  'ServerIdentity:Import',
+  'ServerIdentity:CancelImport',
+  'ServerIdentity:Restart',
+
   // Scripts / execution
   'ExecuteScript',
   'TriggerIntegratedEvent',

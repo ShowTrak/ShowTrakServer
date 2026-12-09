@@ -42,6 +42,13 @@ if (!gotTheLock) {
   Logger.log('Single instance lock acquired');
 }
 
+// A server identity imported last session (File menu > Import Server
+// Identity) takes this installation's place now: before the server, mDNS or
+// anything else has read the one it replaces, and only in the instance that
+// holds the lock. See ./Modules/IdentityTransfer.
+import { Manager as IdentityTransfer } from './Modules/IdentityTransfer';
+IdentityTransfer.ApplyPendingImport();
+
 // --- Show files opened from the operating system ----------------------------
 // Held until the renderer takes them (Show:OpenRequested); see
 // ./main/file-associations. macOS sends 'open-file', before 'ready' when the

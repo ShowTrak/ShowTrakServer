@@ -275,6 +275,14 @@ function createWebApi(socket: WebUiSocket): RendererAPI {
     OpenRequestedShow: nullTuple,
     OnShowOpenRequested: noSub,
 
+    // ---- Server identity (desktop-only: the file holds the private key) --
+    GetServerIdentityState: async () => ({ Fingerprint: '', PendingImportFingerprint: null }),
+    ExportServerIdentity: nullTuple,
+    PickServerIdentityImport: nullTuple,
+    ImportServerIdentity: nullTuple,
+    CancelServerIdentityImport: nullTuple,
+    RestartForServerIdentity: resolveNull,
+
     // ---- Folders / menu / window (desktop-only) --------------------------
     OpenLogsFolder: resolveNull,
     OpenScriptsFolder: resolveNull,

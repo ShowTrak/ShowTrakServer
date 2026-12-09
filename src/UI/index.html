@@ -422,6 +422,26 @@
                 </button>
               </li>
               <li><hr class="dropdown-divider" /></li>
+              <li><h6 class="dropdown-header">Server Identity</h6></li>
+              <li>
+                <button
+                  type="button"
+                  class="dropdown-item"
+                  id="SHOWTRAK_MODEL_CORE_IDENTITY_EXPORT"
+                >
+                  Export Server Identity...
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  class="dropdown-item"
+                  id="SHOWTRAK_MODEL_CORE_IDENTITY_IMPORT"
+                >
+                  Import Server Identity...
+                </button>
+              </li>
+              <li><hr class="dropdown-divider" /></li>
               <li><h6 class="dropdown-header">Folders</h6></li>
               <li>
                 <button type="button" class="dropdown-item" id="SHOWTRAK_MODEL_CORE_LOGSFOLDER">
@@ -2495,6 +2515,140 @@ Loading licence...</pre>
               </div>
               <div class="col-6 d-grid">
                 <button type="button" class="btn btn-success" id="FREEKIOSK_SAVE">Save</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Server identity: export to a passphrase-protected file, and import one
+         on a replacement machine (server-identity.ts). Desktop only. -->
+    <div
+      class="modal fade"
+      id="SHOWTRAK_MODAL_IDENTITY_EXPORT"
+      tabindex="-1"
+      aria-labelledby="IDENTITY_EXPORT_TITLE"
+      aria-hidden="true"
+    >
+      <div class="modal-dialog modal-md modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-body text-center">
+            <div class="rounded-3 p-2 bg-ghost-light">
+              <h6 class="mb-0" id="IDENTITY_EXPORT_TITLE">Export Server Identity</h6>
+            </div>
+            <div class="d-grid gap-2 text-start mt-2">
+              <p class="small text-muted mb-0">
+                Saves what this server's clients know it by, so a replacement machine can take its
+                place. Clients then connect to the new machine without being adopted again. Move the
+                show file separately with Save Show File As.
+              </p>
+              <p class="small text-muted mb-0">
+                The file contains this server's private key. Choose a passphrase to protect it, and
+                keep both somewhere safe. The passphrase cannot be recovered.
+              </p>
+              <div class="field-box px-3 py-2">
+                <div class="small text-muted">Certificate fingerprint (SHA-256)</div>
+                <div class="identity-fingerprint" id="IDENTITY_EXPORT_FINGERPRINT"></div>
+              </div>
+              <div class="form-floating">
+                <input
+                  type="password"
+                  class="form-control"
+                  id="IDENTITY_EXPORT_PASSPHRASE"
+                  placeholder="Passphrase"
+                  autocomplete="new-password"
+                  spellcheck="false"
+                />
+                <label for="IDENTITY_EXPORT_PASSPHRASE">Passphrase (at least 8 characters)</label>
+              </div>
+              <div class="form-floating">
+                <input
+                  type="password"
+                  class="form-control"
+                  id="IDENTITY_EXPORT_CONFIRM"
+                  placeholder="Repeat passphrase"
+                  autocomplete="new-password"
+                  spellcheck="false"
+                />
+                <label for="IDENTITY_EXPORT_CONFIRM">Repeat passphrase</label>
+              </div>
+              <div class="small text-danger d-none" id="IDENTITY_EXPORT_ERROR" role="alert"></div>
+            </div>
+            <div class="row g-2 mt-2">
+              <div class="col-6 d-grid">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+              </div>
+              <div class="col-6 d-grid">
+                <button type="button" class="btn btn-success" id="IDENTITY_EXPORT_GO">
+                  Export
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div
+      class="modal fade"
+      id="SHOWTRAK_MODAL_IDENTITY_IMPORT"
+      tabindex="-1"
+      aria-labelledby="IDENTITY_IMPORT_TITLE"
+      aria-hidden="true"
+    >
+      <div class="modal-dialog modal-md modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-body text-center">
+            <div class="rounded-3 p-2 bg-ghost-light">
+              <h6 class="mb-0" id="IDENTITY_IMPORT_TITLE">Import Server Identity</h6>
+            </div>
+
+            <!-- A file has been chosen: what it is, and its passphrase. -->
+            <div class="d-grid gap-2 text-start mt-2" id="IDENTITY_IMPORT_FILE_PANE">
+              <div class="field-box px-3 py-2">
+                <div class="identity-file-name" id="IDENTITY_IMPORT_FILE_NAME"></div>
+                <div class="small text-muted" id="IDENTITY_IMPORT_FILE_ABOUT"></div>
+                <div class="small text-muted mt-1">Certificate fingerprint (SHA-256)</div>
+                <div class="identity-fingerprint" id="IDENTITY_IMPORT_FINGERPRINT"></div>
+              </div>
+              <p class="small text-muted mb-0" id="IDENTITY_IMPORT_NOTE"></p>
+              <div class="form-floating">
+                <input
+                  type="password"
+                  class="form-control"
+                  id="IDENTITY_IMPORT_PASSPHRASE"
+                  placeholder="Passphrase"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <label for="IDENTITY_IMPORT_PASSPHRASE">Passphrase</label>
+              </div>
+              <div class="small text-danger d-none" id="IDENTITY_IMPORT_ERROR" role="alert"></div>
+            </div>
+
+            <!-- An import is waiting for a restart. -->
+            <div class="d-grid gap-2 text-start mt-2 d-none" id="IDENTITY_IMPORT_PENDING_PANE">
+              <p class="small text-muted mb-0">
+                An imported identity is waiting. It takes effect when ShowTrak Server restarts.
+                Until then this server is still the one it was.
+              </p>
+              <div class="field-box px-3 py-2">
+                <div class="small text-muted">Certificate fingerprint (SHA-256)</div>
+                <div class="identity-fingerprint" id="IDENTITY_IMPORT_PENDING_FINGERPRINT"></div>
+              </div>
+            </div>
+
+            <div class="row g-2 mt-2">
+              <div class="col-6 d-grid">
+                <button type="button" class="btn btn-light" id="IDENTITY_IMPORT_CANCEL">
+                  Cancel
+                </button>
+              </div>
+              <div class="col-6 d-grid">
+                <button type="button" class="btn btn-success" id="IDENTITY_IMPORT_GO">
+                  Import
+                </button>
               </div>
             </div>
           </div>
