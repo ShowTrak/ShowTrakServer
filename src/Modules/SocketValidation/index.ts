@@ -751,7 +751,12 @@ function TerminalAvailability(value: unknown): TerminalAvailabilityPayload {
     }
     const Label = typeof Shell.Label === 'string' ? Shell.Label.trim().slice(0, 64) : '';
     if (Shells.some((Known) => Known.ID === Shell.ID)) continue;
-    Shells.push({ ID: Shell.ID, Label: Label || Shell.ID });
+    // Only ever a plain true: anything else is an ordinary shell.
+    Shells.push(
+      Shell.Elevated === true
+        ? { ID: Shell.ID, Label: Label || Shell.ID, Elevated: true }
+        : { ID: Shell.ID, Label: Label || Shell.ID }
+    );
   }
   const Available = value.Available === true && Shells.length > 0;
   const Reason =

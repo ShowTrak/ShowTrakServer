@@ -289,6 +289,109 @@ test('opening is written to the audit log as a warning, with the shell and who a
   assert.equal(Entry.Source, 'desktop');
 });
 
+// --- Administrator rights ---------------------------------------------------------
+
+const ROOT = { ID: 'administrator', Label: 'Administrator (sudo)', Elevated: true };
+const WITH_ROOT = { Available: true, Reason: null, Shells: [...SHELLS, ROOT] };
+const rootAnswer = (Request, Reply) =>
+  Reply(null, {
+    Ok: true,
+    Shell: Request.Shell === 'administrator' ? ROOT : { ID: 'zsh', Label: 'zsh' },
+  });
+
+test('a shell with administrator rights is published as one, for the picker to say so', () => {
+  const H = load();
+  H.Manager.SetAvailability(makeSocket(), WITH_ROOT);
+  assert.deepEqual(H.lastView().Shells, [...SHELLS, ROOT]);
+});
+
+test('an administrator terminal is only ever opened by name, and is recorded as one', async () => {
+  const H = load();
+  const Socket = makeSocket({ answer: rootAnswer });
+  H.Manager.SetAvailability(Socket, WITH_ROOT);
+
+  // Naming no shell gets the client's default, which is an ordinary one.
+  const [, Plain] = await H.Manager.Open(
+    'client-1',
+    { Cols: 80, Rows: 24 },
+    'desktop:1',
+    makeSink()
+  );
+  assert.deepEqual(Plain.Shell, { ID: 'zsh', Label: 'zsh' });
+  assert.equal(Socket.opens[0].Request.Shell, null);
+
+  const Sink = makeSink();
+  const [Err, Session] = await H.Manager.Open(
+    'client-1',
+    { Shell: 'administrator', Cols: 80, Rows: 24 },
+    'desktop:1',
+    Sink
+  );
+  assert.equal(Err, null);
+  assert.deepEqual(Session.Shell, ROOT);
+  assert.equal(Socket.opens[1].Request.Shell, 'administrator');
+
+  const Opened = H.state.audit.at(-1);
+  assert.equal(H.summaries().at(-1), 'Opened an administrator terminal on FOH');
+  assert.equal(Opened.Severity, 'warning');
+  assert.deepEqual(Opened.Details, ['Shell: Administrator (sudo)', 'Administrator rights: yes']);
+
+  await H.Manager.Close(Session.SessionID, 'desktop:1');
+  await new Promise((Resolve) => setImmediate(Resolve));
+  assert.equal(H.summaries().at(-1), 'Administrator terminal session on FOH ended');
+});
+
+test('a client cannot talk an administrator session into being recorded as an ordinary one', async () => {
+  const H = load();
+  // Offered as an administrator shell, answered as if it were not.
+  const Socket = makeSocket({
+    answer: (Request, Reply) =>
+      Reply(null, { Ok: true, Shell: { ID: 'administrator', Label: 'Just a shell' } }),
+  });
+  H.Manager.SetAvailability(Socket, WITH_ROOT);
+  const [, Session] = await H.Manager.Open(
+    'client-1',
+    { Shell: 'administrator', Cols: 80, Rows: 24 },
+    'desktop:1',
+    makeSink()
+  );
+  assert.equal(Session.Shell.Elevated, true);
+  assert.equal(H.summaries().at(-1), 'Opened an administrator terminal on FOH');
+});
+
+test('a client that says only when it starts the shell that it has administrator rights is believed', async () => {
+  const H = load();
+  // An older offer (or one made before the client knew it was elevated).
+  const Socket = makeSocket({
+    answer: (Request, Reply) =>
+      Reply(null, { Ok: true, Shell: { ID: 'zsh', Label: 'zsh', Elevated: true } }),
+  });
+  H.Manager.SetAvailability(Socket, OFFER);
+  const [, Session] = await H.Manager.Open(
+    'client-1',
+    { Cols: 80, Rows: 24 },
+    'desktop:1',
+    makeSink()
+  );
+  assert.deepEqual(Session.Shell, { ID: 'zsh', Label: 'zsh', Elevated: true });
+  assert.equal(H.summaries().at(-1), 'Opened an administrator terminal on FOH');
+  // Anything but a plain true is not a claim to them.
+  const Other = load();
+  const Loose = makeSocket({
+    answer: (Request, Reply) =>
+      Reply(null, { Ok: true, Shell: { ID: 'zsh', Label: 'zsh', Elevated: 'no' } }),
+  });
+  Other.Manager.SetAvailability(Loose, OFFER);
+  const [, Plain] = await Other.Manager.Open(
+    'client-1',
+    { Cols: 80, Rows: 24 },
+    'desktop:1',
+    makeSink()
+  );
+  assert.deepEqual(Plain.Shell, { ID: 'zsh', Label: 'zsh' });
+  assert.equal(Other.summaries().at(-1), 'Opened a terminal on FOH');
+});
+
 test('output that arrives with the answer still finds its session', async () => {
   const H = load();
   const Socket = makeSocket({

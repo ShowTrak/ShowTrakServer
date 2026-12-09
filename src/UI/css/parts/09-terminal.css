@@ -50,6 +50,31 @@
   color: rgba(255, 255, 255, 0.7);
 }
 
+/* An open session with administrator rights: said in the bar, and the screen
+   is outlined, so it is never mistaken for an ordinary one. */
+.client-terminal-elevated {
+  flex: 0 0 auto;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(255, 176, 32, 0.16);
+  color: #ffb020;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+/* Drawn over the terminal, which covers its own box, like the bell. */
+.client-terminal-screen.is-elevated::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px #ffb020;
+}
+
 .client-terminal-shell {
   flex: 0 0 auto;
   width: auto;

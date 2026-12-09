@@ -14,7 +14,7 @@ const {
   TERMINAL_MAX_INPUT_CHARS,
   TERMINAL_MAX_OUTPUT_CHARS,
 } = require(path.join(__dirname, '..', 'dist', 'common', 'terminal.js'));
-const { BuildTerminalTabModel } = require(
+const { BuildTerminalTabModel, ShellOptionLabel } = require(
   path.join(__dirname, '..', 'dist-test', 'UI', 'js', 'app', 'lib', 'terminal-view.js')
 );
 
@@ -123,6 +123,7 @@ test('a client that can have a terminal gets a Connect button and its shells', (
     Button: { Label: 'Connect', Disabled: false, Action: 'connect' },
     Shells: SHELLS,
     ShellsDisabled: false,
+    Elevated: false,
   });
   // One shell: nothing to choose.
   const One = tab({ Client: client({ ...READY, Shells: [SHELLS[0]] }) });
@@ -161,6 +162,7 @@ test('while connecting and while open, the button and the picker follow', () => 
     Button: { Label: 'Connecting...', Disabled: true, Action: 'connect' },
     Shells: SHELLS,
     ShellsDisabled: true,
+    Elevated: false,
   });
   const Open = tab({ State: 'open', ShellLabel: 'zsh' });
   assert.equal(Open.Status, 'Connected - zsh');
@@ -182,4 +184,35 @@ test('after a session ends the tab offers to reconnect, and says how it ended', 
   assert.equal(Ended.Status, 'The shell exited with code 3.');
   assert.deepEqual(Ended.Button, { Label: 'Reconnect', Disabled: false, Action: 'connect' });
   assert.equal(tab({ State: 'ended' }).Status, 'Session ended.');
+});
+
+// --- Administrator rights -----------------------------------------------------------
+
+test('only an open session with administrator rights is shown as one', () => {
+  assert.equal(
+    tab({ State: 'open', ShellLabel: 'Administrator (sudo)', Elevated: true }).Elevated,
+    true
+  );
+  assert.equal(tab({ State: 'open', ShellLabel: 'zsh' }).Elevated, false);
+  assert.equal(tab({ State: 'open', ShellLabel: 'zsh', Elevated: false }).Elevated, false);
+  // Nothing is open: nothing has them, whatever was true of the last session.
+  for (const State of ['idle', 'connecting', 'ended']) {
+    assert.equal(tab({ State, Elevated: true }).Elevated, false, State);
+  }
+  assert.equal(tab({ Client: client(null), Elevated: true }).Elevated, false);
+});
+
+test('a shell with administrator rights says so in the picker, whatever the client called it', () => {
+  assert.equal(ShellOptionLabel({ ID: 'zsh', Label: 'zsh' }), 'zsh');
+  assert.equal(ShellOptionLabel({ ID: 'zsh', Label: 'zsh', Elevated: false }), 'zsh');
+  // A client running as administrator: every shell of it.
+  assert.equal(
+    ShellOptionLabel({ ID: 'powershell', Label: 'PowerShell', Elevated: true }),
+    'PowerShell (administrator)'
+  );
+  // Already said: not said twice.
+  assert.equal(
+    ShellOptionLabel({ ID: 'administrator', Label: 'Administrator (sudo)', Elevated: true }),
+    'Administrator (sudo)'
+  );
 });

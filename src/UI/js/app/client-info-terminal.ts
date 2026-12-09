@@ -22,6 +22,7 @@ import {
 import {
   ACK_BATCH_CHARS,
   BuildTerminalTabModel,
+  ShellOptionLabel,
   type TerminalSessionState,
 } from './lib/terminal-view';
 import { LoadXterm } from './lib/xterm-loader';
@@ -37,7 +38,13 @@ let Fit: FitAddon | null = null;
 let Observer: ResizeObserver | null = null;
 
 let State: TerminalSessionState = 'idle';
-let Session: { ID: string; UUID: string; ShellLabel: string } | null = null;
+let Session: {
+  ID: string;
+  UUID: string;
+  ShellID: string;
+  ShellLabel: string;
+  Elevated: boolean;
+} | null = null;
 // The client the pane is showing, as last rendered.
 let Shown: ClientView | null = null;
 let Notice: string | null = null;
@@ -106,6 +113,7 @@ function Render(): void {
     FeatureEnabled: FeatureEnabled(),
     State,
     ShellLabel: Session ? Session.ShellLabel : null,
+    Elevated: Session ? Session.Elevated : false,
     Notice,
   });
   const Signature = JSON.stringify(Model);
@@ -116,7 +124,10 @@ function Render(): void {
   $('#CLIENT_INFO_TERMINAL_NOTICE')
     .text(Model.Blocked || '')
     .toggleClass('d-none', !Model.Blocked);
-  $('#CLIENT_INFO_TERMINAL_SCREEN').toggleClass('d-none', !!Model.Blocked);
+  $('#CLIENT_INFO_TERMINAL_SCREEN')
+    .toggleClass('d-none', !!Model.Blocked)
+    .toggleClass('is-elevated', Model.Elevated);
+  $('#CLIENT_INFO_TERMINAL_ELEVATED').toggleClass('d-none', !Model.Elevated);
   $('#CLIENT_INFO_TERMINAL_TOGGLE')
     .text(Model.Button.Label)
     .prop('disabled', Model.Button.Disabled)
@@ -127,12 +138,18 @@ function Render(): void {
   $shell
     .html(
       Model.Shells.map(
-        (Shell) => `<option value="${Safe(Shell.ID)}">${Safe(Shell.Label)}</option>`
+        (Shell) => `<option value="${Safe(Shell.ID)}">${Safe(ShellOptionLabel(Shell))}</option>`
       ).join('')
     )
     .prop('disabled', Model.ShellsDisabled)
+    .attr(
+      'title',
+      Model.ShellsDisabled && Model.Shells.length > 1 ? 'Disconnect to choose another shell' : ''
+    )
     .toggleClass('d-none', Model.Shells.length < 2);
-  if (Model.Shells.some((Shell) => Shell.ID === Chosen)) $shell.val(Chosen);
+  // While a session is open the picker shows the shell it is running.
+  const Showing = State === 'open' && Session ? Session.ShellID : Chosen;
+  if (Model.Shells.some((Shell) => Shell.ID === Showing)) $shell.val(Showing);
 }
 
 function FitToPane(): void {
@@ -238,7 +255,10 @@ function HandleExit(Exit: TerminalExitPush): void {
   Render();
 }
 
-async function Connect(): Promise<void> {
+// `Chosen` when the operator pressed Connect with a shell picked. Opening the
+// tab is not that: it only ever starts the client's default shell, so a shell
+// with administrator rights picked earlier is never opened without being asked.
+async function Connect(Chosen: boolean): Promise<void> {
   const Client = Shown;
   if (!Client || State === 'connecting' || State === 'open') return;
   const Mine = ++Token;
@@ -252,7 +272,7 @@ async function Connect(): Promise<void> {
     if (!Terminal) throw new Error('The terminal could not be shown.');
     Terminal.reset();
     FitToPane();
-    const Shell = String($('#CLIENT_INFO_TERMINAL_SHELL').val() || '') || null;
+    const Shell = Chosen ? String($('#CLIENT_INFO_TERMINAL_SHELL').val() || '') || null : null;
     const Asked = { Cols: Terminal.cols, Rows: Terminal.rows };
     ToldSize = null;
     const [Err, Opened] = await window.API.OpenTerminal(Client.UUID, {
@@ -266,7 +286,13 @@ async function Connect(): Promise<void> {
       return;
     }
     if (Err || !Opened) throw new Error(Err ? String(Err) : 'The terminal did not open.');
-    Session = { ID: Opened.SessionID, UUID: Opened.UUID, ShellLabel: Opened.Shell.Label };
+    Session = {
+      ID: Opened.SessionID,
+      UUID: Opened.UUID,
+      ShellID: Opened.Shell.ID,
+      ShellLabel: ShellOptionLabel(Opened.Shell),
+      Elevated: Opened.Shell.Elevated === true,
+    };
     State = 'open';
     // The pane can change size while the shell is starting (the dialog widens
     // for this tab, the window is resized): the shell started at the size
@@ -329,7 +355,10 @@ function Teardown(): void {
   }
   Term = null;
   Fit = null;
-  $('#CLIENT_INFO_TERMINAL_SCREEN').empty().removeClass('is-bell');
+  $('#CLIENT_INFO_TERMINAL_SCREEN').empty().removeClass('is-bell is-elevated');
+  $('#CLIENT_INFO_TERMINAL_ELEVATED').addClass('d-none');
+  // What was picked for one client is not a choice made for the next.
+  $('#CLIENT_INFO_TERMINAL_SHELL').empty();
   $('#SHOWTRAK_CLIENT_INFO').removeClass('is-terminal-tab');
 }
 
@@ -347,7 +376,7 @@ function OnTabShown(Active: boolean): void {
   // Opening the tab is asking for a terminal. One that has ended waits to be
   // asked again, so a refused or closed session is not retried on its own.
   if (!Model.Blocked && State === 'idle') {
-    Connect().catch((Err) => HandleNonFatalError('Terminal:Connect', Err));
+    Connect(false).catch((Err) => HandleNonFatalError('Terminal:Connect', Err));
     return;
   }
   // The dialog changes width for this tab; fit once it has.
@@ -380,7 +409,7 @@ export function InitClientInfoTerminal(): void {
 
   $('#CLIENT_INFO_TERMINAL_TOGGLE').on('click', function (this: HTMLElement) {
     if (this.getAttribute('data-terminal-action') === 'disconnect') Disconnect();
-    else Connect().catch((Err) => HandleNonFatalError('Terminal:Connect', Err));
+    else Connect(true).catch((Err) => HandleNonFatalError('Terminal:Connect', Err));
   });
 
   // Keys typed into the terminal are the shell's alone.

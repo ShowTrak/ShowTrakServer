@@ -34,6 +34,26 @@ test('an offer is reduced to what the server understands', () => {
   );
 });
 
+test('a shell with administrator rights stays marked, and only a plain true marks one', () => {
+  const Offer = SocketValidation.TerminalAvailability({
+    Available: true,
+    Shells: [
+      { ID: 'bash', Label: 'bash' },
+      { ID: 'administrator', Label: 'Administrator (sudo)', Elevated: true },
+      { ID: 'zsh', Label: 'zsh', Elevated: 'yes' },
+      { ID: 'sh', Label: 'sh', Elevated: 1 },
+      { ID: 'fish', Label: 'fish', Elevated: false },
+    ],
+  });
+  assert.deepEqual(Offer.Shells, [
+    { ID: 'bash', Label: 'bash' },
+    { ID: 'administrator', Label: 'Administrator (sudo)', Elevated: true },
+    { ID: 'zsh', Label: 'zsh' },
+    { ID: 'sh', Label: 'sh' },
+    { ID: 'fish', Label: 'fish' },
+  ]);
+});
+
 test('shells that could not be named safely are left out', () => {
   const { Shells } = SocketValidation.TerminalAvailability({
     Available: true,

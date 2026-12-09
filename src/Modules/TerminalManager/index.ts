@@ -144,13 +144,19 @@ function FormatDuration(Ms: number): string {
 }
 
 function RecordOpened(Entry: Session): Promise<void> {
+  const Elevated = Entry.Shell.Elevated === true;
   return AuditStep(() => {
     RecordAction({
       EntityType: 'client',
       EntityID: Entry.UUID,
       EntityName: Entry.ClientName,
-      Summary: Line('Opened a terminal on ', Entity(Entry.ClientName)),
-      Details: [`Shell: ${Entry.Shell.Label}`],
+      Summary: Line(
+        Elevated ? 'Opened an administrator terminal on ' : 'Opened a terminal on ',
+        Entity(Entry.ClientName)
+      ),
+      Details: Elevated
+        ? [`Shell: ${Entry.Shell.Label}`, 'Administrator rights: yes']
+        : [`Shell: ${Entry.Shell.Label}`],
       Severity: 'warning',
     });
   });
@@ -163,7 +169,13 @@ function RecordClosed(Entry: Session, Exit: TerminalExitPush): Promise<void> {
         EntityType: 'client',
         EntityID: Entry.UUID,
         EntityName: Entry.ClientName,
-        Summary: Line('Terminal session on ', Entity(Entry.ClientName), ' ended'),
+        Summary: Line(
+          Entry.Shell.Elevated === true
+            ? 'Administrator terminal session on '
+            : 'Terminal session on ',
+          Entity(Entry.ClientName),
+          ' ended'
+        ),
         Details: [
           `Duration: ${FormatDuration(Date.now() - Entry.StartedAt)}`,
           DescribeTerminalExit(Exit),
@@ -312,7 +324,12 @@ export const Manager = {
       Options.Shell === undefined || Options.Shell === null || Options.Shell === ''
         ? null
         : Options.Shell;
-    if (Shell !== null && !Offer.Availability.Shells.some((Known) => Known.ID === Shell)) {
+    // The shell asked for by name, or the client's default (its first).
+    const Offered =
+      Shell === null
+        ? Offer.Availability.Shells[0]
+        : Offer.Availability.Shells.find((Known) => Known.ID === Shell);
+    if (Shell !== null && !Offered) {
       return Fail('That shell is not available on this client.');
     }
     if (Opening.has(UUID)) return Fail('A terminal is already being opened on this client.');
@@ -334,7 +351,7 @@ export const Manager = {
       ID: SessionID,
       UUID,
       Socket,
-      Shell: { ID: Shell || 'default', Label: 'Shell' },
+      Shell: Offered ? { ...Offered } : { ID: Shell || 'default', Label: 'Shell' },
       Owner,
       Sink,
       StartedAt: Date.now(),
@@ -386,7 +403,11 @@ export const Manager = {
     }
     const Reported = Answer.Shell;
     if (Reported && typeof Reported.ID === 'string' && typeof Reported.Label === 'string') {
+      // Administrator rights are recorded if either the offer or the answer
+      // says so: neither can talk a session out of being one.
+      const Elevated = Entry.Shell.Elevated === true || Reported.Elevated === true;
       Entry.Shell = { ID: Reported.ID.slice(0, 64), Label: Reported.Label.slice(0, 64) };
+      if (Elevated) Entry.Shell.Elevated = true;
     }
     Entry.StartedAt = Date.now();
     Logger.log(`Terminal session opened on ${UUID} (${Entry.Shell.Label})`);

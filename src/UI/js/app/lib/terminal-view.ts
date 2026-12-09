@@ -18,6 +18,17 @@ export interface TerminalTabModel {
   Shells: TerminalShell[];
   /** The shell picker only changes what the next session starts. */
   ShellsDisabled: boolean;
+  /** The open session has administrator rights: the pane says so, loudly. */
+  Elevated: boolean;
+}
+
+/**
+ * What a shell is called in the picker. One that runs with administrator
+ * rights always says so, whatever the client called it.
+ */
+export function ShellOptionLabel(Shell: TerminalShell): string {
+  if (Shell.Elevated !== true || /administrator/i.test(Shell.Label)) return Shell.Label;
+  return `${Shell.Label} (administrator)`;
 }
 
 export interface TerminalTabInput {
@@ -26,6 +37,8 @@ export interface TerminalTabInput {
   State: TerminalSessionState;
   /** The shell of the open session. */
   ShellLabel: string | null;
+  /** Whether the open session has administrator rights. */
+  Elevated?: boolean;
   /** Why the last session ended, or why one did not open. */
   Notice: string | null;
 }
@@ -43,6 +56,7 @@ export function BuildTerminalTabModel(Input: TerminalTabInput): TerminalTabModel
       Button: { Label: 'Connect', Disabled: true, Action: 'connect' },
       Shells: [],
       ShellsDisabled: true,
+      Elevated: false,
     };
   }
   if (Input.State === 'open') {
@@ -52,6 +66,7 @@ export function BuildTerminalTabModel(Input: TerminalTabInput): TerminalTabModel
       Button: { Label: 'Disconnect', Disabled: false, Action: 'disconnect' },
       Shells,
       ShellsDisabled: true,
+      Elevated: Input.Elevated === true,
     };
   }
   if (Input.State === 'connecting') {
@@ -61,6 +76,7 @@ export function BuildTerminalTabModel(Input: TerminalTabInput): TerminalTabModel
       Button: { Label: 'Connecting...', Disabled: true, Action: 'connect' },
       Shells,
       ShellsDisabled: true,
+      Elevated: false,
     };
   }
   return {
@@ -73,6 +89,7 @@ export function BuildTerminalTabModel(Input: TerminalTabInput): TerminalTabModel
     },
     Shells,
     ShellsDisabled: Shells.length < 2,
+    Elevated: false,
   };
 }
 
