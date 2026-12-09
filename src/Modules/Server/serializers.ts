@@ -1,6 +1,7 @@
 // Safe, serializable projections of internal manager objects for the Web UI.
 import type {
   AudioDevicesView,
+  ClientEncryptionBlock,
   ClientView,
   NetworkStatusView,
   StorageStatusView,
@@ -39,6 +40,8 @@ interface PublicClientSource {
   MacAddresses?: unknown;
   Online?: boolean;
   LastSeen?: number;
+  Encrypted?: boolean | null;
+  EncryptionBlock?: ClientEncryptionBlock | null;
   // Accepted loosely (like the array telemetry below): the internal Client holds
   // either a full heartbeat Vitals or, before the first heartbeat, empty
   // placeholder objects. The projection re-narrows to the wire shape on output.
@@ -125,6 +128,9 @@ const ToPublicClient = (c: PublicClientSource): ClientView => ({
   MacAddresses: Array.isArray(c.MacAddresses) ? c.MacAddresses : NONE,
   Online: c.Online,
   LastSeen: c.LastSeen,
+  // Describes the live connection, so it says nothing while there is none.
+  Encrypted: c.Online && typeof c.Encrypted === 'boolean' ? c.Encrypted : null,
+  EncryptionBlock: c.EncryptionBlock ?? null,
   Vitals: (c.Vitals ?? null) as Vitals | null,
   BootTime: typeof c.BootTime === 'number' ? c.BootTime : null,
   PowerStatus: (c.PowerStatus ?? null) as PowerStatusSnapshot | null,

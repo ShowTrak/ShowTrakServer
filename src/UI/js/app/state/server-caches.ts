@@ -147,8 +147,21 @@ export function setSettingsGroups(value: SettingGroupView[]): void {
 }
 
 export let Settings: SettingView[] = [];
+// Parts of the window that follow a setting (the Terminal tab, which goes when
+// Live Terminal is switched off) hear whenever the settings are replaced.
+const SettingsListeners: Array<() => void> = [];
+export function OnSettingsChanged(Listener: () => void): void {
+  SettingsListeners.push(Listener);
+}
 export function setSettings(value: SettingView[]): void {
   Settings = value;
+  for (const Listener of SettingsListeners) {
+    try {
+      Listener();
+    } catch {
+      /* intentional: one listener's failure must not stop the others hearing it */
+    }
+  }
 }
 
 // Cache last full lists to allow partial re-render when only pending changes.

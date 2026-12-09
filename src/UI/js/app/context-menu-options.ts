@@ -49,6 +49,7 @@ import {
   IsFreeKioskMenuActionEnabled,
 } from './lib/freekiosk-menu';
 import { IsArray } from '@showtrak/protocol/common';
+import { TERMINAL_SETTING_KEY } from '../../../common/terminal';
 
 export // One row in the right-click / mobile context menu. `Type` selects how the row
 // renders (informational label, section header, divider, or actionable item);
@@ -112,11 +113,14 @@ function FavouriteOption(
  *
  * A client's Actions tab passes just that client and leaves out the rows that
  * manage the selection itself (Clear Selection, Select All), which mean nothing
- * there.
+ * there, and Live Terminal, which is the tab next to it.
  */
 export async function BuildContextMenuOptions(
   Selection: readonly string[] = Selected,
-  { IncludeSelectionRows = true }: { IncludeSelectionRows?: boolean } = {}
+  {
+    IncludeSelectionRows = true,
+    IncludeTerminalRow = true,
+  }: { IncludeSelectionRows?: boolean; IncludeTerminalRow?: boolean } = {}
 ): Promise<ContextMenuOption[]> {
   const Options: ContextMenuOption[] = [];
 
@@ -267,6 +271,31 @@ export async function BuildContextMenuOptions(
           },
         });
       }
+    }
+
+    // Live Terminal: one client at a time, in the desktop window only. Offered
+    // whenever the feature is on; a client that cannot have one right now
+    // (offline, too old, not encrypted) says why on the tab this opens.
+    const TerminalClient = Selection.length === 1 ? RemoteClients[0] : undefined;
+    if (
+      IncludeTerminalRow &&
+      TerminalClient &&
+      !Capabilities.isWeb &&
+      (await GetSettingValue(TERMINAL_SETTING_KEY)) !== false
+    ) {
+      const TerminalUUID = TerminalClient.UUID;
+      ClientOptions.push({
+        Type: 'Action',
+        Title: 'Live Terminal',
+        Class: 'text-light',
+        Icon: 'bi-terminal',
+        IconColour: '#9aa4b2',
+        Action: async function () {
+          // Imported lazily: the view modal imports this module for its Actions.
+          const { OpenClientInfo } = await import('./client-info-modal');
+          await OpenClientInfo(TerminalUUID, { Tab: 'terminal' });
+        },
+      });
     }
 
     // Identify / Stop Identifying for selected clients.

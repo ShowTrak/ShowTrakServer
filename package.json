@@ -2,7 +2,7 @@
   "name": "showtrak-server",
   "productName": "ShowTrak Server",
   "private": true,
-  "version": "3.37.1-beta.2",
+  "version": "3.38.0-beta.1",
   "description": "Open source network/device monitoring & control for bulk installations.",
   "main": "dist/boot.js",
   "scripts": {
@@ -31,7 +31,7 @@
     "pretest:coverage": "npm run build && npm run build:test-renderer",
     "test:coverage": "c8 --all --include=dist/Modules/**/*.js --include=dist/main/**/*.js --include=dist/common/**/*.js --include=dist-test/UI/js/app/**/*.js --reporter=text --reporter=text-summary --reporter=lcov node scripts/run-isolated-tests.js",
     "prepare": "husky",
-    "postinstall": "npm run build:shared && node scripts/copy-bootstrap-icons.js",
+    "postinstall": "npm run build:shared && node scripts/copy-bootstrap-icons.js && node scripts/copy-xterm.js",
     "build:shared": "tsc -p shared/tsconfig.build.json && tsc -p shared/tsconfig.build.ui.json"
   },
   "keywords": [
@@ -95,6 +95,8 @@
     "@types/jquery": "^4.0.1",
     "@types/net-snmp": "^3.23.0",
     "@types/node": "^26.6.11",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
     "bootstrap-icons": "^1.13.2",
     "c8": "^12.0.0",
     "electron": "^45.5.0",

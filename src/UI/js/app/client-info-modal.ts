@@ -18,7 +18,7 @@ import {
   set__clientInfoRefreshInFlight,
 } from './state';
 import { HandleNonFatalError } from './utils';
-import { GetClientStatusDisplayText } from './client-list';
+import { GetClientConnectionDisplayText, GetClientStatusDisplayText } from './client-list';
 import {
   HideStatusTimelineTooltip,
   LoadHistorySamplesForContext,
@@ -60,6 +60,7 @@ import {
 import { ClientAlarmTabs } from './lib/client-info-alarms';
 import type { ClientInfoTabKey } from './lib/client-info-tabs';
 import { MountClientInfoEditor, RefreshClientInfoEditor } from './client-info-edit';
+import { RenderClientInfoTerminal } from './client-info-terminal';
 import {
   BindClientInfoSystemHandlers,
   ClearClientInfoSystem,
@@ -131,6 +132,23 @@ export async function OpenClientInfo(UUID: string, Options: { Tab?: ClientInfoTa
   BindClientInfoSystemHandlers(() => ClientInfoOpenUUID, RefreshOpenClient, Notify);
 
   BindClientInfoApplicationHandlers(() => ClientInfoOpenUUID, RefreshOpenClient, Notify);
+
+  $('#CLIENT_INFO_RESET_KEY')
+    .off('click.clientinfo')
+    .on('click.clientinfo', async () => {
+      const Target = ClientInfoOpenUUID;
+      if (!Target) return;
+      const [Err] = ((await window.API.ResetClientEncryptionKey(Target)) || []) as [
+        unknown,
+        unknown,
+      ];
+      if (Err) {
+        await Notify(`Failed to reset the encryption key: ${Err}`, 'error');
+        return;
+      }
+      await Notify('Encryption key reset. The client will reconnect with a new one.', 'success');
+      await RefreshOpenClient();
+    });
 
   // mark modal as open for this UUID and clear when hidden
   setClientInfoOpenUUID(UUID);
@@ -224,8 +242,19 @@ export function RenderClientInfoDetails(Client: ClientView) {
 
   try {
     $('#CLIENT_INFO_STATUS').val(GetClientStatusDisplayText(Client));
+    // The refusal wording is longer than the field: the tooltip carries all of it.
+    const ConnectionText = GetClientConnectionDisplayText(Client);
+    $('#CLIENT_INFO_CONNECTION').val(ConnectionText).attr('title', ConnectionText);
+    // Only a key mismatch has something to reset.
+    $('#CLIENT_INFO_RESET_KEY').toggleClass('d-none', Client.EncryptionBlock !== 'key');
   } catch (err) {
     HandleNonFatalError('SelectionInit:NonFatal', err);
+  }
+
+  try {
+    RenderClientInfoTerminal(Client);
+  } catch (err) {
+    HandleNonFatalError('ClientInfo:Terminal', err);
   }
 
   // Info, Variables, Wake on LAN and Actions: read-only parts follow the live

@@ -11,6 +11,8 @@ build/Release
 # Regenerated from node_modules by the postinstall hook
 # (scripts/copy-bootstrap-icons.js); bootstrap-icons is versioned in package.json.
 src/UI/vendors/bootstrap-icons/
+# Likewise (scripts/copy-xterm.js); xterm.js is versioned in package.json.
+src/UI/vendors/xterm/
 
 # Test coverage
 coverage/

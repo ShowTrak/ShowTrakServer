@@ -37,6 +37,11 @@ const INVOKE_CHANNELS = [
   'OpenBackupsFolder',
   'LogConsole:Open',
   'LogConsole:Close',
+  'Terminal:Open',
+  'Terminal:Write',
+  'Terminal:Resize',
+  'Terminal:Ack',
+  'Terminal:Close',
   'MonitorLiveLevels:Open',
   'MonitorLiveLevels:Close',
   'MonitorLiveLevels:Set',
@@ -85,6 +90,7 @@ const INVOKE_CHANNELS = [
   'RemoveClientMacAddress',
   'IdentifyClient',
   'StopIdentifyingClient',
+  'ResetClientEncryptionKey',
 
   // Client self-update
   'CheckForUpdatesOnClient',
@@ -302,6 +308,8 @@ const SUBSCRIBE_CHANNELS = [
   'FogStatusUpdated',
   'SetFogTaskList',
   'LogConsole:Entries',
+  'Terminal:Output',
+  'Terminal:Exit',
   'MonitorLiveLevels:Frames',
   'MonitorTileLevels:Frames',
   'RainbowModeUpdated',

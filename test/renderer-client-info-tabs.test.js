@@ -22,6 +22,8 @@ test('a ShowTrak Client install gets every tab, Status first and Logs last', () 
   assert.deepEqual(AvailableClientInfoTabs('client'), [
     'status',
     'info',
+    // The Live Terminal, directly below Info.
+    'terminal',
     'variables',
     'wol',
     'usb',
@@ -41,10 +43,16 @@ test('a ShowTrak Client install gets every tab, Status first and Logs last', () 
 test('the Web UI leaves client Actions off the rail, and keeps everything else', () => {
   const Desktop = AvailableClientInfoTabs('client');
   const Web = AvailableClientInfoTabs('client', 'web');
+  // ...nor the Live Terminal, which only the ShowTrak Server window can open.
   assert.deepEqual(
     Web,
-    Desktop.filter((Key) => Key !== 'actions')
+    Desktop.filter((Key) => Key !== 'actions' && Key !== 'terminal')
   );
+  assert.equal(ResolveClientInfoTab('terminal', 'client', 'web'), 'status');
+  assert.equal(ResolveClientInfoTab('terminal', 'client'), 'terminal');
+  for (const Kind of KINDS.filter((Kind) => Kind !== 'client')) {
+    assert.ok(!AvailableClientInfoTabs(Kind).includes('terminal'), Kind);
+  }
   // A monitoring target's Actions are not client editing: the web keeps them.
   assert.deepEqual(AvailableClientInfoTabs('target', 'web'), [
     'status',
@@ -160,4 +168,21 @@ test('every registry section maps to a FreeKiosk tab the rail offers', () => {
   for (const Section of FREEKIOSK_SECTIONS) {
     assert.ok(FREEKIOSK_METRIC_TABS.includes(FreeKioskSectionTab(Section)), Section);
   }
+});
+
+test('a tab whose feature is switched off is left out, and asking for it lands on Status', () => {
+  // Live Terminal off in Settings: the Terminal tab goes, everything else stays put.
+  const All = AvailableClientInfoTabs('client');
+  const Without = AvailableClientInfoTabs('client', 'desktop', ['terminal']);
+  assert.deepEqual(
+    Without,
+    All.filter((Key) => Key !== 'terminal')
+  );
+  assert.equal(ResolveClientInfoTab('terminal', 'client', 'desktop', ['terminal']), 'status');
+  assert.equal(ResolveClientInfoTab('info', 'client', 'desktop', ['terminal']), 'info');
+  // Hiding a tab a kind never had changes nothing.
+  assert.deepEqual(
+    AvailableClientInfoTabs('target', 'desktop', ['terminal']),
+    AvailableClientInfoTabs('target')
+  );
 });

@@ -29,6 +29,8 @@ import { CreateClientMacAddressesRepository } from '../DB/repositories/client-ma
 import { NormalizeMacAddress, IsExternalMacAddress } from '../MacAddress';
 import { Manager as BroadcastManager } from '../Broadcast';
 import { Manager as UUIDManager } from '../UUID';
+import { Manager as SecureTransport } from '../SecureTransport';
+import type { ClientEncryptionBlock, ClientTerminalView } from '@showtrak/protocol';
 // Safe direction: VariableManager depends only on DB/Broadcast/Utils, never on
 // ClientManager, so this import cannot close a cycle.
 import { Manager as VariableManager } from '../VariableManager';
@@ -125,7 +127,13 @@ export interface ClientManagerType {
   Timeout(UUID: string): Promise<void>;
   // The client's socket closed. Marks it offline once its grace period has run
   // out, unless it heartbeats again first; immediately when the grace is 0.
-  Disconnected(UUID: string): Promise<void>;
+  Disconnected(UUID: string, Options?: { MinGraceSeconds?: number }): Promise<void>;
+  SetTransport(
+    UUID: string,
+    Transport: { Encrypted?: boolean | null; Block?: ClientEncryptionBlock | null }
+  ): Promise<Result<boolean>>;
+  ResetEncryptionKey(UUID: string): Promise<Result<boolean>>;
+  SetTerminal(UUID: string, Terminal: ClientTerminalView | null): Promise<Result<boolean>>;
   Heartbeat(UUID: string, Data: ValidatedHeartbeat, IP: string): Promise<Result<string>>;
   SystemInfo(UUID: string, Data: ValidatedSystemInfo, IP: string): Promise<Result<string>>;
   SetUSBDeviceList(UUID: string, DeviceList: ValidatedUSBDevice[]): Promise<Result<string>>;
@@ -751,9 +759,49 @@ Manager.Timeout = async (UUID: string) => {
   return;
 };
 
-Manager.Disconnected = async (UUID: string) => {
+// How the client's current connection stands with the client-encryption
+// setting (see Server/client-namespace). Runtime state only: nothing is stored.
+Manager.SetTransport = async (
+  UUID: string,
+  Transport: { Encrypted?: boolean | null; Block?: ClientEncryptionBlock | null }
+) => {
+  const [Err, Target] = await Manager.Get(UUID);
+  if (Err) return Fail(Err);
+  if (!Target) return Fail('Client Not Found');
+  Target.SetTransport(Transport);
+  return Ok(true);
+};
+
+// Forget the key a client proves itself with, so the next one it presents is
+// taken on trust. For a client that was reset or reinstalled while the server
+// requires encryption, which would otherwise be refused for good.
+Manager.ResetEncryptionKey = async (UUID: string) => {
+  const [Err, Target] = await Manager.Get(UUID);
+  if (Err) return Fail(Err);
+  if (!Target) return Fail('Client Not Found');
+  SecureTransport.ForgetClientKey(UUID);
+  Logger.log(`Encryption key reset for client ${UUID}`);
+  // Its connections are dropped so it comes back and presents its key afresh.
+  BroadcastManager.emit('ClientEncryptionKeyReset', UUID);
+  return Ok(true);
+};
+
+// What the client's current connection offers for the Live Terminal (see
+// TerminalManager). Runtime state only: nothing is stored.
+Manager.SetTerminal = async (UUID: string, Terminal: ClientTerminalView | null) => {
+  const [Err, Target] = await Manager.Get(UUID);
+  if (Err) return Fail(Err);
+  if (!Target) return Fail('Client Not Found');
+  Target.SetTerminal(Terminal);
+  return Ok(true);
+};
+
+Manager.Disconnected = async (UUID: string, Options: { MinGraceSeconds?: number } = {}) => {
   const Cached = ClientIndex.get(UUID);
-  const Seconds = ResolveOfflineGraceSeconds(Cached ? Cached.OfflineGraceSeconds : null);
+  const Seconds = Math.max(
+    ResolveOfflineGraceSeconds(Cached ? Cached.OfflineGraceSeconds : null),
+    Number(Options.MinGraceSeconds) || 0
+  );
   if (Seconds <= 0) return Manager.Timeout(UUID);
   Logger.log(`Client ${UUID} disconnected; marking offline in ${Seconds}s unless it reconnects`);
   SchedulePendingTimeout(UUID, Seconds, () => {
@@ -1746,6 +1794,9 @@ Manager.Create = async (UUID: string) => {
   // Insert new client into the database
   const [InsertErr, _Res] = await ClientsRepo.Insert(UUID, Date.now());
   if (InsertErr) return Fail('Failed to insert new client');
+  // A fresh adoption is the operator's say-so: whatever key an earlier client
+  // with this UUID proved itself with no longer counts.
+  SecureTransport.ForgetClientKey(UUID);
   const Created = applyCriticalState(
     new Client({
       UUID: UUID,
@@ -1876,6 +1927,7 @@ Manager.Delete = async (UUID: string) => {
   // Remove from in-memory list
   removeClientFromCache(UUID);
   CancelPendingTimeout(UUID);
+  SecureTransport.ForgetClientKey(UUID);
   for (const Index of CLIENT_SIDE_INDEXES) Index.clearForClient(UUID);
   Logger.success(`Client ${UUID} deleted successfully`);
   if (Name) {

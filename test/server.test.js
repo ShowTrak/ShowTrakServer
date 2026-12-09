@@ -3,7 +3,56 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const path = require('node:path');
 
-const { loadWithMocks } = require('../test-support/load-with-mocks');
+const { loadWithMocks: baseLoadWithMocks } = require('../test-support/load-with-mocks');
+
+// Client encryption (Modules/SecureTransport) is switched off for this file's
+// tests unless one supplies its own mocks: nothing is offered, every connection
+// is plain and admitted, and the HTTP server is not given a TLS listener. That
+// is exactly how the server behaved before encryption existed, which is what
+// the tests here pin. The encryption rules themselves are covered in
+// client-namespace-encryption.test.js and the secure-transport-*.test.js files.
+const ENCRYPTION_OFF = {
+  '../SecureTransport': {
+    Manager: {
+      CheckClientKey: () => 'none',
+      TrustClientKey: () => false,
+      GetIdentity: () => ({ Certificate: '', PrivateKey: '' }),
+    },
+  },
+  '../SecureTransport/listener': {
+    AttachSecureListener: () => {},
+    IsEncryptedSocket: () => false,
+  },
+  '../SecureTransport/policy': {
+    GetClientEncryptionMode: async () => 'off',
+    BuildSecureOffer: () => null,
+    JudgeClientTransport: () => ({ Admit: true, TrustKey: false, KeyReplaced: false }),
+  },
+};
+
+// The Live Terminal relay (Modules/TerminalManager) is likewise stood in for:
+// its own rules are covered in terminal-manager.test.js, and how the client
+// namespace feeds it in client-namespace-terminal.test.js.
+const NO_TERMINAL = {
+  '../TerminalManager': {
+    Manager: {
+      SetAvailability: () => {},
+      HandleOutput: () => {},
+      HandleExit: () => {},
+      HandleDisconnect: () => {},
+    },
+  },
+};
+
+function loadWithMocks(modulePath, mocks, options) {
+  // The transport a connection came in on is recorded on the client; a mocked
+  // ClientManager that predates that gets a no-op.
+  const Clients = mocks['../ClientManager'] && mocks['../ClientManager'].Manager;
+  if (Clients && typeof Clients.SetTransport !== 'function') {
+    Clients.SetTransport = async () => [null, true];
+  }
+  return baseLoadWithMocks(modulePath, { ...ENCRYPTION_OFF, ...NO_TERMINAL, ...mocks }, options);
+}
 
 // Let a dispatched ExecuteScript emit settle. The dispatch handler resolves the
 // target's show variables (async) before emitting, so the emit is one turn of the
@@ -2167,8 +2216,10 @@ test('the server advertises delta support to a client that asks', async () => {
   let capabilities = null;
   await H.socket.trigger('GetServerCapabilities', (caps) => (capabilities = caps));
   // The client treats a missing reply as "no deltas" (and no console output),
-  // so this acknowledgement is the entire opt-in mechanism for both.
-  assert.deepEqual(capabilities, { Deltas: true, ExecutionOutput: true });
+  // so this acknowledgement is the entire opt-in mechanism for both. The same
+  // goes for the Live Terminal: a client only says what it can offer to a
+  // server that says it understands.
+  assert.deepEqual(capabilities, { Deltas: true, ExecutionOutput: true, Terminal: true });
 });
 
 test('delta events reach their ClientManager appliers', async () => {

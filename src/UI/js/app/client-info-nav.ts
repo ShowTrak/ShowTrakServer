@@ -21,6 +21,8 @@ let RenderedKind: ClientInfoKind | null = null;
 let ActiveTab: ClientInfoTabKey = DEFAULT_CLIENT_INFO_TAB;
 // Tabs carrying an active alarm (lib/client-info-alarms), marked on the rail.
 let AlarmTabs = new Set<ClientInfoTabKey>();
+// Tabs switched off for now (see SetClientInfoHiddenTabs).
+let HiddenTabs: readonly ClientInfoTabKey[] = [];
 const TabShownListeners: Array<(Key: ClientInfoTabKey) => void> = [];
 
 // Panes that fetch on demand (Logs) hear when the operator moves between tabs.
@@ -47,7 +49,7 @@ function EnsureClientInfoNav() {
     $nav.on('click', '.settings-nav-item', function (this: HTMLElement) {
       const Key = this.getAttribute('data-client-info-tab-target');
       if (Key === ActiveTab) return;
-      ActiveTab = ResolveClientInfoTab(Key, Kind, Surface);
+      ActiveTab = ResolveClientInfoTab(Key, Kind, Surface, HiddenTabs);
       RefreshClientInfoTabs();
       // A new pane starts at its top, not wherever the last one was scrolled to.
       $('#CLIENT_INFO_CONTENT').scrollTop(0);
@@ -73,8 +75,8 @@ export function RefreshClientInfoTabs() {
   $('#SHOWTRAK_CLIENT_INFO .modal-body').addClass('is-tabbed');
   $('#CLIENT_INFO_NAV').removeClass('d-none');
 
-  ActiveTab = ResolveClientInfoTab(ActiveTab, Kind, Surface);
-  const Available: string[] = AvailableClientInfoTabs(Kind, Surface);
+  ActiveTab = ResolveClientInfoTab(ActiveTab, Kind, Surface, HiddenTabs);
+  const Available: string[] = AvailableClientInfoTabs(Kind, Surface, HiddenTabs);
   $('#CLIENT_INFO_NAV .settings-nav-item').each(function () {
     const Key = this.getAttribute('data-client-info-tab-target') || '';
     const IsActive = Key === ActiveTab;
@@ -95,6 +97,19 @@ export function RefreshClientInfoTabs() {
 export function SetClientInfoKind(Next: ClientInfoKind) {
   Kind = Next;
   RefreshClientInfoTabs();
+}
+
+/**
+ * Take tabs off the rail while what they are for is switched off (the Terminal
+ * when Live Terminal is off in Settings). An operator looking at one of them is
+ * moved to the first tab.
+ */
+export function SetClientInfoHiddenTabs(Tabs: readonly ClientInfoTabKey[]) {
+  if (Tabs.length === HiddenTabs.length && Tabs.every((Key) => HiddenTabs.includes(Key))) return;
+  HiddenTabs = [...Tabs];
+  const Before = ActiveTab;
+  RefreshClientInfoTabs();
+  if (ActiveTab !== Before) AnnounceActiveTab();
 }
 
 /** Mark the tabs with an active alarm; the rest are cleared. */
@@ -118,7 +133,7 @@ export function GetActiveClientInfoTab(): ClientInfoTabKey {
 
 /** Switch to a tab from code (the Audit Log opens an entity on its Logs). */
 export function SelectClientInfoTab(Key: ClientInfoTabKey) {
-  const Next = ResolveClientInfoTab(Key, Kind, Surface);
+  const Next = ResolveClientInfoTab(Key, Kind, Surface, HiddenTabs);
   if (Next === ActiveTab) return;
   ActiveTab = Next;
   RefreshClientInfoTabs();

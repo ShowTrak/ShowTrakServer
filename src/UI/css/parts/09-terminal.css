@@ -1,0 +1,89 @@
+/* Live Terminal: the Terminal tab of a client's view modal
+   (client-info-terminal.ts). */
+
+/* A terminal wants width: the dialog is wider while this tab is showing. */
+#SHOWTRAK_CLIENT_INFO.is-terminal-tab .modal-dialog {
+  max-width: min(1100px, calc(100vw - 2rem));
+}
+
+/* The pane fills the dialog instead of scrolling: the terminal has its own
+   scrollback. */
+#SHOWTRAK_CLIENT_INFO.is-terminal-tab .client-info-content {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-right: 0;
+}
+
+#SHOWTRAK_CLIENT_INFO.is-terminal-tab #CLIENT_INFO_DETAILS_SECTION {
+  display: flex !important;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.client-terminal {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  text-align: left;
+}
+
+.client-terminal-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+/* A long reason is cut off, never allowed to push the buttons out of the bar. */
+.client-terminal-status {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.875rem;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.client-terminal-shell {
+  flex: 0 0 auto;
+  width: auto;
+  max-width: 12rem;
+}
+
+.client-terminal-toggle {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.client-terminal-notice {
+  padding: 1.5rem 1rem;
+  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.04);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* No padding here: the terminal is sized to this box (xterm's fit add-on reads
+   its height and width), and padding on it would be counted as room for text,
+   leaving the last row and columns cut off. The gap goes on the terminal
+   itself, which the add-on does allow for. */
+.client-terminal-screen {
+  flex: 1 1 auto;
+  min-height: 12rem;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  border-radius: 0.5rem;
+  background: #0c0e11;
+}
+
+.client-terminal-screen .xterm {
+  height: 100%;
+  padding: 0.5rem;
+}

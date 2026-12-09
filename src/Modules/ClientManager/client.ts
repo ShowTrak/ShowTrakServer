@@ -1,5 +1,6 @@
 // Client
 // In-memory representation of a connected ShowTrak client.
+import type { ClientEncryptionBlock, ClientTerminalView } from '@showtrak/protocol';
 import type {
   ValidatedApplicationDelta,
   ValidatedAudioDevices,
@@ -445,6 +446,13 @@ class Client {
   // evidence that a monitored volume is (or is not) mounted.
   HasStorageTelemetry: boolean;
   Identifying: boolean;
+  // Whether the current connection is encrypted (null until one is admitted),
+  // and why the server is refusing it, if it is. Runtime only.
+  Encrypted: boolean | null;
+  EncryptionBlock: ClientEncryptionBlock | null;
+  // What the client's current connection said about the Live Terminal (null
+  // until it does; older clients never do). Runtime only.
+  Terminal: ClientTerminalView | null;
   ScriptsFingerprint: string | null;
   NetworkInterfaces: NormalizedNetworkInterface[];
 
@@ -597,6 +605,9 @@ class Client {
     this.StorageWarnings = [];
     this.ScriptsFingerprint = null;
     this.Identifying = false;
+    this.Encrypted = null;
+    this.EncryptionBlock = null;
+    this.Terminal = null;
     this.Integrated = false;
     this.IntegratedActions = [];
     this.IntegratedDegradedReason = null;
@@ -670,6 +681,20 @@ class Client {
     if (this.LastSeen === LastSeen) return;
     this.LastSeen = LastSeen;
     return;
+  }
+  SetTransport(Transport: { Encrypted?: boolean | null; Block?: ClientEncryptionBlock | null }) {
+    const Encrypted = Transport.Encrypted === undefined ? this.Encrypted : Transport.Encrypted;
+    const Block = Transport.Block === undefined ? this.EncryptionBlock : Transport.Block;
+    if (this.Encrypted === Encrypted && this.EncryptionBlock === Block) return;
+    this.Encrypted = Encrypted;
+    this.EncryptionBlock = Block;
+    Logger.debug(`Client ${this.UUID} transport: encrypted=${Encrypted} block=${Block}`);
+    BroadcastManager.emit('ClientUpdated', this);
+  }
+  SetTerminal(Terminal: ClientTerminalView | null) {
+    if (JSON.stringify(this.Terminal) === JSON.stringify(Terminal)) return;
+    this.Terminal = Terminal;
+    BroadcastManager.emit('ClientUpdated', this);
   }
   SetIdentifying(Identifying: unknown) {
     const Next = !!Identifying;

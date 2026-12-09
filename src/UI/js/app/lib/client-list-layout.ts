@@ -46,7 +46,27 @@ export function GetClientStatusDisplayText(Client: Partial<ClientView> | null | 
     if (Client.Degraded) return 'Degraded';
     return Client.Initialising ? 'Starting Up' : 'Online';
   }
+  // The machine is there and trying to connect, which "Offline" would hide.
+  if (Client && Client.EncryptionBlock) return 'Refused';
   return 'Offline';
+}
+
+/**
+ * How the client is connected, for the view modal's Connection field: whether
+ * the link is encrypted, or why the server is refusing it.
+ */
+export function GetClientConnectionDisplayText(
+  Client: Partial<ClientView> | null | undefined
+): string {
+  if (!Client) return 'Not connected';
+  if (Client.EncryptionBlock === 'key') return 'Refused - its encryption key does not match';
+  if (Client.EncryptionBlock === 'required') {
+    return 'Refused - encryption is required and this client is not using it';
+  }
+  if (!Client.Online) return 'Not connected';
+  if (Client.Encrypted === true) return 'Encrypted';
+  if (Client.Encrypted === false) return 'Not encrypted';
+  return 'Connected';
 }
 
 /**
@@ -69,6 +89,7 @@ export function GetClientCompactStatusLabel(
     return Client.Initialising ? 'Starting Up' : 'Online';
   }
   if (Client && Client.Unassigned) return 'Unassigned';
+  if (Client && Client.EncryptionBlock) return 'Refused';
   return 'Offline';
 }
 

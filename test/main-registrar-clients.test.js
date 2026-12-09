@@ -31,6 +31,8 @@ const state = {
   wakeFailures: new Set(),
   requestIDs: null,
   requestIDCounter: 0,
+  // What the client-encryption policy offers with an adoption (null: nothing).
+  secureOffer: null,
 };
 
 /** A client as ClientManager.Get resolves it. */
@@ -64,6 +66,7 @@ const clientMgr = recordingManager({
   RemoveAudioDeviceCritical: () => [null, true],
   AddMacAddress: () => [null, true],
   RemoveMacAddress: () => [null, true],
+  ResetEncryptionKey: () => [null, true],
 });
 
 const adoptionMgr = recordingManager({
@@ -111,6 +114,13 @@ const restore = installModuleMocks([
   { match: matchesModule('/Modules/ScriptExecutionManager'), value: { Manager: execMgr } },
   { match: matchesModule('/Modules/SettingsManager'), value: { Manager: settingsMgr } },
   {
+    match: matchesModule('/Modules/SecureTransport/policy'),
+    value: {
+      GetClientEncryptionMode: async () => (state.secureOffer ? 'preferred' : 'off'),
+      BuildSecureOffer: () => state.secureOffer,
+    },
+  },
+  {
     match: matchesModule('../broadcast-bridge'),
     value: {
       UpdateFullClientList: async () => {
@@ -148,6 +158,7 @@ test.beforeEach(() => {
   state.wakeFailures = new Set();
   state.requestIDs = null;
   state.requestIDCounter = 0;
+  state.secureOffer = null;
   for (const M of [
     clientMgr,
     adoptionMgr,
@@ -185,6 +196,7 @@ test('every client channel is registered', () => {
     'RemoveClientMacAddress',
     'IdentifyClient',
     'StopIdentifyingClient',
+    'ResetClientEncryptionKey',
     'AdoptDevice',
     'UnadoptClient',
     'CreateUnassignedClients',
@@ -333,8 +345,39 @@ test('adopting runs create, state, message and deployment in order', async () =>
   assert.equal(Result, true);
   assert.deepEqual(clientMgr.__callsTo('Create')[0].args, [UUID_A]);
   assert.deepEqual(adoptionMgr.__callsTo('SetState')[0].args, [UUID_A, 'Adopting']);
-  assert.deepEqual(serverMgr.__callsTo('SendMessageByGroup')[0].args, [UUID_A, 'Adopt']);
+  // With client encryption off the message carries nothing, as it always has.
+  assert.deepEqual(serverMgr.__callsTo('SendMessageByGroup')[0].args, [UUID_A, 'Adopt', undefined]);
   assert.deepEqual(deployments, [{ Targets: [UUID_A], Reason: 'client-adopted' }]);
+});
+
+test('adopting sends the server certificate when client encryption is on', async () => {
+  // The client pins it there and then, so its first adopted connection is
+  // already encrypted. Older clients ignore the payload.
+  state.secureOffer = { Certificate: 'PEM', Required: true };
+  const [Err] = await call('AdoptDevice', UUID_A);
+
+  assert.equal(Err, null);
+  assert.deepEqual(serverMgr.__callsTo('SendMessageByGroup')[0].args, [
+    UUID_A,
+    'Adopt',
+    { Secure: { Certificate: 'PEM', Required: true } },
+  ]);
+});
+
+test('resetting a client encryption key goes to ClientManager, for a valid UUID only', async () => {
+  const [Err, Result] = await call('ResetClientEncryptionKey', UUID_A);
+  assert.equal(Err, null);
+  assert.equal(Result, true);
+  assert.deepEqual(clientMgr.__callsTo('ResetEncryptionKey')[0].args, [UUID_A]);
+
+  clientMgr.__calls.length = 0;
+  // The boundary check is "a plausible identifier", not a UUID format (client
+  // UUIDs are hardware fingerprints).
+  for (const Bad of ['', 'x'.repeat(200), 42, null]) {
+    const [BadErr] = await call('ResetClientEncryptionKey', Bad);
+    assert.ok(BadErr, `refused: ${JSON.stringify(Bad)}`);
+  }
+  assert.equal(clientMgr.__callsTo('ResetEncryptionKey').length, 0);
 });
 
 test('re-adopting an existing client is not an error', async () => {

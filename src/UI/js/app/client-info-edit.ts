@@ -977,7 +977,10 @@ async function RenderActions(): Promise<void> {
   try {
     // Imported lazily: the menu builder pulls in ./settings and the audio stack.
     const { BuildContextMenuOptions } = await import('./context-menu-options');
-    Options = await BuildContextMenuOptions([UUID], { IncludeSelectionRows: false });
+    Options = await BuildContextMenuOptions([UUID], {
+      IncludeSelectionRows: false,
+      IncludeTerminalRow: false,
+    });
   } catch (err) {
     HandleNonFatalError('ClientInfoEdit:BuildActions', err);
   }

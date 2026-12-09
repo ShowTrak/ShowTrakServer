@@ -238,6 +238,9 @@ function createWebApi(socket: WebUiSocket): RendererAPI {
       rpc('RemoveClientMacAddress', UUID, MacAddress),
     IdentifyClient: async (UUID) => rpc('IdentifyClient', UUID),
     StopIdentifyingClient: async (UUID) => rpc('StopIdentifyingClient', UUID),
+    // Not on any remote allowlist, so a browser is refused: trust in a client
+    // is reset at the server itself.
+    ResetClientEncryptionKey: async (UUID) => rpc('ResetClientEncryptionKey', UUID),
     UnadoptClient: async (UUID) => rpc('UnadoptClient', UUID),
     ReplaceClient: async (CurrentUUID, ReplacementUUID) =>
       rpc('ReplaceClient', CurrentUUID, ReplacementUUID),
@@ -518,6 +521,16 @@ function createWebApi(socket: WebUiSocket): RendererAPI {
       return null;
     },
     OnLogConsoleEntries: (cb) => sub('LogConsole:Entries', cb),
+    // Live Terminal is desktop only: these channels are on no remote allowlist,
+    // and the UI does not offer it here. The calls exist so the shim matches
+    // the desktop bridge, and answer as the server would.
+    OpenTerminal: async (UUID, Options) => rpc('Terminal:Open', UUID, Options),
+    WriteTerminal: async (SessionID, Data) => rpc('Terminal:Write', SessionID, Data),
+    ResizeTerminal: async (SessionID, Cols, Rows) => rpc('Terminal:Resize', SessionID, Cols, Rows),
+    AckTerminal: async (SessionID, Chars) => rpc('Terminal:Ack', SessionID, Chars),
+    CloseTerminal: async (SessionID) => rpc('Terminal:Close', SessionID),
+    OnTerminalOutput: noSub,
+    OnTerminalExit: noSub,
     OpenMonitorLiveLevels: async (TargetID) => {
       LiveLevelsTarget = TargetID;
       return new Promise((resolve) => {

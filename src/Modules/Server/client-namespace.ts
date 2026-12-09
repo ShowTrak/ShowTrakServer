@@ -22,6 +22,17 @@ import { Manager as IdentifyManager } from '../IdentifyManager';
 import { Manager as SocketValidation } from '../SocketValidation';
 import { Manager as SettingsManager } from '../SettingsManager';
 import { Manager as VariableManager } from '../VariableManager';
+import { Manager as BroadcastManager } from '../Broadcast';
+import { Manager as SecureTransport } from '../SecureTransport';
+import { Manager as TerminalManager } from '../TerminalManager';
+import { IsObject } from '@showtrak/protocol/common';
+import { IsEncryptedSocket } from '../SecureTransport/listener';
+import {
+  BuildSecureOffer,
+  GetClientEncryptionMode,
+  JudgeClientTransport,
+} from '../SecureTransport/policy';
+import type { ClientEncryptionMode } from '../SecureTransport/policy';
 import {
   recordClientApplicationHistorySamples,
   recordClientUSBHistorySamples,
@@ -39,8 +50,23 @@ declare module 'socket.io' {
     Adopted: boolean;
     ExpectedServerIdentity: string;
     IP: string;
+    /** The connection arrived over TLS. */
+    Encrypted: boolean;
+    /** Refused by the client-encryption setting: only the capability reply is served. */
+    Blocked: boolean;
+    /** When the client said it is about to reconnect over TLS (ms since epoch). */
+    SecureHandoffAt: number;
   }
 }
+
+// How long a client that announced a switch to TLS is given to come back before
+// the gap is treated as a disconnect.
+const SECURE_HANDOFF_WINDOW_MS = 10_000;
+const SECURE_HANDOFF_GRACE_SECONDS = 8;
+// After the setting becomes Required, connected clients that can encrypt are
+// told and given this long to switch before the ones still on plain HTTP are
+// dropped (they reconnect, and are then refused).
+const REQUIRED_SWITCH_GRACE_MS = 15_000;
 
 // The default-namespace socket, bound to the shared client wire contract.
 type ClientSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
@@ -145,10 +171,76 @@ function makeGuardedOn(
   };
 }
 
+/**
+ * Drop a client's connection so that it comes straight back and is judged
+ * afresh.
+ *
+ * Deliberately the transport, not `socket.disconnect()`: a Socket.IO client
+ * treats a disconnect the server asked for as final and does not reconnect,
+ * which would leave every client version waiting for a restart. A connection
+ * that simply closes is one it retries on its own.
+ */
+function Bounce(socket: ClientSocket): void {
+  try {
+    socket.conn.close();
+  } catch {
+    /* intentional: already closing */
+  }
+}
+
 // Wire the default namespace (ShowTrak client agents) onto the Socket.IO server.
 function SetupClientNamespace(io: ClientNamespaceServer) {
   const localServerIdentity = ServerIdentityManager.GetIdentityToken();
   const IdentityRejections = new RejectionBackoff();
+  const EncryptionRejections = new RejectionBackoff();
+
+  // The client-encryption setting, kept here so a new connection can be judged
+  // without waiting on anything (its first events arrive straight away).
+  let EncryptionMode: ClientEncryptionMode = 'preferred';
+  let RequiredSwitchTimer: NodeJS.Timeout | null = null;
+  const LoadEncryptionMode = async () => {
+    EncryptionMode = await GetClientEncryptionMode();
+    return EncryptionMode;
+  };
+  LoadEncryptionMode().catch(() => {});
+
+  // The operator changed the setting: tell every connected client what is on
+  // offer now, and re-judge the ones the change affects.
+  BroadcastManager.on('ClientEncryptionChanged', () => {
+    (async () => {
+      const Previous = EncryptionMode;
+      const Mode = await LoadEncryptionMode();
+      if (Mode === Previous) return;
+      Logger.log(`Client encryption is now ${Mode}`);
+      if (RequiredSwitchTimer) {
+        clearTimeout(RequiredSwitchTimer);
+        RequiredSwitchTimer = null;
+      }
+      for (const socket of io.sockets.sockets.values()) {
+        socket.emit('SecurePolicy', BuildSecureOffer(Mode, socket.Encrypted));
+        // A refused client reconnects and is judged under the new setting.
+        if (socket.Blocked) Bounce(socket);
+      }
+      if (Mode !== 'required') return;
+      RequiredSwitchTimer = setTimeout(() => {
+        RequiredSwitchTimer = null;
+        if (EncryptionMode !== 'required') return;
+        for (const socket of io.sockets.sockets.values()) {
+          if (socket.Adopted && !socket.Encrypted && !socket.Blocked) Bounce(socket);
+        }
+      }, REQUIRED_SWITCH_GRACE_MS);
+      if (typeof RequiredSwitchTimer.unref === 'function') RequiredSwitchTimer.unref();
+    })().catch((Err) => Logger.error('Failed to apply the client encryption setting:', Err));
+  });
+
+  // The operator reset a client's key: drop its connections so it reconnects
+  // and its next key is taken on trust.
+  BroadcastManager.on('ClientEncryptionKeyReset', (UUID: unknown) => {
+    if (typeof UUID !== 'string' || !UUID) return;
+    for (const socket of io.sockets.sockets.values()) {
+      if (socket.UUID === UUID) Bounce(socket);
+    }
+  });
 
   // Per-connection lifecycle
   io.on('connection', async (socket) => {
@@ -194,6 +286,9 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
     if (socket.IP.startsWith('::ffff:')) {
       socket.IP = socket.IP.substring(7); // Remove IPv6 prefix if present
     }
+    socket.Encrypted = IsEncryptedSocket(socket.request && socket.request.socket);
+    socket.Blocked = false;
+    socket.SecureHandoffAt = 0;
 
     const logValidationFailure = makeValidationFailureLogger(socket);
     const GuardedOn = makeGuardedOn(socket, logValidationFailure);
@@ -252,8 +347,93 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
           Reason: 'client_missing_in_server_database',
           ServerIdentity: localServerIdentity,
         });
+      } else {
+        // A client this server has adopted: apply the client-encryption
+        // setting. (An unknown one carries on as before, so it can be told to
+        // unadopt and be adopted again; adoption itself is always plain.)
+        const Mode = EncryptionMode;
+        const Auth: unknown = socket.handshake.auth;
+        const PresentedKey: unknown = IsObject(Auth) ? Auth.ClientKey : undefined;
+        const KeyVerdict = socket.Encrypted
+          ? SecureTransport.CheckClientKey(socket.UUID, PresentedKey)
+          : 'none';
+        const Verdict = JudgeClientTransport(Mode, socket.Encrypted, KeyVerdict);
+        if (!Verdict.Admit) {
+          socket.Blocked = true;
+          // Out of the client's room: everything the server sends a client
+          // (scripts to run, show variables) is addressed to that room, and a
+          // connection that has not been let in must receive none of it. It
+          // also stops this socket counting as the client being connected.
+          socket.leave(socket.UUID);
+          // Logged on the first refusal and then sparsely: an older client
+          // keeps its connection open and is not otherwise heard from, but one
+          // that reconnects would repeat this every few seconds.
+          EncryptionRejections.NextDelayMs(socket.UUID);
+          const Count = EncryptionRejections.Count(socket.UUID);
+          if (Count <= 3 || Count % 20 === 0) {
+            Logger.warn(
+              Verdict.Block === 'key'
+                ? `Refused client ${socket.UUID}: the key it presented is not the one on record`
+                : `Refused client ${socket.UUID}: encryption is required and it connected without it`
+            );
+          }
+          // The one thing a refused client is told is how to encrypt, so a
+          // client that can will pin the certificate and come back over TLS.
+          // Registered before anything is awaited: the probe is the first
+          // thing a client sends.
+          GuardedOn(
+            'GetServerCapabilities',
+            (Callback) => [
+              SocketValidation.Ack<AckPayloadOf<'GetServerCapabilities'>>(
+                Callback,
+                'GetServerCapabilities'
+              ),
+            ],
+            async (Callback) => {
+              const Offer = BuildSecureOffer(EncryptionMode, socket.Encrypted);
+              Callback({
+                Deltas: false,
+                ExecutionOutput: false,
+                ...(Offer ? { Secure: Offer } : {}),
+              });
+            }
+          );
+          GuardedOn('disconnect', null, async () => {
+            // The client is no longer here being refused, unless another of
+            // its connections still is. (One that was let in since has already
+            // cleared the block.)
+            for (const Other of io.sockets.sockets.values()) {
+              if (Other !== socket && Other.Blocked && Other.UUID === socket.UUID) return;
+            }
+            await ClientManager.SetTransport(socket.UUID, { Block: null });
+          });
+          await ClientManager.SetTransport(socket.UUID, { Block: Verdict.Block });
+          return;
+        }
+        if (Verdict.TrustKey) {
+          SecureTransport.TrustClientKey(socket.UUID, PresentedKey);
+          if (Verdict.KeyReplaced) {
+            Logger.warn(
+              `Client ${socket.UUID} presented a new key; replacing the one on record ` +
+                '(it was reset or adopted again)'
+            );
+          }
+        }
+        // Not awaited: the handlers below must be in place before the
+        // client's first events arrive.
+        ClientManager.SetTransport(socket.UUID, {
+          Encrypted: socket.Encrypted,
+          Block: null,
+        }).catch((err) => Logger.error('Failed to record client transport:', err));
       }
     }
+
+    // The client is about to drop this plain connection and come back over
+    // TLS. Remembered so the disconnect handler can bridge the gap.
+    GuardedOn('SecureHandoff', null, (Callback: unknown) => {
+      socket.SecureHandoffAt = Date.now();
+      if (typeof Callback === 'function') (Callback as () => void)();
+    });
 
     // Unadopted devices send presence to appear in the adoption list
     GuardedOn(
@@ -272,7 +452,12 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
           AdoptionManager.RemoveClientPendingAdoption(socket.UUID);
           if (!socket.Adopted) {
             socket.Adopted = true;
-            socket.emit('Adopt');
+            // With the certificate, so the client can pin it now and make its
+            // first adopted connection an encrypted one. Older clients ignore
+            // the payload; with encryption off there is none, as before.
+            const Offer = BuildSecureOffer(EncryptionMode, false);
+            if (Offer) socket.emit('Adopt', { Secure: Offer });
+            else socket.emit('Adopt');
           }
           return;
         }
@@ -635,7 +820,7 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
     GuardedOn(
       'GetServerCapabilities',
       (Callback) => [
-        SocketValidation.Ack<{ Deltas: boolean; ExecutionOutput: boolean }>(
+        SocketValidation.Ack<AckPayloadOf<'GetServerCapabilities'>>(
           Callback,
           'GetServerCapabilities'
         ),
@@ -643,7 +828,18 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
       async (Callback) => {
         // ExecutionOutput: newer clients stream a running script's console
         // (ScriptExecutionOutput) only to servers that advertise this.
-        Callback({ Deltas: true, ExecutionOutput: true });
+        // Secure: how to encrypt this connection (see SecureTransport). Left
+        // out entirely when nothing is offered, so the reply is what it was.
+        const Offer = BuildSecureOffer(EncryptionMode, socket.Encrypted);
+        // Terminal: this server understands the Live Terminal events. Said
+        // whether or not the feature is switched on, so a client's answer is
+        // already here when the operator switches it on.
+        Callback({
+          Deltas: true,
+          ExecutionOutput: true,
+          Terminal: true,
+          ...(Offer ? { Secure: Offer } : {}),
+        });
       }
     );
 
@@ -699,6 +895,13 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
     // Cleanup on disconnect: clear adoption entry and mark offline (after the
     // client's grace period, if it has one).
     GuardedOn('disconnect', null, async (reason: unknown) => {
+      // First, and whatever else is connected: a Live Terminal session lives on
+      // this one connection and ends with it.
+      try {
+        TerminalManager.HandleDisconnect(socket);
+      } catch (Err) {
+        Logger.error('Failed to end terminal sessions on disconnect:', Err);
+      }
       if (!socket.UUID) {
         Logger.log('Socket disconnected without UUID:', socket.id, reason);
         return;
@@ -720,10 +923,48 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
       Logger.log('Client disconnected', { UUID: socket.UUID, reason });
       await IdentifyManager.HandleDisconnect(socket.UUID);
       AdoptionManager.RemoveClientPendingAdoption(socket.UUID);
-      ClientManager.Disconnected(socket.UUID).catch((err) =>
-        Logger.error('Failed to time out client on disconnect:', err)
-      );
+      // A client switching to TLS closes this connection a moment before it
+      // opens the next. Give it a few seconds before calling that an outage.
+      const HandingOff =
+        socket.SecureHandoffAt > 0 &&
+        Date.now() - socket.SecureHandoffAt < SECURE_HANDOFF_WINDOW_MS;
+      ClientManager.Disconnected(
+        socket.UUID,
+        HandingOff ? { MinGraceSeconds: SECURE_HANDOFF_GRACE_SECONDS } : {}
+      ).catch((err) => Logger.error('Failed to time out client on disconnect:', err));
     });
+
+    // --- Live Terminal (see TerminalManager) ------------------------------------
+    // What this client can offer; then, for a session the operator opened on
+    // this connection, its output and its end.
+    GuardedOn(
+      'TerminalAvailability',
+      (Availability) => [SocketValidation.TerminalAvailability(Availability)],
+      (Availability: ReturnType<typeof SocketValidation.TerminalAvailability>) => {
+        if (!socket.Adopted) return;
+        TerminalManager.SetAvailability(socket, Availability);
+      }
+    );
+    GuardedOn(
+      'TerminalOutput',
+      (SessionID, Data) => [
+        SocketValidation.TerminalSessionID(SessionID),
+        SocketValidation.TerminalOutput(Data),
+      ],
+      (SessionID: string, Data: string) => {
+        TerminalManager.HandleOutput(socket, SessionID, Data);
+      }
+    );
+    GuardedOn(
+      'TerminalExit',
+      (SessionID, Info) => [
+        SocketValidation.TerminalSessionID(SessionID),
+        SocketValidation.TerminalExit(Info),
+      ],
+      (SessionID: string, Info: ReturnType<typeof SocketValidation.TerminalExit>) => {
+        TerminalManager.HandleExit(socket, SessionID, Info);
+      }
+    );
 
     // Client-initiated stop of identify mode (esc pressed or overlay clicked).
     GuardedOn('IdentifyStopped', null, async () => {

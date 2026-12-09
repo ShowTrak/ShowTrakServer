@@ -17,7 +17,8 @@
 // changes (client-info-edit, monitor-info-edit, dummy-info-edit and
 // freekiosk-info-edit); on the Web UI too, when its management permissions
 // allow. A client's Actions is desktop only: its update and FOG actions are not
-// exposed to the Web UI.
+// exposed to the Web UI. So is its Terminal (a Live Terminal on the machine,
+// see client-info-terminal), which sits directly below Info.
 //
 // Every kind ends with Logs: its slice of the audit log (status changes, edits
 // and actions over the past 24 hours).
@@ -27,6 +28,7 @@
 export type ClientInfoTabKey =
   | 'status'
   | 'info'
+  | 'terminal'
   | 'variables'
   | 'wol'
   | 'usb'
@@ -60,6 +62,8 @@ export type ClientInfoSurface = 'desktop' | 'web';
 
 const STATUS_TAB: ClientInfoTab = { Key: 'status', Title: 'Status' };
 const INFO_TAB: ClientInfoTab = { Key: 'info', Title: 'Info' };
+// A Live Terminal on the client. Desktop only: it is not offered to the Web UI.
+const TERMINAL_TAB: ClientInfoTab = { Key: 'terminal', Title: 'Terminal', DesktopOnly: true };
 const WOL_TAB: ClientInfoTab = { Key: 'wol', Title: 'Wake on LAN' };
 const LOGS_TAB: ClientInfoTab = { Key: 'logs', Title: 'Logs' };
 const SETTINGS_TAB: ClientInfoTab = { Key: 'settings', Title: 'Settings' };
@@ -70,6 +74,7 @@ const CLIENT_INFO_TABS_BY_KIND: Readonly<Record<ClientInfoKind, readonly ClientI
   client: [
     STATUS_TAB,
     INFO_TAB,
+    TERMINAL_TAB,
     { Key: 'variables', Title: 'Variables' },
     WOL_TAB,
     { Key: 'usb', Title: 'USB Devices' },
@@ -109,27 +114,35 @@ const CLIENT_INFO_TABS_BY_KIND: Readonly<Record<ClientInfoKind, readonly ClientI
 
 export const DEFAULT_CLIENT_INFO_TAB: ClientInfoTabKey = 'status';
 
+/**
+ * The tabs of a kind on a surface. `Hidden` names tabs that are switched off
+ * for now (the Terminal while Live Terminal is off in Settings): they are left
+ * out as if the kind did not have them.
+ */
 export function ClientInfoTabsFor(
   Kind: ClientInfoKind,
-  Surface: ClientInfoSurface = 'desktop'
+  Surface: ClientInfoSurface = 'desktop',
+  Hidden: readonly ClientInfoTabKey[] = []
 ): readonly ClientInfoTab[] {
   const Tabs = CLIENT_INFO_TABS_BY_KIND[Kind] ?? CLIENT_INFO_TABS_BY_KIND.dummy;
-  return Surface === 'web' ? Tabs.filter((Tab) => !Tab.DesktopOnly) : Tabs;
+  return Tabs.filter((Tab) => !(Surface === 'web' && Tab.DesktopOnly) && !Hidden.includes(Tab.Key));
 }
 
 export function AvailableClientInfoTabs(
   Kind: ClientInfoKind,
-  Surface: ClientInfoSurface = 'desktop'
+  Surface: ClientInfoSurface = 'desktop',
+  Hidden: readonly ClientInfoTabKey[] = []
 ): ClientInfoTabKey[] {
-  return ClientInfoTabsFor(Kind, Surface).map((Tab) => Tab.Key);
+  return ClientInfoTabsFor(Kind, Surface, Hidden).map((Tab) => Tab.Key);
 }
 
 export function ResolveClientInfoTab(
   Requested: string | null | undefined,
   Kind: ClientInfoKind,
-  Surface: ClientInfoSurface = 'desktop'
+  Surface: ClientInfoSurface = 'desktop',
+  Hidden: readonly ClientInfoTabKey[] = []
 ): ClientInfoTabKey {
-  const Available = AvailableClientInfoTabs(Kind, Surface);
+  const Available = AvailableClientInfoTabs(Kind, Surface, Hidden);
   return (Available as string[]).includes(String(Requested))
     ? (Requested as ClientInfoTabKey)
     : DEFAULT_CLIENT_INFO_TAB;

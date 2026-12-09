@@ -51,6 +51,7 @@ function resetState(overrides = {}) {
     networkStop: 0,
     monitoringShutdown: 0,
     dummyShutdown: 0,
+    terminalCloseAll: 0,
     dbShutdown: [],
   };
 }
@@ -198,6 +199,17 @@ const restore = installModuleMocks([
   {
     match: matchesModule('/Modules/FreeKioskManager'),
     value: { Manager: { Shutdown: async () => {} } },
+  },
+  {
+    match: matchesModule('/Modules/TerminalManager'),
+    value: {
+      Manager: {
+        CloseAll: async () => {
+          calls.terminalCloseAll++;
+          maybeThrow('terminal');
+        },
+      },
+    },
   },
   {
     match: matchesModule('/Modules/NetworkInterfaces'),
@@ -606,6 +618,7 @@ test('before-quit runs the full cleanup once the close is approved, then quits',
   assert.equal(calls.networkStop, 1);
   assert.equal(calls.monitoringShutdown, 1);
   assert.equal(calls.dummyShutdown, 1);
+  assert.equal(calls.terminalCloseAll, 1, 'open Live Terminal sessions are ended');
   assert.deepEqual(calls.dbShutdown, [{ TimeoutMs: 5000 }]);
   assert.equal(calls.quit, 1, 'the real quit only happens after cleanup completes');
 });
@@ -641,7 +654,13 @@ test('cleanup still closes the database when earlier steps throw', async () => {
   // Every step is independently guarded so one failing subsystem cannot strand
   // the database open; that is what would actually corrupt a show file.
   const C = freshCoordinator({
-    throwOn: { stopAutosave: true, networkStop: true, monitoring: true, dummy: true },
+    throwOn: {
+      stopAutosave: true,
+      networkStop: true,
+      monitoring: true,
+      dummy: true,
+      terminal: true,
+    },
   });
   await C.handleMainWindowClose(mainWindowStub, cancelableEvent());
   calls.quit = 0;

@@ -31,6 +31,7 @@ import { Manager as FreeKioskManager } from '../Modules/FreeKioskManager';
 import { Manager as NetworkInterfaces } from '../Modules/NetworkInterfaces';
 import { Manager as DBManager } from '../Modules/DB';
 import { Manager as AuditLog } from '../Modules/AuditLog';
+import { Manager as TerminalManager } from '../Modules/TerminalManager';
 
 const Logger = CreateLogger('Main');
 
@@ -292,6 +293,13 @@ async function runShutdownCleanup(): Promise<void> {
     }
   } catch (Err) {
     Logger.error('FreeKiosk terminal shutdown cleanup failed:', Err);
+  }
+
+  // Before the audit log closes: each session's end is recorded in it.
+  try {
+    await TerminalManager.CloseAll();
+  } catch (Err) {
+    Logger.error('Live Terminal shutdown cleanup failed:', Err);
   }
 
   try {

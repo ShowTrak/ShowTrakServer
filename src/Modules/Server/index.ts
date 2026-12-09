@@ -46,9 +46,16 @@ const Logger = CreateLogger('WebServer');
 import HTTP from 'http';
 import type { IncomingMessage, ServerResponse } from 'http';
 import { Server as WebServer } from 'socket.io';
+import { Manager as SecureTransport } from '../SecureTransport';
+import { AttachSecureListener } from '../SecureTransport/listener';
 
 // HTTP server backing express + Socket.IO
 const Server = HTTP.createServer();
+// The same port also answers TLS, for clients that encrypt their connection
+// (see SecureTransport). Plain HTTP is handled exactly as before.
+AttachSecureListener(Server, {
+  GetCredentials: () => SecureTransport.GetIdentity(),
+});
 // The bind attempt in flight, if any: an 'error' while one is pending is that
 // bind failing (EADDRINUSE when another program holds the port).
 let PendingListen: { resolve: () => void; reject: (Err: NodeJS.ErrnoException) => void } | null =

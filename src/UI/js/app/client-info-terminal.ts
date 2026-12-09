@@ -1,0 +1,368 @@
+// The Terminal tab of a client's view modal: a Live Terminal on that machine
+// (Server 3.38.0+, Client 3.32.0+, desktop only).
+//
+// Opening the tab connects; the session then stays open while the operator
+// looks at other tabs, and ends when the modal closes, when they disconnect,
+// or when the server or the client ends it. The server decides whether a
+// session may be opened at all; this pane asks the same question first
+// (common/terminal) so it can explain a refusal without a round trip.
+//
+// Everything typed goes to the shell, so while the terminal has focus its keys
+// are kept from the rest of the app: Escape does not close the modal, and no
+// shortcut fires.
+import type { ClientView, TerminalExitPush, TerminalOutputPush } from '@showtrak/protocol';
+import type { FitAddon } from '@xterm/addon-fit';
+import type { Terminal } from '@xterm/xterm';
+import { DescribeTerminalExit, TERMINAL_SETTING_KEY } from '../../../common/terminal';
+import {
+  GetActiveClientInfoTab,
+  OnClientInfoTabShown,
+  SetClientInfoHiddenTabs,
+} from './client-info-nav';
+import {
+  ACK_BATCH_CHARS,
+  BuildTerminalTabModel,
+  type TerminalSessionState,
+} from './lib/terminal-view';
+import { LoadXterm } from './lib/xterm-loader';
+import { OnSettingsChanged, Settings } from './state';
+import { Capabilities } from './state/capabilities';
+import { HandleNonFatalError, Safe } from './utils';
+
+const ACK_DELAY_MS = 50;
+
+let Term: Terminal | null = null;
+let Fit: FitAddon | null = null;
+let Observer: ResizeObserver | null = null;
+
+let State: TerminalSessionState = 'idle';
+let Session: { ID: string; UUID: string; ShellLabel: string } | null = null;
+// The client the pane is showing, as last rendered.
+let Shown: ClientView | null = null;
+let Notice: string | null = null;
+// Bumped whenever what is on screen stops belonging to the request in flight.
+let Token = 0;
+// What arrives for a session between the server opening it and this window
+// learning its id.
+let Early: Array<{ Output?: TerminalOutputPush; Exit?: TerminalExitPush }> = [];
+let AckPending = 0;
+let AckTimer: ReturnType<typeof setTimeout> | null = null;
+let RenderedSignature = '';
+
+function FeatureEnabled(): boolean {
+  const Setting = Settings.find((Entry) => Entry && Entry.Key === TERMINAL_SETTING_KEY);
+  return !Setting || Setting.Value !== false;
+}
+
+// With Live Terminal switched off in Settings the tab is not there at all,
+// like the menu item. (The server ends any open session itself.)
+function SyncFeature(): void {
+  SetClientInfoHiddenTabs(FeatureEnabled() ? [] : ['terminal']);
+  if (Shown) Render();
+}
+
+function Screen(): HTMLElement | null {
+  return document.getElementById('CLIENT_INFO_TERMINAL_SCREEN');
+}
+
+function IsTabActive(): boolean {
+  return GetActiveClientInfoTab() === 'terminal';
+}
+
+function FlushAck(): void {
+  if (AckTimer) {
+    clearTimeout(AckTimer);
+    AckTimer = null;
+  }
+  if (!Session || AckPending <= 0) {
+    AckPending = 0;
+    return;
+  }
+  const Chars = AckPending;
+  AckPending = 0;
+  window.API.AckTerminal(Session.ID, Chars).catch((Err: unknown) =>
+    HandleNonFatalError('Terminal:Ack', Err)
+  );
+}
+
+// Told once the screen has really drawn it, which is what lets the client hold
+// a shell that prints faster than this.
+function NoteDrawn(Chars: number): void {
+  AckPending += Chars;
+  if (AckPending >= ACK_BATCH_CHARS) {
+    FlushAck();
+    return;
+  }
+  if (!AckTimer) AckTimer = setTimeout(FlushAck, ACK_DELAY_MS);
+}
+
+function Render(): void {
+  const Model = BuildTerminalTabModel({
+    Client: Shown,
+    FeatureEnabled: FeatureEnabled(),
+    State,
+    ShellLabel: Session ? Session.ShellLabel : null,
+    Notice,
+  });
+  const Signature = JSON.stringify(Model);
+  if (Signature === RenderedSignature) return;
+  RenderedSignature = Signature;
+
+  $('#CLIENT_INFO_TERMINAL_STATUS').text(Model.Status).attr('title', Model.Status);
+  $('#CLIENT_INFO_TERMINAL_NOTICE')
+    .text(Model.Blocked || '')
+    .toggleClass('d-none', !Model.Blocked);
+  $('#CLIENT_INFO_TERMINAL_SCREEN').toggleClass('d-none', !!Model.Blocked);
+  $('#CLIENT_INFO_TERMINAL_TOGGLE')
+    .text(Model.Button.Label)
+    .prop('disabled', Model.Button.Disabled)
+    .attr('data-terminal-action', Model.Button.Action);
+
+  const $shell = $('#CLIENT_INFO_TERMINAL_SHELL');
+  const Chosen = String($shell.val() || '');
+  $shell
+    .html(
+      Model.Shells.map(
+        (Shell) => `<option value="${Safe(Shell.ID)}">${Safe(Shell.Label)}</option>`
+      ).join('')
+    )
+    .prop('disabled', Model.ShellsDisabled)
+    .toggleClass('d-none', Model.Shells.length < 2);
+  if (Model.Shells.some((Shell) => Shell.ID === Chosen)) $shell.val(Chosen);
+}
+
+function FitToPane(): void {
+  const Element = Screen();
+  // A hidden pane has no size to fit to.
+  if (!Term || !Fit || !Element || Element.offsetParent === null) return;
+  try {
+    Fit.fit();
+  } catch (Err) {
+    HandleNonFatalError('Terminal:Fit', Err);
+  }
+}
+
+async function EnsureTerminal(): Promise<Terminal | null> {
+  if (Term) return Term;
+  const Element = Screen();
+  if (!Element) return null;
+  const Library = await LoadXterm();
+  if (Term) return Term;
+  const Created = new Library.Terminal({
+    cursorBlink: true,
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace',
+    fontSize: 13,
+    scrollback: 5000,
+    theme: { background: '#0c0e11', foreground: '#e6e8eb', cursor: '#e6e8eb' },
+  });
+  const Fitter = new Library.FitAddon();
+  Created.loadAddon(Fitter);
+  Created.open(Element);
+  Term = Created;
+  Fit = Fitter;
+
+  Created.onData((Data) => {
+    if (!Session || State !== 'open') return;
+    window.API.WriteTerminal(Session.ID, Data).catch((Err: unknown) =>
+      HandleNonFatalError('Terminal:Write', Err)
+    );
+  });
+  Created.onResize(({ cols, rows }) => {
+    if (!Session || State !== 'open') return;
+    window.API.ResizeTerminal(Session.ID, cols, rows).catch((Err: unknown) =>
+      HandleNonFatalError('Terminal:Resize', Err)
+    );
+  });
+  // Ctrl+C belongs to the shell, so copy and paste take Shift as well, as in
+  // other terminals. (On macOS they are Cmd+C and Cmd+V, which never reach here.)
+  Created.attachCustomKeyEventHandler((Event) => {
+    if (Event.type !== 'keydown' || !Event.ctrlKey || !Event.shiftKey) return true;
+    const Key = Event.key.toLowerCase();
+    if (Key === 'c') {
+      document.execCommand('copy');
+      Event.preventDefault();
+      return false;
+    }
+    // Not prevented: the browser's own paste then reaches the terminal.
+    if (Key === 'v') return false;
+    return true;
+  });
+
+  Observer = new ResizeObserver(() => FitToPane());
+  Observer.observe(Element);
+  FitToPane();
+  return Created;
+}
+
+function WriteOutput(Data: string): void {
+  if (!Term) return;
+  Term.write(Data, () => NoteDrawn(Data.length));
+}
+
+function HandleExit(Exit: TerminalExitPush): void {
+  if (!Session || Exit.SessionID !== Session.ID) return;
+  FlushAck();
+  Session = null;
+  State = 'ended';
+  Notice = DescribeTerminalExit(Exit);
+  if (Term) Term.write(`\r\n\x1b[90m[${Notice}]\x1b[0m\r\n`);
+  Render();
+}
+
+async function Connect(): Promise<void> {
+  const Client = Shown;
+  if (!Client || State === 'connecting' || State === 'open') return;
+  const Mine = ++Token;
+  State = 'connecting';
+  Notice = null;
+  Early = [];
+  Render();
+  try {
+    const Terminal = await EnsureTerminal();
+    if (Mine !== Token) return;
+    if (!Terminal) throw new Error('The terminal could not be shown.');
+    Terminal.reset();
+    FitToPane();
+    const Shell = String($('#CLIENT_INFO_TERMINAL_SHELL').val() || '') || null;
+    const [Err, Opened] = await window.API.OpenTerminal(Client.UUID, {
+      Shell,
+      Cols: Terminal.cols,
+      Rows: Terminal.rows,
+    });
+    if (Mine !== Token) {
+      // The modal moved on while this was opening: do not leave a shell behind.
+      if (Opened) window.API.CloseTerminal(Opened.SessionID).catch(() => {});
+      return;
+    }
+    if (Err || !Opened) throw new Error(Err ? String(Err) : 'The terminal did not open.');
+    Session = { ID: Opened.SessionID, UUID: Opened.UUID, ShellLabel: Opened.Shell.Label };
+    State = 'open';
+    const Held = Early;
+    Early = [];
+    for (const Entry of Held) {
+      if (Entry.Output && Entry.Output.SessionID === Session.ID) WriteOutput(Entry.Output.Data);
+      if (Entry.Exit) HandleExit(Entry.Exit);
+    }
+    Render();
+    if (IsTabActive()) Terminal.focus();
+  } catch (Err) {
+    if (Mine !== Token) return;
+    Early = [];
+    Session = null;
+    State = 'ended';
+    Notice = Err instanceof Error ? Err.message : String(Err);
+    Render();
+  }
+}
+
+function Disconnect(): void {
+  if (!Session) return;
+  // The server answers with the session's exit, which is what updates the pane.
+  window.API.CloseTerminal(Session.ID).catch((Err: unknown) =>
+    HandleNonFatalError('Terminal:Close', Err)
+  );
+}
+
+// The modal closed, or moved to another client: nothing of this one remains.
+function Teardown(): void {
+  Token += 1;
+  FlushAck();
+  if (Session) window.API.CloseTerminal(Session.ID).catch(() => {});
+  Session = null;
+  State = 'idle';
+  Notice = null;
+  Early = [];
+  Shown = null;
+  RenderedSignature = '';
+  if (Observer) {
+    Observer.disconnect();
+    Observer = null;
+  }
+  if (Term) {
+    try {
+      Term.dispose();
+    } catch (Err) {
+      HandleNonFatalError('Terminal:Dispose', Err);
+    }
+  }
+  Term = null;
+  Fit = null;
+  $('#CLIENT_INFO_TERMINAL_SCREEN').empty();
+  $('#SHOWTRAK_CLIENT_INFO').removeClass('is-terminal-tab');
+}
+
+function OnTabShown(Active: boolean): void {
+  $('#SHOWTRAK_CLIENT_INFO').toggleClass('is-terminal-tab', Active);
+  if (!Active || !Shown) return;
+  Render();
+  const Model = BuildTerminalTabModel({
+    Client: Shown,
+    FeatureEnabled: FeatureEnabled(),
+    State,
+    ShellLabel: null,
+    Notice,
+  });
+  // Opening the tab is asking for a terminal. One that has ended waits to be
+  // asked again, so a refused or closed session is not retried on its own.
+  if (!Model.Blocked && State === 'idle') {
+    Connect().catch((Err) => HandleNonFatalError('Terminal:Connect', Err));
+    return;
+  }
+  // The dialog changes width for this tab; fit once it has.
+  requestAnimationFrame(() => {
+    FitToPane();
+    if (State === 'open' && Term) Term.focus();
+  });
+}
+
+/** Follow the client the view modal is showing (called on every render of it). */
+export function RenderClientInfoTerminal(Client: ClientView): void {
+  if (Capabilities.isWeb) return;
+  if (Shown && Shown.UUID !== Client.UUID) Teardown();
+  const First = !Shown;
+  Shown = Client;
+  SyncFeature();
+  // Opened straight onto this tab (the Live Terminal menu item): the tab was
+  // shown before there was a client to connect to.
+  if (First && IsTabActive()) OnTabShown(true);
+}
+
+export function InitClientInfoTerminal(): void {
+  if (Capabilities.isWeb) return;
+
+  OnClientInfoTabShown((Key) => OnTabShown(Key === 'terminal'));
+  OnSettingsChanged(SyncFeature);
+  SyncFeature();
+
+  $('#SHOWTRAK_CLIENT_INFO').on('hidden.bs.modal.terminal', () => Teardown());
+
+  $('#CLIENT_INFO_TERMINAL_TOGGLE').on('click', function (this: HTMLElement) {
+    if (this.getAttribute('data-terminal-action') === 'disconnect') Disconnect();
+    else Connect().catch((Err) => HandleNonFatalError('Terminal:Connect', Err));
+  });
+
+  // Keys typed into the terminal are the shell's alone.
+  const Element = Screen();
+  if (Element) {
+    for (const Type of ['keydown', 'keyup', 'keypress', 'contextmenu'] as const) {
+      Element.addEventListener(Type, (Event) => Event.stopPropagation());
+    }
+  }
+
+  window.API.OnTerminalOutput((Output) => {
+    if (!Output || typeof Output.Data !== 'string') return;
+    if (Session && Output.SessionID === Session.ID) {
+      WriteOutput(Output.Data);
+      return;
+    }
+    if (State === 'connecting') Early.push({ Output });
+  });
+  window.API.OnTerminalExit((Exit) => {
+    if (!Exit) return;
+    if (Session && Exit.SessionID === Session.ID) {
+      HandleExit(Exit);
+      return;
+    }
+    if (State === 'connecting') Early.push({ Exit });
+  });
+}

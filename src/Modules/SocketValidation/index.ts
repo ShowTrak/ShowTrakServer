@@ -25,7 +25,11 @@ import {
   normalizeFirmwareVersion,
   normalizeUSBLocation,
 } from '../ClientManager/usb';
-import type { USBDeviceState } from '@showtrak/protocol';
+import type {
+  TerminalAvailability as TerminalAvailabilityPayload,
+  USBDeviceState,
+} from '@showtrak/protocol';
+import { TERMINAL_MAX_OUTPUT_CHARS } from '../../common/terminal';
 
 const MAX_USB_DEVICES = 512;
 const MAX_DISPLAYS = 64;
@@ -725,6 +729,68 @@ function ExecutionOutput(
   return [out, truncated === true];
 }
 
+// --- Live Terminal ---------------------------------------------------------------
+
+// A session id is chosen by this server and echoed back by the client.
+function TerminalSessionID(value: unknown): string {
+  return normalizeIdentifier(value, 'SessionID');
+}
+
+const MAX_TERMINAL_SHELLS = 16;
+const TERMINAL_UNAVAILABLE_REASONS = new Set(['disabled', 'unencrypted', 'unsupported']);
+
+// What a client says it can offer. Anything unrecognised reads as "nothing".
+function TerminalAvailability(value: unknown): TerminalAvailabilityPayload {
+  if (!isPlainObject(value)) fail('TerminalAvailability must be an object');
+  const Shells: TerminalAvailabilityPayload['Shells'] = [];
+  const Listed = Array.isArray(value.Shells) ? value.Shells.slice(0, MAX_TERMINAL_SHELLS) : [];
+  for (const Shell of Listed) {
+    if (!isPlainObject(Shell)) continue;
+    if (typeof Shell.ID !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(Shell.ID)) {
+      continue;
+    }
+    const Label = typeof Shell.Label === 'string' ? Shell.Label.trim().slice(0, 64) : '';
+    if (Shells.some((Known) => Known.ID === Shell.ID)) continue;
+    Shells.push({ ID: Shell.ID, Label: Label || Shell.ID });
+  }
+  const Available = value.Available === true && Shells.length > 0;
+  const Reason =
+    typeof value.Reason === 'string' && TERMINAL_UNAVAILABLE_REASONS.has(value.Reason)
+      ? (value.Reason as TerminalAvailabilityPayload['Reason'])
+      : null;
+  return {
+    Available,
+    Reason: Available ? null : Reason || 'unsupported',
+    Shells: Available ? Shells : [],
+  };
+}
+
+// One batch of a shell's output. Rejected when oversized, never cut: this is a
+// stream of terminal control sequences, and half of one corrupts the screen.
+function TerminalOutput(value: unknown): string {
+  if (typeof value !== 'string') fail('Terminal output must be a string');
+  if (value.length > TERMINAL_MAX_OUTPUT_CHARS) fail('Terminal output is too large');
+  return value;
+}
+
+function TerminalExit(value: unknown): {
+  ExitCode: number | null;
+  Signal: number | null;
+  Reason: string | null;
+} {
+  const Info = isPlainObject(value) ? value : {};
+  const Whole = (Candidate: unknown): number | null =>
+    typeof Candidate === 'number' && Number.isInteger(Candidate) ? Candidate : null;
+  return {
+    ExitCode: Whole(Info.ExitCode),
+    Signal: Whole(Info.Signal),
+    Reason:
+      typeof Info.Reason === 'string' && /^[a-z][a-z-]{0,39}$/.test(Info.Reason)
+        ? Info.Reason
+        : null,
+  };
+}
+
 function ExecutionError(value: unknown): string | null {
   if (value === null || value === undefined || value === false) return null;
   if (typeof value === 'string') return value.slice(0, 2048);
@@ -784,4 +850,8 @@ export const Manager = {
   ExecutionError,
   ExecutionProgress,
   ExecutionOutput,
+  TerminalSessionID,
+  TerminalAvailability,
+  TerminalOutput,
+  TerminalExit,
 };

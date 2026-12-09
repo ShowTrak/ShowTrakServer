@@ -170,6 +170,19 @@ export const DefaultSettings: SettingDefinition[] = [
   },
   {
     Group: 'Features',
+    Key: 'SYSTEM_ALLOW_TERMINAL',
+    Title: 'Live Terminal',
+    Description:
+      'Allows opening a terminal on a client from this server (Client 3.32.0 or newer, over an encrypted connection only). Switching it off ends any open session. Each client can also refuse it in its own window.',
+    Type: 'BOOLEAN',
+    DefaultValue: true,
+    OnUpdateEvent: 'TerminalSettingChanged',
+    // A property of this installation, not of a show: opening a show file must
+    // never switch remote shells on.
+    Scope: 'INSTALL',
+  },
+  {
+    Group: 'Features',
     Key: 'SYSTEM_ALLOW_WOL',
     Title: 'Wake on LAN',
     Description: '',
@@ -204,6 +217,22 @@ export const DefaultSettings: SettingDefinition[] = [
       'Show a cancellable countdown on clients before a launch script runs. The script runs either way.',
     Type: 'BOOLEAN',
     DefaultValue: true,
+  },
+  {
+    Group: 'Network',
+    Key: 'CLIENT_ENCRYPTION',
+    Title: 'Client Encryption',
+    Description:
+      'Encrypts the connection between this server and its clients (Client 3.32.0 or newer). Preferred encrypts every client that supports it and leaves the rest working. Required refuses any client that is not encrypted, including older clients and SDK apps.',
+    Type: 'OPTION',
+    DefaultValue: 'Preferred',
+    Options: ['Off', 'Preferred', 'Required'],
+    // Connected clients are told straight away, and ones the new setting no
+    // longer admits are dropped.
+    OnUpdateEvent: 'ClientEncryptionChanged',
+    // The certificate and the client keys belong to this installation, so the
+    // policy for them does too.
+    Scope: 'INSTALL',
   },
   {
     Group: 'Network',

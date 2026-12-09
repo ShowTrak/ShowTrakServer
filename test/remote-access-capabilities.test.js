@@ -95,13 +95,24 @@ test('a channel on no allowlist is denied however permissive the settings', asyn
   // Settings channels are the case that matters: they hold the SDK API key and
   // the workspace PIN, so a surface that could read them could mint its own
   // access. They are absent from every list, and must stay that way.
-  for (const Channel of ['SetSetting', 'Settings:Get', 'Shutdown', 'Show:Open']) {
-    const Decision = await Mod.AuthorizeChannel('REMOTE', Channel);
-    assert.deepEqual(
-      Decision,
-      { allowed: false, reason: 'forbidden' },
-      `"${Channel}" was reachable from a remote surface`
-    );
+  // The Live Terminal is a shell on a show machine: it is opened from the
+  // ShowTrak Server window and nowhere else.
+  const Terminal = INVOKE_CHANNELS.filter((Channel) => Channel.startsWith('Terminal:'));
+  assert.deepEqual(Terminal.sort(), [
+    'Terminal:Ack',
+    'Terminal:Close',
+    'Terminal:Open',
+    'Terminal:Resize',
+    'Terminal:Write',
+  ]);
+  for (const Channel of ['SetSetting', 'Settings:Get', 'Shutdown', 'Show:Open', ...Terminal]) {
+    for (const Surface of ['WEBUI', 'REMOTE']) {
+      assert.deepEqual(
+        await Mod.AuthorizeChannel(Surface, Channel),
+        { allowed: false, reason: 'forbidden' },
+        `"${Channel}" was reachable from ${Surface}`
+      );
+    }
   }
 });
 

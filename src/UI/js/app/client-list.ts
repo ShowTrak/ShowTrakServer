@@ -190,6 +190,7 @@ export function InitClientList() {
 // module; the definitions moved, the public surface did not.
 export {
   GetClientStatusDisplayText,
+  GetClientConnectionDisplayText,
   GetClientCompactStatusLabel,
   TruncateGroupLabel,
 } from './lib/client-list-layout';

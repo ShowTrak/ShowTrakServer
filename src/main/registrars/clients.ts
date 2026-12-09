@@ -2,6 +2,7 @@
 // entity marking, adopt/unadopt/replace, identify, wake-on-lan). Extracted
 // verbatim from main.ts.
 
+import { BuildSecureOffer, GetClientEncryptionMode } from '../../Modules/SecureTransport/policy';
 import { CreateLogger } from '../../Modules/Logger';
 import { RPC } from '../rpc';
 import { createTupleHandler, validationErrorTuple } from '../ipc/create-handler';
@@ -309,6 +310,16 @@ function register(): void {
     )
   );
 
+  // Forget the key a client proves itself with, for one that was reset or
+  // reinstalled and is now refused because encryption is required.
+  RPC.handle(
+    'ResetClientEncryptionKey',
+    createTupleHandler<[string], boolean>(
+      (UUID: unknown) => IPCValidation.UUID(UUID),
+      (UUID: string) => ClientManager.ResetEncryptionKey(UUID)
+    )
+  );
+
   RPC.handle(
     'AdoptDevice',
     createTupleHandler<[string], boolean>(
@@ -318,7 +329,14 @@ function register(): void {
         const [CreateErr] = await ClientManager.Create(UUID);
         if (CreateErr && CreateErr !== 'Client already exists') return [CreateErr, null];
         await AdoptionManager.SetState(UUID, 'Adopting');
-        await ServerManager.SendMessageByGroup(UUID, 'Adopt');
+        // With the server's certificate when client encryption is on, so the
+        // client pins it as it is adopted (older clients ignore the payload).
+        const Offer = BuildSecureOffer(await GetClientEncryptionMode(), false);
+        await ServerManager.SendMessageByGroup(
+          UUID,
+          'Adopt',
+          Offer ? { Secure: Offer } : undefined
+        );
         await TriggerScriptDeployment([UUID], 'client-adopted');
         return [null, true];
       },

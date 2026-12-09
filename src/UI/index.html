@@ -2946,6 +2946,24 @@ Loading licence...</pre>
                       />
                       <label for="CLIENT_INFO_STATUS">Status</label>
                     </div>
+                    <div class="form-floating">
+                      <input
+                        type="text"
+                        class="form-control disabled"
+                        id="CLIENT_INFO_CONNECTION"
+                        disabled
+                      />
+                      <label for="CLIENT_INFO_CONNECTION">Connection</label>
+                    </div>
+                    <!-- Shown only while the server is refusing the client
+                         because its key does not match the one on record. -->
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-light d-none"
+                      id="CLIENT_INFO_RESET_KEY"
+                    >
+                      Reset Encryption Key
+                    </button>
                     <!-- Run-on-launch script + delay. Hidden for SDK clients,
                          which run no local agent. -->
                     <div id="CLIENT_INFO_LAUNCH_WRAPPER" class="d-grid gap-2">
@@ -3050,6 +3068,34 @@ Loading licence...</pre>
                         <div id="CLIENT_INFO_TAG_PICKER" class="tag-picker-list"></div>
                       </div>
                     </div>
+                  </div>
+                  <!-- A Live Terminal on the client (client-info-terminal.ts).
+                       Desktop only; the Web UI has no Terminal tab. -->
+                  <div
+                    id="CLIENT_INFO_TERMINAL_SECTION"
+                    class="client-terminal"
+                    data-client-info-tab="terminal"
+                  >
+                    <div class="client-terminal-bar">
+                      <span id="CLIENT_INFO_TERMINAL_STATUS" class="client-terminal-status"></span>
+                      <select
+                        id="CLIENT_INFO_TERMINAL_SHELL"
+                        class="form-select form-select-sm client-terminal-shell d-none"
+                        aria-label="Shell"
+                      ></select>
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-ghost text-light client-terminal-toggle"
+                        id="CLIENT_INFO_TERMINAL_TOGGLE"
+                      >
+                        Connect
+                      </button>
+                    </div>
+                    <div
+                      id="CLIENT_INFO_TERMINAL_NOTICE"
+                      class="client-terminal-notice text-secondary d-none"
+                    ></div>
+                    <div id="CLIENT_INFO_TERMINAL_SCREEN" class="client-terminal-screen"></div>
                   </div>
                   <!-- Show variables for this client: one row per variable defined
                        in the Variable Manager. Saved with the Info fields. -->
