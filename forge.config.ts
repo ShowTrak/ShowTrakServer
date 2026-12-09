@@ -133,6 +133,14 @@ const config: ForgeConfig = {
           LSHandlerRank: 'Owner',
           LSItemContentTypes: ['uk.co.showtrak.show'],
         },
+        // A server identity file (save menu > Export Server Identity): opening
+        // one goes to Import Server Identity.
+        {
+          CFBundleTypeName: 'ShowTrak Server Identity',
+          CFBundleTypeRole: 'Viewer',
+          LSHandlerRank: 'Owner',
+          LSItemContentTypes: ['uk.co.showtrak.server-identity'],
+        },
       ],
       UTExportedTypeDeclarations: [
         {
@@ -141,6 +149,14 @@ const config: ForgeConfig = {
           UTTypeConformsTo: ['public.data'],
           UTTypeTagSpecification: {
             'public.filename-extension': ['showtrak'],
+          },
+        },
+        {
+          UTTypeIdentifier: 'uk.co.showtrak.server-identity',
+          UTTypeDescription: 'ShowTrak Server Identity',
+          UTTypeConformsTo: ['public.data'],
+          UTTypeTagSpecification: {
+            'public.filename-extension': ['showtrakidentity'],
           },
         },
       ],

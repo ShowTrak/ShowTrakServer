@@ -49,7 +49,7 @@ import {
   SaveShowAs,
   SetUpdateManagerDownloadProgress,
 } from './modals';
-import { InitServerIdentity } from './server-identity';
+import { InitServerIdentity, OpenRequestedServerIdentityImport } from './server-identity';
 import {
   BuildNetworkDiscoveryChecks,
   HandleNetworkDiscoveryEvent,
@@ -675,4 +675,7 @@ export async function Init() {
 
   await window.API.Loaded();
   UpdateIdentifyStatusBanner();
+  // A server identity file that started the app (double-clicked): now that the
+  // window is up, straight to importing it.
+  void OpenRequestedServerIdentityImport();
 }

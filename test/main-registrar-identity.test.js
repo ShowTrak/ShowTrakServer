@@ -14,6 +14,7 @@ const Storage = fs.mkdtempSync(path.join(os.tmpdir(), 'st-identity-registrar-'))
 const Outside = fs.mkdtempSync(path.join(os.tmpdir(), 'st-identity-export-'));
 
 const state = {
+  requested: null,
   saveDialog: { canceled: false, filePath: path.join(Outside, 'export.ShowTrakIdentity') },
   openDialog: { canceled: false, filePaths: [path.join(Outside, 'export.ShowTrakIdentity')] },
 };
@@ -59,6 +60,18 @@ const restore = installModuleMocks([
     },
   },
   {
+    match: matchesModule('../file-associations'),
+    value: {
+      IdentityFiles: {
+        TakeShowFileRequest: () => {
+          const Request = state.requested;
+          state.requested = null;
+          return Request;
+        },
+      },
+    },
+  },
+  {
     match: matchesModule('../shutdown-coordinator'),
     value: { handleRpcShutdown: async (Confirmed) => lifecycle.push(`shutdown:${Confirmed}`) },
   },
@@ -85,7 +98,6 @@ const { Manager: ServerIdentity } = require('../dist/Modules/ServerIdentity');
 const { PlainText } = require('../dist/Modules/AuditLog/message');
 register();
 
-const PASSPHRASE = 'the passphrase for this test';
 const call = (Channel, ...Args) => GetHandler(Channel)(null, ...Args);
 const exportPath = () => state.saveDialog.filePath;
 const pendingPath = path.join(Storage, 'server-identity-import.json');
@@ -96,6 +108,7 @@ test.beforeEach(() => {
     canceled: false,
     filePaths: [path.join(Outside, 'export.ShowTrakIdentity')],
   };
+  state.requested = null;
   audit.length = 0;
   logged.length = 0;
   lifecycle.length = 0;
@@ -111,19 +124,20 @@ test("the state is this server's fingerprint, with nothing waiting", async () =>
   });
 });
 
-test('export writes an encrypted file where the operator chose, and records it', async () => {
+test('export writes the identity where the operator chose, and records it', async () => {
   SecureTransport.TrustClientKey('client-a', 'a'.repeat(64));
-  const [Err, Result] = await call('ServerIdentity:Export', PASSPHRASE);
+  const [Err, Result] = await call('ServerIdentity:Export');
   assert.equal(Err, null);
   assert.deepEqual(Result, {
     FilePath: exportPath(),
     Fingerprint: SecureTransport.GetFingerprint(),
     ClientKeyCount: 1,
   });
-  const Text = fs.readFileSync(exportPath(), 'utf8');
-  assert.equal(JSON.parse(Text).Format, 'ShowTrakServerIdentity');
-  assert.equal(Text.includes(ServerIdentity.GetIdentityToken()), false);
-  assert.equal(Text.includes(SecureTransport.GetIdentity().PrivateKey.split('\n')[1]), false);
+  const File = JSON.parse(fs.readFileSync(exportPath(), 'utf8'));
+  assert.equal(File.Format, 'ShowTrakServerIdentity');
+  assert.equal(File.Identity.Token, ServerIdentity.GetIdentityToken());
+  assert.equal(File.Tls.Certificate, SecureTransport.GetCertificate());
+  assert.equal(File.ExportedFrom, os.hostname());
   if (process.platform !== 'win32') assert.equal(fs.statSync(exportPath()).mode & 0o777, 0o600);
 
   // Offered under a name that says which machine it is of.
@@ -135,43 +149,40 @@ test('export writes an encrypted file where the operator chose, and records it',
   );
 });
 
-test('the passphrase goes nowhere but into the encryption', async () => {
-  await call('ServerIdentity:Export', PASSPHRASE);
-  await call('ServerIdentity:PickImport');
-  await call('ServerIdentity:Import', 'a wrong passphrase');
-  await call('ServerIdentity:Import', PASSPHRASE);
-  const Everything = JSON.stringify([audit, logged]) + fs.readFileSync(exportPath(), 'utf8');
-  assert.equal(Everything.includes(PASSPHRASE), false);
-  assert.equal(Everything.includes('a wrong passphrase'), false);
-  assert.equal(fs.readFileSync(pendingPath, 'utf8').includes(PASSPHRASE), false);
-});
-
-test('export refuses a passphrase too short to protect anything, before asking where to save', async () => {
-  for (const Passphrase of ['short', '', undefined, 12345678, { length: 20 }]) {
-    const [Err, Result] = await call('ServerIdentity:Export', Passphrase);
-    assert.match(String(Err), /at least 8 characters|Invalid request/);
-    assert.equal(Result, null);
+test(
+  'exporting over an older file still leaves it private to the user',
+  { skip: process.platform === 'win32' },
+  async () => {
+    fs.writeFileSync(exportPath(), 'old', { mode: 0o644 });
+    await call('ServerIdentity:Export');
+    assert.equal(fs.statSync(exportPath()).mode & 0o777, 0o600);
   }
-  assert.equal(saveDialogArgs.length, 0);
-  assert.equal(fs.existsSync(exportPath()), false);
+);
+
+test('the private key is in the file and nowhere else', async () => {
+  await call('ServerIdentity:Export');
+  await call('ServerIdentity:PickImport');
+  await call('ServerIdentity:Import');
+  const KeyBody = SecureTransport.GetIdentity().PrivateKey.split('\n')[1];
+  assert.equal(JSON.stringify([audit, logged]).includes(KeyBody), false);
 });
 
 test('backing out of the save picker exports nothing', async () => {
   state.saveDialog = { canceled: true, filePath: undefined };
-  assert.deepEqual(await call('ServerIdentity:Export', PASSPHRASE), ['Cancelled By User', null]);
+  assert.deepEqual(await call('ServerIdentity:Export'), ['Cancelled By User', null]);
   assert.equal(audit.length, 0);
 });
 
 test('a file that cannot be written is an error, not a success', async () => {
   state.saveDialog = { canceled: false, filePath: path.join(Outside, 'no-such-folder', 'x') };
-  const [Err, Result] = await call('ServerIdentity:Export', PASSPHRASE);
+  const [Err, Result] = await call('ServerIdentity:Export');
   assert.ok(Err);
   assert.equal(Result, null);
   assert.equal(audit.length, 0);
 });
 
-test('picking a file says what it is without its passphrase', async () => {
-  await call('ServerIdentity:Export', PASSPHRASE);
+test('picking a file says what it is before anything is imported', async () => {
+  await call('ServerIdentity:Export');
   const [Err, Info] = await call('ServerIdentity:PickImport');
   assert.equal(Err, null);
   assert.equal(Info.FileName, 'export.ShowTrakIdentity');
@@ -181,6 +192,7 @@ test('picking a file says what it is without its passphrase', async () => {
   assert.equal(typeof Info.ExportedAt, 'number');
   assert.equal(typeof Info.ClientKeyCount, 'number');
   assert.match(Info.ServerVersion, /^\d+\.\d+\.\d+/);
+  assert.equal(fs.existsSync(pendingPath), false);
 });
 
 test('picking something that is not an identity file says so', async () => {
@@ -190,10 +202,21 @@ test('picking something that is not an identity file says so', async () => {
     null,
   ]);
   // And there is then nothing to import.
-  assert.deepEqual(await call('ServerIdentity:Import', PASSPHRASE), [
-    'Choose an identity file first.',
+  assert.deepEqual(await call('ServerIdentity:Import'), ['Choose an identity file first.', null]);
+});
+
+test('a damaged file is refused when picked, not when imported', async () => {
+  await call('ServerIdentity:Export');
+  const File = JSON.parse(fs.readFileSync(exportPath(), 'utf8'));
+  fs.writeFileSync(
+    exportPath(),
+    JSON.stringify({ ...File, Tls: { ...File.Tls, PrivateKey: 'x' } })
+  );
+  assert.deepEqual(await call('ServerIdentity:PickImport'), [
+    'This identity file is damaged and cannot be used.',
     null,
   ]);
+  assert.deepEqual(await call('ServerIdentity:Import'), ['Choose an identity file first.', null]);
 });
 
 test('backing out of the open picker imports nothing', async () => {
@@ -201,29 +224,46 @@ test('backing out of the open picker imports nothing', async () => {
   assert.deepEqual(await call('ServerIdentity:PickImport'), ['Cancelled By User', null]);
 });
 
-test('a wrong passphrase imports nothing and can be tried again', async () => {
-  await call('ServerIdentity:Export', PASSPHRASE);
-  await call('ServerIdentity:PickImport');
-  audit.length = 0;
-  for (const Wrong of ['not the passphrase', '', undefined, 42]) {
-    assert.deepEqual(await call('ServerIdentity:Import', Wrong), [
-      'The passphrase is not the one this file was exported with.',
-      null,
-    ]);
-  }
-  assert.equal(fs.existsSync(pendingPath), false);
-  assert.equal(audit.length, 0);
+test('a file opened from the operating system is chosen without the picker', async () => {
+  await call('ServerIdentity:Export');
+  // Nothing waiting: nothing to show.
+  assert.deepEqual(await call('ServerIdentity:TakeRequested'), [null, null]);
 
-  const [Err, Result] = await call('ServerIdentity:Import', PASSPHRASE);
+  state.requested = { FilePath: exportPath(), Source: 'Launch' };
+  state.openDialog = { canceled: true, filePaths: [] };
+  const [Err, Info] = await call('ServerIdentity:TakeRequested');
   assert.equal(Err, null);
-  assert.deepEqual(Result, { Fingerprint: SecureTransport.GetFingerprint() });
+  assert.equal(Info.FileName, 'export.ShowTrakIdentity');
+  assert.equal(Info.Fingerprint, SecureTransport.GetFingerprint());
+  // Taken once.
+  assert.deepEqual(await call('ServerIdentity:TakeRequested'), [null, null]);
+  // Shown, not imported: that still takes the operator saying so.
+  assert.equal(fs.existsSync(pendingPath), false);
+  assert.equal((await call('ServerIdentity:Import'))[0], null);
+  assert.ok(fs.existsSync(pendingPath));
+});
+
+test('a file opened from the operating system that is not an identity says so', async () => {
+  const Bad = path.join(Outside, 'bad.ShowTrakIdentity');
+  fs.writeFileSync(Bad, '{}');
+  state.requested = { FilePath: Bad, Source: 'Running' };
+  assert.deepEqual(await call('ServerIdentity:TakeRequested'), [
+    'This is not a ShowTrak Server identity file.',
+    null,
+  ]);
+  state.requested = { FilePath: path.join(Outside, 'gone.ShowTrakIdentity'), Source: 'Running' };
+  const [Err, Info] = await call('ServerIdentity:TakeRequested');
+  assert.ok(Err);
+  assert.equal(Info, null);
 });
 
 test('an import waits for a restart, is recorded, and stops a second export', async () => {
-  await call('ServerIdentity:Export', PASSPHRASE);
+  await call('ServerIdentity:Export');
   await call('ServerIdentity:PickImport');
   audit.length = 0;
-  assert.equal((await call('ServerIdentity:Import', PASSPHRASE))[0], null);
+  const [Err, Result] = await call('ServerIdentity:Import');
+  assert.equal(Err, null);
+  assert.deepEqual(Result, { Fingerprint: SecureTransport.GetFingerprint() });
 
   assert.ok(fs.existsSync(pendingPath));
   assert.equal(
@@ -237,19 +277,16 @@ test('an import waits for a restart, is recorded, and stops a second export', as
   );
   assert.ok(audit[0].Details.includes('In use after a restart'));
 
-  // The picked file is used once.
-  assert.deepEqual(await call('ServerIdentity:Import', PASSPHRASE), [
-    'Choose an identity file first.',
-    null,
-  ]);
-  const [Err] = await call('ServerIdentity:Export', PASSPHRASE);
-  assert.match(String(Err), /waiting for a restart/);
+  // The chosen file is used once.
+  assert.deepEqual(await call('ServerIdentity:Import'), ['Choose an identity file first.', null]);
+  const [ExportErr] = await call('ServerIdentity:Export');
+  assert.match(String(ExportErr), /waiting for a restart/);
 });
 
 test('an import can be discarded before the restart', async () => {
-  await call('ServerIdentity:Export', PASSPHRASE);
+  await call('ServerIdentity:Export');
   await call('ServerIdentity:PickImport');
-  await call('ServerIdentity:Import', PASSPHRASE);
+  await call('ServerIdentity:Import');
   audit.length = 0;
   assert.deepEqual(await call('ServerIdentity:CancelImport'), [null, true]);
   assert.equal(fs.existsSync(pendingPath), false);
@@ -260,14 +297,11 @@ test('an import can be discarded before the restart', async () => {
   assert.equal(audit.length, 0);
 });
 
-test('cancelling the dialog forgets the picked file', async () => {
-  await call('ServerIdentity:Export', PASSPHRASE);
+test('cancelling the dialog forgets the chosen file', async () => {
+  await call('ServerIdentity:Export');
   await call('ServerIdentity:PickImport');
   await call('ServerIdentity:CancelImport');
-  assert.deepEqual(await call('ServerIdentity:Import', PASSPHRASE), [
-    'Choose an identity file first.',
-    null,
-  ]);
+  assert.deepEqual(await call('ServerIdentity:Import'), ['Choose an identity file first.', null]);
 });
 
 test('restart starts the app again through the ordinary shutdown', async () => {

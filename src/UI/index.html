@@ -2522,7 +2522,7 @@ Loading licence...</pre>
       </div>
     </div>
 
-    <!-- Server identity: export to a passphrase-protected file, and import one
+    <!-- Server identity: export to a file, and import one
          on a replacement machine (server-identity.ts). Desktop only. -->
     <div
       class="modal fade"
@@ -2544,34 +2544,13 @@ Loading licence...</pre>
                 show file separately with Save Show File As.
               </p>
               <p class="small text-muted mb-0">
-                The file contains this server's private key. Choose a passphrase to protect it, and
-                keep both somewhere safe. The passphrase cannot be recovered.
+                The file contains this server's private key and is not encrypted. Anyone who has it
+                can pass for this server to its clients, so keep it as you would a key, and delete
+                copies you no longer need.
               </p>
               <div class="field-box px-3 py-2">
                 <div class="small text-muted">Certificate fingerprint (SHA-256)</div>
                 <div class="identity-fingerprint" id="IDENTITY_EXPORT_FINGERPRINT"></div>
-              </div>
-              <div class="form-floating">
-                <input
-                  type="password"
-                  class="form-control"
-                  id="IDENTITY_EXPORT_PASSPHRASE"
-                  placeholder="Passphrase"
-                  autocomplete="new-password"
-                  spellcheck="false"
-                />
-                <label for="IDENTITY_EXPORT_PASSPHRASE">Passphrase (at least 8 characters)</label>
-              </div>
-              <div class="form-floating">
-                <input
-                  type="password"
-                  class="form-control"
-                  id="IDENTITY_EXPORT_CONFIRM"
-                  placeholder="Repeat passphrase"
-                  autocomplete="new-password"
-                  spellcheck="false"
-                />
-                <label for="IDENTITY_EXPORT_CONFIRM">Repeat passphrase</label>
               </div>
               <div class="small text-danger d-none" id="IDENTITY_EXPORT_ERROR" role="alert"></div>
             </div>
@@ -2604,7 +2583,8 @@ Loading licence...</pre>
               <h6 class="mb-0" id="IDENTITY_IMPORT_TITLE">Import Server Identity</h6>
             </div>
 
-            <!-- A file has been chosen: what it is, and its passphrase. -->
+            <!-- A file has been chosen (in the picker, or opened from the operating
+                 system): what it is, and what importing it does. -->
             <div class="d-grid gap-2 text-start mt-2" id="IDENTITY_IMPORT_FILE_PANE">
               <div class="field-box px-3 py-2">
                 <div class="identity-file-name" id="IDENTITY_IMPORT_FILE_NAME"></div>
@@ -2613,17 +2593,6 @@ Loading licence...</pre>
                 <div class="identity-fingerprint" id="IDENTITY_IMPORT_FINGERPRINT"></div>
               </div>
               <p class="small text-muted mb-0" id="IDENTITY_IMPORT_NOTE"></p>
-              <div class="form-floating">
-                <input
-                  type="password"
-                  class="form-control"
-                  id="IDENTITY_IMPORT_PASSPHRASE"
-                  placeholder="Passphrase"
-                  autocomplete="off"
-                  spellcheck="false"
-                />
-                <label for="IDENTITY_IMPORT_PASSPHRASE">Passphrase</label>
-              </div>
               <div class="small text-danger d-none" id="IDENTITY_IMPORT_ERROR" role="alert"></div>
             </div>
 

@@ -2,11 +2,13 @@
 // Export / Import Server Identity). See ../../Modules/IdentityTransfer.
 //
 // Desktop only: none of these channels is on the Web UI's allowlist. The file
-// holds the server's private key, and the passphrase that protects it is typed
-// at this machine.
+// holds the server's private key.
 //
-// The passphrase is an argument to two of these handlers. It is never logged,
-// never put in the audit log and never kept.
+// A file reaches Import in one of two ways: chosen in the picker
+// (ServerIdentity:PickImport), or opened from the operating system
+// (ServerIdentity:TakeRequested, see ../file-associations). Either way it is
+// read and held here, and what it says about itself goes to the renderer to
+// show before anything is imported.
 
 import os from 'os';
 import fs from 'fs';
@@ -21,15 +23,14 @@ import { Config } from '../../Modules/Config';
 import { Manager as FileSelectorManager } from '../../Modules/FileSelectorManager';
 import { Manager as SecureTransport } from '../../Modules/SecureTransport';
 import { Manager as IdentityTransfer } from '../../Modules/IdentityTransfer';
+import { IdentityFiles } from '../file-associations';
 import {
   FILE_EXTENSION,
   IdentityFileError,
   MAX_FILE_BYTES,
-  MAX_PASSPHRASE_LENGTH,
-  OpenIdentity,
-  PassphraseProblem,
-  ReadIdentityHeader,
-  SealIdentity,
+  ReadIdentityFile,
+  WriteIdentityFile,
+  type IdentityPayload,
 } from '../../Modules/IdentityTransfer/format';
 import { RecordEdit } from '../../Modules/AuditLog/edits';
 import { Line, Value } from '../../Modules/AuditLog/message';
@@ -45,9 +46,36 @@ const Logger = CreateLogger('Main');
 
 const CANCELLED = 'Cancelled By User';
 
-// The file picked for import, held between choosing it and typing its
-// passphrase, so a mistyped passphrase does not mean choosing it again.
-let Picked: { FilePath: string; Text: string } | null = null;
+// The file chosen for import, read and checked, held until the operator has
+// seen what it is and said to import it.
+let Picked: { FilePath: string; Payload: IdentityPayload } | null = null;
+
+// Read a file as an identity and hold it. What it says about itself, or why
+// it cannot be used.
+function Choose(FilePath: string): [string | null, ServerIdentityFileInfo | null] {
+  Picked = null;
+  try {
+    if (fs.statSync(FilePath).size > MAX_FILE_BYTES) {
+      return [new IdentityFileError('not-identity-file').message, null];
+    }
+    const { Header, Payload } = ReadIdentityFile(fs.readFileSync(FilePath, 'utf8'));
+    Picked = { FilePath, Payload };
+    return [
+      null,
+      {
+        FileName: path.basename(FilePath),
+        ExportedAt: Header.ExportedAt,
+        ExportedFrom: Header.ExportedFrom,
+        ServerVersion: Header.ServerVersion,
+        Fingerprint: Header.Fingerprint,
+        ClientKeyCount: Header.ClientKeyCount,
+        IsCurrent: Header.Fingerprint === SecureTransport.GetFingerprint(),
+      },
+    ];
+  } catch (Err) {
+    return [ErrorText(Err, 'The file could not be read.'), null];
+  }
+}
 
 function ErrorText(Err: unknown, Fallback: string): string {
   if (Err instanceof IdentityFileError) return Err.message;
@@ -77,12 +105,7 @@ function register(): void {
 
   RPC.handle(
     'ServerIdentity:Export',
-    async (
-      _event: unknown,
-      Passphrase: unknown
-    ): Promise<[string | null, ServerIdentityExportResult | null]> => {
-      const Problem = PassphraseProblem(Passphrase);
-      if (Problem || typeof Passphrase !== 'string') return [Problem || 'Invalid request', null];
+    async (): Promise<[string | null, ServerIdentityExportResult | null]> => {
       // What is waiting would not be in the file, and after the restart the
       // file would be of a server this machine no longer is.
       if (IdentityTransfer.PendingImportFingerprint()) {
@@ -99,11 +122,13 @@ function register(): void {
       if (canceled || !filePath) return [CANCELLED, null];
       try {
         const Payload = IdentityTransfer.ReadCurrent();
-        const Text = SealIdentity(Payload, Passphrase, {
+        const Text = WriteIdentityFile(Payload, {
           ExportedAt: Date.now(),
           ExportedFrom: os.hostname(),
           ServerVersion: Config.Application.Version,
         });
+        // Over a file already there, the mode asked for below would not apply.
+        fs.rmSync(filePath, { force: true });
         fs.writeFileSync(filePath, Text, { mode: 0o600 });
         const Fingerprint = SecureTransport.GetFingerprint();
         Logger.log('Exported the server identity to:', filePath);
@@ -126,8 +151,8 @@ function register(): void {
     }
   );
 
-  // Choose the file. What it says about itself comes back, to be shown beside
-  // the passphrase box; the file is held for ServerIdentity:Import.
+  // Choose the file in the picker. What it says about itself comes back, to
+  // be shown before it is imported; the file is held for ServerIdentity:Import.
   RPC.handle(
     'ServerIdentity:PickImport',
     async (): Promise<[string | null, ServerIdentityFileInfo | null]> => {
@@ -136,51 +161,32 @@ function register(): void {
         await FileSelectorManager.OpenIdentityDialog('Import Server Identity');
       const FilePath = filePaths && filePaths[0];
       if (canceled || !FilePath) return [CANCELLED, null];
-      try {
-        if (fs.statSync(FilePath).size > MAX_FILE_BYTES) {
-          return [new IdentityFileError('not-identity-file').message, null];
-        }
-        const Text = fs.readFileSync(FilePath, 'utf8');
-        const Header = ReadIdentityHeader(Text);
-        Picked = { FilePath, Text };
-        return [
-          null,
-          {
-            FileName: path.basename(FilePath),
-            ExportedAt: Header.ExportedAt,
-            ExportedFrom: Header.ExportedFrom,
-            ServerVersion: Header.ServerVersion,
-            Fingerprint: Header.Fingerprint,
-            ClientKeyCount: Header.ClientKeyCount,
-            IsCurrent: Header.Fingerprint === SecureTransport.GetFingerprint(),
-          },
-        ];
-      } catch (Err) {
-        return [ErrorText(Err, 'The file could not be read.'), null];
-      }
+      return Choose(FilePath);
     }
   );
 
-  // Open the chosen file with its passphrase and set its identity aside for
-  // the next start. A wrong passphrase leaves the file chosen, to try again.
+  // The file the operating system asked the app to open (double-clicked, or
+  // Open With), chosen the same way. The renderer asks once at start-up and
+  // again whenever ServerIdentityImportRequested says one has arrived. Nothing
+  // waiting is [null, null].
+  RPC.handle(
+    'ServerIdentity:TakeRequested',
+    async (): Promise<[string | null, ServerIdentityFileInfo | null]> => {
+      const Request = IdentityFiles.TakeShowFileRequest();
+      if (!Request) return [null, null];
+      Logger.log('Server identity file to import:', Request.FilePath);
+      return Choose(Request.FilePath);
+    }
+  );
+
+  // Set the chosen file's identity aside for the next start.
   RPC.handle(
     'ServerIdentity:Import',
-    async (
-      _event: unknown,
-      Passphrase: unknown
-    ): Promise<[string | null, ServerIdentityImportResult | null]> => {
+    async (): Promise<[string | null, ServerIdentityImportResult | null]> => {
       if (!Picked) return ['Choose an identity file first.', null];
-      if (
-        typeof Passphrase !== 'string' ||
-        !Passphrase ||
-        Passphrase.length > MAX_PASSPHRASE_LENGTH
-      ) {
-        return [new IdentityFileError('wrong-passphrase').message, null];
-      }
       const Chosen = Picked;
       try {
-        const Payload = OpenIdentity(Chosen.Text, Passphrase);
-        IdentityTransfer.StageImport(Payload);
+        IdentityTransfer.StageImport(Chosen.Payload);
         Picked = null;
         const Fingerprint = IdentityTransfer.PendingImportFingerprint() || '';
         await Record(
@@ -189,9 +195,7 @@ function register(): void {
         );
         return [null, { Fingerprint }];
       } catch (Err) {
-        if (!(Err instanceof IdentityFileError)) {
-          Logger.error('Failed to import a server identity:', Err);
-        }
+        Logger.error('Failed to import a server identity:', Err);
         return [ErrorText(Err, 'The identity could not be imported.'), null];
       }
     }

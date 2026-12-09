@@ -12,7 +12,6 @@ const Format = require('../dist/Modules/IdentityTransfer/format');
 // starting up (nothing remembered from before but what is on disk).
 
 const DIST = path.join(__dirname, '..', 'dist', 'Modules');
-const PASSPHRASE = 'a passphrase for the move';
 const KEY_A = 'a'.repeat(64);
 const KEY_B = 'b'.repeat(64);
 
@@ -73,7 +72,7 @@ test('a replacement machine becomes the old server after a restart, and not befo
   const Old = load(OldDir);
   Old.Secure.TrustClientKey('client-a', KEY_A);
   Old.Secure.TrustClientKey('client-b', KEY_B);
-  const Exported = Format.SealIdentity(Old.Transfer.ReadCurrent(), PASSPHRASE, {
+  const Exported = Format.WriteIdentityFile(Old.Transfer.ReadCurrent(), {
     ExportedAt: Date.now(),
     ExportedFrom: 'OLD',
     ServerVersion: '3.38.0',
@@ -87,7 +86,7 @@ test('a replacement machine becomes the old server after a restart, and not befo
   const OwnFingerprint = Fresh.Secure.GetFingerprint();
   assert.notEqual(OwnToken, OldToken);
 
-  Fresh.Transfer.StageImport(Format.OpenIdentity(Exported, PASSPHRASE));
+  Fresh.Transfer.StageImport(Format.ReadIdentityFile(Exported).Payload);
   // Still itself: clients connected to it are connected on this.
   assert.equal(Fresh.Identity.GetIdentityToken(), OwnToken);
   assert.equal(Fresh.Secure.GetFingerprint(), OwnFingerprint);

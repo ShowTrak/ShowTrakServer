@@ -19,7 +19,12 @@ import type {
 // runs stop in ./entry.ts before this file loads.
 import { app, BrowserWindow, dialog } from 'electron/main';
 import { powerMonitor, autoUpdater as nativeAutoUpdater } from 'electron';
-import { OnShowFileRequest, RequestShowFileOpen, ShowFileFromArgv } from './main/file-associations';
+import {
+  IdentityFiles,
+  OnShowFileRequest,
+  RequestShowFileOpen,
+  ShowFileFromArgv,
+} from './main/file-associations';
 
 import { Manager as AppDataManager } from './Modules/AppData';
 AppDataManager.Initialize();
@@ -57,6 +62,12 @@ IdentityTransfer.ApplyPendingImport();
 // instance's, which hands it over and exits.
 app.on('open-file', (event: { preventDefault(): void }, FilePath: string) => {
   event.preventDefault();
+  // A server identity file goes to Import Server Identity, not to Open.
+  if (IdentityFiles.IsShowFilePath(FilePath)) {
+    Logger.log('Server identity file opened from the system:', FilePath);
+    IdentityFiles.RequestShowFileOpen(FilePath);
+    return;
+  }
   Logger.log('Show file opened from the system:', FilePath);
   RequestShowFileOpen(FilePath);
 });
@@ -65,6 +76,11 @@ app.on('open-file', (event: { preventDefault(): void }, FilePath: string) => {
   if (LaunchFile) {
     Logger.log('Launched with show file:', LaunchFile);
     RequestShowFileOpen(LaunchFile);
+  }
+  const LaunchIdentity = IdentityFiles.ShowFileFromArgv(process.argv.slice(1));
+  if (LaunchIdentity) {
+    Logger.log('Launched with server identity file:', LaunchIdentity);
+    IdentityFiles.RequestShowFileOpen(LaunchIdentity);
   }
 }
 app.on(
@@ -82,11 +98,20 @@ app.on(
       Logger.log('Show file handed over by a second instance:', FilePath);
       RequestShowFileOpen(FilePath);
     }
+    const IdentityPath = IdentityFiles.ShowFileFromArgv(FromData ?? Argv.slice(1), Cwd);
+    if (IdentityPath) {
+      Logger.log('Server identity file handed over by a second instance:', IdentityPath);
+      IdentityFiles.RequestShowFileOpen(IdentityPath);
+    }
   }
 );
 OnShowFileRequest(() => {
   FocusMainWindow();
   PushToRenderers('ShowOpenRequested');
+});
+IdentityFiles.OnShowFileRequest(() => {
+  FocusMainWindow();
+  PushToRenderers('ServerIdentityImportRequested');
 });
 
 import {

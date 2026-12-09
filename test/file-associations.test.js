@@ -32,6 +32,45 @@ test('associates .showtrak files with ShowTrak Server, as forge.config.ts declar
   assert.ok(Register.some((Args) => Args.includes('ShowTrak Show File')));
 });
 
+test('associates .showtrakidentity files too, apart from show files', () => {
+  const ID = FA.IdentityFiles;
+  assert.equal(ID.SHOW_FILE_EXTENSION, 'showtrakidentity');
+  assert.equal(ID.WINDOWS_PROG_ID, 'ShowTrak.ServerIdentity');
+  // Each type is its own: neither is taken for the other.
+  assert.equal(ID.IsShowFilePath('/keys/ShowTrak Server Identity - FOH.ShowTrakIdentity'), true);
+  assert.equal(ID.IsShowFilePath('/shows/Main Stage.ShowTrak'), false);
+  assert.equal(FA.IsShowFilePath('/keys/FOH.ShowTrakIdentity'), false);
+  const Register = ID.WindowsAssociationCommands('register', 'C:\\ShowTrak\\showtrak-server.exe');
+  assert.deepEqual(Register[0], [
+    'add',
+    'HKCU\\Software\\Classes\\.showtrakidentity',
+    '/ve',
+    '/d',
+    'ShowTrak.ServerIdentity',
+    '/f',
+  ]);
+  assert.ok(Register.some((Args) => Args.includes('ShowTrak Server Identity')));
+  assert.ok(Register.some((Args) => Args.includes('"C:\\ShowTrak\\showtrak-server.exe" "%1"')));
+});
+
+test('an identity file request is held apart from a show file request', () => {
+  FA.ResetShowFileRequestsForTests();
+  FA.IdentityFiles.ResetShowFileRequestsForTests();
+  FA.IdentityFiles.RequestShowFileOpen('/keys/FOH.ShowTrakIdentity');
+  assert.equal(FA.TakeShowFileRequest(), null);
+  assert.deepEqual(FA.IdentityFiles.TakeShowFileRequest(), {
+    FilePath: '/keys/FOH.ShowTrakIdentity',
+    Source: 'Launch',
+  });
+  // Once the window is up, one that arrives tells it so.
+  let Told = 0;
+  FA.IdentityFiles.OnShowFileRequest(() => (Told += 1));
+  FA.IdentityFiles.RequestShowFileOpen('/keys/FOH.ShowTrakIdentity');
+  assert.equal(Told, 1);
+  assert.equal(FA.IdentityFiles.TakeShowFileRequest().Source, 'Running');
+  FA.IdentityFiles.ResetShowFileRequestsForTests();
+});
+
 // --- Replacing the open show --------------------------------------------------
 
 function Deps(Overrides = {}) {

@@ -280,6 +280,8 @@ function createWebApi(socket: WebUiSocket): RendererAPI {
     ExportServerIdentity: nullTuple,
     PickServerIdentityImport: nullTuple,
     ImportServerIdentity: nullTuple,
+    TakeRequestedServerIdentityImport: nullTuple,
+    OnServerIdentityImportRequested: noSub,
     CancelServerIdentityImport: nullTuple,
     RestartForServerIdentity: resolveNull,
 

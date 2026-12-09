@@ -1,7 +1,7 @@
 // Moving a server's identity to another machine.
 //
 // Export: what this installation is to its clients (see ./format) is written
-// to one passphrase-protected file.
+// to one file.
 //
 // Import: the identity in such a file replaces this installation's own. That
 // cannot be done under a running server: the token, the certificate and the

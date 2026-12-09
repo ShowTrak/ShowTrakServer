@@ -39,3 +39,13 @@ export const {
   WindowsProgId: 'ShowTrak.ShowFile',
   WindowsTypeName: 'ShowTrak Show File',
 });
+
+// A server identity file (.ShowTrakIdentity, see ../Modules/IdentityTransfer):
+// opened from the operating system it starts ShowTrak Server, or reaches the
+// running one, and goes to Import Server Identity with that file chosen. The
+// same holding and hand-over as a show file, under its own type.
+export const IdentityFiles = CreateShowFileAssociations({
+  Extension: 'showtrakidentity',
+  WindowsProgId: 'ShowTrak.ServerIdentity',
+  WindowsTypeName: 'ShowTrak Server Identity',
+});
