@@ -30,6 +30,7 @@ import { Capabilities } from './state/capabilities';
 import { HandleNonFatalError, Safe } from './utils';
 
 const ACK_DELAY_MS = 50;
+const BELL_FLASH_MS = 220;
 
 let Term: Terminal | null = null;
 let Fit: FitAddon | null = null;
@@ -48,6 +49,9 @@ let Early: Array<{ Output?: TerminalOutputPush; Exit?: TerminalExitPush }> = [];
 let AckPending = 0;
 let AckTimer: ReturnType<typeof setTimeout> | null = null;
 let RenderedSignature = '';
+// The size the shell was last told, so it is told again only when it changes.
+let ToldSize: { Cols: number; Rows: number } | null = null;
+let BellTimer: ReturnType<typeof setTimeout> | null = null;
 
 function FeatureEnabled(): boolean {
   const Setting = Settings.find((Entry) => Entry && Entry.Key === TERMINAL_SETTING_KEY);
@@ -142,6 +146,35 @@ function FitToPane(): void {
   }
 }
 
+// The shell draws to the size it was last told, so a size it never heard of
+// shows as lines wrapping in the wrong place and a completion list that runs
+// off the screen.
+function TellSize(Cols: number, Rows: number): void {
+  if (!Session || State !== 'open') return;
+  if (ToldSize && ToldSize.Cols === Cols && ToldSize.Rows === Rows) return;
+  ToldSize = { Cols, Rows };
+  window.API.ResizeTerminal(Session.ID, Cols, Rows).catch((Err: unknown) =>
+    HandleNonFatalError('Terminal:Resize', Err)
+  );
+}
+
+// A shell rings the bell when it has nothing to do with a key: Tab on a name
+// that could be completed several ways, Backspace on an empty line. Shown, not
+// played: this window may be feeding a show's sound.
+function FlashBell(): void {
+  const Element = Screen();
+  if (!Element) return;
+  Element.classList.remove('is-bell');
+  // Read back so a second bell straight after the first starts the flash again.
+  void Element.offsetWidth;
+  Element.classList.add('is-bell');
+  if (BellTimer) clearTimeout(BellTimer);
+  BellTimer = setTimeout(() => {
+    BellTimer = null;
+    Element.classList.remove('is-bell');
+  }, BELL_FLASH_MS);
+}
+
 async function EnsureTerminal(): Promise<Terminal | null> {
   if (Term) return Term;
   const Element = Screen();
@@ -167,12 +200,8 @@ async function EnsureTerminal(): Promise<Terminal | null> {
       HandleNonFatalError('Terminal:Write', Err)
     );
   });
-  Created.onResize(({ cols, rows }) => {
-    if (!Session || State !== 'open') return;
-    window.API.ResizeTerminal(Session.ID, cols, rows).catch((Err: unknown) =>
-      HandleNonFatalError('Terminal:Resize', Err)
-    );
-  });
+  Created.onResize(({ cols, rows }) => TellSize(cols, rows));
+  Created.onBell(() => FlashBell());
   // Ctrl+C belongs to the shell, so copy and paste take Shift as well, as in
   // other terminals. (On macOS they are Cmd+C and Cmd+V, which never reach here.)
   Created.attachCustomKeyEventHandler((Event) => {
@@ -224,10 +253,12 @@ async function Connect(): Promise<void> {
     Terminal.reset();
     FitToPane();
     const Shell = String($('#CLIENT_INFO_TERMINAL_SHELL').val() || '') || null;
+    const Asked = { Cols: Terminal.cols, Rows: Terminal.rows };
+    ToldSize = null;
     const [Err, Opened] = await window.API.OpenTerminal(Client.UUID, {
       Shell,
-      Cols: Terminal.cols,
-      Rows: Terminal.rows,
+      Cols: Asked.Cols,
+      Rows: Asked.Rows,
     });
     if (Mine !== Token) {
       // The modal moved on while this was opening: do not leave a shell behind.
@@ -237,6 +268,12 @@ async function Connect(): Promise<void> {
     if (Err || !Opened) throw new Error(Err ? String(Err) : 'The terminal did not open.');
     Session = { ID: Opened.SessionID, UUID: Opened.UUID, ShellLabel: Opened.Shell.Label };
     State = 'open';
+    // The pane can change size while the shell is starting (the dialog widens
+    // for this tab, the window is resized): the shell started at the size
+    // asked for, and is told the one the screen has now.
+    ToldSize = Asked;
+    FitToPane();
+    TellSize(Terminal.cols, Terminal.rows);
     const Held = Early;
     Early = [];
     for (const Entry of Held) {
@@ -274,6 +311,11 @@ function Teardown(): void {
   Early = [];
   Shown = null;
   RenderedSignature = '';
+  ToldSize = null;
+  if (BellTimer) {
+    clearTimeout(BellTimer);
+    BellTimer = null;
+  }
   if (Observer) {
     Observer.disconnect();
     Observer = null;
@@ -287,7 +329,7 @@ function Teardown(): void {
   }
   Term = null;
   Fit = null;
-  $('#CLIENT_INFO_TERMINAL_SCREEN').empty();
+  $('#CLIENT_INFO_TERMINAL_SCREEN').empty().removeClass('is-bell');
   $('#SHOWTRAK_CLIENT_INFO').removeClass('is-terminal-tab');
 }
 

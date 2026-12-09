@@ -10226,6 +10226,7 @@ button.audit-entity:hover {
    leaving the last row and columns cut off. The gap goes on the terminal
    itself, which the add-on does allow for. */
 .client-terminal-screen {
+  position: relative;
   flex: 1 1 auto;
   min-height: 12rem;
   min-width: 0;
@@ -10233,6 +10234,35 @@ button.audit-entity:hover {
   padding: 0;
   border-radius: 0.5rem;
   background: #0c0e11;
+}
+
+/* The shell's bell, shown instead of played: a brief outline when a key had
+   nothing to do (Tab on a name with several completions). Drawn over the
+   terminal, which covers its own box, and never in the way of the mouse. */
+.client-terminal-screen.is-bell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.55);
+  animation: client-terminal-bell 0.22s ease-out forwards;
+}
+
+@keyframes client-terminal-bell {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .client-terminal-screen.is-bell::after {
+    animation: none;
+  }
 }
 
 .client-terminal-screen .xterm {
