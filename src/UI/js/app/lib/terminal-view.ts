@@ -82,11 +82,8 @@ export function BuildTerminalTabModel(Input: TerminalTabInput): TerminalTabModel
   return {
     Blocked: null,
     Status: Input.Notice || (Input.State === 'ended' ? 'Session ended.' : 'Not connected'),
-    Button: {
-      Label: Input.State === 'ended' ? 'Reconnect' : 'Connect',
-      Disabled: false,
-      Action: 'connect',
-    },
+    // "Connect" after a session has ended too: what it starts is a new session.
+    Button: { Label: 'Connect', Disabled: false, Action: 'connect' },
     Shells,
     ShellsDisabled: Shells.length < 2,
     Elevated: false,

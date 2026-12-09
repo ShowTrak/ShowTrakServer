@@ -182,7 +182,7 @@ test('an open session stays on screen whatever is reported about the client mean
 test('after a session ends the tab offers to reconnect, and says how it ended', () => {
   const Ended = tab({ State: 'ended', Notice: 'The shell exited with code 3.' });
   assert.equal(Ended.Status, 'The shell exited with code 3.');
-  assert.deepEqual(Ended.Button, { Label: 'Reconnect', Disabled: false, Action: 'connect' });
+  assert.deepEqual(Ended.Button, { Label: 'Connect', Disabled: false, Action: 'connect' });
   assert.equal(tab({ State: 'ended' }).Status, 'Session ended.');
 });
 
