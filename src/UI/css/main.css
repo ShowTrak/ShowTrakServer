@@ -2256,18 +2256,34 @@ input[type='number']::-webkit-inner-spin-button {
   display: none !important;
 }
 
-/* Two machines connected as this one client: said in full, wrapped to the
-   pane (an address is one long word, and must not widen it). */
+/* Two machines connected as this one client. Shaped like the read-only fields
+   around it (borderless, the same corners and padding, a small label over
+   the value), tinted with the warning colour. Said in full and
+   wrapped: an address is one long word, and must not widen the pane. */
 #SHOWTRAK_CLIENT_INFO .ci-duplicate-identity {
-  padding: 0.6rem 0.75rem;
-  border: 1px solid rgb(var(--warning-rgb) / 0.55);
-  border-radius: 0.5rem;
-  background-color: rgb(var(--warning-rgb) / 0.12);
-  color: var(--warning-text);
-  font-size: var(--fs-md);
-  line-height: 1.35;
-  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--ctl-r);
+  background-color: rgb(var(--warning-rgb) / 0.12);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+#SHOWTRAK_CLIENT_INFO .ci-duplicate-identity.d-none {
+  display: none !important;
+}
+/* The same size as a floated field label, and a field's value. */
+#SHOWTRAK_CLIENT_INFO .ci-duplicate-identity-label {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+#SHOWTRAK_CLIENT_INFO .ci-duplicate-identity-text {
+  font-size: 1rem;
+  line-height: 1.4;
+  color: var(--warning-text);
 }
 
 /* One modal for viewing and editing a client (client-info-edit.ts). While the

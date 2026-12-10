@@ -259,9 +259,8 @@ export function RenderClientInfoDetails(Client: ClientView) {
     $('#CLIENT_INFO_ELEVATION').val(Elevation.Text).attr('title', Elevation.Title);
     $('#CLIENT_INFO_ELEVATION_WRAPPER').toggleClass('d-none', !!Client.Integrated);
     const Duplicate = GetClientDuplicateIdentityText(Client);
-    $('#CLIENT_INFO_DUPLICATE_IDENTITY')
-      .text(Duplicate || '')
-      .toggleClass('d-none', !Duplicate);
+    $('#CLIENT_INFO_DUPLICATE_IDENTITY_TEXT').text(Duplicate || '');
+    $('#CLIENT_INFO_DUPLICATE_IDENTITY').toggleClass('d-none', !Duplicate);
     // Only a key mismatch has something to reset.
     $('#CLIENT_INFO_RESET_KEY').toggleClass('d-none', Client.EncryptionBlock !== 'key');
   } catch (err) {
