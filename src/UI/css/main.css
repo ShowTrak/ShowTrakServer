@@ -2940,6 +2940,22 @@ body.compact-mode .group-column-grid {
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5) !important;
 }
 
+/* While a panel eases to a new size (modal-resize.ts) it is clipped to the
+   size it is at, and kept centred, including while it is still wider than the
+   dialog it is shrinking into: what is inside is already laid out at the size
+   it is going to. */
+.modal.is-resizing > .modal-dialog {
+  justify-content: center;
+}
+.modal.is-resizing > .modal-dialog > .modal-content {
+  flex-shrink: 0;
+  overflow: hidden;
+  margin-inline: auto;
+}
+.modal.is-resizing .modal-body {
+  overflow: hidden !important;
+}
+
 .modal-body {
   color: white;
   display: grid;

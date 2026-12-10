@@ -29,6 +29,7 @@ import { LoadXterm } from './lib/xterm-loader';
 import { OnSettingsChanged, Settings } from './state';
 import { Capabilities } from './state/capabilities';
 import { HandleNonFatalError, Safe } from './utils';
+import { IsModalResizing, MODAL_RESIZED_EVENT } from './modal-resize';
 
 const ACK_DELAY_MS = 50;
 const BELL_FLASH_MS = 220;
@@ -156,6 +157,10 @@ function FitToPane(): void {
   const Element = Screen();
   // A hidden pane has no size to fit to.
   if (!Term || !Fit || !Element || Element.offsetParent === null) return;
+  // The dialog is easing to a new size: fitted once it gets there
+  // (MODAL_RESIZED_EVENT), not to every size on the way, each of which the
+  // shell would be told.
+  if (IsModalResizing(Element)) return;
   try {
     Fit.fit();
   } catch (Err) {
@@ -406,6 +411,11 @@ export function InitClientInfoTerminal(): void {
   SyncFeature();
 
   $('#SHOWTRAK_CLIENT_INFO').on('hidden.bs.modal.terminal', () => Teardown());
+  // The dialog has finished easing to its Terminal-tab width (or back).
+  document.getElementById('SHOWTRAK_CLIENT_INFO')?.addEventListener(MODAL_RESIZED_EVENT, () => {
+    FitToPane();
+    if (State === 'open' && Term && IsTabActive()) Term.focus();
+  });
 
   $('#CLIENT_INFO_TERMINAL_TOGGLE').on('click', function (this: HTMLElement) {
     if (this.getAttribute('data-terminal-action') === 'disconnect') Disconnect();
