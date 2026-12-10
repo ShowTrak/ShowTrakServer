@@ -625,6 +625,8 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
         LastHeartbeatVersion = Data.Version;
         const [Err] = await ClientManager.Heartbeat(socket.UUID, Data, socket.IP);
         if (!Err) {
+          // Two machines connected as this one client both keep doing this.
+          ClientManager.NoteHeartbeatSource(socket.UUID, socket.id, socket.IP);
           if (ListedFromHeartbeat) {
             ListedFromHeartbeat = false;
             if (AdoptionManager.IsPendingAdoption(socket.UUID)) {
@@ -918,6 +920,7 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
         Logger.log('Socket disconnected without UUID:', socket.id, reason);
         return;
       }
+      ClientManager.ForgetHeartbeatSource(socket.UUID, socket.id);
       // A reconnecting client can open its new socket before the server notices
       // the old one is gone; a half-open connection only surfaces at the next
       // ping timeout. Socket.IO takes a socket out of its rooms before emitting
@@ -930,6 +933,15 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
           UUID: socket.UUID,
           reason,
         });
+        // What is shown of the connection is whatever was admitted last. When
+        // that was this one (two machines connected as one client, one of
+        // them leaving), it is the one still here that should be shown.
+        for (const Other of io.sockets?.sockets?.values() ?? []) {
+          if (Other === socket || Other.UUID !== socket.UUID || Other.Blocked) continue;
+          if (typeof Other.Encrypted !== 'boolean') continue;
+          await ClientManager.SetTransport(socket.UUID, { Encrypted: Other.Encrypted });
+          break;
+        }
         return;
       }
       Logger.log('Client disconnected', { UUID: socket.UUID, reason });

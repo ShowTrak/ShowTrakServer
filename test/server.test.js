@@ -218,6 +218,8 @@ test('Server client namespace wires telemetry handlers and disconnect cleanup', 
     removeAdopt: 0,
     complete: 0,
     adopt: 0,
+    // Which connection each heartbeat came on (two machines as one client).
+    sources: [],
   };
 
   const { SetupClientNamespace } = loadWithMocks(serverPath('client-namespace.js'), {
@@ -250,6 +252,8 @@ test('Server client namespace wires telemetry handlers and disconnect cleanup', 
         USBDeviceAdded: async () => (calls.usbAdd += 1),
         USBDeviceRemoved: async () => (calls.usbRemove += 1),
         SetNetworkInterfaces: async () => (calls.nics += 1),
+        NoteHeartbeatSource: (...args) => calls.sources.push(['note', ...args]),
+        ForgetHeartbeatSource: (...args) => calls.sources.push(['forget', ...args]),
         Disconnected: async () => (calls.timeout += 1),
       },
     },
@@ -291,6 +295,12 @@ test('Server client namespace wires telemetry handlers and disconnect cleanup', 
 
   assert.equal(calls.adopt, 0);
   assert.equal(calls.heartbeat, 1);
+  // Each accepted heartbeat is noted against its connection and address, and
+  // the connection is forgotten when it closes.
+  assert.deepEqual(calls.sources, [
+    ['note', 'client-1', socket.id, '10.0.0.9'],
+    ['forget', 'client-1', socket.id],
+  ]);
   assert.equal(calls.systemInfo, 1);
   assert.equal(calls.usbList, 1);
   assert.equal(calls.usbAdd, 1);
@@ -325,6 +335,9 @@ test('a stale socket closing leaves a reconnected client alone', async () => {
       Manager: {
         Exists: async () => true,
         Get: async (uuid) => [null, { UUID: uuid, Online: true, USBDeviceList: [] }],
+        SetTransport: async (...args) => (calls.transport || (calls.transport = [])).push(args),
+        NoteHeartbeatSource: () => {},
+        ForgetHeartbeatSource: () => {},
         Disconnected: async () => (calls.timeout += 1),
       },
     },
@@ -337,10 +350,11 @@ test('a stale socket closing leaves a reconnected client alone', async () => {
   });
 
   const rooms = new Map();
+  const live = new Map();
   let connectionHandler;
   SetupClientNamespace({
     on: (_e, h) => (connectionHandler = h),
-    sockets: { adapter: { rooms } },
+    sockets: { adapter: { rooms }, sockets: live },
   });
 
   const socket = makeSocket({
@@ -353,7 +367,13 @@ test('a stale socket closing leaves a reconnected client alone', async () => {
 
   // Socket.IO has already removed the closing socket; its successor remains.
   rooms.set('client-1', new Set(['sock-2']));
+  live.set('sock-2', { UUID: 'client-1', Encrypted: true, Blocked: false });
+  live.set('sock-3', { UUID: 'someone-else', Encrypted: false, Blocked: false });
+  calls.transport = [];
   await socket.trigger('disconnect', 'ping timeout');
+  // The connection still here is the one shown from now on (it may not have
+  // been the last one let in: two machines connected as one client).
+  assert.deepEqual(calls.transport, [['client-1', { Encrypted: true }]]);
   assert.equal(calls.timeout, 0);
   assert.equal(calls.identifyDisconnect, 0);
   assert.equal(calls.removeAdopt, removeAdoptBefore);
@@ -397,6 +417,8 @@ test('Server client namespace re-adopts stale unadopted handshake without adding
         SetRunningApplications: async () => {},
         SetIntegratedActions: async () => [null, []],
         SetIntegratedState: async () => [null, true],
+        NoteHeartbeatSource: () => {},
+        ForgetHeartbeatSource: () => {},
         Disconnected: async () => {},
       },
     },
@@ -454,6 +476,8 @@ test('Server client namespace keeps unadopted clients visible for pending adopti
         SetRunningApplications: async () => {},
         SetIntegratedActions: async () => [null, []],
         SetIntegratedState: async () => [null, true],
+        NoteHeartbeatSource: () => {},
+        ForgetHeartbeatSource: () => {},
         Disconnected: async () => {},
       },
     },
@@ -514,6 +538,8 @@ test('heartbeats from an unknown client list it for adoption until it is adopted
         Exists: async () => known,
         Heartbeat: async () => (known ? [null, 'ok'] : ['Client Not Valid', null]),
         SystemInfo: async () => (known ? [null, 'ok'] : ['Client Not Found', null]),
+        NoteHeartbeatSource: () => {},
+        ForgetHeartbeatSource: () => {},
         Disconnected: async () => {},
       },
     },
@@ -2199,6 +2225,8 @@ function setupDeltaNamespace({ applyDelay = 0 } = {}) {
         SetAudioDevices: async (_uuid, snapshot) => {
           applied.push(['SetAudioDevices', snapshot]);
         },
+        NoteHeartbeatSource: () => {},
+        ForgetHeartbeatSource: () => {},
         Disconnected: async () => {},
       },
     },

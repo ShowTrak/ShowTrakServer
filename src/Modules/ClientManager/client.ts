@@ -1,6 +1,7 @@
 // Client
 // In-memory representation of a connected ShowTrak client.
 import type {
+  ClientDuplicateIdentityView,
   ClientElevationView,
   ClientEncryptionBlock,
   ClientTerminalView,
@@ -454,6 +455,9 @@ class Client {
   // and why the server is refusing it, if it is. Runtime only.
   Encrypted: boolean | null;
   EncryptionBlock: ClientEncryptionBlock | null;
+  // Set while two machines are connected as this client at once (see
+  // ./duplicate-identity). Runtime only.
+  DuplicateIdentity: ClientDuplicateIdentityView | null;
   // What the client's current connection said about the Live Terminal (null
   // until it does; older clients never do). Runtime only.
   Terminal: ClientTerminalView | null;
@@ -614,6 +618,7 @@ class Client {
     this.Identifying = false;
     this.Encrypted = null;
     this.EncryptionBlock = null;
+    this.DuplicateIdentity = null;
     this.Terminal = null;
     this.Elevation = null;
     this.Integrated = false;
@@ -697,6 +702,11 @@ class Client {
     this.Encrypted = Encrypted;
     this.EncryptionBlock = Block;
     Logger.debug(`Client ${this.UUID} transport: encrypted=${Encrypted} block=${Block}`);
+    BroadcastManager.emit('ClientUpdated', this);
+  }
+  SetDuplicateIdentity(Duplicate: ClientDuplicateIdentityView | null) {
+    if (JSON.stringify(this.DuplicateIdentity) === JSON.stringify(Duplicate)) return;
+    this.DuplicateIdentity = Duplicate;
     BroadcastManager.emit('ClientUpdated', this);
   }
   SetTerminal(Terminal: ClientTerminalView | null) {

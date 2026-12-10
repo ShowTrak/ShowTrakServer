@@ -226,6 +226,114 @@ test('a client that connects after all is no longer refusing, and starts from no
   assert.equal(client.EncryptionBlock, null);
 });
 
+// --- Two machines connected as one client ------------------------------------------
+
+/** A heartbeat a second from each connection, for `Seconds`. */
+function heartbeats(Manager, UUID, Sources, From, Seconds) {
+  for (let Tick = 0; Tick <= Seconds; Tick += 1) {
+    for (const [ID, Address] of Sources) {
+      Manager.NoteHeartbeatSource(UUID, ID, Address, From + Tick * 1000);
+    }
+  }
+}
+
+test('two connections that both keep reporting mark the client, and tell the operator once', async () => {
+  const { Manager, events } = await loadClientManager();
+  const client = await clientAt(Manager, 'c1', '10.0.0.21');
+  const other = await clientAt(Manager, 'c2', '10.0.0.22');
+  client.SetOnline(true);
+  events.length = 0;
+  mock.timers.enable({ apis: ['setTimeout'] });
+
+  const Both = [
+    ['s1', '::ffff:10.0.0.21'],
+    ['s2', '10.0.0.30'],
+  ];
+  heartbeats(Manager, 'c1', Both, T0, 3);
+  assert.equal(client.DuplicateIdentity, null);
+  heartbeats(Manager, 'c1', Both, T0 + 4000, 20);
+  assert.deepEqual(client.DuplicateIdentity, { Addresses: ['10.0.0.21', '10.0.0.30'] });
+  assert.equal(other.DuplicateIdentity, null);
+  // Said once, however long it goes on.
+  assert.equal(named(events, 'ClientUpdated').length, 1);
+  const Told = named(events, 'Notify');
+  assert.equal(Told.length, 1);
+  assert.match(Told[0][1], /Two machines are connected as/);
+  assert.doesNotMatch(Told[0][1], /\u2014/);
+});
+
+test('a client with one machine again stops being marked', async () => {
+  const { Manager } = await loadClientManager();
+  const client = await clientAt(Manager, 'c1', '10.0.0.21');
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const Both = [
+    ['s1', '10.0.0.21'],
+    ['s2', '10.0.0.30'],
+  ];
+  heartbeats(Manager, 'c1', Both, T0, 10);
+  assert.ok(client.DuplicateIdentity);
+  // The copy was unplugged: its connection closes, the other carries on.
+  Manager.ForgetHeartbeatSource('c1', 's2');
+  heartbeats(Manager, 'c1', [['s1', '10.0.0.21']], T0 + 11_000, 10);
+  mock.timers.tick(29_000);
+  assert.ok(client.DuplicateIdentity, 'not at once: a copy that drops in and out is one warning');
+  mock.timers.tick(2_000);
+  assert.equal(client.DuplicateIdentity, null);
+});
+
+test('a reconnect, or a connection for a client nobody has adopted, marks nothing', async () => {
+  const { Manager, events } = await loadClientManager();
+  const client = await clientAt(Manager, 'c1', '10.0.0.21');
+  events.length = 0;
+  heartbeats(Manager, 'c1', [['old', '10.0.0.21']], T0, 30);
+  heartbeats(Manager, 'c1', [['new', '10.0.0.21']], T0 + 31_000, 30);
+  assert.equal(client.DuplicateIdentity, null);
+  heartbeats(
+    Manager,
+    'never-adopted',
+    [
+      ['x', '10.0.0.40'],
+      ['y', '10.0.0.41'],
+    ],
+    T0,
+    30
+  );
+  assert.equal(named(events, 'Notify').length, 0);
+});
+
+test('the client view carries it, and says nothing when there is nothing', async () => {
+  const { ToPublicClient } = require('../dist/Modules/Server/serializers');
+  const Base = { UUID: 'c1', Online: true };
+  assert.equal(ToPublicClient(Base).DuplicateIdentity, null);
+  assert.deepEqual(
+    ToPublicClient({ ...Base, DuplicateIdentity: { Addresses: ['10.0.0.5', '10.0.0.6'] } })
+      .DuplicateIdentity,
+    { Addresses: ['10.0.0.5', '10.0.0.6'] }
+  );
+});
+
+test('the Info tab says which machines, and what to do', () => {
+  const text = Layout.GetClientDuplicateIdentityText;
+  assert.equal(text(null), null);
+  assert.equal(text({ Online: true }), null);
+  assert.equal(text({ DuplicateIdentity: null }), null);
+  const Two = text({ DuplicateIdentity: { Addresses: ['10.0.0.5', '10.0.0.6'] } });
+  assert.match(Two, /^Two machines are connected as this client \(10\.0\.0\.5 and 10\.0\.0\.6\)\./);
+  assert.match(Two, /reaches both/);
+  assert.match(Two, /Take the copy off the network/);
+  assert.match(
+    text({ DuplicateIdentity: { Addresses: ['10.0.0.5', '10.0.0.6', '10.0.0.7'] } }),
+    /\(10\.0\.0\.5, 10\.0\.0\.6 and 10\.0\.0\.7\)/
+  );
+  assert.match(
+    text({ DuplicateIdentity: { Addresses: ['10.0.0.5'] } }),
+    /\(both from 10\.0\.0\.5\)/
+  );
+  // An older or odd server: still said, without the part that is missing.
+  assert.match(text({ DuplicateIdentity: {} }), /^Two machines are connected as this client\. /);
+  assert.doesNotMatch(Two, /\u2014/);
+});
+
 test('adopting and deleting a client both discard any key on record for its UUID', async () => {
   // Adoption is the operator's say-so, and a deleted client's key must not
   // decide who may use that UUID next.

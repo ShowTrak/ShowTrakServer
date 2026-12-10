@@ -489,6 +489,28 @@ test('a client the server refuses is logged once, with why, and not again while 
   ]);
 });
 
+test('two machines connected as one client are logged when it starts and when it is over', () => {
+  const Plain = DiffClientStatus(undefined, client({ Online: true }));
+  const Dup = { Addresses: ['10.0.0.5', '10.0.0.6'] };
+  const Found = DiffClientStatus(Plain.State, client({ Online: true, DuplicateIdentity: Dup }));
+  assert.deepEqual(Texts(Found.Entries), ['CONSOLE-01 has two machines connected as it']);
+  assert.equal(Found.Entries[0].Severity, 'warning');
+  assert.match(Found.Entries[0].Details.join(' '), /Connected from: 10\.0\.0\.5, 10\.0\.0\.6\./);
+  assert.match(Found.Entries[0].Details.join(' '), /reaches both/);
+  assert.equal(JSON.stringify(Found.Entries).includes('\u2014'), false, 'no em dash');
+  // Still so, from other addresses: nothing new to say.
+  const Still = DiffClientStatus(
+    Found.State,
+    client({ Online: true, DuplicateIdentity: { Addresses: ['10.0.0.5', '10.0.0.9'] } })
+  );
+  assert.deepEqual(Texts(Still.Entries), []);
+  const Over = DiffClientStatus(Still.State, client({ Online: true, DuplicateIdentity: null }));
+  assert.deepEqual(Texts(Over.Entries), ['CONSOLE-01 has only one machine connected as it again']);
+  assert.equal(Over.Entries[0].Severity, 'success');
+  // A server view from before the field existed says nothing either way.
+  assert.deepEqual(Texts(DiffClientStatus(Over.State, client({ Online: true })).Entries), []);
+});
+
 test('a client refusing this server is logged with what puts it right', () => {
   const First = DiffClientStatus(
     undefined,

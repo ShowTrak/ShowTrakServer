@@ -81,6 +81,7 @@ import {
   NormaliseAddress,
   REFUSAL_HOLD_MS,
 } from '../SecureTransport/certificate-refusals';
+import { CreateDuplicateTracker, DUPLICATE_HOLD_MS } from './duplicate-identity';
 import { Device, Entity, Line, Value } from '../AuditLog/message';
 import { DiffFields, type FieldSpec } from '../AuditLog/diff';
 import { ClientDisplayName } from '../AuditLog/status';
@@ -149,6 +150,11 @@ export interface ClientManagerType {
   // A client was let in with a key other than the one on record, which was
   // replaced (only happens while encryption is not Required).
   NoteEncryptionKeyReplaced(UUID: string): Promise<void>;
+  // A heartbeat for this client arrived on this connection, from this address
+  // (see ./duplicate-identity: two machines connected as one client).
+  NoteHeartbeatSource(UUID: string, ConnectionID: string, Address: string, Now?: number): void;
+  // That connection closed.
+  ForgetHeartbeatSource(UUID: string, ConnectionID: string): void;
   SetTerminal(UUID: string, Terminal: ClientTerminalView | null): Promise<Result<boolean>>;
   SetElevation(UUID: string, Elevation: ClientElevationView | null): Promise<Result<boolean>>;
   Heartbeat(UUID: string, Data: ValidatedHeartbeat, IP: string): Promise<Result<string>>;
@@ -834,6 +840,51 @@ Manager.NoteAbandonedSecureConnection = (Address: string, Now: number = Date.now
     if (typeof Timer.unref === 'function') Timer.unref();
     CertificateRefusalTimers.set(Resident.UUID, Timer);
   }
+};
+
+// Clients shown as two machines at once, and when each stops being shown so
+// unless it is seen again.
+const Duplicates = CreateDuplicateTracker();
+const DuplicateTimers = new Map<string, NodeJS.Timeout>();
+
+Manager.NoteHeartbeatSource = (
+  UUID: string,
+  ConnectionID: string,
+  Address: string,
+  Now: number = Date.now()
+) => {
+  const Addresses = Duplicates.Note(UUID, ConnectionID, NormaliseAddress(Address) || Address, Now);
+  if (!Addresses) return;
+  // Only ever a client that is in the list: this follows its heartbeat.
+  const Target = ClientIndex.get(UUID);
+  if (!Target) return;
+  if (!Target.DuplicateIdentity) {
+    Logger.warn(
+      `Two machines are connected as client ${UUID} (${Addresses.join(', ')}): ` +
+        'one is a copy of the other, and everything sent to it reaches both'
+    );
+    // The operator hears of it wherever they are looking: until it is put
+    // right, anything they send this client runs on both machines.
+    BroadcastManager.emit(
+      'Notify',
+      `Two machines are connected as "${ClientDisplayName(Target)}". Its Info tab says more.`,
+      'error',
+      15000
+    );
+  }
+  Target.SetDuplicateIdentity({ Addresses });
+  const Previous = DuplicateTimers.get(UUID);
+  if (Previous) clearTimeout(Previous);
+  const Timer = setTimeout(() => {
+    DuplicateTimers.delete(UUID);
+    Target.SetDuplicateIdentity(null);
+  }, DUPLICATE_HOLD_MS);
+  if (typeof Timer.unref === 'function') Timer.unref();
+  DuplicateTimers.set(UUID, Timer);
+};
+
+Manager.ForgetHeartbeatSource = (UUID: string, ConnectionID: string) => {
+  Duplicates.Forget(UUID, ConnectionID);
 };
 
 Manager.NoteEncryptionKeyReplaced = async (UUID: string) => {

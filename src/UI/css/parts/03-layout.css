@@ -173,6 +173,18 @@ body.compact-mode .group-column-grid {
 #SHOWTRAK_CONTEXT_MENU a.SHOWTRAK_CONTEXTMENU_BUTTON:hover {
   background-color: rgb(var(--accent-rgb) / 0.16) !important;
 }
+/* An action that cannot be used right now: in its place, greyed out, and
+   nothing lifts it. Its info icon still answers. */
+#SHOWTRAK_CONTEXT_MENU a.SHOWTRAK_CONTEXTMENU_BUTTON.context-action-disabled {
+  cursor: default;
+}
+#SHOWTRAK_CONTEXT_MENU a.SHOWTRAK_CONTEXTMENU_BUTTON.context-action-disabled:hover {
+  background-color: transparent !important;
+}
+#SHOWTRAK_CONTEXT_MENU a.SHOWTRAK_CONTEXTMENU_BUTTON.context-action-disabled .context-icon,
+#SHOWTRAK_CONTEXT_MENU a.SHOWTRAK_CONTEXTMENU_BUTTON.context-action-disabled .context-title {
+  opacity: 0.45;
+}
 #SHOWTRAK_CONTEXT_MENU a.SHOWTRAK_CONTEXTMENU_BUTTON:focus {
   outline: none;
   background-color: rgb(var(--accent-rgb) / 0.24) !important;

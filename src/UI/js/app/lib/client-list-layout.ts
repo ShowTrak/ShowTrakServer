@@ -81,6 +81,31 @@ export function GetClientConnectionDisplayText(
 }
 
 /**
+ * What to tell the operator while two machines are connected as this one
+ * client (see ClientView.DuplicateIdentity), or null when that is not so.
+ */
+export function GetClientDuplicateIdentityText(
+  Client: Partial<ClientView> | null | undefined
+): string | null {
+  const Duplicate = Client ? Client.DuplicateIdentity : null;
+  if (!Duplicate) return null;
+  const Addresses = (Array.isArray(Duplicate.Addresses) ? Duplicate.Addresses : [])
+    .map((Address) => String(Address || '').trim())
+    .filter(Boolean);
+  const From =
+    Addresses.length > 1
+      ? ` (${Addresses.slice(0, -1).join(', ')} and ${Addresses[Addresses.length - 1]})`
+      : Addresses.length === 1
+        ? ` (both from ${Addresses[0]})`
+        : '';
+  return (
+    `Two machines are connected as this client${From}. One is a copy of the other, ` +
+    'and everything sent to this client reaches both. Take the copy off the network until it has ' +
+    'an identity of its own: ShowTrak Client 3.31.0 or newer gives a copied machine one.'
+  );
+}
+
+/**
  * Whether a script can be run as administrator on the client, for the view
  * modal: a few words for the field, and the whole sentence for its tooltip.
  */

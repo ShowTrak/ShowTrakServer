@@ -34,6 +34,7 @@ const TARGETING_PATH = path.join(
 );
 
 const {
+  GetScriptElevationBlock,
   GetScriptSkipReason,
   IsClientWhitelisted,
   IsScriptTargetable,
@@ -294,4 +295,65 @@ test('a skip reason names the OS before the whitelist before the machine', () =>
   assert.equal(Reason({ UUID: 'c2', Online: false }), 'Disabled');
   assert.equal(Reason({ OperatingSystem: 'Linux', UUID: 'c2', Online: false }), 'Unsupported');
   assert.equal(Reason({ OperatingSystem: undefined }), 'Unsupported');
+});
+
+// --- Scripts that run as administrator ---------------------------------------
+
+const CAN = { Available: true, Reason: null, Mode: 'helper' };
+const cannot = (Reason) => ({ Available: false, Reason, Mode: null });
+
+test('a client that cannot give administrator rights is a skip reason for a script that needs them', () => {
+  const Admin = script({ Elevated: true });
+  const Reason = (O) => GetScriptSkipReason(Admin, client({ Online: true, ...O }));
+
+  assert.equal(Reason({ Elevation: CAN }), null);
+  assert.equal(Reason({ Elevation: cannot('not-installed') }), 'No admin helper');
+  assert.equal(Reason({ Elevation: cannot('start-failed') }), 'Admin helper not started');
+  assert.equal(Reason({ Elevation: cannot('unencrypted') }), 'Not encrypted');
+  assert.equal(Reason({ Elevation: cannot('unsupported') }), 'No admin rights');
+  // A client that never reported is one that predates the setting.
+  assert.equal(Reason({}), 'Client too old');
+  assert.equal(Reason({ Online: false, Elevation: CAN }), 'Offline');
+  // An ordinary script asks nothing of it.
+  assert.equal(
+    GetScriptSkipReason(script(), client({ Online: true, Elevation: cannot('not-installed') })),
+    null
+  );
+});
+
+test('an administrator script is greyed out only when no target can run it', () => {
+  const Admin = script({ Elevated: true });
+  const Able = client({ UUID: 'a', Online: true, Elevation: CAN });
+  const NoHelper = client({ UUID: 'b', Online: true, Elevation: cannot('not-installed') });
+  const Plain = client({ UUID: 'c', Online: true, Elevation: cannot('unencrypted') });
+  const Off = client({ UUID: 'd', Online: false, Elevation: CAN });
+
+  assert.equal(GetScriptElevationBlock(Admin, [Able]), null);
+  assert.equal(GetScriptElevationBlock(Admin, [NoHelper, Able, Off]), null);
+  assert.equal(GetScriptElevationBlock(Admin, []), null);
+  assert.equal(GetScriptElevationBlock(Admin, null), null);
+  // Never an ordinary script, whatever its targets can do.
+  assert.equal(GetScriptElevationBlock(script(), [NoHelper, Off]), null);
+  assert.equal(GetScriptElevationBlock(script({ Elevated: 'yes' }), [NoHelper]), null);
+
+  assert.match(
+    GetScriptElevationBlock(Admin, [NoHelper]),
+    /helper is not installed on this client/
+  );
+  assert.match(GetScriptElevationBlock(Admin, [Off]), /This client is offline/);
+  assert.match(
+    GetScriptElevationBlock(Admin, [NoHelper, { ...NoHelper, UUID: 'e' }]),
+    /none of the selected clients can run it: the administrator helper is not installed on any/
+  );
+  assert.match(GetScriptElevationBlock(Admin, [NoHelper, Plain, Off]), /The info icon says why/);
+});
+
+test('no reason an administrator script is greyed out for has an em dash in it', () => {
+  const Admin = script({ Elevated: true });
+  for (const Reason of ['not-installed', 'start-failed', 'unencrypted', 'unsupported']) {
+    const One = client({ Online: true, Elevation: cannot(Reason) });
+    for (const Targets of [[One], [One, One]]) {
+      assert.doesNotMatch(GetScriptElevationBlock(Admin, Targets), /\u2014/);
+    }
+  }
 });

@@ -3111,6 +3111,13 @@ Loading licence...</pre>
                       />
                       <label for="CLIENT_INFO_ELEVATION">Run as Administrator</label>
                     </div>
+                    <!-- Shown only while two machines are connected as this
+                         one client. -->
+                    <div
+                      class="ci-duplicate-identity d-none"
+                      id="CLIENT_INFO_DUPLICATE_IDENTITY"
+                      role="alert"
+                    ></div>
                     <!-- Shown only while the server is refusing the client
                          because its key does not match the one on record. -->
                     <button

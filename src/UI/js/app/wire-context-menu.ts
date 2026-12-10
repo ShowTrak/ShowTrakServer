@@ -281,10 +281,15 @@ function RenderContextMenuOptions(
         ? `<span class="context-unsupported" aria-label="Won't run on every selected client">` +
           `<i class="bi bi-info-circle"></i></span>`
         : '';
+      // An action that cannot be used right now stays in its place, greyed
+      // out, and says why when pointed at.
+      const disabledAttributes = option.Disabled
+        ? ` aria-disabled="true" title="${Safe(option.Disabled)}"`
+        : '';
       $options.append(
-        `<a class="SHOWTRAK_CONTEXTMENU_BUTTON dropdown-item ${Safe(
-          option.Class
-        )}" role="menuitem" tabindex="-1">` +
+        `<a class="SHOWTRAK_CONTEXTMENU_BUTTON dropdown-item ${Safe(option.Class)}${
+          option.Disabled ? ' context-action-disabled' : ''
+        }" role="menuitem" tabindex="-1"${disabledAttributes}>` +
           iconHtml +
           `<span class="context-title">${Safe(option.Title)}</span>` +
           `<span class="context-shortcut">${Safe(option.Shortcut || '')}</span>` +
@@ -305,6 +310,12 @@ function RenderContextMenuOptions(
       // another row is tapped and this one reverts out of its confirm state).
       $option.data('optionTitle', String(option.Title || ''));
       $option.on('click', function (ev) {
+        if (option.Disabled) {
+          // Stays open: the reason is on the row.
+          ev.preventDefault();
+          ev.stopPropagation();
+          return;
+        }
         // A finger/pen tap (any device, any layout) or anything in the
         // mobile layout: the first tap arms the row ("Tap to confirm"); only
         // the second tap on the same, already-armed row runs the action.

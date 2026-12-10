@@ -193,6 +193,7 @@ export interface ClientStatusLike {
   ResourceAlarms?: unknown;
   Encrypted?: unknown;
   EncryptionBlock?: unknown;
+  DuplicateIdentity?: { Addresses?: unknown } | null;
 }
 
 type ClientDomain = 'usb' | 'display' | 'audio' | 'network' | 'storage' | 'apps';
@@ -219,6 +220,9 @@ export interface ClientAuditState {
   // Whether its connection was encrypted when last known. Kept across a
   // disconnect, so coming back the other way is noticed.
   Encrypted?: boolean;
+  // The addresses two machines are connected as it from, while they are (see
+  // ClientView.DuplicateIdentity), as one string.
+  Duplicate?: string | null;
 }
 
 // A client and the server not talking because of encryption, one line each.
@@ -526,6 +530,31 @@ export function DiffClientStatus(
     const Words = Block ? BLOCK_WORDS[Block] : null;
     if (Words) Say('warning', [NameEntity(), Words.Summary], Words.Details);
     Edit().Block = Block;
+  }
+
+  // Two machines connected as this one client. Said once when it starts and
+  // once when it is over; which addresses is a detail, and one that can change
+  // without it being news.
+  const DuplicateAddresses = (
+    Array.isArray(Client.DuplicateIdentity?.Addresses) ? Client.DuplicateIdentity.Addresses : []
+  )
+    .map((Address) => Text(Address))
+    .filter(Boolean);
+  const Duplicate = Client.DuplicateIdentity ? DuplicateAddresses.join(', ') || 'unknown' : null;
+  if (!!Duplicate !== !!State.Duplicate) {
+    if (Duplicate) {
+      Say(
+        'warning',
+        [NameEntity(), ' has two machines connected as it'],
+        [
+          `Connected from: ${Duplicate}.`,
+          'One is a copy of the other. Everything sent to this client reaches both.',
+        ]
+      );
+    } else {
+      Say('success', [NameEntity(), ' has only one machine connected as it again']);
+    }
+    Edit().Duplicate = Duplicate;
   }
 
   const Online = !!Client.Online;

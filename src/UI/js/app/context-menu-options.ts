@@ -39,6 +39,7 @@ import {
   type FavouriteForSelection,
 } from './monitoring-actions';
 import {
+  GetScriptElevationBlock,
   GetScriptSkipReason,
   ResolveScriptTargets,
   type ScriptSkipReason,
@@ -64,6 +65,9 @@ interface ContextMenuOption {
   // Selected clients the action will skip, and why; listed in a popover on
   // the row's info icon.
   SkippedOn?: { Name: string; Reason: ScriptSkipReason }[];
+  // Why the action cannot be used right now. The row is greyed out and does
+  // nothing; this is what it says when pointed at.
+  Disabled?: string;
   // Resolves to `false` when the user backed out of a confirmation.
   Action?: () => unknown;
   // Runs something against the selected entities, so it may clear the
@@ -236,16 +240,24 @@ export async function BuildContextMenuOptions(
             ? [{ Name: Client.Nickname || Client.Hostname || Client.UUID, Reason }]
             : [];
         });
+        // A script that runs as administrator, with no client in the
+        // selection able to run it that way: shown, greyed out, saying why.
+        const ElevationBlock = GetScriptElevationBlock(
+          Script,
+          RemoteClients.filter((Client) => Targets.includes(Client.UUID))
+        );
         ClientOptions.push({
           Type: 'Action',
           Title: `${Script.Name}`,
           Class: '',
+          ...(ElevationBlock ? { Disabled: ElevationBlock } : {}),
           // Scripts show their chosen icon tinted with their assigned colour.
           Icon: `bi-${ScriptIconName}`,
           IconColour: ColourFromIndex(Script.Colour),
           SkippedOn,
           ActsOnSelection: true,
           Action: async function () {
+            if (ElevationBlock) return false;
             const Plural = Targets.length == 1 ? '' : 's';
             // A script that runs with administrator rights says so when it asks.
             const AsAdministrator = Script.Elevated === true ? ' as administrator' : '';

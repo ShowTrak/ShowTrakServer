@@ -1548,6 +1548,19 @@ input[type='number']::-webkit-inner-spin-button {
    gives way to its editable twin. Both rules beat .d-grid's !important by
    specificity. */
 #SHOWTRAK_CLIENT_INFO:not(.is-editing) .ci-edit-only,
+/* Two machines connected as this one client: said in full, wrapped to the
+   pane (an address is one long word, and must not widen it). */
+#SHOWTRAK_CLIENT_INFO .ci-duplicate-identity {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid rgb(var(--warning-rgb) / 0.55);
+  border-radius: 0.5rem;
+  background-color: rgb(var(--warning-rgb) / 0.12);
+  color: var(--warning-text);
+  font-size: var(--fs-md);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
 #SHOWTRAK_CLIENT_INFO.is-editing .ci-view-only {
   display: none !important;
 }

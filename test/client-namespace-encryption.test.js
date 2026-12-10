@@ -146,6 +146,8 @@ async function setup({
             calls.transport.push([uuid, transport]);
             return [null, true];
           },
+          NoteHeartbeatSource: () => {},
+          ForgetHeartbeatSource: () => {},
           Disconnected: async (uuid, options) => {
             calls.disconnected.push([uuid, options]);
           },

@@ -13,6 +13,12 @@
 
 import type { ClientView, ScriptWhitelistScope, TagView } from '@showtrak/protocol';
 import { ScopeCoversEntity } from './scope-matching';
+import {
+  DescribeElevationBlock,
+  GetElevationBlockReason,
+  type ElevationBlockReason,
+  type ElevationSubject,
+} from '../../../../common/elevation';
 
 /**
  * Whether a client is admitted by a script's per-show whitelist.
@@ -44,6 +50,8 @@ type TargetableScript = {
   CompatiblePlatforms?: unknown;
   Whitelist?: ScriptWhitelistScope | null;
   isEnabled?: boolean;
+  /** Set to run with administrator rights. */
+  Elevated?: boolean;
 };
 
 /**
@@ -87,7 +95,29 @@ export function ResolveScriptTargets(
 }
 
 /** Why a selected client won't run a script, as the menu's info popover words it. */
-export type ScriptSkipReason = 'Disabled' | 'Unsupported' | 'Offline';
+export type ScriptSkipReason =
+  | 'Disabled'
+  | 'Unsupported'
+  | 'Offline'
+  | 'Client too old'
+  | 'No admin helper'
+  | 'Admin helper not started'
+  | 'Not encrypted'
+  | 'No admin rights';
+
+/** The same reasons a run as administrator is refused for, in the popover's few words. */
+const ELEVATION_SKIP_WORDS: Record<ElevationBlockReason, ScriptSkipReason> = {
+  offline: 'Offline',
+  'client-too-old': 'Client too old',
+  'not-installed': 'No admin helper',
+  'start-failed': 'Admin helper not started',
+  unencrypted: 'Not encrypted',
+  unsupported: 'No admin rights',
+};
+
+/** A client as the skip rules read it. */
+type SkippableClient = Pick<ClientView, 'UUID' | 'GroupID' | 'OperatingSystem' | 'Online'> &
+  ElevationSubject;
 
 /**
  * Why a script won't run on a client, or null when it will.
@@ -95,10 +125,13 @@ export type ScriptSkipReason = 'Disabled' | 'Unsupported' | 'Offline';
  * Unsupported is its OS, Disabled is the whitelist and Offline is the machine
  * itself. The first that applies wins, so a client that is both offline and
  * outside the whitelist reads as Disabled: coming back online won't help it.
+ *
+ * A script set to run as administrator also won't run on a client that cannot
+ * give it the rights (the server refuses it there, see common/elevation).
  */
 export function GetScriptSkipReason(
   Script: TargetableScript,
-  Client: Pick<ClientView, 'UUID' | 'GroupID' | 'OperatingSystem' | 'Online'> | null | undefined,
+  Client: SkippableClient | null | undefined,
   Tags?: TagView[] | null
 ): ScriptSkipReason | null {
   const Compatible = Array.isArray(Script && Script.CompatiblePlatforms)
@@ -109,5 +142,44 @@ export function GetScriptSkipReason(
   }
   if (!IsClientWhitelisted(Script && Script.Whitelist, Client, Tags)) return 'Disabled';
   if (!Client.Online) return 'Offline';
+  if (Script && Script.Elevated === true) {
+    const Block = GetElevationBlockReason(Client);
+    if (Block) return ELEVATION_SKIP_WORDS[Block];
+  }
   return null;
+}
+
+/**
+ * Why a script set to run as administrator cannot be run on ANY of the clients
+ * it would go to, as a sentence for the operator; null when at least one of
+ * them can run it (or the script is an ordinary one). The menu greys the
+ * script out for this: with nowhere to run, pressing it could only fail.
+ *
+ * `Targets` are the clients the script would be sent to (ResolveScriptTargets).
+ */
+export function GetScriptElevationBlock(
+  Script: TargetableScript,
+  Targets: Array<ElevationSubject | null | undefined> | null | undefined
+): string | null {
+  if (!Script || Script.Elevated !== true) return null;
+  const List = Array.isArray(Targets) ? Targets : [];
+  if (List.length === 0) return null;
+  const Reasons = List.map((Client) => GetElevationBlockReason(Client));
+  if (Reasons.some((Reason) => Reason === null)) return null;
+  const Distinct = Array.from(new Set(Reasons)) as ElevationBlockReason[];
+  if (List.length === 1) {
+    return `This script runs as administrator. ${DescribeElevationBlock(Distinct[0]!)}`;
+  }
+  if (Distinct.length === 1) {
+    const Shared: Record<ElevationBlockReason, string> = {
+      offline: 'they are all offline.',
+      'client-too-old': 'they all need ShowTrak Client 3.32.0 or newer.',
+      'not-installed': 'the administrator helper is not installed on any of them.',
+      'start-failed': 'the administrator helper did not start on any of them.',
+      unencrypted: 'none of them is on an encrypted connection.',
+      unsupported: 'none of them has a way to run a script as administrator.',
+    };
+    return `This script runs as administrator, and none of the selected clients can run it: ${Shared[Distinct[0]!]}`;
+  }
+  return 'This script runs as administrator, and none of the selected clients can run it. The info icon says why for each.';
 }
