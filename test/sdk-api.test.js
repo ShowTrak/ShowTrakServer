@@ -403,6 +403,25 @@ test('WakeClient dispatches the WakeOnLan handler', async () => {
   assert.deepEqual(call[2], ['good']);
 });
 
+test('every wol.* command reports the Wake on LAN preference being off, as a failed command', async () => {
+  // The SDK's commands send through the shared WakeOnLan handler, which is
+  // where the preference is enforced: its refusal is the command's answer.
+  const Refusal = 'Wake on LAN is turned off in ShowTrak Preferences';
+  const { ControlService } = loadControlService({
+    '../../main/handler-registry': {
+      GetHandler: (channel) => (channel === 'WakeOnLan' ? async () => [Refusal, null] : undefined),
+    },
+  });
+  for (const Command of [
+    () => ControlService.WakeAll(),
+    () => ControlService.WakeClient('stage-left'),
+    () => ControlService.WakeGroup('main'),
+    () => ControlService.WakeTag('foh'),
+  ]) {
+    assert.deepEqual(await Command(), { ok: false, detail: Refusal });
+  }
+});
+
 test('TriggerEventOnGroup targets only integrated members', async () => {
   const { ControlService, handlerCalls } = loadControlService();
   const result = await ControlService.TriggerEventOnGroup('main', 'go');

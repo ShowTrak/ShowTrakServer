@@ -24,6 +24,8 @@ import { FREEKIOSK_COMMANDS, GetFreeKioskCommand } from '../FreeKiosk/commands';
 import type { FreeKioskCommandDef } from '../FreeKiosk/commands';
 import { DisplayModeLabel } from '../FreeKiosk/metrics';
 import { ControlService } from '../ControlService';
+import { Manager as SettingsManager } from '../SettingsManager';
+import { IsWakeOnLanAllowed, WOL_DISABLED_MESSAGE, WOL_SETTING_KEY } from '../WOLManager/policy';
 import { IsTransientNetworkError, DescribeError } from '@showtrak/protocol/runtime';
 
 const Logger = CreateLogger('OSC');
@@ -48,8 +50,10 @@ import { Manager as ClientManager } from '../ClientManager';
 
 // The live OSC server. Recreated when the OSC port setting changes (driven by
 // main/live-settings via OSC.RestartServer), so the binding moves to the new
-// port without an app restart. Settings/DB are intentionally not imported here
-// to keep this module decoupled and testable.
+// port without an app restart. The listener's own settings (enabled, port) are
+// pushed in rather than read here, to keep it decoupled and testable; the only
+// setting this module reads is the Wake on LAN preference, per request, because
+// a route has to answer with what is true at that moment.
 let OSCServer: OSCServerInstance | null = null;
 let CurrentOSCPort: number | null = null;
 
@@ -448,6 +452,19 @@ OSC.CreateRoute(
   'Force close the ShowTrak Server without save/show-mode prompts'
 );
 
+// Wake on LAN can be turned off in ShowTrak Preferences (SYSTEM_ALLOW_WOL). The
+// desktop, the Web UI and ShowTrak Remote then hide it; the four WakeOnLAN
+// routes below refuse it, the way any route reports a command it will not run
+// (an invalid entry in the OSC/API Debug Terminal, HTTP 400 OSC_ROUTE_FAILED),
+// and queue nothing. Their addresses stay in the OSC/API Reference: it lists
+// what the server understands, and the answer says why it did nothing.
+// Null when Wake on LAN is allowed.
+async function refuseWakeOnLanWhenOff(): Promise<RouteResult | null> {
+  if (IsWakeOnLanAllowed(await SettingsManager.GetValue(WOL_SETTING_KEY))) return null;
+  Broadcast.emit('Notify', `OSC - ${WOL_DISABLED_MESSAGE}`, 'error');
+  return failureResult(WOL_DISABLED_MESSAGE);
+}
+
 // Individual Client Operations
 // Clients are addressed by their slug: the encouraged, human-friendly key.
 // resolveClientByKey still resolves a raw UUID as a transitional fallback, but
@@ -455,6 +472,8 @@ OSC.CreateRoute(
 OSC.CreateRoute(
   '/API/Client/:Slug/WakeOnLAN',
   async (Req) => {
+    const Refused = await refuseWakeOnLanWhenOff();
+    if (Refused) return Refused;
     const Client = await resolveClientByKey(Req.Slug ?? '');
     if (!Client) {
       Broadcast.emit('Notify', `OSC - Invalid Client "${Req.Slug}"`, 'error');
@@ -511,6 +530,8 @@ OSC.CreateRoute(
 OSC.CreateRoute(
   '/API/Group/:Slug/WakeOnLAN',
   async (Req) => {
+    const Refused = await refuseWakeOnLanWhenOff();
+    if (Refused) return Refused;
     const [GroupErr, Group, GroupClients] = await getGroupClients(Req.Slug ?? '');
     if (GroupErr) {
       Broadcast.emit('Notify', `OSC - ${GroupErr.detail}`, 'error');
@@ -557,6 +578,8 @@ OSC.CreateRoute(
 OSC.CreateRoute(
   '/API/Tag/:Slug/WakeOnLAN',
   async (Req) => {
+    const Refused = await refuseWakeOnLanWhenOff();
+    if (Refused) return Refused;
     const [TagErr, Tag, TagClients] = await getTagClients(Req.Slug ?? '');
     if (TagErr) {
       Broadcast.emit('Notify', `OSC - ${TagErr.detail}`, 'error');
@@ -600,6 +623,8 @@ OSC.CreateRoute(
 OSC.CreateRoute(
   '/API/All/WakeOnLAN',
   async (_Req) => {
+    const Refused = await refuseWakeOnLanWhenOff();
+    if (Refused) return Refused;
     const [Err, AllClients] = await ClientManager.GetAll();
     if (Err || !AllClients) {
       Broadcast.emit('Notify', `OSC - Failed to fetch all clients.`, 'error');

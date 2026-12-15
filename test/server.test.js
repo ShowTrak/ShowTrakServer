@@ -1694,6 +1694,8 @@ test('Server mirrors the REAL OSC tag routes to HTTP POST and they resolve end-t
   // so this proves the actual shipped tag OSC routes materialize as HTTP routes
   // and that a request flows through to the real tag scope-expansion logic.
   const broadcastEvents = [];
+  // The "Wake on LAN" preference, as the real OSC routes read it per request.
+  let WakeOnLanAllowed = true;
   const getRoutes = [];
   const postRoutes = [];
   const getHandlers = {};
@@ -1733,6 +1735,13 @@ test('Server mirrors the REAL OSC tag routes to HTTP POST and they resolve end-t
           if (cb) cb();
         }
         on() {}
+      },
+    },
+    '../SettingsManager': {
+      Manager: {
+        GetValue: async (Key) => (Key === 'SYSTEM_ALLOW_WOL' ? WakeOnLanAllowed : null),
+        Get: async () => undefined,
+        Set: async () => [null, null],
       },
     },
     express: Object.assign(
@@ -1861,6 +1870,30 @@ test('Server mirrors the REAL OSC tag routes to HTTP POST and they resolve end-t
   const bulk = broadcastEvents.find(([e, a]) => e === 'OSCBulkAction' && a === 'WOL');
   assert.ok(bulk, 'expected a WOL bulk action');
   assert.deepEqual(bulk[2], ['r1']);
+
+  // With "Wake on LAN" turned off in ShowTrak Preferences, all four WakeOnLAN
+  // routes are refused the way the HTTP API refuses any route that will not
+  // run (400 OSC_ROUTE_FAILED, with the reason), and nothing is dispatched.
+  WakeOnLanAllowed = false;
+  for (const [Route, Slug] of [
+    ['/API/Client/:Slug/WakeOnLAN', 'r1'],
+    ['/API/Group/:Slug/WakeOnLAN', 'main'],
+    ['/API/Tag/:Slug/WakeOnLAN', 'foh'],
+    ['/API/All/WakeOnLAN', ''],
+  ]) {
+    broadcastEvents.length = 0;
+    statusCode = 200;
+    payload = null;
+    res.locals = {};
+    await postHandlers[Route]({ params: { Slug }, ip: '127.0.0.1', socket: {} }, res);
+    assert.equal(statusCode, 400, Route);
+    assert.equal(payload.Error, true, Route);
+    assert.equal(payload.Code, 'OSC_ROUTE_FAILED', Route);
+    assert.equal(payload.Message, 'Wake on LAN is turned off in ShowTrak Preferences', Route);
+    // What the OSC/API Debug Terminal shows for the request.
+    assert.equal(res.locals.debugTrafficDetail, payload.Message, Route);
+    assert.ok(!broadcastEvents.some(([e]) => e === 'OSCBulkAction'), `${Route} dispatched`);
+  }
 });
 
 test('Server Manager integrated event queue reports mixed target outcomes', async () => {

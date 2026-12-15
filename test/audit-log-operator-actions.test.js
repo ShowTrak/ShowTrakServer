@@ -92,7 +92,11 @@ const restore = installModuleMocks([
   { match: matchesModule('/Modules/ScriptExecutionManager'), value: { Manager: execMgr } },
   {
     match: matchesModule('/Modules/SettingsManager'),
-    value: { Manager: recordingManager({ GetValue: () => false }) },
+    // Everything off but Wake on LAN, which the WakeOnLan handler refuses
+    // without (it is on as shipped).
+    value: {
+      Manager: recordingManager({ GetValue: (Key) => Key === 'SYSTEM_ALLOW_WOL' }),
+    },
   },
   { match: matchesModule('/Modules/ScriptManager'), value: { Manager: scriptMgr } },
   {

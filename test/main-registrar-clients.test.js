@@ -33,6 +33,8 @@ const state = {
   requestIDCounter: 0,
   // What the client-encryption policy offers with an adoption (null: nothing).
   secureOffer: null,
+  // The "Wake on LAN" preference (SYSTEM_ALLOW_WOL): on, as shipped.
+  wakeOnLan: true,
 };
 
 /** A client as ClientManager.Get resolves it. */
@@ -91,7 +93,9 @@ const execMgr = recordingManager({
   },
   Complete: async () => {},
 });
-const settingsMgr = recordingManager({ GetValue: () => false });
+const settingsMgr = recordingManager({
+  GetValue: (Key) => (Key === 'SYSTEM_ALLOW_WOL' ? state.wakeOnLan : false),
+});
 const logger = recordingManager();
 const electronStub = { ipcMain: { handle() {} } };
 
@@ -159,6 +163,7 @@ test.beforeEach(() => {
   state.requestIDs = null;
   state.requestIDCounter = 0;
   state.secureOffer = null;
+  state.wakeOnLan = true;
   for (const M of [
     clientMgr,
     adoptionMgr,
@@ -674,6 +679,59 @@ test('one client failing to wake does not abandon the rest', async () => {
     wolMgr.__callsTo('Wake').map((C) => C.args[0]),
     ['AA:AA']
   );
+});
+
+test('with Wake on LAN turned off in Preferences, no packet is sent and nothing is queued', async () => {
+  // This handler is the only caller of WOLManager.Wake: the desktop window, the
+  // Web UI, ShowTrak Remote, the SDK's wol.* commands and the OSC and HTTP
+  // routes all send through it. Hiding the menu item was not enough: anything
+  // that asked anyway still got its packets sent.
+  state.wakeOnLan = false;
+  state.clients.set(UUID_A, client({ UUID: UUID_A, Macs: ['AA:AA', 'BB:BB'] }));
+  state.clients.set(UUID_B, client({ UUID: UUID_B }));
+
+  const [Err, Result] = await call('WakeOnLan', [UUID_A, UUID_B]);
+
+  assert.equal(Err, 'Wake on LAN is turned off in ShowTrak Preferences');
+  assert.equal(Result, null);
+  assert.equal(wolMgr.__callsTo('Wake').length, 0);
+  // No task in the queue either, and the finished rows are left alone.
+  assert.equal(execMgr.__callsTo('AddInternalTaskToQueue').length, 0);
+  assert.equal(execMgr.__callsTo('ClearSettled').length, 0);
+});
+
+test('a Wake on LAN preference that was never stored reads as off', async () => {
+  // The same reading the context menu and the Web UI and Remote hints use.
+  for (const Value of [null, undefined, 0, '']) {
+    state.wakeOnLan = Value;
+    state.clients.set(UUID_A, client({ UUID: UUID_A }));
+    const [Err] = await call('WakeOnLan', [UUID_A]);
+    assert.match(String(Err), /turned off/, `value ${JSON.stringify(Value)}`);
+  }
+  assert.equal(wolMgr.__callsTo('Wake').length, 0);
+});
+
+test('an invalid target list is still reported as such when Wake on LAN is off', async () => {
+  state.wakeOnLan = false;
+  const [Err] = await call('WakeOnLan', [123]);
+  assert.doesNotMatch(String(Err), /turned off/);
+  assert.equal(wolMgr.__callsTo('Wake').length, 0);
+});
+
+test('the Wake on LAN refusal is one plain sentence, with no em or en dash', () => {
+  const {
+    WOL_DISABLED_MESSAGE,
+    WOL_SETTING_KEY,
+    IsWakeOnLanAllowed,
+  } = require('../dist/Modules/WOLManager/policy');
+  assert.equal(WOL_DISABLED_MESSAGE, 'Wake on LAN is turned off in ShowTrak Preferences');
+  assert.doesNotMatch(WOL_DISABLED_MESSAGE, /[\u2013\u2014]/);
+  assert.equal(WOL_SETTING_KEY, 'SYSTEM_ALLOW_WOL');
+  assert.equal(IsWakeOnLanAllowed(true), true);
+  assert.equal(IsWakeOnLanAllowed(1), true);
+  for (const Value of [false, null, undefined, 0, '']) {
+    assert.equal(IsWakeOnLanAllowed(Value), false, `value ${JSON.stringify(Value)}`);
+  }
 });
 
 // --- Audio --------------------------------------------------------------------

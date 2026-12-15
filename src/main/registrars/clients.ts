@@ -28,6 +28,11 @@ import { Manager as ServerManager } from '../../Modules/Server';
 import { Manager as AlertsManager } from '../../Modules/AlertsManager';
 import { Manager as IdentifyManager } from '../../Modules/IdentifyManager';
 import { Manager as WOLManager } from '../../Modules/WOLManager';
+import {
+  IsWakeOnLanAllowed,
+  WOL_DISABLED_MESSAGE,
+  WOL_SETTING_KEY,
+} from '../../Modules/WOLManager/policy';
 import { Manager as ScriptExecutionManager } from '../../Modules/ScriptExecutionManager';
 import { Manager as SettingsManager } from '../../Modules/SettingsManager';
 import { Manager as IPCValidation } from '../../Modules/IPCValidation';
@@ -436,6 +441,16 @@ function register(): void {
       Targets = IPCValidation.UUIDList(List || [], 'WakeOnLan targets');
     } catch (error) {
       return validationErrorTuple(error);
+    }
+    // Every wake is sent from here: the desktop window, the Web UI, ShowTrak
+    // Remote, the SDK's wol.* commands and the OSC and HTTP routes (through the
+    // window) all end in this handler. Each of them hides or refuses Wake on
+    // LAN when the preference is off, but this is the authoritative gate: a
+    // surface that only hid the control, or a stale one, must not get a packet
+    // sent by asking anyway. Nothing is queued either, so no task appears.
+    if (!IsWakeOnLanAllowed(await SettingsManager.GetValue(WOL_SETTING_KEY))) {
+      Logger.warn('WakeOnLan refused: Wake on LAN is turned off in ShowTrak Preferences');
+      return [WOL_DISABLED_MESSAGE, null];
     }
     await ScriptExecutionManager.ClearSettled();
     const tasks = Targets.map(async (UUID: string) => {
