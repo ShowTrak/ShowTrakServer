@@ -87,8 +87,8 @@ const { GetHandler } = require('../dist/main/handler-registry');
 register();
 
 /** A client record as ClientManager.GetAll would return it. */
-function client(UUID, { Online = true, Version = 'v3.13.0' } = {}) {
-  return { UUID, Online, Version };
+function client(UUID, { Online = true, Version = 'v3.13.0', OperatingSystem = 'Windows' } = {}) {
+  return { UUID, Online, Version, OperatingSystem };
 }
 
 test.beforeEach(() => {
@@ -279,6 +279,66 @@ test('DeployRelease skips offline clients', async () => {
   assert.equal(Result.TargetCount, 1);
   assert.equal(Result.SelectedCount, 2);
   assert.deepEqual(serverMgr.__callsTo('ExecuteBulkRequest')[0].args[1], ['client-uuid-1']);
+});
+
+test('DeployRelease never sends a build to a Linux client', async () => {
+  // A Linux package cannot update itself. The Update Manager lists such a
+  // client as "Manual only" and leaves it out; the same rule holds here, so it
+  // is not only the dialog that keeps a build away from one.
+  state.clients = [
+    null,
+    [
+      client('client-uuid-1', { OperatingSystem: 'Linux' }),
+      client('client-uuid-2', { OperatingSystem: 'Windows' }),
+      client('client-uuid-3', { OperatingSystem: 'ubuntu 24.04' }),
+      client('client-uuid-4', { OperatingSystem: 'macOS' }),
+    ],
+  ];
+  const [Err, Result] = await GetHandler('UpdateManager:DeployRelease')(null, 'v3.14.0', [
+    'client-uuid-1',
+    'client-uuid-2',
+    'client-uuid-3',
+    'client-uuid-4',
+  ]);
+
+  assert.equal(Err, null);
+  assert.deepEqual(serverMgr.__callsTo('ExecuteBulkRequest')[0].args[1], [
+    'client-uuid-2',
+    'client-uuid-4',
+  ]);
+  assert.equal(Result.TargetCount, 2);
+  assert.equal(Result.SelectedCount, 4);
+});
+
+test('DeployRelease still sends to a client that reported no operating system', async () => {
+  // An old client may not say what it runs on: it is treated as before.
+  state.clients = [
+    null,
+    [
+      client('client-uuid-1', { OperatingSystem: null }),
+      client('client-uuid-2', { OperatingSystem: '' }),
+      { UUID: 'client-uuid-3', Online: true, Version: 'v3.13.0' },
+    ],
+  ];
+  const Targets = ['client-uuid-1', 'client-uuid-2', 'client-uuid-3'];
+  const [Err] = await GetHandler('UpdateManager:DeployRelease')(null, 'v3.14.0', Targets);
+
+  assert.equal(Err, null);
+  assert.deepEqual(serverMgr.__callsTo('ExecuteBulkRequest')[0].args[1], Targets);
+});
+
+test('DeployRelease to Linux clients alone sends nothing and says what to do instead', async () => {
+  state.clients = [null, [client('client-uuid-1', { OperatingSystem: 'Linux' })]];
+  const [Err, Result] = await GetHandler('UpdateManager:DeployRelease')(null, 'v3.14.0', [
+    'client-uuid-1',
+  ]);
+
+  assert.equal(
+    Err,
+    'No selected clients are eligible for deployment. ShowTrak Client cannot update itself on Linux. Download the new package from showtrak.co.uk and install it on the machine.'
+  );
+  assert.equal(Result, null);
+  assert.equal(serverMgr.__callsTo('ExecuteBulkRequest').length, 0);
 });
 
 test('DeployRelease skips clients already running the selected version', async () => {

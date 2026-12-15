@@ -35,6 +35,7 @@ interface DispatchableScript {
 import { Manager as ScriptManager } from '../ScriptManager';
 import { Manager as ClientManager } from '../ClientManager';
 import { DescribeElevationBlock, GetElevationBlockReason } from '../../common/elevation';
+import { NormalizeClientPlatform } from '../../common/client-platform';
 
 interface ScriptExecution {
   Internal: boolean;
@@ -106,21 +107,7 @@ function ToPublicScriptExecution(Exec: ScriptExecution): ScriptExecutionView {
 let ScriptExecutions: ScriptExecution[] = [];
 
 function NormalizeClientPlatformKey(Client: Client): string | null {
-  const Raw = String((Client && Client.OperatingSystem) || '')
-    .trim()
-    .toLowerCase();
-  if (!Raw) return null;
-  if (Raw.includes('win')) return 'Windows';
-  if (Raw.includes('mac') || Raw.includes('darwin') || Raw.includes('os x')) return 'macOS';
-  if (
-    Raw.includes('linux') ||
-    Raw.includes('ubuntu') ||
-    Raw.includes('debian') ||
-    Raw.includes('raspbian')
-  ) {
-    return 'Linux';
-  }
-  return null;
+  return NormalizeClientPlatform(Client && Client.OperatingSystem);
 }
 
 function ResolveDispatchBlockReason(Script: DispatchableScript, Client: Client): string | null {

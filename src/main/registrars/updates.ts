@@ -12,6 +12,10 @@ import { Manager as AppUpdater } from '../app-updater';
 import { Manager as UpdateManager } from '../../Modules/UpdateManager';
 import { Manager as SettingsManager } from '../../Modules/SettingsManager';
 import { NormalizeUpdateChannel, type UpdateChannel } from '@showtrak/protocol/runtime';
+import {
+  IsManualUpdatePlatform,
+  MANUAL_UPDATE_PLATFORM_MESSAGE,
+} from '../../common/client-platform';
 
 // The server's update channel (SYSTEM_UPDATE_CHANNEL). It also governs client
 // deployment: pre-release client builds can only be downloaded and deployed
@@ -164,15 +168,34 @@ function register(): void {
         const SelectedClients = AllClients.filter((Client) => SelectedSet.has(Client.UUID));
         const SelectedVersionToken = normalizeVersionToken(SelectedTag);
 
+        // A Linux client cannot update itself, so it is never sent a build:
+        // the Update Manager lists it as "Manual only" and leaves it out, and
+        // the same rule is applied here so no other caller can send one. (A
+        // client that never said what it runs on is left in, as in the dialog.)
+        const ManualPlatformClients = SelectedClients.filter(
+          (Client) => Client.Online && IsManualUpdatePlatform(Client.OperatingSystem)
+        );
         const EligibleClients = SelectedClients.filter((Client) => {
           if (!Client.Online) return false;
+          if (IsManualUpdatePlatform(Client.OperatingSystem)) return false;
           const ClientVersionToken = normalizeVersionToken(Client.Version);
           return ClientVersionToken !== SelectedVersionToken;
         });
+        if (ManualPlatformClients.length > 0) {
+          Logger.warn(
+            `Client update: ${ManualPlatformClients.length} Linux client(s) left out, they need a manual update`
+          );
+        }
 
         const DeployTargets = EligibleClients.map((Client) => Client.UUID);
         if (DeployTargets.length === 0) {
-          return ['No selected clients are eligible for deployment', null];
+          // With a Linux client among them, the answer also says what to do.
+          return [
+            ManualPlatformClients.length > 0
+              ? `No selected clients are eligible for deployment. ${MANUAL_UPDATE_PLATFORM_MESSAGE}`
+              : 'No selected clients are eligible for deployment',
+            null,
+          ];
         }
 
         await ServerManager.ExecuteBulkRequest(

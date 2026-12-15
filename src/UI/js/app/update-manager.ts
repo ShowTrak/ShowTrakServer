@@ -33,6 +33,10 @@ import {
 } from './state';
 import type { ClientView, ScriptExecutionView } from '@showtrak/protocol';
 import { ArrayOrEmpty } from '@showtrak/protocol/common';
+import {
+  IsManualUpdatePlatform,
+  MANUAL_UPDATE_PLATFORM_MESSAGE,
+} from '../../../common/client-platform';
 
 // The script name the server gives a client-update execution. Its progress is
 // shown per client in the Update Manager, never in the script executions panel.
@@ -96,7 +100,25 @@ export function IsVersionAtLeast(value: unknown, minimumTuple: number[]) {
 
 export const MINIMUM_REMOTE_UPDATE_VERSION = [3, 4, 0];
 
-export function IsClientEligibleForSelectedRelease(Client: ClientView, SelectedTag: string) {
+/**
+ * Why a client has to be updated by hand: it runs on a platform whose packages
+ * cannot update themselves (Linux), or it predates remote updates (below
+ * v3.4.0).
+ */
+export type ManualUpdateCause = 'platform' | 'version';
+
+/** Whether a client can be sent the selected release, and why not. */
+export interface UpdateEligibility {
+  eligible: boolean;
+  reason: string;
+  /** Set when the client needs a manual update: the "Manual only" cases. */
+  manual?: ManualUpdateCause;
+}
+
+export function IsClientEligibleForSelectedRelease(
+  Client: ClientView,
+  SelectedTag: string
+): UpdateEligibility {
   if (!Client || !Client.UUID) {
     return { eligible: false, reason: 'Unknown client' };
   }
@@ -104,8 +126,16 @@ export function IsClientEligibleForSelectedRelease(Client: ClientView, SelectedT
     return { eligible: false, reason: 'Offline' };
   }
 
+  // Asked before the version: a Linux client below v3.4.0 is not one manual
+  // update away from remote updates, as the version wording would suggest. A
+  // client that reported no operating system is not held back by this (the
+  // server's deploy applies the same rule, see main/registrars/updates).
+  if (IsManualUpdatePlatform(Client.OperatingSystem)) {
+    return { eligible: false, reason: 'Manual update required (Linux)', manual: 'platform' };
+  }
+
   if (!IsVersionAtLeast(Client.Version, MINIMUM_REMOTE_UPDATE_VERSION)) {
-    return { eligible: false, reason: 'Manual update required (< 3.4.0)' };
+    return { eligible: false, reason: 'Manual update required (< 3.4.0)', manual: 'version' };
   }
 
   const targetVersion = NormalizeVersionToken(SelectedTag);
@@ -284,7 +314,7 @@ export function ApplyUpdateManagerButtonLocks() {
 export function GetUpdateVersionHint(
   Client: ClientView,
   SelectedTag: string,
-  Eligibility: { eligible: boolean; reason: string }
+  Eligibility: UpdateEligibility
 ) {
   if (!SelectedTag) {
     return {
@@ -303,6 +333,9 @@ export function GetUpdateVersionHint(
   }
 
   const reason = String((Eligibility && Eligibility.reason) || '').trim();
+  if (Eligibility && Eligibility.manual === 'platform') {
+    return { text: 'Manual only', className: 'WARNING', title: MANUAL_UPDATE_PLATFORM_MESSAGE };
+  }
   if (reason.includes('Manual update required')) {
     return {
       text: 'Manual only',
@@ -336,6 +369,14 @@ export interface UpdateManagerRowModel {
   /** The row's markup with ROW_CHECKED_TOKEN where `checked` goes. */
   Template: string;
   Checked: boolean;
+}
+
+/** One group of the "Manual Update Required" box: what is true of these clients, then their names. */
+function ManualUpdateGroupHtml(Text: string, Names: ReturnType<typeof Safe>[]): string {
+  if (!Names.length) return '';
+  const List = Names.map((displayName) => `<li>${displayName}</li>`).join('');
+  return `<div class="UPDATE_MANAGER_WARNING_TEXT">${Safe(Text)}</div>
+        <ul class="UPDATE_MANAGER_WARNING_LIST">${List}</ul>`;
 }
 
 /** Everything the client list shows, as markup, in display order. */
@@ -382,7 +423,10 @@ export function BuildUpdateManagerListModel(
     Key: String(Client.Nickname || Client.Hostname || Client.UUID || '').toLowerCase(),
   })).sort((A, B) => Collator.compare(A.Key, B.Key));
 
+  // Listed apart, so neither group is described by what is true of the other:
+  // a Linux client is not an old one.
   const manualUpdateClients: ReturnType<typeof Safe>[] = [];
+  const manualPlatformClients: ReturnType<typeof Safe>[] = [];
   const Rows: UpdateManagerRowModel[] = [];
 
   for (const { Client } of Sorted) {
@@ -398,7 +442,12 @@ export function BuildUpdateManagerListModel(
     const IsSelectable = !!eligibility.eligible;
     const IsChecked = IsSelectable && SelectedClients.has(UUID);
 
-    if (!IsSelectable && String(eligibility.reason || '').includes('Manual update required')) {
+    if (!IsSelectable && eligibility.manual === 'platform') {
+      manualPlatformClients.push(Name);
+    } else if (
+      !IsSelectable &&
+      String(eligibility.reason || '').includes('Manual update required')
+    ) {
       manualUpdateClients.push(Name);
     }
 
@@ -463,16 +512,17 @@ export function BuildUpdateManagerListModel(
   }
 
   let WarningHtml = '';
-  if (manualUpdateClients.length > 0) {
-    const warningList = manualUpdateClients
-      .map((displayName) => `<li>${displayName}</li>`)
-      .join('');
+  if (manualUpdateClients.length > 0 || manualPlatformClients.length > 0) {
     WarningHtml = `<div class="UPDATE_MANAGER_WARNING">
         <div class="UPDATE_MANAGER_WARNING_TITLE">Manual Update Required</div>
-        <div class="UPDATE_MANAGER_WARNING_TEXT">
-          The following clients are running below v3.4.0 and do not support remote updates.
-        </div>
-        <ul class="UPDATE_MANAGER_WARNING_LIST">${warningList}</ul>
+        ${ManualUpdateGroupHtml(
+          'The following clients are running below v3.4.0 and do not support remote updates.',
+          manualUpdateClients
+        )}
+        ${ManualUpdateGroupHtml(
+          'The following clients run on Linux, where ShowTrak Client cannot update itself. Download the new package from showtrak.co.uk and install it on each machine.',
+          manualPlatformClients
+        )}
       </div>`;
   }
 

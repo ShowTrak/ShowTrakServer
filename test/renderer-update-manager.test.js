@@ -163,6 +163,104 @@ test('a malformed client is refused rather than crashing the list render', () =>
   }
 });
 
+// --- Linux clients -----------------------------------------------------------
+//
+// The Linux builds are a .deb, an .rpm and a .zip: none can update itself, so
+// "deploying" to one only ever produced a timed-out or failed row.
+
+test('a Linux client is refused as a manual update, whatever its version', () => {
+  for (const Version of ['3.13.0', '3.32.0-beta.2', '3.4.0']) {
+    const Result = IsClientEligibleForSelectedRelease(
+      client({ Version, OperatingSystem: 'Linux' }),
+      'v3.33.0'
+    );
+    assert.equal(Result.eligible, false, Version);
+    assert.equal(Result.manual, 'platform', Version);
+    assert.match(Result.reason, /Manual update required/);
+    assert.match(Result.reason, /Linux/);
+    // It is not an old client, and must not be described as one.
+    assert.doesNotMatch(Result.reason, /3\.4\.0/);
+  }
+});
+
+test('Linux is recognised however the client spelled its operating system', () => {
+  for (const OperatingSystem of [
+    'Linux',
+    'linux',
+    ' LINUX ',
+    'Ubuntu 24.04',
+    'Debian',
+    'Raspbian',
+  ]) {
+    const Result = IsClientEligibleForSelectedRelease(client({ OperatingSystem }), 'v3.33.0');
+    assert.equal(Result.manual, 'platform', OperatingSystem);
+  }
+});
+
+test('Windows and macOS clients, and a client that reported no operating system, stay selectable', () => {
+  // An old client may not say what it runs on: it is left as it was, selectable.
+  for (const OperatingSystem of ['Windows', 'macOS', 'Integrated', '', null, undefined]) {
+    const Result = IsClientEligibleForSelectedRelease(client({ OperatingSystem }), 'v3.33.0');
+    assert.equal(Result.eligible, true, `operating system ${JSON.stringify(OperatingSystem)}`);
+    assert.equal(Result.manual, undefined);
+  }
+});
+
+test('a Linux client below v3.4.0 is described by its platform, not as one update away', () => {
+  const Result = IsClientEligibleForSelectedRelease(
+    client({ Version: '3.3.0', OperatingSystem: 'Linux' }),
+    'v3.33.0'
+  );
+  assert.equal(Result.manual, 'platform');
+  // And the old-version case still says what it always did.
+  const Old = IsClientEligibleForSelectedRelease(
+    client({ Version: '3.3.0', OperatingSystem: 'Windows' }),
+    'v3.33.0'
+  );
+  assert.equal(Old.manual, 'version');
+  assert.equal(Old.reason, 'Manual update required (< 3.4.0)');
+});
+
+test('an offline Linux client reads as offline first, and one on the selected release is still manual', () => {
+  const Offline = IsClientEligibleForSelectedRelease(
+    client({ Online: false, OperatingSystem: 'Linux' }),
+    'v3.33.0'
+  );
+  assert.equal(Offline.reason, 'Offline');
+  const Current = IsClientEligibleForSelectedRelease(
+    client({ Version: '3.33.0', OperatingSystem: 'Linux' }),
+    'v3.33.0'
+  );
+  assert.equal(Current.manual, 'platform');
+});
+
+test('the Linux "Manual only" pill says what is true of it and what to do', () => {
+  const Linux = client({ OperatingSystem: 'Linux' });
+  const Hint = GetUpdateVersionHint(
+    Linux,
+    'v3.33.0',
+    IsClientEligibleForSelectedRelease(Linux, 'v3.33.0')
+  );
+  assert.equal(Hint.text, 'Manual only');
+  assert.equal(Hint.className, 'WARNING');
+  assert.equal(
+    Hint.title,
+    'ShowTrak Client cannot update itself on Linux. Download the new package from showtrak.co.uk and install it on the machine.'
+  );
+  assert.doesNotMatch(Hint.title, /3\.4\.0/);
+  assert.doesNotMatch(Hint.title, /[\u2013\u2014]/);
+
+  // The old-version pill keeps its own tooltip.
+  const Old = client({ Version: '3.3.0' });
+  const OldHint = GetUpdateVersionHint(
+    Old,
+    'v3.33.0',
+    IsClientEligibleForSelectedRelease(Old, 'v3.33.0')
+  );
+  assert.equal(OldHint.text, 'Manual only');
+  assert.match(OldHint.title, /below v3\.4\.0/);
+});
+
 test('the version check runs before the already-current check', () => {
   // An ancient client that happens to match the tag must still report "manual
   // update required" -- saying "current" would imply it is fine when it cannot
@@ -431,4 +529,107 @@ test('an offline client says so once, beside its version', () => {
   // An online client keeps its hint pill.
   const Online = UpdateManagerRowHtml(Model.Rows.find((Row) => Row.UUID === 'on'));
   assert.match(Online, /UPDATE_MANAGER_CLIENT_HINT INFO[^>]*>Ready</);
+});
+
+// --- Linux clients in the list ------------------------------------------------
+
+const warningGroups = (Model) =>
+  [...Model.WarningHtml.matchAll(/WARNING_TEXT">([^<]*)<\/div>\s*<ul[^>]*>(.*?)<\/ul>/gs)].map(
+    ([, Text, List]) => [Text.trim(), [...List.matchAll(/<li>(.*?)<\/li>/g)].map((M) => M[1])]
+  );
+
+test('a Linux client cannot be ticked, even when it was selected before', () => {
+  const Model = listOf(
+    [client({ UUID: 'lin', Nickname: 'Lobby Pi', OperatingSystem: 'Linux' })],
+    'v3.33.0',
+    new Set(['lin'])
+  );
+  const Row = Model.Rows[0];
+  assert.equal(Row.Checked, false);
+  const Html = UpdateManagerRowHtml(Row);
+  assert.match(Html, /UPDATE_MANAGER_CLIENT_SELECT"[^>]*disabled/s);
+  assert.doesNotMatch(Html, /\schecked\s/);
+  assert.match(Html, /UPDATE_MANAGER_CLIENT_HINT WARNING"[^>]*>Manual only</);
+  assert.match(Html, /Manual update required \(Linux\)/);
+});
+
+test('the warning box lists a Linux client without calling it an old one', () => {
+  const Model = listOf(
+    [
+      client({ UUID: 'lin', Nickname: 'Lobby Pi', OperatingSystem: 'Linux' }),
+      client({ UUID: 'win', Nickname: 'FOH', OperatingSystem: 'Windows' }),
+    ],
+    'v3.33.0'
+  );
+  assert.match(Model.WarningHtml, /Manual Update Required/);
+  assert.doesNotMatch(Model.WarningHtml, /below v3\.4\.0/);
+  assert.deepEqual(warningGroups(Model), [
+    [
+      'The following clients run on Linux, where ShowTrak Client cannot update itself. Download the new package from showtrak.co.uk and install it on each machine.',
+      ['Lobby Pi'],
+    ],
+  ]);
+  assert.doesNotMatch(Model.WarningHtml, /[\u2013\u2014]/);
+});
+
+test('old clients and Linux clients are listed apart, each under what is true of it', () => {
+  const Model = listOf(
+    [
+      client({ UUID: 'lin', Nickname: 'Lobby Pi', OperatingSystem: 'Linux' }),
+      client({ UUID: 'old', Nickname: 'Ancient', Version: '3.3.0', OperatingSystem: 'Windows' }),
+      client({ UUID: 'oldlin', Nickname: 'Old Pi', Version: '3.2.0', OperatingSystem: 'Linux' }),
+      client({ UUID: 'ok', Nickname: 'FOH', OperatingSystem: 'macOS' }),
+    ],
+    'v3.33.0'
+  );
+  const Groups = warningGroups(Model);
+  assert.equal(Groups.length, 2);
+  assert.match(Groups[0][0], /below v3\.4\.0/);
+  assert.deepEqual(Groups[0][1], ['Ancient']);
+  assert.match(Groups[1][0], /run on Linux/);
+  assert.deepEqual(Groups[1][1], ['Lobby Pi', 'Old Pi']);
+});
+
+test('only old clients: the warning reads as it always did', () => {
+  const Model = listOf([client({ UUID: 'old', Nickname: 'Ancient', Version: '3.3.0' })]);
+  assert.deepEqual(warningGroups(Model), [
+    [
+      'The following clients are running below v3.4.0 and do not support remote updates.',
+      ['Ancient'],
+    ],
+  ]);
+});
+
+test('an offline Linux client is not in the warning box, like any offline client', () => {
+  const Model = listOf([
+    client({ UUID: 'lin', Nickname: 'Lobby Pi', OperatingSystem: 'Linux', Online: false }),
+  ]);
+  assert.equal(Model.WarningHtml, '');
+});
+
+test('a client reporting Linux for the first time redraws for the warning', () => {
+  const Before = UpdateManagerRenderedFrom(listOf([client({ UUID: 'a', Nickname: 'A' })]));
+  const After = listOf([client({ UUID: 'a', Nickname: 'A', OperatingSystem: 'Linux' })]);
+  assert.deepEqual(PlanUpdateManagerListPatch(Before, After), { Full: true });
+});
+
+test('a Linux client name is escaped in the warning box', () => {
+  const Model = listOf([client({ UUID: 'lin', Nickname: '<b>Pi</b>', OperatingSystem: 'Linux' })]);
+  assert.doesNotMatch(Model.WarningHtml, /<b>Pi<\/b>/);
+});
+
+test('the Update Manager wraps long names and reasons instead of widening', () => {
+  const Css = require('node:fs').readFileSync(
+    path.join(__dirname, '..', 'src', 'UI', 'css', 'parts', '03-layout.css'),
+    'utf8'
+  );
+  for (const Selector of [
+    '.UPDATE_MANAGER_CLIENT_NAME',
+    '.UPDATE_MANAGER_CLIENT_STATUS_TEXT',
+    '.UPDATE_MANAGER_WARNING_TEXT',
+    '.UPDATE_MANAGER_WARNING_LIST',
+  ]) {
+    const Rule = new RegExp(`\\n${Selector.replace('.', '\\.')} \\{[^}]*overflow-wrap: anywhere;`);
+    assert.match(Css, Rule, Selector);
+  }
 });
