@@ -89,17 +89,183 @@ interface OscActionGroup {
   HTTP: RouteDefinition[];
 }
 
-export const HttpApiRoutes = [
+// Options every GET list route takes (served by Server/http-read-api.ts).
+const LIST_QUERY_PARAMS: RouteQueryParam[] = [
+  { Key: 'Search', Type: 'string', Example: 'stage' },
+  { Key: 'Sort', Type: 'field list', Example: 'Nickname | -LastSeen | Timer.Start' },
+  { Key: 'Order', Type: 'enum', Example: 'asc | desc' },
+  { Key: 'Limit', Type: 'number', Example: '50' },
+  { Key: 'Offset', Type: 'number', Example: '100' },
+  { Key: 'Fields', Type: 'field list', Example: 'Nickname,Status,IP' },
+];
+
+// Read-only GET routes. Query keys are case-insensitive, and a list filter
+// takes commas (Status=ONLINE,DEGRADED) or the key repeated.
+export const HttpApiRoutes: RouteDefinition[] = [
+  {
+    Protocol: 'HTTP',
+    Methods: ['GET'],
+    Path: '/API/Status',
+    Title: 'Server status: version, mode, counts by status and type',
+  },
+  {
+    Protocol: 'HTTP',
+    Methods: ['GET'],
+    Path: '/API/History',
+    Title: 'Status history overview for every client, dummy, check and terminal',
+  },
   {
     Protocol: 'HTTP',
     Methods: ['GET'],
     Path: '/API/Clients',
     Title: 'List Remote/Monitoring/Dummy entities using optional filters',
     QueryParams: [
-      { Key: 'GroupID', Type: 'number', Example: '1' },
-      { Key: 'OperatingSystem', Type: 'string', Example: 'Windows | macOS | Linux' },
-      { Key: 'Status', Type: 'enum', Example: 'ONLINE | OFFLINE | DEGRADED | IDLE' },
-      { Key: 'Type', Type: 'enum', Example: 'Remote | Monitoring | Dummy | FreeKiosk' },
+      { Key: 'Type', Type: 'enum list', Example: 'Remote | Monitoring | Dummy | FreeKiosk' },
+      { Key: 'Status', Type: 'enum list', Example: 'ONLINE | OFFLINE | DEGRADED | IDLE' },
+      { Key: 'GroupID', Type: 'number list', Example: '1 | none' },
+      { Key: 'Group', Type: 'slug list', Example: 'stage-left | none' },
+      { Key: 'Tag', Type: 'slug list', Example: 'projectors' },
+      { Key: 'TagMode', Type: 'enum', Example: 'Any | All' },
+      { Key: 'OperatingSystem', Type: 'string list', Example: 'Windows | macOS | Linux' },
+      { Key: 'Slug', Type: 'string list', Example: 'foh-pc' },
+      { Key: 'UUID', Type: 'string list', Example: 'UUID | monitor:<TargetID>' },
+      { Key: 'IP', Type: 'pattern list', Example: '10.0.1.*' },
+      { Key: 'Version', Type: 'prefix list', Example: '3.31' },
+      { Key: 'Online', Type: 'boolean', Example: 'true | false' },
+      { Key: 'Degraded', Type: 'boolean', Example: 'true | false' },
+      { Key: 'Integrated', Type: 'boolean', Example: 'true | false' },
+      { Key: 'Identifying', Type: 'boolean', Example: 'true | false' },
+      { Key: 'Unassigned', Type: 'boolean', Example: 'true | false' },
+      { Key: 'Include', Type: 'enum list', Example: 'Tags,Group' },
+      { Key: 'View', Type: 'enum', Example: 'Full | Summary' },
+      ...LIST_QUERY_PARAMS,
+    ],
+  },
+  {
+    Protocol: 'HTTP',
+    Methods: ['GET'],
+    Path: '/API/Clients/:Key',
+    Title: 'Get one client, monitor, dummy or terminal by slug or ID',
+    QueryParams: [
+      { Key: 'View', Type: 'enum', Example: 'Full | Summary' },
+      { Key: 'Fields', Type: 'field list', Example: 'Nickname,Status,Tags' },
+    ],
+  },
+  {
+    Protocol: 'HTTP',
+    Methods: ['GET'],
+    Path: '/API/Clients/:Key/History',
+    Title: 'Get the history of one client, monitor, dummy or terminal',
+    QueryParams: [
+      {
+        Key: 'Kind',
+        Type: 'enum',
+        Example:
+          'Status | Vitals | Applications | USB | Displays | Audio | Network | Storage | SystemChecks | Metrics',
+      },
+      { Key: 'Window', Type: 'duration', Example: '15m | 6h | 1d | 3600000' },
+      { Key: 'Check', Type: 'list (monitors)', Example: '12 | Ping' },
+      { Key: 'Metrics', Type: 'list (FreeKiosk)', Example: 'battery' },
+    ],
+  },
+  {
+    Protocol: 'HTTP',
+    Methods: ['GET'],
+    Path: '/API/Groups',
+    Title: 'List groups with status counts',
+    QueryParams: [
+      { Key: 'Slug', Type: 'string list', Example: 'stage-left' },
+      { Key: 'Include', Type: 'enum', Example: 'Members' },
+      { Key: 'View', Type: 'enum (members)', Example: 'Summary | Full' },
+      ...LIST_QUERY_PARAMS,
+    ],
+  },
+  {
+    Protocol: 'HTTP',
+    Methods: ['GET'],
+    Path: '/API/Groups/:Key',
+    Title: 'Get one group with its members',
+    QueryParams: [{ Key: 'View', Type: 'enum (members)', Example: 'Summary | Full' }],
+  },
+  {
+    Protocol: 'HTTP',
+    Methods: ['GET'],
+    Path: '/API/Tags',
+    Title: 'List tags with status counts',
+    QueryParams: [
+      { Key: 'Slug', Type: 'string list', Example: 'projectors' },
+      { Key: 'Include', Type: 'enum', Example: 'Members' },
+      { Key: 'View', Type: 'enum (members)', Example: 'Summary | Full' },
+      ...LIST_QUERY_PARAMS,
+    ],
+  },
+  {
+    Protocol: 'HTTP',
+    Methods: ['GET'],
+    Path: '/API/Tags/:Key',
+    Title: 'Get one tag with its members',
+    QueryParams: [{ Key: 'View', Type: 'enum (members)', Example: 'Summary | Full' }],
+  },
+  {
+    Protocol: 'HTTP',
+    Methods: ['GET'],
+    Path: '/API/Scripts',
+    Title: 'List scripts',
+    QueryParams: [
+      { Key: 'Client', Type: 'slug or UUID', Example: 'foh-pc' },
+      { Key: 'Platform', Type: 'enum list', Example: 'Windows | macOS | Linux' },
+      { Key: 'Enabled', Type: 'boolean', Example: 'true | false' },
+      { Key: 'Valid', Type: 'boolean', Example: 'true | false' },
+      { Key: 'Elevated', Type: 'boolean', Example: 'true | false' },
+      ...LIST_QUERY_PARAMS,
+    ],
+  },
+  {
+    Protocol: 'HTTP',
+    Methods: ['GET'],
+    Path: '/API/Scripts/:ID',
+    Title: 'Get one script and the clients it can run on',
+  },
+  {
+    Protocol: 'HTTP',
+    Methods: ['GET'],
+    Path: '/API/Executions',
+    Title: 'List script executions',
+    QueryParams: [
+      { Key: 'Status', Type: 'enum list', Example: 'Pending | Failed | Completed' },
+      { Key: 'Client', Type: 'slug or UUID list', Example: 'foh-pc' },
+      { Key: 'Script', Type: 'string list', Example: 'ScriptID' },
+      { Key: 'Internal', Type: 'boolean', Example: 'true | false' },
+      { Key: 'Since', Type: 'time', Example: '1765700000000 | 2026-12-14T18:00:00Z' },
+      { Key: 'Until', Type: 'time', Example: '1765700000000 | 2026-12-14T23:00:00Z' },
+      ...LIST_QUERY_PARAMS,
+    ],
+  },
+  {
+    Protocol: 'HTTP',
+    Methods: ['GET'],
+    Path: '/API/Executions/:RequestID',
+    Title: 'Get one script execution',
+  },
+  {
+    Protocol: 'HTTP',
+    Methods: ['GET'],
+    Path: '/API/Events',
+    Title: 'List integrated events and the clients offering them',
+    QueryParams: [
+      { Key: 'Client', Type: 'slug or UUID', Example: 'qlab-mac' },
+      { Key: 'Online', Type: 'boolean', Example: 'true | false' },
+      ...LIST_QUERY_PARAMS,
+    ],
+  },
+  {
+    Protocol: 'HTTP',
+    Methods: ['GET'],
+    Path: '/API/Adoption',
+    Title: 'List devices pending adoption',
+    QueryParams: [
+      { Key: 'State', Type: 'enum list', Example: 'Pending | Adopting' },
+      ...LIST_QUERY_PARAMS,
     ],
   },
 ];
@@ -357,6 +523,8 @@ export function normalizeRouteForOrdering(PathValue: string | undefined) {
 
 export const ROUTE_DISPLAY_ORDER = [
   '/Clients',
+  '/Clients/:Key',
+  '/Clients/:Key/History',
   '/Shutdown',
   '/Shutdown/Force',
   '/Client/:Slug/WakeOnLAN',
@@ -371,15 +539,23 @@ export const ROUTE_DISPLAY_ORDER = [
 ];
 
 export const ROUTE_SECTION_ORDER: Record<string, number> = {
+  Status: 0,
+  History: 1,
   Clients: 0,
   Shutdown: 10,
   Client: 20,
   Dummy: 30,
+  Groups: 39,
   Group: 40,
+  Tags: 44,
   Tag: 45,
   All: 50,
   Monitor: 60,
   FreeKiosk: 70,
+  Scripts: 80,
+  Executions: 81,
+  Events: 82,
+  Adoption: 90,
 };
 
 export function getLogicalRouteOrder(PathValue: string) {
@@ -399,13 +575,16 @@ export function getLogicalRouteOrder(PathValue: string) {
  * more leading path segments; anything unmatched falls through to "Other".
  */
 export const ROUTE_SECTIONS: { Title: string; Segments: string[] }[] = [
+  { Title: 'Server', Segments: ['Status', 'History'] },
   { Title: 'Control', Segments: ['Shutdown'] },
   { Title: 'Clients', Segments: ['Clients', 'Client', 'Dummy'] },
-  { Title: 'Tags', Segments: ['Tag'] },
-  { Title: 'Groups', Segments: ['Group'] },
+  { Title: 'Tags', Segments: ['Tags', 'Tag'] },
+  { Title: 'Groups', Segments: ['Groups', 'Group'] },
   { Title: 'All', Segments: ['All'] },
   { Title: 'Monitoring', Segments: ['Monitor'] },
   { Title: 'FreeKiosk', Segments: ['FreeKiosk'] },
+  { Title: 'Scripts', Segments: ['Scripts', 'Executions', 'Events'] },
+  { Title: 'Adoption', Segments: ['Adoption'] },
   { Title: 'Selections', Segments: ['Selection'] },
 ];
 
@@ -640,7 +819,7 @@ export function InitOscFeeds() {
         .toLowerCase();
       if (!ActionGroups.has(Key)) {
         ActionGroups.set(Key, {
-          Title: Route.Title || Route.Path,
+          Title: Route.Title || Route.Path || '',
           OSC: [],
           HTTP: [],
         });

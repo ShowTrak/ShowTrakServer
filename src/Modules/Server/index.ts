@@ -25,11 +25,7 @@ import { Manager as VariableManager } from '../VariableManager';
 import { Manager as ScriptWhitelistManager } from '../ScriptWhitelistManager';
 import { Manager as TagManager } from '../TagManager';
 import { Manager as UpdateManager } from '../UpdateManager';
-import { Manager as DummyClientManager } from '../DummyClientManager';
-import { Manager as FreeKioskManager } from '../FreeKioskManager';
-import { Manager as MonitoringTargetManager } from '../MonitoringTargetManager';
 import { OSC } from '../OSC';
-import { FormatClientVersionLabel } from './serializers';
 import { Wait } from '../Utils';
 import { SetupClientNamespace } from './client-namespace';
 import { SetupWebUiNamespace } from './webui-namespace';
@@ -40,6 +36,7 @@ import { Manager as IdentifyManager } from '../IdentifyManager';
 import { RunWithAuditSource } from '../AuditLog/source';
 import { DIST_ROOT } from '../Config/dist-root';
 import { CreateWebUiAssetHandler } from './static-assets';
+import { RegisterReadRoutes, sendApiError, sendApiSuccess } from './http-read-api';
 
 const Logger = CreateLogger('WebServer');
 
@@ -70,169 +67,6 @@ Server.on('error', (e: NodeJS.ErrnoException) => {
     Pending.reject(e);
   }
 });
-
-function sendApiError(res: Response, httpStatus: number, code: string | number, message: unknown) {
-  return res.status(httpStatus).json({
-    Error: true,
-    Code: code || httpStatus,
-    Message: String(message || 'Request failed'),
-  });
-}
-
-function sendApiSuccess(res: Response, response: unknown) {
-  return res.json({
-    Error: false,
-    Response: response,
-  });
-}
-
-// The subset of fields the /API/Clients status projection + filter read from a
-// listed entity (remote client, monitoring target, or dummy). All are optional
-// and read defensively, so any of the three source shapes satisfies it.
-interface ListedEntity {
-  Type?: unknown;
-  State?: unknown;
-  Online?: unknown;
-  Degraded?: unknown;
-  GroupID?: unknown;
-  OperatingSystem?: unknown;
-  Status?: unknown;
-}
-
-function computeStatus(Entity: ListedEntity) {
-  const Type = String((Entity && Entity.Type) || '').toLowerCase();
-  if (Type === 'dummy' && String((Entity && Entity.State) || '').toUpperCase() === 'IDLE') {
-    return 'IDLE';
-  }
-  if (Entity && Entity.Online && Entity.Degraded) return 'DEGRADED';
-  if (Entity && Entity.Online) return 'ONLINE';
-  return 'OFFLINE';
-}
-
-function canonicalizeTypeFilter(Value: unknown) {
-  const Normalized = String(Value || '')
-    .trim()
-    .toUpperCase();
-  if (!Normalized) return null;
-  if (Normalized === 'REMOTE') return 'Remote';
-  if (Normalized === 'MONITORING' || Normalized === 'MONITOR') return 'Monitoring';
-  if (Normalized === 'DUMMY') return 'Dummy';
-  if (Normalized === 'FREEKIOSK' || Normalized === 'KIOSK') return 'FreeKiosk';
-  return null;
-}
-
-const ClientsListHandler = async (req: Request, res: Response) => {
-  const RawGroupID = String((req.query && req.query.GroupID) || '').trim();
-  const HasGroupIDFilter = RawGroupID.length > 0;
-  const GroupIDFilter = HasGroupIDFilter ? Number(RawGroupID) : null;
-  if (HasGroupIDFilter && !Number.isFinite(GroupIDFilter)) {
-    res.locals.debugTrafficDetail = `Invalid GroupID query "${RawGroupID}"`;
-    return sendApiError(res, 400, 'INVALID_QUERY_GROUPID', 'Invalid GroupID query');
-  }
-
-  const OperatingSystemFilter = String((req.query && req.query.OperatingSystem) || '')
-    .trim()
-    .toLowerCase();
-
-  const RawStatusFilter = String((req.query && req.query.Status) || '')
-    .trim()
-    .toUpperCase();
-  const HasStatusFilter = RawStatusFilter.length > 0;
-  const AllowedStatuses = new Set(['IDLE', 'OFFLINE', 'DEGRADED', 'ONLINE']);
-  if (HasStatusFilter && !AllowedStatuses.has(RawStatusFilter)) {
-    res.locals.debugTrafficDetail = `Invalid Status query "${RawStatusFilter}"`;
-    return sendApiError(res, 400, 'INVALID_QUERY_STATUS', 'Invalid Status query');
-  }
-
-  const RawTypeFilter = String((req.query && req.query.Type) || '').trim();
-  const TypeFilter = canonicalizeTypeFilter(RawTypeFilter);
-  if (RawTypeFilter.length > 0 && !TypeFilter) {
-    res.locals.debugTrafficDetail = `Invalid Type query "${RawTypeFilter}"`;
-    return sendApiError(res, 400, 'INVALID_QUERY_TYPE', 'Invalid Type query');
-  }
-
-  const [ClientsErr, Clients] = await ClientManager.GetAll();
-  if (ClientsErr) {
-    res.locals.debugTrafficDetail = 'Failed to fetch remote clients';
-    return sendApiError(res, 500, 'REMOTE_CLIENTS_FETCH_FAILED', 'Failed to fetch remote clients');
-  }
-
-  const [TargetsErr, Targets] = await MonitoringTargetManager.GetAllRedacted();
-  if (TargetsErr) {
-    res.locals.debugTrafficDetail = 'Failed to fetch monitors';
-    return sendApiError(res, 500, 'MONITORING_TARGETS_FETCH_FAILED', 'Failed to fetch monitors');
-  }
-
-  const [DummiesErr, Dummies] = await DummyClientManager.GetAll();
-  if (DummiesErr) {
-    res.locals.debugTrafficDetail = 'Failed to fetch dummy clients';
-    return sendApiError(res, 500, 'DUMMY_CLIENTS_FETCH_FAILED', 'Failed to fetch dummy clients');
-  }
-
-  const [KiosksErr, Kiosks] = await FreeKioskManager.GetAll();
-  if (KiosksErr) {
-    res.locals.debugTrafficDetail = 'Failed to fetch FreeKiosk terminals';
-    return sendApiError(
-      res,
-      500,
-      'FREEKIOSK_TERMINALS_FETCH_FAILED',
-      'Failed to fetch FreeKiosk terminals'
-    );
-  }
-
-  const RemoteEntities = (Clients || []).map((Client) => ({
-    ...Client,
-    Type: 'Remote',
-    VersionLabel: FormatClientVersionLabel(Client),
-    Status: computeStatus(Client),
-  }));
-
-  const MonitoringEntities = (Targets || []).map((Target) => ({
-    ...Target,
-    Type: 'Monitoring',
-    OperatingSystem: '',
-    Status: computeStatus(Target),
-  }));
-
-  const DummyEntities = (Dummies || []).map((Dummy) => ({
-    ...Dummy,
-    Type: 'Dummy',
-    OperatingSystem: '',
-    Status: computeStatus(Dummy),
-  }));
-
-  // Listed read-only here. Commands go through /API/FreeKiosk/<slug>/<command>
-  // or its /API/Group|Tag/<slug>/FreeKiosk/<command> forms (the OSC routes
-  // mirrored below), which are bounded by the FreeKiosk command
-  // allowlist; the SDK still has no FreeKiosk control.
-  const FreeKioskEntities = (Kiosks || []).map((Kiosk) => ({
-    ...Kiosk,
-    Type: 'FreeKiosk',
-    OperatingSystem: '',
-    Status: computeStatus(Kiosk),
-  }));
-
-  const Results = [
-    ...RemoteEntities,
-    ...MonitoringEntities,
-    ...DummyEntities,
-    ...FreeKioskEntities,
-  ].filter((Entity: ListedEntity) => {
-    if (TypeFilter && Entity.Type !== TypeFilter) return false;
-    if (HasGroupIDFilter && Number(Entity.GroupID) !== GroupIDFilter) return false;
-    if (
-      OperatingSystemFilter &&
-      String(Entity.OperatingSystem || '').toLowerCase() !== OperatingSystemFilter
-    ) {
-      return false;
-    }
-    if (HasStatusFilter && Entity.Status !== RawStatusFilter) return false;
-    return true;
-  });
-
-  res.locals.debugTrafficDetail = `Returned ${Results.length} entities`;
-  return sendApiSuccess(res, { Data: Results, Count: Results.length });
-};
 
 // The Express app behind every plain HTTP request: the HTTP API, the Web UI,
 // script downloads and the client update feed. Built on the first such request
@@ -277,8 +111,9 @@ function CreateHttpApp() {
   });
 
   // API Routes (in logical order)
-  // 1. Query/List endpoint (first in the logical list)
-  app.get('/API/Clients', ClientsListHandler);
+  // 1. Read-only GET routes: status, clients, history, groups, tags, scripts,
+  //    executions, events, adoption (./http-read-api).
+  RegisterReadRoutes(app);
 
   // 2-7. OSC routes mirrored to HTTP as POST (mirrors the logical order defined in OSC/index.js)
   //      System Control → Client → Dummy → Group → Tag → All
