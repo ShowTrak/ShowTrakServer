@@ -877,36 +877,21 @@ body.st-static-bars .modal-backdrop {
 }
 
 .UPDATE_MANAGER_WARNING {
-  border: 1px solid rgb(var(--warning-soft-rgb) / 0.45);
-  background: rgb(var(--warning-soft-rgb) / 0.12);
+  background: rgb(var(--warning-soft-rgb) / 0.08);
   border-radius: var(--inner-r);
-  padding: 0.65rem;
+  padding: 0.5rem 0.65rem;
 }
 
 .UPDATE_MANAGER_WARNING_TITLE {
   color: var(--warning-text);
   font-size: var(--fs-sm);
   font-weight: 800;
-  margin-bottom: 0.2rem;
+  margin-bottom: 0.1rem;
 }
 
 .UPDATE_MANAGER_WARNING_TEXT {
   color: rgba(255, 237, 204, 0.9);
   font-size: var(--fs-xs);
-  overflow-wrap: anywhere;
-}
-
-/* A second group (clients below v3.4.0, then Linux clients) stands apart. */
-.UPDATE_MANAGER_WARNING_LIST + .UPDATE_MANAGER_WARNING_TEXT {
-  margin-top: 0.55rem;
-}
-
-.UPDATE_MANAGER_WARNING_LIST {
-  margin: 0.45rem 0 0;
-  padding-left: 1rem;
-  color: rgba(255, 237, 204, 0.92);
-  font-size: var(--fs-xs);
-  /* Long client names wrap inside the box. */
   overflow-wrap: anywhere;
 }
 

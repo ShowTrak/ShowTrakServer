@@ -533,10 +533,8 @@ test('an offline client says so once, beside its version', () => {
 
 // --- Linux clients in the list ------------------------------------------------
 
-const warningGroups = (Model) =>
-  [...Model.WarningHtml.matchAll(/WARNING_TEXT">([^<]*)<\/div>\s*<ul[^>]*>(.*?)<\/ul>/gs)].map(
-    ([, Text, List]) => [Text.trim(), [...List.matchAll(/<li>(.*?)<\/li>/g)].map((M) => M[1])]
-  );
+const warningLines = (Model) =>
+  [...Model.WarningHtml.matchAll(/WARNING_TEXT">([^<]*)<\/div>/g)].map(([, Text]) => Text.trim());
 
 test('a Linux client cannot be ticked, even when it was selected before', () => {
   const Model = listOf(
@@ -553,7 +551,7 @@ test('a Linux client cannot be ticked, even when it was selected before', () => 
   assert.match(Html, /Manual update required \(Linux\)/);
 });
 
-test('the warning box lists a Linux client without calling it an old one', () => {
+test('the warning counts a Linux client without calling it an old one', () => {
   const Model = listOf(
     [
       client({ UUID: 'lin', Nickname: 'Lobby Pi', OperatingSystem: 'Linux' }),
@@ -563,16 +561,27 @@ test('the warning box lists a Linux client without calling it an old one', () =>
   );
   assert.match(Model.WarningHtml, /Manual Update Required/);
   assert.doesNotMatch(Model.WarningHtml, /below v3\.4\.0/);
-  assert.deepEqual(warningGroups(Model), [
-    [
-      'The following clients run on Linux, where ShowTrak Client cannot update itself. Download the new package from showtrak.co.uk and install it on each machine.',
-      ['Lobby Pi'],
-    ],
+  assert.deepEqual(warningLines(Model), [
+    '1 client on Linux needs the new package from showtrak.co.uk installed by hand.',
   ]);
   assert.doesNotMatch(Model.WarningHtml, /[\u2013\u2014]/);
 });
 
-test('old clients and Linux clients are listed apart, each under what is true of it', () => {
+test('the warning counts clients instead of naming them', () => {
+  const Model = listOf(
+    [
+      client({ UUID: 'lin', Nickname: 'Lobby Pi', OperatingSystem: 'Linux' }),
+      client({ UUID: 'lin2', Nickname: 'Booth Pi', OperatingSystem: 'Linux' }),
+    ],
+    'v3.33.0'
+  );
+  assert.doesNotMatch(Model.WarningHtml, /Lobby Pi|Booth Pi|<li>/);
+  assert.deepEqual(warningLines(Model), [
+    '2 clients on Linux need the new package from showtrak.co.uk installed by hand.',
+  ]);
+});
+
+test('old clients and Linux clients are counted apart, each under what is true of it', () => {
   const Model = listOf(
     [
       client({ UUID: 'lin', Nickname: 'Lobby Pi', OperatingSystem: 'Linux' }),
@@ -582,21 +591,19 @@ test('old clients and Linux clients are listed apart, each under what is true of
     ],
     'v3.33.0'
   );
-  const Groups = warningGroups(Model);
-  assert.equal(Groups.length, 2);
-  assert.match(Groups[0][0], /below v3\.4\.0/);
-  assert.deepEqual(Groups[0][1], ['Ancient']);
-  assert.match(Groups[1][0], /run on Linux/);
-  assert.deepEqual(Groups[1][1], ['Lobby Pi', 'Old Pi']);
+  assert.deepEqual(warningLines(Model), [
+    '1 client is below v3.4.0 and cannot be updated remotely.',
+    '2 clients on Linux need the new package from showtrak.co.uk installed by hand.',
+  ]);
 });
 
-test('only old clients: the warning reads as it always did', () => {
-  const Model = listOf([client({ UUID: 'old', Nickname: 'Ancient', Version: '3.3.0' })]);
-  assert.deepEqual(warningGroups(Model), [
-    [
-      'The following clients are running below v3.4.0 and do not support remote updates.',
-      ['Ancient'],
-    ],
+test('only old clients: the warning names the version floor', () => {
+  const Model = listOf([
+    client({ UUID: 'old', Nickname: 'Ancient', Version: '3.3.0' }),
+    client({ UUID: 'old2', Nickname: 'Older', Version: '3.1.0' }),
+  ]);
+  assert.deepEqual(warningLines(Model), [
+    '2 clients are below v3.4.0 and cannot be updated remotely.',
   ]);
 });
 
@@ -613,11 +620,6 @@ test('a client reporting Linux for the first time redraws for the warning', () =
   assert.deepEqual(PlanUpdateManagerListPatch(Before, After), { Full: true });
 });
 
-test('a Linux client name is escaped in the warning box', () => {
-  const Model = listOf([client({ UUID: 'lin', Nickname: '<b>Pi</b>', OperatingSystem: 'Linux' })]);
-  assert.doesNotMatch(Model.WarningHtml, /<b>Pi<\/b>/);
-});
-
 test('the Update Manager wraps long names and reasons instead of widening', () => {
   const Css = require('node:fs').readFileSync(
     path.join(__dirname, '..', 'src', 'UI', 'css', 'parts', '03-layout.css'),
@@ -627,7 +629,6 @@ test('the Update Manager wraps long names and reasons instead of widening', () =
     '.UPDATE_MANAGER_CLIENT_NAME',
     '.UPDATE_MANAGER_CLIENT_STATUS_TEXT',
     '.UPDATE_MANAGER_WARNING_TEXT',
-    '.UPDATE_MANAGER_WARNING_LIST',
   ]) {
     const Rule = new RegExp(`\\n${Selector.replace('.', '\\.')} \\{[^}]*overflow-wrap: anywhere;`);
     assert.match(Css, Rule, Selector);

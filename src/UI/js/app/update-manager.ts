@@ -371,19 +371,25 @@ export interface UpdateManagerRowModel {
   Checked: boolean;
 }
 
-/** One group of the "Manual Update Required" box: what is true of these clients, then their names. */
-function ManualUpdateGroupHtml(Text: string, Names: ReturnType<typeof Safe>[]): string {
-  if (!Names.length) return '';
-  const List = Names.map((displayName) => `<li>${displayName}</li>`).join('');
-  return `<div class="UPDATE_MANAGER_WARNING_TEXT">${Safe(Text)}</div>
-        <ul class="UPDATE_MANAGER_WARNING_LIST">${List}</ul>`;
+/** "1 client" / "3 clients". */
+function ClientCount(Count: number): string {
+  return `${Count} ${Count === 1 ? 'client' : 'clients'}`;
+}
+
+/**
+ * One line of the "Manual Update Required" note: how many clients, and why.
+ * The clients are not named here: each one's row already says "Manual only".
+ */
+function ManualUpdateLineHtml(Count: number, Text: (Count: number) => string): string {
+  if (!Count) return '';
+  return `<div class="UPDATE_MANAGER_WARNING_TEXT">${Safe(Text(Count))}</div>`;
 }
 
 /** Everything the client list shows, as markup, in display order. */
 export interface UpdateManagerListModel {
   /** Markup shown in place of the rows when there are none. */
   EmptyHtml: string | null;
-  /** The "Manual Update Required" box above the rows ('' when not needed). */
+  /** The "Manual Update Required" note above the rows ('' when not needed). */
   WarningHtml: string;
   Rows: UpdateManagerRowModel[];
 }
@@ -423,10 +429,10 @@ export function BuildUpdateManagerListModel(
     Key: String(Client.Nickname || Client.Hostname || Client.UUID || '').toLowerCase(),
   })).sort((A, B) => Collator.compare(A.Key, B.Key));
 
-  // Listed apart, so neither group is described by what is true of the other:
+  // Counted apart, so neither group is described by what is true of the other:
   // a Linux client is not an old one.
-  const manualUpdateClients: ReturnType<typeof Safe>[] = [];
-  const manualPlatformClients: ReturnType<typeof Safe>[] = [];
+  let manualUpdateCount = 0;
+  let manualPlatformCount = 0;
   const Rows: UpdateManagerRowModel[] = [];
 
   for (const { Client } of Sorted) {
@@ -443,12 +449,12 @@ export function BuildUpdateManagerListModel(
     const IsChecked = IsSelectable && SelectedClients.has(UUID);
 
     if (!IsSelectable && eligibility.manual === 'platform') {
-      manualPlatformClients.push(Name);
+      manualPlatformCount++;
     } else if (
       !IsSelectable &&
       String(eligibility.reason || '').includes('Manual update required')
     ) {
-      manualUpdateClients.push(Name);
+      manualUpdateCount++;
     }
 
     // An eligible online client with nothing running has nothing to report, so
@@ -512,16 +518,18 @@ export function BuildUpdateManagerListModel(
   }
 
   let WarningHtml = '';
-  if (manualUpdateClients.length > 0 || manualPlatformClients.length > 0) {
+  if (manualUpdateCount > 0 || manualPlatformCount > 0) {
     WarningHtml = `<div class="UPDATE_MANAGER_WARNING">
         <div class="UPDATE_MANAGER_WARNING_TITLE">Manual Update Required</div>
-        ${ManualUpdateGroupHtml(
-          'The following clients are running below v3.4.0 and do not support remote updates.',
-          manualUpdateClients
+        ${ManualUpdateLineHtml(
+          manualUpdateCount,
+          (Count) =>
+            `${ClientCount(Count)} ${Count === 1 ? 'is' : 'are'} below v3.4.0 and cannot be updated remotely.`
         )}
-        ${ManualUpdateGroupHtml(
-          'The following clients run on Linux, where ShowTrak Client cannot update itself. Download the new package from showtrak.co.uk and install it on each machine.',
-          manualPlatformClients
+        ${ManualUpdateLineHtml(
+          manualPlatformCount,
+          (Count) =>
+            `${ClientCount(Count)} on Linux ${Count === 1 ? 'needs' : 'need'} the new package from showtrak.co.uk installed by hand.`
         )}
       </div>`;
   }
