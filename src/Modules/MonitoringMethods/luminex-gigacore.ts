@@ -44,27 +44,23 @@
 // The API has no power-cycle command, so the action switches the port's PoE off,
 // waits five seconds and switches it back on. It refuses protected ports and
 // ports whose PoE is off, so a press can never power a port that was off.
+//
+// The API requests and scheme detection are in ./_luminex-gigacore-api, the
+// reply parsing and verdicts in ./_luminex-gigacore-parse.
 import {
-  AddressHasScheme,
-  BuildSwitchUrl,
-  CardList,
-  DescribePorts,
+  EmptyPortListNotes,
   JoinReasons,
+  MonitoredPortLists,
   ParseActionPort,
   ParsePortList,
   PortCard,
-  RequestSwitchJson,
+  PortVerdictOf,
   Sleep,
-  StrOrNull,
-  TimeoutOf,
-  WithPath,
-  type SwitchRequest,
   type SwitchResponse,
 } from './_switch-shared';
-import { IsRecord } from '@showtrak/protocol/common';
 import { FormatLatency, Note, Row, Rows, TextRow, HealthPill } from './debug';
 import { WithProbeAgents, type ProbeAgents } from './_probe-agents';
-import { DEFAULT_MONITORING_INTERVAL_MS, MONITORING_INTEREST_TTL_MS } from '../Config/constants';
+import { DEFAULT_MONITORING_INTERVAL_MS } from '../Config/constants';
 import type {
   MonitoringActionDef,
   MonitoringActionResult,
@@ -72,19 +68,42 @@ import type {
   MonitoringSettingField,
   MonitoringTargetLike,
 } from './types';
+import {
+  DEFAULT_TIMEOUT_MS,
+  IDENTIFY_PATH,
+  OpenSwitch,
+  ParseConfig,
+  POE_CAPABLE_PATH,
+  POE_PORTS_PATH,
+  PORTS_PATH,
+  ReadJson,
+  Request,
+  Schemes,
+  type GigaCoreConfig,
+  type OpenedSwitch,
+} from './_luminex-gigacore-api';
+import {
+  EvaluatePoe,
+  EvaluatePorts,
+  IsLinkUp,
+  ParseDevice,
+  ParsePoePorts,
+  ParsePorts,
+  type GigaCoreDevice,
+  type GigaCorePoePort,
+  type GigaCorePort,
+  type PoeState,
+  type PortState,
+} from './_luminex-gigacore-parse';
 
 const ID = 'luminex-gigacore';
-const USERNAME = 'admin';
-const DEFAULT_TIMEOUT_MS = 8000;
 // How long Power Cycle PoE leaves the port off. Mutable only so tests need not
 // wait out the real five seconds.
 const Timing = { PoeCycleOffMs: 5000 };
 
-const DEVICE_PATH = '/api/device';
-const PORTS_PATH = '/api/ports/port';
-const POE_CAPABLE_PATH = '/api/poe/capable';
-const POE_PORTS_PATH = '/api/poe/ports';
-const IDENTIFY_PATH = '/api/identify';
+// Re-exported from the module they moved to, so importers of this module keep
+// working.
+export type { GigaCoreDevice, GigaCorePort, GigaCorePoePort, PortState, PoeState };
 
 const Settings: MonitoringSettingField[] = [
   {
@@ -168,19 +187,7 @@ const Settings: MonitoringSettingField[] = [
     Note: 'Budget for the whole check: every request it makes.',
   },
 ];
-
 // --- Config ---------------------------------------------------------------------------
-
-type Scheme = 'http' | 'https';
-
-interface GigaCoreConfig {
-  Address: string;
-  Protocol: 'auto' | Scheme;
-  Port: number;
-  Password: string;
-  IgnoreTlsErrors: boolean;
-  TimeoutMs: number;
-}
 
 interface HealthOptions {
   CheckPorts: boolean;
@@ -188,21 +195,6 @@ interface HealthOptions {
   CheckPoe: boolean;
   PoePorts: number[];
   Invalid: string[];
-}
-
-function ParseConfig(Target: MonitoringTargetLike): GigaCoreConfig {
-  const Cfg = (Target && Target.Settings) || {};
-  const Raw = String(Cfg.Protocol || 'auto').toLowerCase();
-  const Port = Number(Cfg.Port);
-  return {
-    Address: Target && Target.Address ? String(Target.Address).trim() : '',
-    Protocol: Raw === 'http' || Raw === 'https' ? Raw : 'auto',
-    Port: Number.isFinite(Port) ? Port | 0 : 0,
-    // Deliberately not trimmed; trailing whitespace can be part of a password.
-    Password: Cfg.Password == null ? '' : String(Cfg.Password),
-    IgnoreTlsErrors: Cfg.IgnoreTlsErrors == null ? true : !!Cfg.IgnoreTlsErrors,
-    TimeoutMs: TimeoutOf(Cfg, DEFAULT_TIMEOUT_MS),
-  };
 }
 
 function ParseHealthOptions(Target: MonitoringTargetLike): HealthOptions {
@@ -218,291 +210,6 @@ function ParseHealthOptions(Target: MonitoringTargetLike): HealthOptions {
     PoePorts: PoePorts.Ports,
     Invalid: [...Ports.Invalid, ...PoePorts.Invalid],
   };
-}
-
-function AuthHeaders(Config: GigaCoreConfig): Record<string, string> {
-  if (!Config.Password) return {};
-  const Token = Buffer.from(`${USERNAME}:${Config.Password}`, 'utf8').toString('base64');
-  return { Authorization: `Basic ${Token}` };
-}
-
-// --- Scheme detection -------------------------------------------------------------
-
-interface CachedScheme {
-  Scheme: Scheme;
-  LastUsedAt: number;
-}
-
-// Which scheme each switch answered on, so Automatic does not try HTTP first on
-// every poll of an HTTPS-only switch. Dropped once no check has used it for
-// MONITORING_INTEREST_TTL_MS, or when that scheme stops answering.
-const Schemes = new Map<string, CachedScheme>();
-
-function SchemeKey(Config: GigaCoreConfig): string {
-  return `${Config.Address.toLowerCase()}\u0000${Config.Port}`;
-}
-
-function PruneSchemes(Now: number): void {
-  for (const [Key, Entry] of Schemes) {
-    if (Now - Entry.LastUsedAt > MONITORING_INTEREST_TTL_MS) Schemes.delete(Key);
-  }
-}
-
-// A response that shows this scheme is the one the switch speaks.
-function SchemeAnswered(Res: SwitchResponse): boolean {
-  return Res.Ok && (Res.Status === 200 || Res.Status === 401 || Res.Status === 403);
-}
-
-interface OpenedSwitch {
-  Base: URL;
-  Scheme: Scheme;
-  // The GET /api/device reply that settled the scheme.
-  Device: SwitchResponse & { Ok: true };
-  // This probe's keep-alive connections, when it has them.
-  Agents?: ProbeAgents;
-}
-
-// GET /api/device on the right scheme. Explicit HTTP/HTTPS (or a URL address
-// with its own scheme) makes one attempt; Automatic tries the remembered
-// scheme, else HTTP then HTTPS, splitting the budget so a silent first scheme
-// cannot use all of it.
-async function OpenSwitch(
-  Config: GigaCoreConfig,
-  DeadlineAt: number,
-  Agents?: ProbeAgents
-): Promise<{ Ok: true; Switch: OpenedSwitch } | { Ok: false; Error: string; Status?: number }> {
-  const Now = Date.now();
-  PruneSchemes(Now);
-  const Key = SchemeKey(Config);
-  let Order: Scheme[];
-  if (AddressHasScheme(Config.Address)) {
-    Order = [/^https:/i.test(Config.Address) ? 'https' : 'http'];
-  } else if (Config.Protocol !== 'auto') {
-    Order = [Config.Protocol];
-  } else {
-    const Known = Schemes.get(Key)?.Scheme;
-    Order = Known ? [Known, Known === 'http' ? 'https' : 'http'] : ['http', 'https'];
-  }
-
-  let LastError = 'No reply';
-  let LastStatus: number | undefined;
-  for (let I = 0; I < Order.length; I++) {
-    const Scheme = Order[I] as Scheme;
-    const Base = BuildSwitchUrl(Config.Address, Scheme, Config.Port);
-    if (!Base) return { Ok: false, Error: 'Invalid address' };
-    const Remaining = DeadlineAt - Date.now();
-    const AttemptDeadline =
-      I < Order.length - 1 ? Date.now() + Math.max(250, Math.floor(Remaining / 2)) : DeadlineAt;
-    const Res = await RequestSwitchJson(WithPath(Base, DEVICE_PATH), {
-      Method: 'GET',
-      Headers: AuthHeaders(Config),
-      DeadlineAt: Math.min(AttemptDeadline, DeadlineAt),
-      IgnoreTlsErrors: Config.IgnoreTlsErrors,
-      Agents,
-    });
-    if (SchemeAnswered(Res) && Res.Ok) {
-      Schemes.set(Key, { Scheme, LastUsedAt: Date.now() });
-      return { Ok: true, Switch: { Base, Scheme, Device: Res, Agents } };
-    }
-    if (Res.Ok) {
-      LastStatus = Res.Status;
-      LastError = `HTTP ${Res.Status} from ${DEVICE_PATH}`;
-    } else {
-      LastError = Res.Error;
-    }
-  }
-  Schemes.delete(Key);
-  return { Ok: false, Error: LastError, ...(LastStatus ? { Status: LastStatus } : {}) };
-}
-
-function Request(
-  Config: GigaCoreConfig,
-  Opened: OpenedSwitch,
-  Path: string,
-  Request: Omit<SwitchRequest, 'Headers' | 'IgnoreTlsErrors'>
-): Promise<SwitchResponse> {
-  return RequestSwitchJson(WithPath(Opened.Base, Path), {
-    ...Request,
-    Headers: AuthHeaders(Config),
-    IgnoreTlsErrors: Config.IgnoreTlsErrors,
-    Agents: Opened.Agents,
-  });
-}
-
-// A JSON body from a 2xx reply, or why there is none.
-function ReadJson(
-  Res: SwitchResponse,
-  Path: string
-): { Ok: true; Json: unknown } | { Ok: false; Error: string } {
-  if (!Res.Ok) return { Ok: false, Error: Res.Error };
-  if (Res.Status === 401 || Res.Status === 403) {
-    return { Ok: false, Error: `The switch refused ${Path} (HTTP ${Res.Status})` };
-  }
-  if (Res.Status < 200 || Res.Status > 299) {
-    return { Ok: false, Error: `HTTP ${Res.Status} from ${Path}` };
-  }
-  if (Res.Json === undefined) return { Ok: false, Error: `${Path} did not return JSON` };
-  return { Ok: true, Json: Res.Json };
-}
-
-// --- Parsing ----------------------------------------------------------------------
-
-export interface GigaCoreDevice {
-  Name: string | null;
-  Description: string | null;
-  Model: string | null;
-  Serial: string | null;
-  Mac: string | null;
-}
-
-export interface GigaCorePort {
-  Port: number;
-  Legend: string | null;
-  Enabled: boolean | null;
-  Protected: boolean | null;
-  LinkState: string | null;
-  LinkUp: boolean;
-}
-
-export interface GigaCorePoePort {
-  Port: number;
-  Enabled: boolean | null;
-  Indication: string | null;
-}
-
-// GET /api/device. Null unless it looks like the GigaCore Gen2 device object.
-function ParseDevice(Json: unknown): GigaCoreDevice | null {
-  if (!IsRecord(Json)) return null;
-  const Device: GigaCoreDevice = {
-    Name: StrOrNull(Json.name),
-    Description: StrOrNull(Json.description),
-    Model: StrOrNull(Json.model),
-    Serial: StrOrNull(Json.serial),
-    Mac: StrOrNull(Json.mac_address),
-  };
-  if (!Device.Model && !Device.Serial && !Device.Mac) return null;
-  return Device;
-}
-
-function Bool(Value: unknown): boolean | null {
-  return typeof Value === 'boolean' ? Value : null;
-}
-
-// A link is anything other than down or unknown (the rule Luminex's own Q-SYS
-// plugin applies).
-function IsLinkUp(LinkState: string | null): boolean {
-  if (!LinkState) return false;
-  const S = LinkState.toLowerCase();
-  return S !== 'down' && S !== 'unknown';
-}
-
-// GET /api/ports/port. Null when the reply is not a list of ports.
-function ParsePorts(Json: unknown): GigaCorePort[] | null {
-  if (!Array.isArray(Json)) return null;
-  const Ports: GigaCorePort[] = [];
-  for (const Row of Json) {
-    if (!IsRecord(Row)) continue;
-    const Port = Number(Row.port_number);
-    if (!Number.isInteger(Port) || Port < 1) continue;
-    const LinkState = StrOrNull(Row.link_state);
-    Ports.push({
-      Port,
-      Legend: StrOrNull(Row.legend),
-      Enabled: Bool(Row.enabled),
-      Protected: Bool(Row.protected),
-      LinkState,
-      LinkUp: IsLinkUp(LinkState),
-    });
-  }
-  return Ports;
-}
-
-// GET /api/poe/ports. Null when the reply is not a list of ports.
-function ParsePoePorts(Json: unknown): GigaCorePoePort[] | null {
-  if (!Array.isArray(Json)) return null;
-  const Ports: GigaCorePoePort[] = [];
-  for (const Row of Json) {
-    if (!IsRecord(Row)) continue;
-    const Port = Number(Row.port_number);
-    if (!Number.isInteger(Port) || Port < 1) continue;
-    Ports.push({ Port, Enabled: Bool(Row.enabled), Indication: StrOrNull(Row.indication) });
-  }
-  return Ports;
-}
-
-// --- Verdicts ---------------------------------------------------------------------
-
-export interface PortState {
-  Port: number;
-  Found: boolean;
-  Legend: string | null;
-  Enabled: boolean | null;
-  LinkState: string | null;
-  LinkUp: boolean;
-  Problem: string | null;
-}
-
-export interface PoeState {
-  Port: number;
-  Found: boolean;
-  Enabled: boolean | null;
-  Indication: string | null;
-  Problem: string | null;
-}
-
-function EvaluatePorts(Wanted: number[], Ports: GigaCorePort[]): PortState[] {
-  return Wanted.map((Port) => {
-    const Row = Ports.find((P) => P.Port === Port);
-    if (!Row) {
-      return {
-        Port,
-        Found: false,
-        Legend: null,
-        Enabled: null,
-        LinkState: null,
-        LinkUp: false,
-        Problem: `Port ${Port} not found on the switch`,
-      };
-    }
-    const Problem =
-      Row.Enabled === false
-        ? `Port ${Port} disabled`
-        : !Row.LinkUp
-          ? `Port ${Port} has no link`
-          : null;
-    return {
-      Port,
-      Found: true,
-      Legend: Row.Legend,
-      Enabled: Row.Enabled,
-      LinkState: Row.LinkState,
-      LinkUp: Row.LinkUp,
-      Problem,
-    };
-  });
-}
-
-function EvaluatePoe(Wanted: number[], Ports: GigaCorePoePort[]): PoeState[] {
-  return Wanted.map((Port) => {
-    const Row = Ports.find((P) => P.Port === Port);
-    if (!Row) {
-      return {
-        Port,
-        Found: false,
-        Enabled: null,
-        Indication: null,
-        Problem: `Port ${Port} has no PoE`,
-      };
-    }
-    const Sourcing = (Row.Indication || '').toLowerCase() === 'sourcing';
-    const Problem =
-      Row.Enabled === false
-        ? `PoE off on port ${Port}`
-        : !Sourcing
-          ? `Port ${Port} not sourcing PoE${Row.Indication ? ` (${Row.Indication})` : ''}`
-          : null;
-    return { Port, Found: true, Enabled: Row.Enabled, Indication: Row.Indication, Problem };
-  });
 }
 
 // --- Run ----------------------------------------------------------------------------
@@ -805,7 +512,6 @@ function DescribeAction(ActionID: string, Params: Record<string, unknown>): stri
   }
   return null;
 }
-
 // --- Debug panel ----------------------------------------------------------------------
 
 function Debug(Result: MonitoringResult, Target: MonitoringTargetLike): string {
@@ -853,7 +559,7 @@ function Debug(Result: MonitoringResult, Target: MonitoringTargetLike): string {
     ? (Result.PortStates as PortState[]).map((S) =>
         PortCard(
           `Port ${S.Port}${S.Legend ? ` · ${S.Legend}` : ''}`,
-          S.Problem ? (S.Found ? 'warning' : 'danger') : 'ok',
+          PortVerdictOf(S),
           !S.Found ? 'Not found' : S.Enabled === false ? 'Disabled' : S.LinkUp ? 'Link' : 'No link',
           S.Found && S.LinkState ? `Link state: ${S.LinkState}` : null
         )
@@ -863,36 +569,17 @@ function Debug(Result: MonitoringResult, Target: MonitoringTargetLike): string {
     ? (Result.PoeStates as PoeState[]).map((S) =>
         PortCard(
           `Port ${S.Port}`,
-          S.Problem ? (S.Found ? 'warning' : 'danger') : 'ok',
+          PortVerdictOf(S),
           !S.Found ? 'No PoE' : S.Enabled === false ? 'PoE off' : S.Indication || 'Unknown',
           null
         )
       )
     : [];
 
-  let Extra = '';
-  if (Options.CheckPorts && !Options.Ports.length) {
-    Extra += `<div class="mt-2">${Note('Check port links is on, but no Monitored ports are listed.')}</div>`;
-  }
-  if (Options.CheckPoe && !Options.PoePorts.length) {
-    Extra += `<div class="mt-2">${Note('Check PoE is on, but no Monitored PoE ports are listed.')}</div>`;
-  }
-
   return (
     Rows(Body) +
-    CardList(
-      Options.Ports.length
-        ? `Monitored ports (${DescribePorts(Options.Ports)})`
-        : 'Monitored ports',
-      PortCards
-    ) +
-    CardList(
-      Options.PoePorts.length
-        ? `Monitored PoE ports (${DescribePorts(Options.PoePorts)})`
-        : 'Monitored PoE ports',
-      PoeCards
-    ) +
-    Extra
+    MonitoredPortLists(Options.Ports, PortCards, Options.PoePorts, PoeCards) +
+    EmptyPortListNotes(Options)
   );
 }
 
