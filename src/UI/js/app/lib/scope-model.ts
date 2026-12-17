@@ -140,172 +140,14 @@ export function buildScopeModel(Options: ScopeSourceOptions): AlertScopeModel {
       ? Options.IncludeKinds
       : ['showtrak', 'monitor', 'monitor-check', 'dummy']
   );
-  const ShowGroups = Options.ShowGroups !== false;
-
-  const VisibleGroups = sortedGroups(Options.Groups).filter((Group) =>
-    Options.GroupFilter ? Options.GroupFilter(Group) : true
-  );
-  const LabelByValue = new Map<string, string>();
-  const GroupNodes: AlertScopeGroupNode[] = ShowGroups
-    ? VisibleGroups.map((Group) => ({
-        Kind: 'group' as const,
-        Value: `group:${Group.GroupID}`,
-        GroupID: Group.GroupID,
-        Label: Group.Title || `Group ${Group.GroupID}`,
-        Children: [] as AlertScopeEntity[],
-        ChildValues: [] as string[],
-      }))
-    : [];
-  const GroupByID = new Map<string, AlertScopeGroupNode>(
-    GroupNodes.map((Group) => [String(Group.GroupID), Group] as [string, AlertScopeGroupNode])
-  );
-  const Ungrouped: AlertScopeEntity[] = [];
-  const Entities: AlertScopeEntity[] = [];
-
-  // Tags arrive already ordered by Weight (the Tag Manager's drag order), which
-  // is the operator's own priority, so it is preserved rather than re-sorted.
-  const TagNodes: AlertScopeTagNode[] = (Array.isArray(Options.Tags) ? Options.Tags : [])
-    .filter((Tag) => Tag && Tag.TagID != null)
-    .filter(
-      (Tag) => Options.ExcludeTagID == null || Number(Tag.TagID) !== Number(Options.ExcludeTagID)
-    )
-    .map((Tag) => ({
-      Kind: 'tag' as const,
-      Value: `tag:${Tag.TagID}`,
-      TagID: Number(Tag.TagID),
-      Label: Tag.Slug || `Tag ${Tag.TagID}`,
-      IconClass: `bi-${Tag.Icon || 'tag'}`,
-      ColourHex: ScriptColourHex(Tag.Colour),
-    }));
-
-  if (IncludeKinds.has('showtrak')) {
-    for (const Client of AllClients || []) {
-      if (!Client || !Client.UUID) continue;
-      if (Options.ExcludeIntegrated && IsIntegratedClientEntity(Client)) continue;
-      if (Options.ClientFilter && !Options.ClientFilter(Client)) continue;
-      Entities.push({
-        Kind: 'showtrak',
-        Value: `client:${Client.UUID}`,
-        ScopedID: String(Client.UUID),
-        GroupID: Client.GroupID == null ? null : Client.GroupID,
-        Label: buildScopeEntityLabel(
-          Client.Nickname || Client.Hostname || Client.UUID,
-          Client.Nickname ? Client.Hostname || '' : '',
-          Client.UUID
-        ),
-        IconClass: scopeIconClass('showtrak'),
-        Weight: Client.Weight || 0,
-      });
-    }
-  }
-
-  if (IncludeKinds.has('monitor') || IncludeKinds.has('monitor-check')) {
-    for (const Target of MonitoringTargets || []) {
-      if (!Target || Target.TargetID == null) continue;
-      const ScopedID = `monitor:${Target.TargetID}`;
-      if (IncludeKinds.has('monitor')) {
-        Entities.push({
-          Kind: 'monitor',
-          Value: `client:${ScopedID}`,
-          ScopedID,
-          GroupID: Target.GroupID == null ? null : Target.GroupID,
-          Label: buildScopeEntityLabel(
-            Target.Nickname || Target.Address || `Target ${Target.TargetID}`,
-            Target.Nickname ? Target.Address || '' : '',
-            `Target ${Target.TargetID}`
-          ),
-          IconClass: scopeIconClass('monitor'),
-          Weight: Target.Weight || 0,
-        });
-      }
-      if (IncludeKinds.has('monitor-check')) {
-        const TargetTitle = Target.Nickname || Target.Address || `Target ${Target.TargetID}`;
-        for (const Check of Array.isArray(Target.Checks) ? Target.Checks : []) {
-          if (!Check || Check.CheckID == null) continue;
-          const CheckScopedID = `check:${Check.CheckID}`;
-          const CheckLabel =
-            Check.Name || Check.Address || `${String(Check.Method || '').toUpperCase()} check`;
-          Entities.push({
-            Kind: 'monitor-check',
-            Value: `client:${CheckScopedID}`,
-            ScopedID: CheckScopedID,
-            GroupID: Target.GroupID == null ? null : Target.GroupID,
-            Label: buildScopeEntityLabel(
-              `${TargetTitle} · ${CheckLabel}`,
-              Check.Name ? Check.Address || '' : '',
-              `Check ${Check.CheckID}`
-            ),
-            IconClass: scopeIconClass('monitor-check'),
-            Weight: Target.Weight || 0,
-            // Nested under its monitor in the picker when that row exists; the
-            // full label still drives search and the button summary.
-            ...(IncludeKinds.has('monitor')
-              ? {
-                  ParentValue: `client:${ScopedID}`,
-                  NestedLabel: buildScopeEntityLabel(
-                    CheckLabel,
-                    Check.Name ? Check.Address || '' : '',
-                    `Check ${Check.CheckID}`
-                  ),
-                }
-              : {}),
-          });
-        }
-      }
-    }
-  }
-
-  if (IncludeKinds.has('dummy')) {
-    for (const Dummy of DummyClients || []) {
-      if (!Dummy || !Dummy.UUID) continue;
-      Entities.push({
-        Kind: 'dummy',
-        Value: `client:${Dummy.UUID}`,
-        ScopedID: String(Dummy.UUID),
-        GroupID: Dummy.GroupID == null ? null : Dummy.GroupID,
-        Label: buildScopeEntityLabel(
-          Dummy.Nickname || Dummy.DummyID || Dummy.UUID,
-          Dummy.Nickname ? Dummy.DummyID || '' : '',
-          Dummy.UUID
-        ),
-        IconClass: scopeIconClass('dummy'),
-        Weight: Dummy.Weight || 0,
-      });
-    }
-  }
-
-  if (IncludeKinds.has('freekiosk')) {
-    for (const Terminal of FreeKioskTerminals || []) {
-      if (!Terminal || !Terminal.UUID) continue;
-      // Scoped by bare UUID, like dummies and the per-terminal tag picker.
-      Entities.push({
-        Kind: 'freekiosk',
-        Value: `client:${Terminal.UUID}`,
-        ScopedID: String(Terminal.UUID),
-        GroupID: Terminal.GroupID == null ? null : Terminal.GroupID,
-        Label: buildScopeEntityLabel(
-          Terminal.Nickname || Terminal.Hostname || Terminal.Address || Terminal.UUID,
-          Terminal.Nickname ? Terminal.Address || '' : '',
-          Terminal.UUID
-        ),
-        IconClass: scopeIconClass('freekiosk'),
-        Weight: Terminal.Weight || 0,
-      });
-    }
-  }
+  const GroupNodes = buildScopeGroupNodes(Options);
+  const TagNodes = buildScopeTagNodes(Options);
+  const Entities = collectScopeEntities(Options, IncludeKinds);
 
   Entities.sort(compareScopeEntities);
 
-  for (const Entity of Entities) {
-    LabelByValue.set(Entity.Value, Entity.Label);
-    const Group = Entity.GroupID == null ? null : GroupByID.get(String(Entity.GroupID));
-    if (!Group) {
-      Ungrouped.push(Entity);
-      continue;
-    }
-    Group.Children.push(Entity);
-    Group.ChildValues.push(Entity.Value);
-  }
+  const LabelByValue = new Map<string, string>();
+  const Ungrouped = placeScopeEntities(Entities, GroupNodes, LabelByValue);
 
   for (const Group of GroupNodes) {
     LabelByValue.set(Group.Value, Group.Label);
@@ -328,6 +170,202 @@ export function buildScopeModel(Options: ScopeSourceOptions): AlertScopeModel {
     AllClientValueSet: new Set(AllClientValues),
     LabelByValue,
   };
+}
+
+// The group nodes, empty while groups are not shown. The filter runs either way.
+function buildScopeGroupNodes(Options: ScopeSourceOptions): AlertScopeGroupNode[] {
+  const ShowGroups = Options.ShowGroups !== false;
+
+  const VisibleGroups = sortedGroups(Options.Groups).filter((Group) =>
+    Options.GroupFilter ? Options.GroupFilter(Group) : true
+  );
+  return ShowGroups
+    ? VisibleGroups.map((Group) => ({
+        Kind: 'group' as const,
+        Value: `group:${Group.GroupID}`,
+        GroupID: Group.GroupID,
+        Label: Group.Title || `Group ${Group.GroupID}`,
+        Children: [] as AlertScopeEntity[],
+        ChildValues: [] as string[],
+      }))
+    : [];
+}
+
+function buildScopeTagNodes(Options: ScopeSourceOptions): AlertScopeTagNode[] {
+  // Tags arrive already ordered by Weight (the Tag Manager's drag order), which
+  // is the operator's own priority, so it is preserved rather than re-sorted.
+  return (Array.isArray(Options.Tags) ? Options.Tags : [])
+    .filter((Tag) => Tag && Tag.TagID != null)
+    .filter(
+      (Tag) => Options.ExcludeTagID == null || Number(Tag.TagID) !== Number(Options.ExcludeTagID)
+    )
+    .map((Tag) => ({
+      Kind: 'tag' as const,
+      Value: `tag:${Tag.TagID}`,
+      TagID: Number(Tag.TagID),
+      Label: Tag.Slug || `Tag ${Tag.TagID}`,
+      IconClass: `bi-${Tag.Icon || 'tag'}`,
+      ColourHex: ScriptColourHex(Tag.Colour),
+    }));
+}
+
+// Every entity of the included kinds, unsorted: clients, monitors and their
+// checks, dummies, then FreeKiosk terminals.
+function collectScopeEntities(
+  Options: ScopeSourceOptions,
+  IncludeKinds: Set<ScopeEntityKind>
+): AlertScopeEntity[] {
+  const Entities: AlertScopeEntity[] = [];
+  if (IncludeKinds.has('showtrak')) pushShowTrakScopeEntities(Options, Entities);
+  if (IncludeKinds.has('monitor') || IncludeKinds.has('monitor-check')) {
+    pushMonitorScopeEntities(IncludeKinds, Entities);
+  }
+  if (IncludeKinds.has('dummy')) pushDummyScopeEntities(Entities);
+  if (IncludeKinds.has('freekiosk')) pushFreeKioskScopeEntities(Entities);
+  return Entities;
+}
+
+function pushShowTrakScopeEntities(Options: ScopeSourceOptions, Entities: AlertScopeEntity[]) {
+  for (const Client of AllClients || []) {
+    if (!Client || !Client.UUID) continue;
+    if (Options.ExcludeIntegrated && IsIntegratedClientEntity(Client)) continue;
+    if (Options.ClientFilter && !Options.ClientFilter(Client)) continue;
+    Entities.push({
+      Kind: 'showtrak',
+      Value: `client:${Client.UUID}`,
+      ScopedID: String(Client.UUID),
+      GroupID: Client.GroupID == null ? null : Client.GroupID,
+      Label: buildScopeEntityLabel(
+        Client.Nickname || Client.Hostname || Client.UUID,
+        Client.Nickname ? Client.Hostname || '' : '',
+        Client.UUID
+      ),
+      IconClass: scopeIconClass('showtrak'),
+      Weight: Client.Weight || 0,
+    });
+  }
+}
+
+function pushMonitorScopeEntities(
+  IncludeKinds: Set<ScopeEntityKind>,
+  Entities: AlertScopeEntity[]
+) {
+  for (const Target of MonitoringTargets || []) {
+    if (!Target || Target.TargetID == null) continue;
+    const ScopedID = `monitor:${Target.TargetID}`;
+    if (IncludeKinds.has('monitor')) {
+      Entities.push({
+        Kind: 'monitor',
+        Value: `client:${ScopedID}`,
+        ScopedID,
+        GroupID: Target.GroupID == null ? null : Target.GroupID,
+        Label: buildScopeEntityLabel(
+          Target.Nickname || Target.Address || `Target ${Target.TargetID}`,
+          Target.Nickname ? Target.Address || '' : '',
+          `Target ${Target.TargetID}`
+        ),
+        IconClass: scopeIconClass('monitor'),
+        Weight: Target.Weight || 0,
+      });
+    }
+    if (IncludeKinds.has('monitor-check')) {
+      const TargetTitle = Target.Nickname || Target.Address || `Target ${Target.TargetID}`;
+      for (const Check of Array.isArray(Target.Checks) ? Target.Checks : []) {
+        if (!Check || Check.CheckID == null) continue;
+        const CheckScopedID = `check:${Check.CheckID}`;
+        const CheckLabel =
+          Check.Name || Check.Address || `${String(Check.Method || '').toUpperCase()} check`;
+        Entities.push({
+          Kind: 'monitor-check',
+          Value: `client:${CheckScopedID}`,
+          ScopedID: CheckScopedID,
+          GroupID: Target.GroupID == null ? null : Target.GroupID,
+          Label: buildScopeEntityLabel(
+            `${TargetTitle} · ${CheckLabel}`,
+            Check.Name ? Check.Address || '' : '',
+            `Check ${Check.CheckID}`
+          ),
+          IconClass: scopeIconClass('monitor-check'),
+          Weight: Target.Weight || 0,
+          // Nested under its monitor in the picker when that row exists; the
+          // full label still drives search and the button summary.
+          ...(IncludeKinds.has('monitor')
+            ? {
+                ParentValue: `client:${ScopedID}`,
+                NestedLabel: buildScopeEntityLabel(
+                  CheckLabel,
+                  Check.Name ? Check.Address || '' : '',
+                  `Check ${Check.CheckID}`
+                ),
+              }
+            : {}),
+        });
+      }
+    }
+  }
+}
+
+function pushDummyScopeEntities(Entities: AlertScopeEntity[]) {
+  for (const Dummy of DummyClients || []) {
+    if (!Dummy || !Dummy.UUID) continue;
+    Entities.push({
+      Kind: 'dummy',
+      Value: `client:${Dummy.UUID}`,
+      ScopedID: String(Dummy.UUID),
+      GroupID: Dummy.GroupID == null ? null : Dummy.GroupID,
+      Label: buildScopeEntityLabel(
+        Dummy.Nickname || Dummy.DummyID || Dummy.UUID,
+        Dummy.Nickname ? Dummy.DummyID || '' : '',
+        Dummy.UUID
+      ),
+      IconClass: scopeIconClass('dummy'),
+      Weight: Dummy.Weight || 0,
+    });
+  }
+}
+
+function pushFreeKioskScopeEntities(Entities: AlertScopeEntity[]) {
+  for (const Terminal of FreeKioskTerminals || []) {
+    if (!Terminal || !Terminal.UUID) continue;
+    // Scoped by bare UUID, like dummies and the per-terminal tag picker.
+    Entities.push({
+      Kind: 'freekiosk',
+      Value: `client:${Terminal.UUID}`,
+      ScopedID: String(Terminal.UUID),
+      GroupID: Terminal.GroupID == null ? null : Terminal.GroupID,
+      Label: buildScopeEntityLabel(
+        Terminal.Nickname || Terminal.Hostname || Terminal.Address || Terminal.UUID,
+        Terminal.Nickname ? Terminal.Address || '' : '',
+        Terminal.UUID
+      ),
+      IconClass: scopeIconClass('freekiosk'),
+      Weight: Terminal.Weight || 0,
+    });
+  }
+}
+
+// File each sorted entity under its group node (or the ungrouped list) and
+// record its label. Returns the ungrouped entities, in order.
+function placeScopeEntities(
+  Entities: AlertScopeEntity[],
+  GroupNodes: AlertScopeGroupNode[],
+  LabelByValue: Map<string, string>
+): AlertScopeEntity[] {
+  const GroupByID = new Map<string, AlertScopeGroupNode>(
+    GroupNodes.map((Group) => [String(Group.GroupID), Group] as [string, AlertScopeGroupNode])
+  );
+  const Ungrouped: AlertScopeEntity[] = [];
+  for (const Entity of Entities) {
+    LabelByValue.set(Entity.Value, Entity.Label);
+    const Group = Entity.GroupID == null ? null : GroupByID.get(String(Entity.GroupID));
+    if (!Group) {
+      Ungrouped.push(Entity);
+      continue;
+    }
+    Group.Children.push(Entity);
+    Group.ChildValues.push(Entity.Value);
+  }
+  return Ungrouped;
 }
 
 export function parseScopeSelection(Selected: string[]): ParsedScope {
