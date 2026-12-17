@@ -1,0 +1,167 @@
+<div
+  class="modal fade"
+  id="SHOWTRAK_MODAL_GROUP_EDITOR"
+  tabindex="-1"
+  aria-labelledby="SHOWTRAK_MODAL_GROUP_EDITOR_Label"
+  aria-hidden="true"
+>
+  <div class="modal-dialog modal-md modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-body text-start">
+        <div id="GROUP_EDITOR_HEADER" class="mb-2"></div>
+        <div class="d-flex justify-content-end mb-2 st-action-row">
+          <button
+            type="button"
+            id="GROUP_MANAGER_EDITOR_DELETE"
+            class="btn btn-sm btn-delete"
+            title="Delete group"
+          >
+            <i class="bi bi-trash"></i> Delete Group
+          </button>
+        </div>
+
+        <div class="d-grid gap-2">
+          <div class="form-floating">
+            <input
+              type="text"
+              id="GROUP_MANAGER_EDITOR_NAME"
+              class="form-control bg-transparent text-light border-0"
+              placeholder="Group Name"
+              autocomplete="off"
+              maxlength="32"
+            />
+            <label for="GROUP_MANAGER_EDITOR_NAME">Group Name</label>
+          </div>
+
+          <div
+            id="GROUP_MANAGER_EDITOR_GROUPID_WRAPPER"
+            class="form-floating has-copy group-manager-editor-id-field"
+            style="display: none"
+          >
+            <input
+              type="text"
+              id="GROUP_MANAGER_EDITOR_GROUPID"
+              class="form-control bg-transparent text-light border-0"
+              placeholder="Group ID"
+              readonly
+            />
+            <label for="GROUP_MANAGER_EDITOR_GROUPID">Group ID</label>
+            <button
+              type="button"
+              class="copy-field-btn"
+              data-target="#GROUP_MANAGER_EDITOR_GROUPID"
+              title="Copy Group ID"
+              aria-label="Copy Group ID"
+            >
+              <i class="bi bi-clipboard"></i>
+            </button>
+          </div>
+
+          <div class="form-floating has-copy group-manager-editor-id-field">
+            <input
+              type="text"
+              id="GROUP_MANAGER_EDITOR_SLUG"
+              class="form-control bg-transparent text-light border-0"
+              placeholder="Slug"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <label for="GROUP_MANAGER_EDITOR_SLUG">Slug (API / OSC address)</label>
+            <button
+              type="button"
+              class="copy-field-btn"
+              data-target="#GROUP_MANAGER_EDITOR_SLUG"
+              title="Copy Slug"
+              aria-label="Copy Slug"
+            >
+              <i class="bi bi-clipboard"></i>
+            </button>
+          </div>
+
+          <div
+            class="bg-ghost p-2 rounded d-flex justify-content-between align-items-center text-start gap-3"
+          >
+            <div class="d-grid">
+              <span>Width</span>
+              <span class="text-sm mb-0 text-muted"
+                >How many layout columns the group spans. Full Width always spans every column.
+                A group that does not fit on the current row starts a new one.</span
+              >
+            </div>
+            <select
+              id="GROUP_MANAGER_EDITOR_WIDTH"
+              class="form-select form-select-sm bg-transparent text-light border-0 w-auto"
+            ></select>
+          </div>
+
+          <div class="bg-ghost p-2 rounded d-grid gap-2 text-start">
+            <div class="d-grid">
+              <span>Colour</span>
+              <span class="text-sm mb-0 text-muted"
+                >Tints the background of the group's box to help tell groups apart.</span
+              >
+            </div>
+            <div id="GROUP_MANAGER_EDITOR_COLOUR_SWATCHES" class="d-flex gap-2 flex-wrap"></div>
+          </div>
+
+          <div
+            class="bg-ghost p-2 rounded d-flex justify-content-between align-items-center text-start gap-3"
+          >
+            <div class="d-grid">
+              <span>Selection Keybind</span>
+              <span class="text-sm mb-0 text-muted"
+                >Assign a keyboard or numpad number to toggle this group's selection. Each
+                keybind can only belong to one group.</span
+              >
+            </div>
+            <select
+              id="GROUP_MANAGER_EDITOR_KEYBIND"
+              class="form-select form-select-sm bg-transparent text-light border-0 w-auto"
+            >
+              <option value="">None</option>
+              <optgroup label="Keyboard">
+                <option value="Digit0">0 (Keyboard)</option>
+                <option value="Digit1">1 (Keyboard)</option>
+                <option value="Digit2">2 (Keyboard)</option>
+                <option value="Digit3">3 (Keyboard)</option>
+                <option value="Digit4">4 (Keyboard)</option>
+                <option value="Digit5">5 (Keyboard)</option>
+                <option value="Digit6">6 (Keyboard)</option>
+                <option value="Digit7">7 (Keyboard)</option>
+                <option value="Digit8">8 (Keyboard)</option>
+                <option value="Digit9">9 (Keyboard)</option>
+              </optgroup>
+              <optgroup label="Numpad">
+                <option value="Numpad0">0 (Numpad)</option>
+                <option value="Numpad1">1 (Numpad)</option>
+                <option value="Numpad2">2 (Numpad)</option>
+                <option value="Numpad3">3 (Numpad)</option>
+                <option value="Numpad4">4 (Numpad)</option>
+                <option value="Numpad5">5 (Numpad)</option>
+                <option value="Numpad6">6 (Numpad)</option>
+                <option value="Numpad7">7 (Numpad)</option>
+                <option value="Numpad8">8 (Numpad)</option>
+                <option value="Numpad9">9 (Numpad)</option>
+              </optgroup>
+            </select>
+          </div>
+
+          <div class="bg-ghost p-2 rounded d-grid gap-2">
+            <div class="group-manager-client-header d-flex align-items-center">
+              <span class="group-manager-client-col group-manager-client-col-name">Name</span>
+              <span class="group-manager-client-col group-manager-client-col-hostname"
+                >Hostname</span
+              >
+              <span class="group-manager-client-col group-manager-client-col-ip">IP</span>
+              <span class="group-manager-client-col group-manager-client-col-action"></span>
+            </div>
+            <div
+              id="GROUP_MANAGER_EDITOR_CLIENT_LIST"
+              class="group-manager-member-list d-grid gap-2"
+            ></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

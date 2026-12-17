@@ -1,0 +1,293 @@
+<div class="d-grid gap-2" data-client-info-tab="info">
+  <div class="form-floating has-copy">
+    <input
+      type="text"
+      class="form-control ci-draft ci-editable"
+      id="CLIENT_INFO_SLUG"
+      placeholder="Slug"
+      autocomplete="off"
+      spellcheck="false"
+      disabled
+    />
+    <label for="CLIENT_INFO_SLUG">Slug (API / OSC address)</label>
+    <button
+      type="button"
+      class="copy-field-btn"
+      data-target="#CLIENT_INFO_SLUG"
+      title="Copy"
+    >
+      <i class="bi bi-clipboard"></i>
+    </button>
+  </div>
+  <div class="form-floating has-copy">
+    <input
+      type="text"
+      class="form-control ci-draft ci-editable"
+      id="CLIENT_INFO_NICKNAME"
+      placeholder="Nickname"
+      disabled
+    />
+    <label for="CLIENT_INFO_NICKNAME">Nickname</label>
+    <button
+      type="button"
+      class="copy-field-btn"
+      data-target="#CLIENT_INFO_NICKNAME"
+      title="Copy"
+    >
+      <i class="bi bi-clipboard"></i>
+    </button>
+  </div>
+  <div class="form-floating has-copy">
+    <input
+      type="text"
+      class="form-control disabled"
+      id="CLIENT_INFO_HOSTNAME"
+      disabled
+    />
+    <label for="CLIENT_INFO_HOSTNAME">Hostname</label>
+    <button
+      type="button"
+      class="copy-field-btn"
+      data-target="#CLIENT_INFO_HOSTNAME"
+      title="Copy"
+    >
+      <i class="bi bi-clipboard"></i>
+    </button>
+  </div>
+  <div class="form-floating has-copy">
+    <input
+      type="text"
+      class="form-control disabled"
+      id="CLIENT_INFO_OPERATING_SYSTEM"
+      disabled
+    />
+    <label for="CLIENT_INFO_OPERATING_SYSTEM">Operating System</label>
+    <button
+      type="button"
+      class="copy-field-btn"
+      data-target="#CLIENT_INFO_OPERATING_SYSTEM"
+      title="Copy"
+    >
+      <i class="bi bi-clipboard"></i>
+    </button>
+  </div>
+  <div class="form-floating ci-view-only">
+    <input
+      type="text"
+      class="form-control disabled"
+      id="CLIENT_INFO_GROUP"
+      disabled
+    />
+    <label for="CLIENT_INFO_GROUP">Group</label>
+  </div>
+  <div class="form-floating ci-edit-only">
+    <select class="form-select ci-draft" id="CLIENT_INFO_GROUP_SELECT"></select>
+    <label for="CLIENT_INFO_GROUP_SELECT">Group</label>
+  </div>
+  <div class="form-floating has-copy">
+    <input
+      type="text"
+      class="form-control disabled"
+      id="CLIENT_INFO_IP"
+      disabled
+    />
+    <label for="CLIENT_INFO_IP">IP</label>
+    <button
+      type="button"
+      class="copy-field-btn"
+      data-target="#CLIENT_INFO_IP"
+      title="Copy"
+    >
+      <i class="bi bi-clipboard"></i>
+    </button>
+  </div>
+  <div class="form-floating has-copy">
+    <input
+      type="text"
+      class="form-control disabled"
+      id="CLIENT_INFO_UUID"
+      disabled
+    />
+    <label for="CLIENT_INFO_UUID">Client ID</label>
+    <button
+      type="button"
+      class="copy-field-btn"
+      data-target="#CLIENT_INFO_UUID"
+      title="Copy"
+    >
+      <i class="bi bi-clipboard"></i>
+    </button>
+  </div>
+  <div class="form-floating has-copy">
+    <input
+      type="text"
+      class="form-control disabled"
+      id="CLIENT_INFO_VERSION"
+      disabled
+    />
+    <label for="CLIENT_INFO_VERSION">Client Version</label>
+    <button
+      type="button"
+      class="copy-field-btn"
+      data-target="#CLIENT_INFO_VERSION"
+      title="Copy"
+    >
+      <i class="bi bi-clipboard"></i>
+    </button>
+  </div>
+  <div class="form-floating">
+    <input
+      type="text"
+      class="form-control disabled"
+      id="CLIENT_INFO_STATUS"
+      disabled
+    />
+    <label for="CLIENT_INFO_STATUS">Status</label>
+  </div>
+  <div class="form-floating">
+    <input
+      type="text"
+      class="form-control disabled"
+      id="CLIENT_INFO_CONNECTION"
+      disabled
+    />
+    <label for="CLIENT_INFO_CONNECTION">Connection</label>
+  </div>
+  <!-- Whether a script can be run as administrator here.
+       Hidden for SDK clients, which run no local agent. -->
+  <div class="form-floating" id="CLIENT_INFO_ELEVATION_WRAPPER">
+    <input
+      type="text"
+      class="form-control disabled"
+      id="CLIENT_INFO_ELEVATION"
+      disabled
+    />
+    <label for="CLIENT_INFO_ELEVATION">Run as Administrator</label>
+  </div>
+  <!-- Shown only while two machines are connected as this
+       one client. -->
+  <div
+    class="ci-duplicate-identity d-none"
+    id="CLIENT_INFO_DUPLICATE_IDENTITY"
+    role="alert"
+  >
+    <span class="ci-duplicate-identity-label">Duplicate Client</span>
+    <span
+      class="ci-duplicate-identity-text"
+      id="CLIENT_INFO_DUPLICATE_IDENTITY_TEXT"
+    ></span>
+  </div>
+  <!-- Shown only while the server is refusing the client
+       because its key does not match the one on record. -->
+  <button
+    type="button"
+    class="btn btn-sm btn-light d-none"
+    id="CLIENT_INFO_RESET_KEY"
+  >
+    Reset Encryption Key
+  </button>
+  <!-- Run-on-launch script + delay. Hidden for SDK clients,
+       which run no local agent. -->
+  <div id="CLIENT_INFO_LAUNCH_WRAPPER" class="d-grid gap-2">
+    <div class="form-floating ci-view-only">
+      <input
+        type="text"
+        class="form-control disabled"
+        id="CLIENT_INFO_RUNONLAUNCH_VIEW"
+        disabled
+      />
+      <label for="CLIENT_INFO_RUNONLAUNCH_VIEW">Run on Launch</label>
+    </div>
+    <div
+      class="form-floating ci-view-only"
+      id="CLIENT_INFO_LAUNCH_DELAY_VIEW_WRAPPER"
+    >
+      <input
+        type="text"
+        class="form-control disabled"
+        id="CLIENT_INFO_RUNONLAUNCH_DELAY_VIEW"
+        disabled
+      />
+      <label for="CLIENT_INFO_RUNONLAUNCH_DELAY_VIEW">Launch Delay</label>
+    </div>
+    <div class="form-floating ci-edit-only">
+      <select
+        class="form-select ci-draft"
+        id="CLIENT_INFO_RUNONLAUNCH_SCRIPT"
+      ></select>
+      <label for="CLIENT_INFO_RUNONLAUNCH_SCRIPT">Run on Launch</label>
+    </div>
+    <div class="form-floating ci-edit-only">
+      <input
+        type="number"
+        min="10"
+        step="1"
+        class="form-control ci-draft"
+        id="CLIENT_INFO_RUNONLAUNCH_DELAY"
+        placeholder="Launch Delay (seconds)"
+      />
+      <label for="CLIENT_INFO_RUNONLAUNCH_DELAY">Launch Delay (seconds)</label>
+    </div>
+  </div>
+  <!-- How long a dropped connection is tolerated before this
+       client reads offline. The first option inherits the
+       Preferences value and names what it resolves to. -->
+  <div class="form-floating ci-view-only">
+    <input
+      type="text"
+      class="form-control disabled"
+      id="CLIENT_INFO_OFFLINE_GRACE_VIEW"
+      disabled
+    />
+    <label for="CLIENT_INFO_OFFLINE_GRACE_VIEW">Disconnect Grace Period</label>
+  </div>
+  <div class="form-floating ci-edit-only">
+    <select class="form-select ci-draft" id="CLIENT_INFO_OFFLINE_GRACE"></select>
+    <label for="CLIENT_INFO_OFFLINE_GRACE">Disconnect Grace Period</label>
+  </div>
+  <!-- FOG host link. Hidden unless the FOG integration is
+       enabled and reachable; the select is populated from the
+       live FOG host list, falling back to the cached link when
+       FOG is offline. Applies on change, not on Save. -->
+  <div class="d-grid gap-1 d-none" id="CLIENT_INFO_FOG_WRAPPER">
+    <div class="form-floating ci-view-only">
+      <input
+        type="text"
+        class="form-control disabled"
+        id="CLIENT_INFO_FOG_HOST_VIEW"
+        disabled
+      />
+      <label for="CLIENT_INFO_FOG_HOST_VIEW">FOG Host</label>
+    </div>
+    <div class="form-floating ci-edit-only">
+      <select class="form-select" id="CLIENT_INFO_FOG_HOST">
+        <option value="">Not linked to FOG</option>
+      </select>
+      <label for="CLIENT_INFO_FOG_HOST">FOG Host</label>
+    </div>
+    <span class="text-sm text-secondary" id="CLIENT_INFO_FOG_HINT"></span>
+  </div>
+  <!-- Read-only mirror of the tiles' badges, hidden when it
+       carries no tags. -->
+  <div id="CLIENT_INFO_TAGS_SECTION" class="d-grid gap-2 d-none ci-view-only">
+    <div class="rounded-3 p-2 bg-ghost-light">
+      <h6 class="mb-0">Tags</h6>
+    </div>
+    <div id="CLIENT_INFO_TAGS" class="tag-picker-list is-readonly"></div>
+  </div>
+  <!-- Editable: membership is stored on the TAG (a dynamic
+       scope), so toggling a chip rewrites that tag, at once.
+       Chips inherited from a group or from "all clients" show
+       on but locked (see tag-picker.ts). -->
+  <div class="ci-edit-only">
+    <div class="tag-picker d-none" id="CLIENT_INFO_TAG_PICKER_WRAPPER">
+      <div class="tag-picker-head">
+        <span class="tag-picker-title">Tags</span>
+        <span class="tag-picker-hint"
+          >Create and colour tags in the Tag Manager</span
+        >
+      </div>
+      <div id="CLIENT_INFO_TAG_PICKER" class="tag-picker-list"></div>
+    </div>
+  </div>
+</div>

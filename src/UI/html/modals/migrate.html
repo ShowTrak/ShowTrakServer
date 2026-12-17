@@ -1,0 +1,30 @@
+<!-- Legacy Data Migration Prompt Modal -->
+<div
+  class="modal fade"
+  id="SHOWTRAK_MODAL_MIGRATE"
+  tabindex="-1"
+  data-bs-backdrop="static"
+  data-bs-keyboard="false"
+  aria-labelledby="SHOWTRAK_MODAL_MIGRATE_Label"
+  aria-hidden="true"
+>
+  <div class="modal-dialog modal-md modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-body text-center">
+        <strong class="mb-0"> Save Your Existing Data </strong>
+        <p class="text-muted text-sm mb-2">
+          ShowTrak now stores configuration and show data in a show file (.showtrak). We found
+          data from a previous version that is not yet saved to a show file. Choose a location
+          to save it now to avoid losing your data.
+        </p>
+
+        <div class="d-grid gap-2">
+          <button type="button" class="btn btn-success" id="MIGRATE_SAVE">
+            Save Show File As
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<!-- End Legacy Data Migration Prompt Modal -->

@@ -1,0 +1,38 @@
+<!--
+  Reusable client/group/tag scope picker (see scope-picker.ts). Opened from
+  the alert-rule targets, script whitelist and tag membership editors; it
+  hides the modal it was opened from and restores it on the way back. Every
+  tick is written straight through to the editor's draft, so leaving by any
+  route keeps the selection.
+-->
+<div
+  class="modal fade"
+  id="SHOWTRAK_MODAL_SCOPEPICKER"
+  tabindex="-1"
+  aria-labelledby="SCOPE_PICKER_TITLE"
+  aria-hidden="true"
+>
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-body text-start d-grid gap-2">
+        <div id="SCOPE_PICKER_HEADER"></div>
+
+        <span id="SCOPE_PICKER_HINT" class="text-sm text-muted d-none"></span>
+
+        <div class="form-floating">
+          <input
+            type="text"
+            id="SCOPE_PICKER_SEARCH"
+            class="form-control bg-transparent text-light border-0"
+            placeholder="Search clients, groups and tags"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <label for="SCOPE_PICKER_SEARCH">Search clients, groups and tags</label>
+        </div>
+
+        <div id="SCOPE_PICKER_LIST" class="scope-picker-list d-grid gap-2"></div>
+      </div>
+    </div>
+  </div>
+</div>

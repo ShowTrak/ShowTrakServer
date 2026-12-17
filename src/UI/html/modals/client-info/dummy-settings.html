@@ -1,0 +1,106 @@
+<!-- A dummy client's Settings: read-only in Show mode, editable in
+     Edit mode (dummy-info-edit.ts), committed by the footer Save
+     like its old editor. Tags apply as they are clicked. -->
+<div
+  id="DUMMY_INFO_SETTINGS_SECTION"
+  class="d-grid gap-2 d-none"
+  data-client-info-tab="settings"
+>
+  <div class="form-floating has-copy">
+    <input
+      type="text"
+      class="form-control di-draft"
+      id="DUMMY_INFO_ID"
+      placeholder="ID"
+      autocomplete="off"
+      spellcheck="false"
+      disabled
+    />
+    <label for="DUMMY_INFO_ID">Slug / ID (API / OSC address)</label>
+    <button
+      type="button"
+      class="copy-field-btn"
+      data-target="#DUMMY_INFO_ID"
+      title="Copy ID"
+      aria-label="Copy ID"
+    >
+      <i class="bi bi-clipboard"></i>
+    </button>
+  </div>
+  <div class="form-floating">
+    <input
+      type="text"
+      class="form-control di-draft"
+      id="DUMMY_INFO_TITLE"
+      placeholder="Title"
+      disabled
+    />
+    <label for="DUMMY_INFO_TITLE">Title</label>
+  </div>
+  <div class="form-floating ci-view-only">
+    <input
+      type="text"
+      class="form-control disabled"
+      id="DUMMY_INFO_GROUP"
+      disabled
+    />
+    <label for="DUMMY_INFO_GROUP">Group</label>
+  </div>
+  <div class="form-floating ci-edit-only">
+    <select class="form-select di-draft" id="DUMMY_INFO_GROUP_SELECT"></select>
+    <label for="DUMMY_INFO_GROUP_SELECT">Group</label>
+  </div>
+  <div class="form-floating ci-view-only">
+    <input
+      type="text"
+      class="form-control disabled"
+      id="DUMMY_INFO_INTERVAL_VIEW"
+      disabled
+    />
+    <label for="DUMMY_INFO_INTERVAL_VIEW">Heartbeat Interval</label>
+  </div>
+  <div class="field-box px-3 py-2 text-start ci-edit-only">
+    <label
+      for="DUMMY_INFO_INTERVAL"
+      class="form-label mb-1 d-flex justify-content-between align-items-center w-100"
+    >
+      <span>Heartbeat Interval</span>
+      <span id="DUMMY_INFO_INTERVAL_LABEL" class="badge bg-ghost-light text-light"
+        >30s</span
+      >
+    </label>
+    <input
+      type="range"
+      class="form-range di-draft"
+      id="DUMMY_INFO_INTERVAL"
+      min="5000"
+      max="300000"
+      step="1000"
+      value="30000"
+    />
+  </div>
+  <div id="DUMMY_INFO_TAGS_SECTION" class="d-grid gap-2 d-none ci-view-only">
+    <div class="rounded-3 p-2 bg-ghost-light">
+      <h6 class="mb-0">Tags</h6>
+    </div>
+    <div id="DUMMY_INFO_TAGS" class="tag-picker-list is-readonly"></div>
+  </div>
+  <div class="ci-edit-only">
+    <div class="tag-picker d-none" id="DUMMY_INFO_TAG_PICKER_WRAPPER">
+      <div class="tag-picker-head">
+        <span class="tag-picker-title">Tags</span>
+        <span class="tag-picker-hint"
+          >Create and colour tags in the Tag Manager</span
+        >
+      </div>
+      <div id="DUMMY_INFO_TAG_PICKER" class="tag-picker-list"></div>
+    </div>
+  </div>
+  <button
+    type="button"
+    class="btn btn-delete w-100 ci-edit-only"
+    id="DUMMY_INFO_DELETE"
+  >
+    Delete Dummy Client
+  </button>
+</div>

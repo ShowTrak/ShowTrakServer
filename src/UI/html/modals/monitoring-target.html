@@ -1,0 +1,224 @@
+<div
+  class="modal fade"
+  id="SHOWTRAK_MODAL_MONITORING_TARGET"
+  tabindex="-1"
+  aria-labelledby="SHOWTRAK_MODAL_MONITORING_TARGET_Label"
+  aria-hidden="true"
+>
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-body text-center">
+        <!-- LIST VIEW: global settings + per-check rows -->
+        <div id="MONITORING_TARGET_LIST_VIEW">
+          <div id="MONITORING_TARGET_HEADER"></div>
+
+          <div class="d-grid gap-2 text-start mt-2">
+            <div id="MONITORING_TARGET_SLUG_WRAPPER" class="form-floating has-copy d-none">
+              <input
+                type="text"
+                class="form-control"
+                id="MONITORING_TARGET_SLUG"
+                placeholder="Slug"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <label for="MONITORING_TARGET_SLUG">Slug (API / OSC address)</label>
+              <button
+                type="button"
+                class="copy-field-btn"
+                data-target="#MONITORING_TARGET_SLUG"
+                title="Copy Slug"
+                aria-label="Copy Slug"
+              >
+                <i class="bi bi-clipboard"></i>
+              </button>
+            </div>
+
+            <div class="form-floating">
+              <input
+                type="text"
+                class="form-control"
+                id="MONITORING_TARGET_NICKNAME"
+                placeholder="Name"
+              />
+              <label for="MONITORING_TARGET_NICKNAME">Name</label>
+            </div>
+
+            <!-- Hidden until the target exists, like the slug field above:
+                 a tag's scope needs a TargetID to reference. -->
+            <div class="tag-picker d-none" id="MONITORING_TARGET_TAGS_WRAPPER">
+              <div class="tag-picker-head">
+                <span class="tag-picker-title">Tags</span>
+                <span class="tag-picker-hint">Create and colour tags in the Tag Manager</span>
+              </div>
+              <div id="MONITORING_TARGET_TAGS" class="tag-picker-list"></div>
+            </div>
+
+            <div class="field-box px-3 py-2">
+              <label
+                for="MONITORING_TARGET_INTERVAL"
+                class="form-label mb-1 d-flex justify-content-between align-items-center w-100"
+              >
+                <span>Check Interval</span>
+                <span
+                  id="MONITORING_TARGET_INTERVAL_LABEL"
+                  class="badge bg-ghost-light text-light"
+                  >30s</span
+                >
+              </label>
+              <input
+                type="range"
+                class="form-range"
+                id="MONITORING_TARGET_INTERVAL"
+                min="3000"
+                max="300000"
+                step="1000"
+                value="30000"
+              />
+            </div>
+
+            <!-- Consecutive failed checks before a check reads offline.
+                 Options are filled by the editor so the "default" entry can
+                 name the server-wide value it inherits. -->
+            <div class="form-floating">
+              <select class="form-select" id="MONITORING_TARGET_FAILURE_THRESHOLD"></select>
+              <label for="MONITORING_TARGET_FAILURE_THRESHOLD">Failures Before Offline</label>
+            </div>
+
+            <div id="MONITORING_TARGET_CHECK_LIST" class="d-grid gap-2"></div>
+
+            <button type="button" class="btn btn-light w-100" id="MONITORING_TARGET_ADD_CHECK">
+              <i class="bi bi-plus-lg"></i> Add Check
+            </button>
+
+            <small id="MONITORING_TARGET_SAVE_HINT" class="text-muted text-center"></small>
+
+            <div id="MONITORING_TARGET_DANGER_ZONE" class="d-none">
+              <button type="button" class="btn btn-delete w-100" id="MONITORING_TARGET_DELETE">
+                Delete Monitor
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- CHECK EDIT VIEW: configure a single check -->
+        <div id="MONITORING_TARGET_CHECK_VIEW" class="d-none">
+          <div id="MONITORING_CHECK_HEADER"></div>
+
+          <div class="d-grid gap-2 text-start mt-2">
+            <div class="form-floating">
+              <select class="form-select" id="MONITORING_CHECK_METHOD"></select>
+              <label for="MONITORING_CHECK_METHOD">Monitoring Method</label>
+            </div>
+            <div
+              id="MONITORING_CHECK_INFO"
+              class="monitoring-check-info bg-ghost rounded p-2 d-none"
+            ></div>
+            <div
+              id="MONITORING_CHECK_STATUS"
+              class="monitoring-check-status rounded p-2 d-none"
+            ></div>
+            <div class="form-floating">
+              <input
+                type="text"
+                class="form-control"
+                id="MONITORING_CHECK_NAME"
+                placeholder="Label"
+              />
+              <label for="MONITORING_CHECK_NAME">Label</label>
+            </div>
+            <div class="form-floating" id="MONITORING_CHECK_ADDRESS_FIELD">
+              <input
+                type="text"
+                class="form-control"
+                id="MONITORING_CHECK_ADDRESS"
+                placeholder="IP / Hostname / Domain"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <label for="MONITORING_CHECK_ADDRESS">IP / Hostname / Domain</label>
+            </div>
+            <div id="MONITORING_CHECK_DYNAMIC_SETTINGS" class="d-grid gap-2"></div>
+
+            <!-- ADVANCED: less-common per-check settings -->
+            <button
+              type="button"
+              class="btn btn-ghost monitoring-collapse-toggle d-flex align-items-center justify-content-between w-100 text-light"
+              data-bs-toggle="collapse"
+              data-bs-target="#MONITORING_CHECK_ADVANCED"
+              aria-expanded="false"
+              aria-controls="MONITORING_CHECK_ADVANCED"
+            >
+              <span>Advanced</span>
+              <i class="bi bi-chevron-down"></i>
+            </button>
+            <div class="collapse" id="MONITORING_CHECK_ADVANCED">
+              <div class="d-grid gap-2 pb-1 mb-0">
+                <div id="MONITORING_CHECK_ADVANCED_SETTINGS" class="d-grid gap-2"></div>
+                <div class="form-floating" id="MONITORING_CHECK_DEGRADED_THRESHOLD_FIELD">
+                  <input
+                    type="number"
+                    class="form-control"
+                    id="MONITORING_CHECK_DEGRADED_THRESHOLD"
+                    min="0"
+                    max="600000"
+                    step="50"
+                    value="0"
+                    placeholder="Degraded Threshold (ms)"
+                  />
+                  <label for="MONITORING_CHECK_DEGRADED_THRESHOLD"
+                    >Degraded Threshold (ms, 0 = off)</label
+                  >
+                </div>
+                <div class="form-floating">
+                  <select class="form-select" id="MONITORING_CHECK_FAILURE_THRESHOLD"></select>
+                  <label for="MONITORING_CHECK_FAILURE_THRESHOLD"
+                    >Failures Before Offline</label
+                  >
+                </div>
+              </div>
+            </div>
+
+            <!-- LAST RESPONSE: collapsible live per-check debug panel (memory-only) -->
+            <button
+              type="button"
+              class="btn btn-ghost monitoring-collapse-toggle d-flex align-items-center justify-content-between w-100 text-light"
+              data-bs-toggle="collapse"
+              data-bs-target="#MONITORING_CHECK_DEBUG_COLLAPSE"
+              aria-expanded="false"
+              aria-controls="MONITORING_CHECK_DEBUG_COLLAPSE"
+            >
+              <span>Last Response</span>
+              <i class="bi bi-chevron-down"></i>
+            </button>
+            <div class="collapse" id="MONITORING_CHECK_DEBUG_COLLAPSE">
+              <div class="d-grid gap-2 pt-1" id="MONITORING_CHECK_DEBUG_SECTION">
+                <div class="d-flex align-items-center justify-content-between gap-2">
+                  <span class="text-muted small" id="MONITORING_CHECK_DEBUG_META"></span>
+                  <button
+                    type="button"
+                    class="btn btn-light btn-sm d-flex align-items-center flex-shrink-0"
+                    id="MONITORING_CHECK_RUN_NOW"
+                  >
+                    <i class="bi bi-arrow-clockwise me-1"></i>Check Now
+                  </button>
+                </div>
+                <div
+                  id="MONITORING_CHECK_DEBUG_BODY"
+                  class="bg-ghost rounded p-2 text-start"
+                ></div>
+              </div>
+            </div>
+
+            <button type="button" class="btn btn-light w-100" id="MONITORING_CHECK_MOVE">
+              Move Check...
+            </button>
+            <button type="button" class="btn btn-delete w-100" id="MONITORING_CHECK_DELETE">
+              Remove Check
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,52 @@
+<div
+  class="modal fade"
+  id="SHOWTRAK_MODAL_NETWORK_DISCOVERY"
+  tabindex="-1"
+  aria-labelledby="SHOWTRAK_MODAL_NETWORK_DISCOVERY_Label"
+  aria-hidden="true"
+>
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-body text-center">
+        <div id="NETWORK_DISCOVERY_HEADER"></div>
+
+        <div id="NETWORK_DISCOVERY_RESULTS" class="text-start mt-2">
+          <div class="table-responsive NETWORK_DISCOVERY_TABLE_WRAP">
+            <table
+              class="table table-sm table-borderless align-middle NETWORK_DISCOVERY_TABLE mb-0"
+            >
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Address</th>
+                  <th>Source</th>
+                  <th>Suggested Check</th>
+                  <th>Details</th>
+                  <th class="text-end">Action</th>
+                </tr>
+              </thead>
+              <tbody id="NETWORK_DISCOVERY_RESULTS_BODY"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="d-grid mt-2">
+          <button
+            type="button"
+            class="btn btn-light"
+            id="NETWORK_DISCOVERY_TOGGLE_SCAN"
+            style="--scan-progress: 0%"
+          >
+            Start Scan
+          </button>
+        </div>
+
+        <div class="row g-2 mt-0">
+          <div class="col-12 d-grid">
+            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

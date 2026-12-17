@@ -1,0 +1,21 @@
+<!-- Show variables for this client: one row per variable defined
+     in the Variable Manager. Saved with the Info fields. -->
+<div
+  id="CLIENT_INFO_VARIABLES_SECTION"
+  class="d-grid gap-2"
+  data-client-info-tab="variables"
+>
+  <div class="rounded-3 p-2 bg-ghost-light">
+    <h6 class="mb-0">Variables</h6>
+  </div>
+  <span class="text-sm text-secondary" id="CLIENT_INFO_VARIABLES_HINT"></span>
+  <div id="CLIENT_INFO_VARIABLES_LIST" class="d-grid gap-2"></div>
+  <!-- Desktop only: the Web UI cannot manage variables. -->
+  <button
+    type="button"
+    class="btn btn-ghost text-light w-100"
+    id="CLIENT_INFO_OPEN_VARIABLE_MANAGER"
+  >
+    <i class="bi bi-braces" aria-hidden="true"></i> Open Variable Manager
+  </button>
+</div>

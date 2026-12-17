@@ -1,0 +1,78 @@
+<!-- Add Dummy Client. An existing dummy is edited on the Settings tab of its
+     view modal instead (dummy-info-edit.ts). -->
+<div
+  class="modal fade"
+  id="SHOWTRAK_MODAL_DUMMY_CLIENT"
+  tabindex="-1"
+  aria-labelledby="SHOWTRAK_MODAL_DUMMY_CLIENT_Label"
+  aria-hidden="true"
+>
+  <div class="modal-dialog modal-md modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-body text-center">
+        <div class="rounded-3 p-2 bg-ghost-light">
+          <h6 class="mb-0">Add Dummy Client</h6>
+        </div>
+
+        <div class="d-grid gap-2 text-start">
+          <div class="form-floating">
+            <input
+              type="text"
+              class="form-control"
+              id="DUMMY_CLIENT_ID"
+              placeholder="ID"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <label for="DUMMY_CLIENT_ID">Slug / ID (API / OSC address)</label>
+          </div>
+          <div class="form-floating">
+            <input
+              type="text"
+              class="form-control"
+              id="DUMMY_CLIENT_TITLE"
+              placeholder="Title"
+            />
+            <label for="DUMMY_CLIENT_TITLE">Title</label>
+          </div>
+          <div class="form-floating">
+            <select class="form-select" id="DUMMY_CLIENT_GROUPID">
+              <option value="null" selected>No Group</option>
+            </select>
+            <label for="DUMMY_CLIENT_GROUPID">Group</label>
+          </div>
+
+          <div class="field-box px-3 py-2">
+            <label
+              for="DUMMY_CLIENT_INTERVAL"
+              class="form-label mb-1 d-flex justify-content-between align-items-center w-100"
+            >
+              <span>Heartbeat Interval</span>
+              <span id="DUMMY_CLIENT_INTERVAL_LABEL" class="badge bg-ghost-light text-light"
+                >30s</span
+              >
+            </label>
+            <input
+              type="range"
+              class="form-range"
+              id="DUMMY_CLIENT_INTERVAL"
+              min="5000"
+              max="300000"
+              step="1000"
+              value="30000"
+            />
+          </div>
+        </div>
+
+        <div class="row g-2 mt-2">
+          <div class="col-6 d-grid">
+            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+          </div>
+          <div class="col-6 d-grid">
+            <button type="button" class="btn btn-success" id="DUMMY_CLIENT_SAVE">Save</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

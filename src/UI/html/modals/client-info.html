@@ -1,0 +1,101 @@
+<!-- Read-only Client Info Modal (opens on double-click) -->
+<div
+  class="modal fade"
+  id="SHOWTRAK_CLIENT_INFO"
+  tabindex="-1"
+  aria-labelledby="SHOWTRAK_CLIENT_INFO_Label"
+  aria-hidden="true"
+>
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-body text-center">
+        <div id="CLIENT_INFO_HEADER" class="mb-2"></div>
+
+        <!-- Every entity gets a left-hand tab rail (one pane visible at a
+             time); which tabs it offers depends on its kind (see
+             lib/client-info-tabs.ts). The header and Close stay pinned. -->
+        <div id="CLIENT_INFO_LAYOUT" class="client-info-layout">
+          <nav
+            id="CLIENT_INFO_NAV"
+            class="settings-nav client-info-nav d-none"
+            role="tablist"
+            aria-label="Client info sections"
+          ></nav>
+          <div id="CLIENT_INFO_CONTENT" class="client-info-content">
+            <!-- Not a pane itself: a FreeKiosk render fills the timelines
+                 container with panes for several tabs. Everything else marks
+                 the container as the Status pane (RenderMonitoringHistoryModal). -->
+            <div id="CLIENT_INFO_HISTORY_SECTION">
+              <div class="monitor-history-header" data-client-info-tab="status">
+                <span class="monitor-history-window-label">Status over the past hour</span>
+                <div class="monitor-history-legend" aria-hidden="true">
+                  <span><i class="status-dot status-dot-online"></i>Online</span>
+                  <span><i class="status-dot status-dot-degraded"></i>Degraded</span>
+                  <span><i class="status-dot status-dot-offline"></i>Offline</span>
+                  <span><i class="status-dot status-dot-idle"></i>Idle</span>
+                </div>
+              </div>
+
+              <div
+                id="MONITOR_HISTORY_TIMELINES"
+                class="monitor-history-timelines mt-2"
+                data-client-info-tab="status"
+              ></div>
+            </div>
+
+            <div id="CLIENT_INFO_DETAILS_SECTION" class="d-grid gap-2">
+              <!-- Info, Variables, Wake on LAN and Actions are the client's
+                   editor as well as its view: in Edit mode they flip to
+                   editable (see client-info-edit.ts), live, whenever the mode
+                   changes. A `.ci-view-only` element shows only while
+                   read-only, a `.ci-edit-only` one only while editable. -->
+              <!-- @include modals/client-info/info.html -->
+              <!-- @include modals/client-info/terminal.html -->
+              <!-- @include modals/client-info/variables.html -->
+              <!-- @include modals/client-info/wake-on-lan.html -->
+              <!-- @include modals/client-info/actions.html -->
+              <!-- @include modals/client-info/hardware.html -->
+            </div>
+
+            <!-- @include modals/client-info/freekiosk-settings.html -->
+
+            <!-- @include modals/client-info/dummy-settings.html -->
+
+            <!-- @include modals/client-info/monitor-settings.html -->
+
+            <!-- @include modals/client-info/monitor-checks.html -->
+
+            <!-- Every kind's Logs pane. Outside both sections above: the
+                 history section is rebuilt on every live push, and the
+                 details section is hidden for anything but a client. -->
+            <div id="CLIENT_INFO_LOGS_SECTION" data-client-info-tab="logs"></div>
+          </div>
+        </div>
+
+        <!-- Save commits a client's Info and Variables fields together (MACs,
+             tags and the FOG link apply as they change), or a dummy's
+             Settings. Shown only for those (monitors autosave), in Edit mode,
+             and enabled once something has changed. -->
+        <div class="d-flex gap-2 mt-2">
+          <button
+            type="button"
+            class="btn btn-success flex-fill ci-edit-only d-none"
+            id="CLIENT_INFO_SAVE"
+            disabled
+          >
+            Save
+          </button>
+          <button type="button" class="btn btn-light flex-fill" data-bs-dismiss="modal">
+            Close
+          </button>
+        </div>
+
+        <div
+          id="MONITOR_HISTORY_TOOLTIP"
+          class="monitor-history-tooltip d-none"
+          role="status"
+        ></div>
+      </div>
+    </div>
+  </div>
+</div>

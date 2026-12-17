@@ -1,0 +1,34 @@
+<!-- A Live Terminal on the client (client-info-terminal.ts).
+     Desktop only; the Web UI has no Terminal tab. -->
+<div
+  id="CLIENT_INFO_TERMINAL_SECTION"
+  class="client-terminal"
+  data-client-info-tab="terminal"
+>
+  <div class="client-terminal-bar">
+    <span id="CLIENT_INFO_TERMINAL_STATUS" class="client-terminal-status"></span>
+    <span
+      id="CLIENT_INFO_TERMINAL_ELEVATED"
+      class="client-terminal-elevated d-none"
+      title="This session has administrator rights on the client"
+      >Administrator</span
+    >
+    <select
+      id="CLIENT_INFO_TERMINAL_SHELL"
+      class="form-select form-select-sm client-terminal-shell d-none"
+      aria-label="Shell"
+    ></select>
+    <button
+      type="button"
+      class="btn btn-sm btn-ghost text-light client-terminal-toggle"
+      id="CLIENT_INFO_TERMINAL_TOGGLE"
+    >
+      Connect
+    </button>
+  </div>
+  <div
+    id="CLIENT_INFO_TERMINAL_NOTICE"
+    class="client-terminal-notice text-secondary d-none"
+  ></div>
+  <div id="CLIENT_INFO_TERMINAL_SCREEN" class="client-terminal-screen"></div>
+</div>
