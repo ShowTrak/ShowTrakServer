@@ -1,0 +1,143 @@
+// The database as a file on disk: the header tag that marks a ShowTrak file,
+// the durable rename and flushes a save relies on, and the read-only checks a
+// .ShowTrak file passes before it is opened or its stamps are read.
+import fs from 'fs';
+
+import { CreateLogger } from '../Logger';
+import type { ShowFileInfo } from '@showtrak/protocol';
+import type { DBResult } from './types';
+
+import { Database as SqliteDatabase, OPEN_READONLY } from 'sqlite3';
+
+const Logger = CreateLogger('DB');
+
+// SQLite header "application_id" magic number used to tag ShowTrak database
+// files (.ShowTrak). Spells "SHOT" (ShowTrak) so a file can be positively
+// identified as ours before it is swapped in. See sqlite.org/fileformat2.html
+export const SHOWTRAK_APPLICATION_ID = 0x53484f54;
+
+// Error codes a rename over an existing file can transiently fail with on
+// Windows, while antivirus, a sync client (OneDrive, Dropbox) or the search
+// indexer briefly holds the target open. Elsewhere a rename over an open file
+// succeeds, so these only ever retry there in practice.
+const TRANSIENT_RENAME_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+const RENAME_RETRY_DELAYS_MS = [50, 100, 200, 400, 800];
+
+export async function RenameWithRetry(From: string, To: string): Promise<void> {
+  for (let Attempt = 0; ; Attempt++) {
+    try {
+      await fs.promises.rename(From, To);
+      return;
+    } catch (err) {
+      const Code = (err as NodeJS.ErrnoException | null)?.code;
+      const Delay = RENAME_RETRY_DELAYS_MS[Attempt];
+      if (Delay === undefined || !Code || !TRANSIENT_RENAME_CODES.has(Code)) throw err;
+      Logger.warn(`Show file is busy (${Code}); retrying the save in ${Delay} ms`);
+      await new Promise((resolve) => setTimeout(resolve, Delay));
+    }
+  }
+}
+
+// Flush a file's contents to the disk. VACUUM INTO does not sync what it writes,
+// and a rename can reach the disk before the data it points at: a power cut
+// just after a save could otherwise leave the show file empty or torn, with the
+// previous version already replaced.
+export async function SyncFile(FilePath: string): Promise<void> {
+  const Handle = await fs.promises.open(FilePath, 'r+');
+  try {
+    await Handle.sync();
+  } finally {
+    await Handle.close();
+  }
+}
+
+// Flush a folder's entries (the rename itself). Not possible on Windows, where
+// opening a folder fails; NTFS journals the rename instead.
+export async function SyncDirectory(Dir: string): Promise<void> {
+  if (process.platform === 'win32') return;
+  try {
+    const Handle = await fs.promises.open(Dir, 'r');
+    try {
+      await Handle.sync();
+    } finally {
+      await Handle.close();
+    }
+  } catch {
+    /* intentional: best-effort; the file itself is already on disk */
+  }
+}
+
+// Validate that SourcePath is a ShowTrak SQLite database before we trust it.
+// Opens read-only so a malformed or unrelated file can never corrupt the live
+// working database. Accepts the file if the header application_id matches or, as
+// a fallback, all of the core tables are present.
+export function ValidateDatabaseFile(SourcePath: string): Promise<DBResult<boolean>> {
+  return new Promise((resolve) => {
+    const Probe = new SqliteDatabase(SourcePath, OPEN_READONLY, (err: Error | null) => {
+      if (err) {
+        return resolve([new Error('Selected file is not a valid ShowTrak file'), null]);
+      }
+      Probe.get(
+        'PRAGMA application_id',
+        (idErr: Error | null, idRow: { application_id?: number } | undefined) => {
+          const ApplicationId =
+            idRow && typeof idRow.application_id === 'number' ? idRow.application_id : null;
+          if (!idErr && ApplicationId === SHOWTRAK_APPLICATION_ID) {
+            Probe.close(() => {});
+            return resolve([null, true]);
+          }
+          Probe.all(
+            "SELECT name FROM sqlite_master WHERE type = 'table'",
+            (qErr: Error | null, rows: Array<{ name?: string }> | undefined) => {
+              Probe.close(() => {});
+              if (qErr) {
+                return resolve([new Error('Selected file is not a valid ShowTrak file'), null]);
+              }
+              const Names = new Set((rows || []).map((r) => r && r.name));
+              const Required = ['Groups', 'Clients', 'Settings', 'MonitoringTargets'];
+              const Missing = Required.filter((name) => !Names.has(name));
+              if (Missing.length) {
+                return resolve([
+                  new Error(
+                    `Selected file is not a valid ShowTrak file (missing: ${Missing.join(', ')})`
+                  ),
+                  null,
+                ]);
+              }
+              resolve([null, true]);
+            }
+          );
+        }
+      );
+    });
+  });
+}
+
+// Read the ShowFileInfo of a .ShowTrak file on disk without opening it as the
+// working database: validated first, then probed read-only, so the file is
+// never modified. A valid file with no ShowFileInfo table predates version
+// stamping and reports both versions as null.
+export async function ReadShowFileInfo(SourcePath: string): Promise<DBResult<ShowFileInfo>> {
+  const [ValidationErr] = await ValidateDatabaseFile(SourcePath);
+  if (ValidationErr) return [ValidationErr, null];
+  return new Promise((resolve) => {
+    const Probe = new SqliteDatabase(SourcePath, OPEN_READONLY, (err: Error | null) => {
+      if (err) return resolve([new Error('Selected file is not a valid ShowTrak file'), null]);
+      Probe.all(
+        'SELECT Key, Value FROM ShowFileInfo',
+        (qErr: Error | null, rows: Array<{ Key?: unknown; Value?: unknown }> | undefined) => {
+          Probe.close(() => {});
+          const Info: ShowFileInfo = { CreatedWithVersion: null, SavedWithVersion: null };
+          // No such table: a file from before version stamping.
+          if (qErr) return resolve([null, Info]);
+          for (const Row of rows || []) {
+            const Value = typeof Row.Value === 'string' && Row.Value ? Row.Value : null;
+            if (Row.Key === 'CreatedWithVersion') Info.CreatedWithVersion = Value;
+            if (Row.Key === 'SavedWithVersion') Info.SavedWithVersion = Value;
+          }
+          resolve([null, Info]);
+        }
+      );
+    });
+  });
+}
