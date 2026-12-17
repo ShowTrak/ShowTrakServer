@@ -100,8 +100,6 @@ import {
   normalizeTemperatures,
   trackUSBDevices,
   type ClientHealthEvent,
-  type ResourceAlarmState,
-  type USBMemory,
 } from './health';
 import {
   EmptySystemChecks,
@@ -133,6 +131,12 @@ import {
   RebuildRunningApplicationsView,
   type ApplicationFaultMaps,
 } from './client-applications';
+import {
+  ReportSignatures,
+  ResourceAlarmStates,
+  StartupGraceTimers,
+  USBMemories,
+} from './client-working-state';
 import type {
   ClientConstructorInput,
   ClientRunningApplicationsView,
@@ -196,27 +200,6 @@ function ReportSignature(Report: unknown): string {
     Key === 'SampledAt' ? undefined : Value
   );
 }
-
-// Start-up window timers, held OFF the client objects on purpose.
-//
-// A Client instance is broadcast as-is: it crosses Electron's IPC to the
-// renderer (structured clone) and is JSON-stringified into alert history. A
-// Node timer handle survives neither: it is circular, so stringify throws, and
-// it is not cloneable, so the IPC send fails. Keeping the handles in a WeakMap
-// leaves the client itself plain data, and entries disappear with the client.
-const StartupGraceTimers = new WeakMap<Client, ReturnType<typeof setTimeout>>();
-
-// Threshold-alarm bookkeeping and last-seen USB devices, held off the client for
-// the same reason: the client is serialized whole, and this is working state,
-// not something any surface displays (ResourceAlarms is the displayed result).
-const ResourceAlarmStates = new WeakMap<Client, ResourceAlarmState>();
-const USBMemories = new WeakMap<Client, USBMemory>();
-
-// The signature of the last full report per telemetry domain on this
-// connection (see ReportSignature). Working state like the above, so held off
-// the client. Cleared on disconnect, and per domain by any delta, so a resync
-// after either is always applied in full.
-const ReportSignatures = new WeakMap<Client, Map<string, string>>();
 
 class Client {
   // Persisted identity + ordering (mirrors DB/rows.ts ClientRow).
