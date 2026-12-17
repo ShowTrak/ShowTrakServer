@@ -103,6 +103,19 @@ export function ParseActionPort(Value: unknown): number | null {
   return Port >= 1 && Port <= MAX_PORT_NUMBER ? Port : null;
 }
 
+// A Power Cycle PoE favourite's label, with its port bound. Both switch checks
+// describe their actions this way; anything else has no description.
+export function DescribePoeCycleAction(
+  ActionID: string,
+  Params: Record<string, unknown>
+): string | null {
+  if (ActionID === 'poe.cycle') {
+    const Port = ParseActionPort(Params && Params.Port);
+    return Port == null ? null : `Power Cycle PoE - Port ${Port}`;
+  }
+  return null;
+}
+
 // --- HTTP ---------------------------------------------------------------------------
 
 // The JSON-over-HTTP(S) transport is the one the video processors use; a switch

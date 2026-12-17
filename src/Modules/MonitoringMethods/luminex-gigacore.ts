@@ -48,6 +48,7 @@
 // The API requests and scheme detection are in ./_luminex-gigacore-api, the
 // reply parsing and verdicts in ./_luminex-gigacore-parse.
 import {
+  DescribePoeCycleAction,
   EmptyPortListNotes,
   JoinReasons,
   MonitoredPortLists,
@@ -506,13 +507,7 @@ function WriteFailure(Res: SwitchResponse, What: string): string | null {
   return null;
 }
 
-function DescribeAction(ActionID: string, Params: Record<string, unknown>): string | null {
-  if (ActionID === 'poe.cycle') {
-    const Port = ParseActionPort(Params && Params.Port);
-    return Port == null ? null : `Power Cycle PoE - Port ${Port}`;
-  }
-  return null;
-}
+const DescribeAction = DescribePoeCycleAction;
 
 // --- Debug panel ----------------------------------------------------------------------
 

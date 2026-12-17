@@ -53,6 +53,7 @@
 import {
   BuildSwitchUrl,
   CardList,
+  DescribePoeCycleAction,
   EmptyPortListNotes,
   JoinReasons,
   MonitoredPortLists,
@@ -505,13 +506,7 @@ async function RunAction(
   return { Success: true, Detail: `PoE power cycled on port ${Port}` };
 }
 
-function DescribeAction(ActionID: string, Params: Record<string, unknown>): string | null {
-  if (ActionID === 'poe.cycle') {
-    const Port = ParseActionPort(Params && Params.Port);
-    return Port == null ? null : `Power Cycle PoE - Port ${Port}`;
-  }
-  return null;
-}
+const DescribeAction = DescribePoeCycleAction;
 
 // --- Debug panel -----------------------------------------------------------------------
 
