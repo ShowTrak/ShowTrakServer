@@ -1,0 +1,84 @@
+// The Client's (./client) connection: going online or offline (and the evidence
+// going offline retires), the transport it is connected over, and what the
+// current connection has said about itself. The Client's methods are thin
+// wrappers over these.
+import type { ClientEncryptionBlock } from '@showtrak/protocol';
+import { CreateLogger } from '../Logger';
+import { Manager as BroadcastManager } from '../Broadcast';
+import { ReportSignatures } from './client-working-state';
+import type { Client } from './client';
+
+const Logger = CreateLogger('ClientManager');
+
+export function ApplyOnline(Target: Client, Online: boolean) {
+  if (Target.Online === Online) return;
+  Target.Online = Online;
+  // Going offline retires the evidence: whatever the client last told us
+  // about its hardware describes a session that has ended, and the next
+  // connection re-reports everything. Holding it would let a client that
+  // rebooted with a dongle removed read as healthy until its first report.
+  if (Online) {
+    Target.OnlineSince = Date.now();
+  } else {
+    Target.OnlineSince = null;
+    ReportSignatures.delete(Target);
+    Target._clearStartupGraceTimer();
+    Target.HasUSBTelemetry = false;
+    Target._rebuildUSBDeviceView(false);
+    Target.HasDisplayTelemetry = false;
+    Target._rebuildDisplayView(false);
+    Target.HasApplicationTelemetry = false;
+    Target.HasAudioTelemetry = false;
+    // Rebuild so a critical endpoint stops reading as "missing" now that the
+    // evidence for it has gone; it reads as not reported until the next session.
+    Target._rebuildAudioView(false);
+    Target.HasNetworkTelemetry = false;
+    Target._rebuildNetworkView(false);
+    Target.HasStorageTelemetry = false;
+    Target._rebuildStorageView(false);
+    // A threshold says nothing about a machine that is not reporting, so the
+    // alarms stand down rather than ride out the outage. The next session
+    // re-proves them: a CPU still pegged after a reconnect re-raises once it
+    // has been over for the sustain window again.
+    Target._resetResourceAlarms();
+  }
+  Target._refreshClientHealthState();
+  Logger.debug(`Client ${Target.UUID} Online updated to ${Online}`);
+  BroadcastManager.emit('ClientUpdated', Target);
+  return;
+}
+
+export function ApplyTransport(
+  Target: Client,
+  Transport: { Encrypted?: boolean | null; Block?: ClientEncryptionBlock | null }
+) {
+  const Encrypted = Transport.Encrypted === undefined ? Target.Encrypted : Transport.Encrypted;
+  const Block = Transport.Block === undefined ? Target.EncryptionBlock : Transport.Block;
+  if (Target.Encrypted === Encrypted && Target.EncryptionBlock === Block) return;
+  Target.Encrypted = Encrypted;
+  Target.EncryptionBlock = Block;
+  Logger.debug(`Client ${Target.UUID} transport: encrypted=${Encrypted} block=${Block}`);
+  BroadcastManager.emit('ClientUpdated', Target);
+}
+
+// What the current connection said about itself (another machine on the same
+// identity, the Live Terminal, running things as administrator), replaced and
+// announced only when it differs from what is held.
+export function SetConnectionReport<Field extends 'DuplicateIdentity' | 'Terminal' | 'Elevation'>(
+  Target: Client,
+  Field: Field,
+  Value: Client[Field]
+) {
+  if (JSON.stringify(Target[Field]) === JSON.stringify(Value)) return;
+  Target[Field] = Value;
+  BroadcastManager.emit('ClientUpdated', Target);
+}
+
+export function ApplyIdentifying(Target: Client, Identifying: unknown) {
+  const Next = !!Identifying;
+  if (Target.Identifying === Next) return;
+  Target.Identifying = Next;
+  Logger.debug(`Client ${Target.UUID} Identifying updated to ${Next}`);
+  BroadcastManager.emit('ClientUpdated', Target);
+  return;
+}

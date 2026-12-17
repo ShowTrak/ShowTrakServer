@@ -19,7 +19,6 @@ import type {
   ValidatedTemperatures,
   ValidatedUSBDevice,
 } from '../SocketValidation';
-import { CreateLogger } from '../Logger';
 import { Manager as BroadcastManager } from '../Broadcast';
 import type {
   USBDevice,
@@ -75,10 +74,9 @@ import * as ClientAudio from './client-audio';
 import * as ClientNetwork from './client-network';
 import * as ClientStorage from './client-storage';
 import * as ClientCritical from './client-critical';
+import * as ClientConnection from './client-connection';
 import { ReportSignatures } from './client-working-state';
 import type * as ClientShapes from './client-shapes';
-
-const Logger = CreateLogger('ClientManager');
 
 // One MAC a client is known by, as carried in RAM and serialized to the UI, is
 // the protocol's ClientMacAddressView.
@@ -327,41 +325,7 @@ class Client {
 
   // RAM-only fields and notifications
   SetOnline(Online: boolean) {
-    if (this.Online === Online) return;
-    this.Online = Online;
-    // Going offline retires the evidence: whatever the client last told us
-    // about its hardware describes a session that has ended, and the next
-    // connection re-reports everything. Holding it would let a client that
-    // rebooted with a dongle removed read as healthy until its first report.
-    if (Online) {
-      this.OnlineSince = Date.now();
-    } else {
-      this.OnlineSince = null;
-      ReportSignatures.delete(this);
-      this._clearStartupGraceTimer();
-      this.HasUSBTelemetry = false;
-      this._rebuildUSBDeviceView(false);
-      this.HasDisplayTelemetry = false;
-      this._rebuildDisplayView(false);
-      this.HasApplicationTelemetry = false;
-      this.HasAudioTelemetry = false;
-      // Rebuild so a critical endpoint stops reading as "missing" now that the
-      // evidence for it has gone; it reads as not reported until the next session.
-      this._rebuildAudioView(false);
-      this.HasNetworkTelemetry = false;
-      this._rebuildNetworkView(false);
-      this.HasStorageTelemetry = false;
-      this._rebuildStorageView(false);
-      // A threshold says nothing about a machine that is not reporting, so the
-      // alarms stand down rather than ride out the outage. The next session
-      // re-proves them: a CPU still pegged after a reconnect re-raises once it
-      // has been over for the sustain window again.
-      this._resetResourceAlarms();
-    }
-    this._refreshClientHealthState();
-    Logger.debug(`Client ${this.UUID} Online updated to ${Online}`);
-    BroadcastManager.emit('ClientUpdated', this);
-    return;
+    ClientConnection.ApplyOnline(this, Online);
   }
   SetLastSeen(LastSeen: number) {
     if (this.LastSeen === LastSeen) return;
@@ -369,36 +333,19 @@ class Client {
     return;
   }
   SetTransport(Transport: { Encrypted?: boolean | null; Block?: ClientEncryptionBlock | null }) {
-    const Encrypted = Transport.Encrypted === undefined ? this.Encrypted : Transport.Encrypted;
-    const Block = Transport.Block === undefined ? this.EncryptionBlock : Transport.Block;
-    if (this.Encrypted === Encrypted && this.EncryptionBlock === Block) return;
-    this.Encrypted = Encrypted;
-    this.EncryptionBlock = Block;
-    Logger.debug(`Client ${this.UUID} transport: encrypted=${Encrypted} block=${Block}`);
-    BroadcastManager.emit('ClientUpdated', this);
+    ClientConnection.ApplyTransport(this, Transport);
   }
   SetDuplicateIdentity(Duplicate: ClientDuplicateIdentityView | null) {
-    if (JSON.stringify(this.DuplicateIdentity) === JSON.stringify(Duplicate)) return;
-    this.DuplicateIdentity = Duplicate;
-    BroadcastManager.emit('ClientUpdated', this);
+    ClientConnection.SetConnectionReport(this, 'DuplicateIdentity', Duplicate);
   }
   SetTerminal(Terminal: ClientTerminalView | null) {
-    if (JSON.stringify(this.Terminal) === JSON.stringify(Terminal)) return;
-    this.Terminal = Terminal;
-    BroadcastManager.emit('ClientUpdated', this);
+    ClientConnection.SetConnectionReport(this, 'Terminal', Terminal);
   }
   SetElevation(Elevation: ClientElevationView | null) {
-    if (JSON.stringify(this.Elevation) === JSON.stringify(Elevation)) return;
-    this.Elevation = Elevation;
-    BroadcastManager.emit('ClientUpdated', this);
+    ClientConnection.SetConnectionReport(this, 'Elevation', Elevation);
   }
   SetIdentifying(Identifying: unknown) {
-    const Next = !!Identifying;
-    if (this.Identifying === Next) return;
-    this.Identifying = Next;
-    Logger.debug(`Client ${this.UUID} Identifying updated to ${Next}`);
-    BroadcastManager.emit('ClientUpdated', this);
-    return;
+    ClientConnection.ApplyIdentifying(this, Identifying);
   }
   SetVitals(Vitals: unknown) {
     ClientVitals.ApplyVitals(this, Vitals);
