@@ -101,6 +101,17 @@ test('the page is only rewritten when it changes', (t) => {
   ]);
 });
 
+test('sources with CRLF line endings (a Windows checkout) assemble the same page', (t) => {
+  const root = makeRoot(t, {
+    'index.html': '<!doctype html>\r\n<p>\r\n  <!-- @include a.html -->\r\n</p>\r\n',
+    'a.html': '<b>a</b>\r\n',
+  });
+  assert.equal(
+    assembleHtml(path.join(root, 'src', 'UI', 'html')).html,
+    `<!doctype html>\n${GENERATED_NOTE}\n<p>\n  <b>a</b>\n</p>\n`
+  );
+});
+
 test('a missing partial or an include cycle fails the build', (t) => {
   const missing = makeRoot(t, { 'index.html': '<p>\n  <!-- @include gone.html -->\n</p>\n' });
   assert.throws(

@@ -97,7 +97,8 @@ function expandFile(file, column, stack, ctx) {
     throw new Error(`[build-html] Include cycle: ${chain.join(' -> ')}`);
   }
   ctx.columns.set(file, column);
-  const text = fs.readFileSync(file, 'utf8').replace(/\n$/, '');
+  // A Windows checkout may have CRLF line endings: the page is assembled from LF.
+  const text = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n').replace(/\n$/, '');
   const raw = rawLines(text);
   const out = [];
   text.split('\n').forEach((line, i) => {
@@ -152,6 +153,6 @@ function buildHtml({ root = ROOT } = {}) {
   return true;
 }
 
-module.exports = { assembleHtml, buildHtml, rawLines, GENERATED_NOTE, HTML_DIR };
+module.exports = { assembleHtml, buildHtml, GENERATED_NOTE, HTML_DIR };
 
 if (require.main === module) buildHtml();
