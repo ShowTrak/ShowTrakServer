@@ -33,11 +33,8 @@ import { AuditStep } from '../../Modules/Shared/audit-names';
 
 const Logger = CreateLogger('Main');
 
-function register(): void {
-  // App self-update flows (dev simulation, Squirrel, electron-updater) are
-  // encapsulated in the AppUpdater module.
-  AppUpdater.Register(RPC, { getMainWindow });
-
+// Ask one client to check for a software update itself.
+function registerClientUpdateCheck(): void {
   RPC.handle('CheckForUpdatesOnClient', async (_Event: unknown, UUID: unknown) => {
     let ValidUUID;
     try {
@@ -63,7 +60,11 @@ function register(): void {
     });
     return [null, true];
   });
+}
 
+// The Update Manager's client releases: what is downloaded, what is on offer,
+// and downloading one.
+function registerClientReleases(): void {
   RPC.handle('UpdateManager:GetStatus', async () => {
     try {
       const Status = await UpdateManager.GetStatus();
@@ -116,7 +117,10 @@ function register(): void {
       return validationErrorTuple(error);
     }
   });
+}
 
+// Deploying the downloaded client release to the selected clients.
+function registerClientDeployment(): void {
   RPC.handle(
     'UpdateManager:DeployRelease',
     async (_Event: unknown, Tag: unknown, Targets: unknown, ConfirmPrerelease: unknown) => {
@@ -242,6 +246,16 @@ function register(): void {
       }
     }
   );
+}
+
+function register(): void {
+  // App self-update flows (dev simulation, Squirrel, electron-updater) are
+  // encapsulated in the AppUpdater module.
+  AppUpdater.Register(RPC, { getMainWindow });
+
+  registerClientUpdateCheck();
+  registerClientReleases();
+  registerClientDeployment();
 }
 
 export { register };
