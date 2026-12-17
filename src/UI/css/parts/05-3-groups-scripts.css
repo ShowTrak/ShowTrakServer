@@ -1,0 +1,632 @@
+/* Optional per-group background tint. A low-strength mix of the palette colour
+   keeps it muted enough that tile status colours still read clearly on top.
+   No outline: the tint alone marks the group, as in ShowTrak Portal.
+   --group-tint-scale is the Group Colour Saturation preference (1 = 100%),
+   set on the root by settings.ts. */
+.group-drop-zone.group-tinted {
+  background-color: color-mix(
+    in srgb,
+    var(--group-tint) calc(9% * var(--group-tint-scale, 1)),
+    transparent
+  ) !important;
+}
+
+/* Drag-and-drop visuals */
+.group-drop-zone.dnd-over {
+  outline: 2px dashed rgba(255, 255, 255, 0.18);
+  outline-offset: -6px;
+  background-color: rgba(255, 255, 255, 0.04) !important;
+}
+.dnd-ghost {
+  box-sizing: border-box;
+  border: 0;
+  outline: 2px dashed rgba(255, 255, 255, 0.7);
+  outline-offset: -2px;
+  border-radius: var(--tile-r);
+  background: transparent;
+  opacity: 0.9;
+  margin: 0;
+}
+.dnd-ghost.dnd-ghost--online {
+  background-color: var(--status-online);
+}
+.dnd-ghost.dnd-ghost--idle {
+  background-color: var(--status-idle);
+}
+.dnd-ghost.dnd-ghost--degraded {
+  background-color: var(--status-degraded);
+}
+.dnd-ghost.dnd-ghost--pending {
+  background-color: var(--status-pending);
+}
+.dnd-ghost.dnd-ghost--monitor {
+  outline-style: dashed;
+}
+.dnd-ghost.dnd-ghost--dummy {
+  outline-style: dotted;
+}
+.SHOWTRAK_PC.dragging {
+  display: none !important;
+}
+
+/* Edit cog overlay for client tiles (visible only in EDIT mode) */
+.CLIENT_TILE_COG {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-pill);
+  border: none;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--text-strong);
+  opacity: 0; /* hidden by default (SHOW mode) */
+  pointer-events: none; /* do not intercept clicks when hidden */
+  transform: scale(0.96);
+  transition:
+    opacity 160ms ease,
+    transform 160ms ease,
+    color 160ms ease;
+  z-index: var(--z-raised);
+}
+.CLIENT_TILE_COG i {
+  font-size: var(--fs-lg);
+  line-height: 1;
+}
+/* In compact mode, vertically center the cog instead of anchoring to top */
+body.compact-mode .CLIENT_TILE_COG {
+  top: 50%;
+  transform: translateY(-50%) scale(0.96);
+}
+body.compact-mode.mode-edit .SHOWTRAK_PC:hover > .CLIENT_TILE_COG {
+  transform: translateY(-50%) scale(1);
+}
+body.compact-mode.mode-edit .CLIENT_TILE_COG:focus-visible {
+  transform: translateY(-50%) scale(1);
+}
+
+/* In compact EDIT mode, hide the right-side status/latency text while the cog is
+ * shown (on hover or keyboard focus) so it isn't layered over anything. */
+body.compact-mode.mode-edit .SHOWTRAK_PC:hover > .CLIENT_TILE_COMPACT_STATUS,
+body.compact-mode.mode-edit .SHOWTRAK_PC:hover > .MONITOR_COMPACT_LATENCY,
+body.compact-mode.mode-edit
+  .SHOWTRAK_PC:has(> .CLIENT_TILE_COG:focus-visible)
+  > .CLIENT_TILE_COMPACT_STATUS,
+body.compact-mode.mode-edit
+  .SHOWTRAK_PC:has(> .CLIENT_TILE_COG:focus-visible)
+  > .MONITOR_COMPACT_LATENCY {
+  opacity: 0;
+}
+
+/* Show cog only while hovering a tile in EDIT mode (no layout shift) */
+body.mode-edit .SHOWTRAK_PC:hover > .CLIENT_TILE_COG {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+}
+/* Also show when cog is keyboard focused in EDIT mode */
+body.mode-edit .CLIENT_TILE_COG:focus-visible {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+}
+.CLIENT_TILE_COG:hover {
+  color: #ffffff;
+}
+
+/* The cog fills in while hovered or keyboard-focused. */
+.CLIENT_TILE_COG:hover .bi-gear::before,
+.CLIENT_TILE_COG:focus-visible .bi-gear::before {
+  content: '\f3e2'; /* bi-gear-fill */
+}
+
+/* No standalone #MODE_SWITCH positioning; switch sits in bottom bar */
+/* removed old toggle styles (.mode-switch ...) */
+
+/* ------------------------------------------------------------------ */
+/* Group Manager modal                                                */
+/* ------------------------------------------------------------------ */
+.GROUP_MANAGER_GROUP_ITEM {
+  transition: background-color 140ms ease;
+}
+.GROUP_MANAGER_GROUP_ITEM[draggable='true'] {
+  cursor: pointer;
+}
+.GROUP_MANAGER_GROUP_ITEM.dragging {
+  opacity: 0.5;
+}
+.GROUP_MANAGER_GROUP_ITEM:hover {
+  background-color: rgba(255, 255, 255, 0.09) !important;
+}
+.GROUP_MANAGER_GROUP_OPEN {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+}
+.group-manager-grip {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-subtle);
+  cursor: grab;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+.group-manager-grip i {
+  pointer-events: none;
+}
+.group-manager-chevron {
+  font-size: var(--fs-lg);
+  color: var(--text-faint);
+  transition: transform 140ms ease;
+}
+.group-manager-chevron.expanded {
+  transform: rotate(90deg);
+}
+.group-manager-member-list {
+  max-height: 180px;
+  overflow-y: auto;
+}
+.group-manager-member-row {
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-ghost);
+}
+.group-manager-member-remove {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 1rem;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  transition:
+    color 140ms ease,
+    background 140ms ease;
+}
+.group-manager-member-remove:hover {
+  color: var(--danger);
+  background: rgb(var(--danger-rgb) / 0.12);
+}
+.GROUP_MANAGER_GROUP_ITEM_DEFAULT {
+  cursor: default;
+}
+.showtrak-group-manager-dialog {
+  max-width: min(920px, calc(100vw - 24px));
+}
+.group-manager-keybind-indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.9rem;
+  height: 1.35rem;
+  padding: 0 0.45rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-strong);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  white-space: nowrap;
+}
+.group-manager-editor-id-field {
+  position: relative;
+}
+.group-manager-client-header {
+  padding: 0 8px;
+  font-size: var(--fs-sm);
+  color: var(--text-subtle);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.group-manager-client-row {
+  padding: 7px 8px;
+}
+/* Header and rows share the gap so their columns stay aligned; it keeps a name
+   that is cut off from running into the hostname beside it. */
+.group-manager-client-header,
+.group-manager-client-row {
+  gap: 8px;
+}
+.group-manager-client-col {
+  min-width: 0;
+  display: inline-block;
+}
+.group-manager-client-col-name {
+  flex: 2 1 0;
+  text-align: left;
+}
+.group-manager-client-col-hostname {
+  flex: 2 1 0;
+}
+.group-manager-client-col-ip {
+  flex: 1.5 1 0;
+}
+.group-manager-client-col-action {
+  flex: 0 0 42px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Script Manager modal                                               */
+/* ------------------------------------------------------------------ */
+.script-manager-item {
+  transition: background-color 140ms ease;
+  cursor: pointer;
+  overflow: hidden;
+  position: relative;
+}
+.script-manager-item:hover {
+  background-color: rgba(255, 255, 255, 0.09) !important;
+}
+.script-manager-item.dragging {
+  opacity: 0.5;
+}
+.script-manager-item-invalid {
+  border: 1px solid rgb(var(--danger-rgb) / 0.5);
+  background-color: rgb(var(--danger-rgb) / 0.1) !important;
+}
+.script-manager-item-disabled {
+  opacity: 0.45;
+}
+.script-manager-item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.script-manager-item-desc {
+  font-size: var(--fs-sm);
+  color: var(--text-subtle);
+  margin-top: 1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.script-manager-chevron {
+  font-size: var(--fs-lg);
+  color: var(--text-faint);
+  flex-shrink: 0;
+}
+/* Coloured left-edge accent strip driven by --script-accent CSS var */
+.script-manager-accent-strip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--script-accent, transparent);
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+.script-manager-grip {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-subtle);
+  cursor: grab;
+  font-size: 1.1rem;
+  padding-top: 1px;
+}
+.script-manager-grip:active {
+  cursor: grabbing;
+}
+/* Script icon badge, tinted with the script's accent colour */
+.script-manager-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  /* Sits in its row's padding. */
+  border-radius: var(--item-r);
+  font-size: 1.05rem;
+  color: var(--script-accent, var(--text-secondary));
+  background: color-mix(in srgb, var(--script-accent, #7f8c8d) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--script-accent, #7f8c8d) 32%, transparent);
+}
+.script-manager-os-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.script-manager-os-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-default);
+  color: var(--text-muted);
+}
+.script-manager-os-chip i {
+  font-size: var(--fs-lg);
+}
+.script-manager-os-chip.compatible {
+  background: rgb(var(--success-text-rgb) / 0.16);
+  border-color: rgb(var(--success-text-rgb) / 0.4);
+  color: var(--success-text-soft);
+}
+.script-manager-os-chip.broken {
+  background: rgb(var(--warning-rgb) / 0.14);
+  border-color: rgb(var(--warning-rgb) / 0.4);
+  color: var(--warning-text);
+}
+.script-manager-os-chip.missing {
+  background: rgb(var(--danger-rgb) / 0.14);
+  border-color: rgb(var(--danger-rgb) / 0.4);
+  color: var(--danger-text-soft);
+}
+.script-manager-os-empty {
+  font-size: var(--fs-sm);
+  color: var(--text-subtle);
+}
+.script-manager-platform-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 90px;
+  flex: 0 0 90px;
+  font-size: var(--fs-lg);
+}
+.script-manager-platform-label i {
+  opacity: 0.8;
+}
+.script-manager-platform-select {
+  flex: 1 1 auto;
+}
+.script-manager-platform-args {
+  flex: 1 1 240px;
+  min-width: 180px;
+}
+@media (max-width: 768px) {
+  .script-manager-platform-row {
+    flex-wrap: wrap;
+  }
+  .script-manager-platform-label {
+    flex: 1 0 100%;
+    width: 100%;
+  }
+  .script-manager-platform-select,
+  .script-manager-platform-args {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+}
+.script-manager-file-row {
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-ghost);
+}
+.script-manager-file-row i {
+  opacity: 0.75;
+}
+.script-manager-file-edit-btn {
+  background: rgb(var(--info-rgb) / 0.1);
+  border: none;
+  color: rgb(var(--info-rgb) / 0.85);
+  font-size: var(--fs-md);
+  padding: 2px 6px;
+  border-radius: var(--ctl-r);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition:
+    color 150ms ease,
+    background 150ms ease;
+}
+.script-manager-file-edit-btn:hover {
+  color: var(--info);
+  background: rgb(var(--info-rgb) / 0.2);
+}
+.script-manager-file-run-btn {
+  background: rgb(var(--success-text-rgb) / 0.1);
+  border: none;
+  color: rgb(var(--success-text-rgb) / 0.8);
+  font-size: var(--fs-md);
+  padding: 2px 6px;
+  border-radius: var(--ctl-r);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition:
+    color 150ms ease,
+    background 150ms ease,
+    opacity 150ms ease;
+}
+.script-manager-file-run-btn:hover {
+  color: var(--success-text-soft);
+  background: rgb(var(--success-text-rgb) / 0.2);
+}
+.script-manager-file-run-btn:disabled {
+  color: var(--text-faint);
+  background: var(--surface-ghost);
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+.script-manager-issues {
+  display: grid;
+  gap: 6px;
+  border-radius: var(--inner-r);
+  padding: 11px 13px;
+  font-size: var(--fs-md);
+  line-height: 1.4;
+}
+.script-manager-issues.info {
+  background: rgb(var(--info-rgb) / 0.12);
+  border: 1px solid rgb(var(--info-rgb) / 0.35);
+  color: var(--info-text);
+}
+.script-manager-issues.error {
+  background: rgb(var(--danger-rgb) / 0.14);
+  border: 1px solid rgb(var(--danger-rgb) / 0.4);
+  color: var(--danger-text-soft);
+}
+.script-manager-issues ul {
+  padding-left: 18px;
+}
+.script-manager-folder-btn {
+  background: rgb(var(--info-rgb) / 0.1);
+  border: none;
+  color: rgb(var(--info-rgb) / 0.85);
+  font-size: 1rem;
+  padding: 4px 8px;
+  border-radius: var(--ctl-r);
+  transition:
+    color 150ms ease,
+    background 150ms ease;
+}
+.script-manager-folder-btn:hover {
+  color: var(--info);
+  background: rgb(var(--info-rgb) / 0.2);
+}
+/* Tinted at rest so the button stands off the modal surface without a border;
+   hover deepens the same tint. */
+.script-manager-create-btn {
+  background: rgb(var(--success-text-rgb) / 0.1);
+  border: none;
+  color: rgb(var(--success-text-rgb) / 0.9);
+  font-size: 1rem;
+  padding: 4px 8px;
+  border-radius: var(--ctl-r);
+  transition:
+    color 150ms ease,
+    background 150ms ease;
+}
+.script-manager-create-btn:hover {
+  color: var(--success-text);
+  background: rgb(var(--success-text-rgb) / 0.2);
+}
+.script-manager-template-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: none;
+  color: var(--text-soft);
+  font-size: var(--fs-lg);
+  padding: 5px 10px;
+  border-radius: var(--ctl-r);
+  transition:
+    color 150ms ease,
+    background 150ms ease,
+    border-color 150ms ease;
+}
+.script-manager-template-btn:hover {
+  color: #ffffff;
+  background: rgb(var(--info-rgb) / 0.12);
+}
+/* Colour swatch picker */
+.script-manager-swatch {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 3px solid transparent;
+  cursor: pointer;
+  flex: 0 0 30px;
+  transition:
+    transform 120ms ease,
+    border-color 120ms ease;
+}
+.script-manager-swatch:hover {
+  transform: scale(1.15);
+}
+.script-manager-swatch.selected {
+  border-color: #fff;
+  transform: scale(1.1);
+}
+/* "No colour" swatch: an empty ring crossed by a diagonal slash. */
+.script-manager-swatch.group-colour-none {
+  background:
+    linear-gradient(
+      to top right,
+      transparent calc(50% - 1px),
+      rgba(255, 255, 255, 0.45) calc(50% - 1px),
+      rgba(255, 255, 255, 0.45) calc(50% + 1px),
+      transparent calc(50% + 1px)
+    ),
+    rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+/* Script editor icon field preview swatch (clickable to open the picker) */
+.script-manager-icon-preview {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  border: 0;
+  border-radius: var(--ctl-r);
+  background-color: rgba(255, 255, 255, 0.1);
+  color: inherit;
+  font-size: 1.2rem;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    transform 120ms ease;
+}
+.script-manager-icon-preview:hover {
+  background-color: rgba(255, 255, 255, 0.18);
+  transform: scale(1.05);
+}
+/* Reusable icon picker grid + tiles */
+.icon-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  grid-auto-rows: 84px;
+  gap: 8px;
+  max-height: 52vh;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px;
+  align-content: start;
+}
+.icon-picker-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  min-height: 0;
+  padding: 8px 4px;
+  border: 2px solid transparent;
+  border-radius: var(--inner-r);
+  background-color: var(--surface-ghost);
+  color: inherit;
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    transform 120ms ease;
+}
+.icon-picker-tile i {
+  font-size: 1.7rem;
+  line-height: 1;
+  flex: 0 0 auto;
+}
+.icon-picker-tile-label {
+  font-size: var(--fs-xs);
+  line-height: 1.1;
+  max-width: 100%;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.75;
+}
+.icon-picker-tile:hover {
+  background-color: var(--surface-ghost-hover);
+  transform: translateY(-1px);
+}
+.icon-picker-tile.selected {
+  border-color: #fff;
+  background-color: rgba(255, 255, 255, 0.12);
+}
+/* Floating textarea label fix */
+.script-manager-textarea-float textarea.form-control {
+  height: auto;
+  padding-top: 1.625rem;
+  padding-bottom: 0.625rem;
+}
+.script-manager-textarea-float label {
+  top: 0;
+}

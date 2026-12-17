@@ -6094,7 +6094,6 @@ body.compact-mode .SHOWTRAK_PC_PLACEHOLDER h5 {
 body.compact-mode .SHOWTRAK_PC_PLACEHOLDER p {
   display: none;
 }
-
 /* --- Monitoring target tiles --- */
 /* Status text uses a slightly smaller font so values like "1234 ms" don't
  * get truncated by the fixed tile width. */
@@ -6593,7 +6592,6 @@ body.compact-mode .SHOWTRAK_PC.DUMMY > [data-type='Name'] {
 .status-dot-idle {
   background: var(--status-graph-idle);
 }
-
 /* Optional per-group background tint. A low-strength mix of the palette colour
    keeps it muted enough that tile status colours still read clearly on top.
    No outline: the tint alone marks the group, as in ShowTrak Portal.
@@ -7537,7 +7535,6 @@ body.mobile-view #SHOWTRAK_CONTEXT_MENU > .context-menu-options > hr {
 .monitoring-spin {
   animation: monitoring-spin 0.7s linear infinite;
 }
-
 /* ------------------------------------------------------------------------- */
 /* Web UI capability chrome                                                   */
 /* The shared renderer runs on both the Electron desktop app and the browser  */
@@ -8065,7 +8062,6 @@ body.is-web:not(.mode-edit) #ADD_MONITORING_TARGET_DROPDOWN {
     background-color: rgba(255, 255, 255, 0.24);
   }
 }
-
 /* ---- Check actions -------------------------------------------------------- */
 
 /* A check whose method offers controls gets a ⋯ button on the end of its

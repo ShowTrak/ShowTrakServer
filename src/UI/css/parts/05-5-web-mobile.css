@@ -1,0 +1,527 @@
+/* ------------------------------------------------------------------------- */
+/* Web UI capability chrome                                                   */
+/* The shared renderer runs on both the Electron desktop app and the browser  */
+/* Web UI. `body.is-web` is set only on the browser surface (by web-main.ts). */
+/* ------------------------------------------------------------------------- */
+
+/* Web-only overlays are completely inert on the desktop. */
+body:not(.is-web) .web-overlay {
+  display: none !important;
+}
+
+/* Safari (desktop toolbar + mobile status bar) tints its chrome to the page's
+   root background colour, NOT to <meta name="theme-color"> (that only applies to
+   an installed PWA). With no colour set on html/body the root defaults to white,
+   so the logged-in toolbar reads white. The login overlay avoids this because it
+   is a fixed full-viewport dark element. Paint the web surface's root purple so
+   Safari samples the accent; the app's own dark gradient (#APPLICATION_CONTAINER)
+   still fills the content area on top of it. */
+body.is-web,
+html:has(body.is-web) {
+  background: #160f35 !important;
+}
+
+/* Desktop-only chrome hidden on the web: navbar/dragbar, the cogs (settings)
+   menu and the show file menu. Mode/alerts toggles stay visible as read-only state. */
+body.is-web .dragbar,
+body.is-web #SETTINGS_MENU_DROPDOWN,
+body.is-web #FILE_MENU_DROPDOWN {
+  display: none !important;
+}
+
+/* Web surface shows current SHOW/EDIT + ALERTS state, but cannot change it. */
+body.is-web .mode-group .st-segmented-toggle-btn:disabled,
+body.is-web #ALERT_ACTIONS_TOGGLE_BTN:disabled {
+  cursor: not-allowed;
+  pointer-events: none;
+  opacity: 1;
+}
+
+/* The add (+) button follows the server mode on the web: only shown in EDIT. */
+body.is-web:not(.mode-edit) #ADD_MONITORING_TARGET_DROPDOWN {
+  display: none !important;
+}
+
+.web-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  /* Match the app shell backdrop: the same dark-indigo radial gradient. */
+  background: var(--app-bg-gradient);
+}
+
+.web-overlay-card {
+  width: min(360px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 28px 24px;
+  border-radius: var(--panel-r);
+  background: var(--surface-2);
+  border: 0;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+  color: #f2f4f7;
+  text-align: center;
+}
+
+.web-login-logo {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-lg);
+}
+
+/* Splash variant of the overlay (loading + disconnected screens): brand mark
+   pinned small top-center, status content centered on the backdrop. Mirrors
+   the service worker's offline splash (WebUI/offline-splash.ts) so the two
+   look alike. */
+.web-overlay.web-splash {
+  flex-direction: column;
+}
+
+.web-splash-logo {
+  position: absolute;
+  top: calc(20px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-lg);
+}
+
+.web-splash-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+  color: #f2f4f7;
+}
+
+.web-overlay-title {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.web-overlay-text {
+  font-size: var(--fs-lg);
+  color: #aab2bd;
+}
+
+.web-login-error {
+  font-size: var(--fs-lg);
+  color: var(--danger-text);
+  width: 100%;
+  min-height: 1.1em;
+}
+
+/* -------------------------------------------------------------------------
+   Web passcode screen: dot indicators + numeric keypad
+   ------------------------------------------------------------------------- */
+
+/* The login screen sits directly on the overlay's purple gradient: no card
+   backdrop, border, or shadow (unlike the loading / disabled overlays). */
+.web-login-card {
+  width: min(320px, 100%);
+  gap: 16px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 24px;
+}
+
+/* The real value lives here (autofill target + submitLogin() read path), but
+   it is visually removed; entry happens via the keypad and the dots below. */
+.web-pin-hidden-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.web-pin-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 16px;
+  margin: 4px 0 2px;
+}
+
+.web-pin-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  background: transparent;
+  transition:
+    transform 0.12s ease,
+    background-color 0.12s ease,
+    border-color 0.12s ease;
+}
+
+.web-pin-dot.is-filled {
+  background: #f2f4f7;
+  border-color: #f2f4f7;
+  transform: scale(1.05);
+}
+
+/* Placeholder ring shown when no digits have been entered yet. */
+.web-pin-dots.is-empty .web-pin-dot {
+  animation: none;
+}
+
+.web-pin-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.web-pin-key {
+  appearance: none;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f2f4f7;
+  font-size: 1.35rem;
+  font-weight: 500;
+  aspect-ratio: 1 / 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  /* Disable double-tap-to-zoom on the keys (mobile): a fast second tap should
+     enter another digit, not zoom the viewport. */
+  touch-action: manipulation;
+  transition:
+    background-color 0.12s ease,
+    transform 0.06s ease,
+    border-color 0.12s ease;
+}
+
+.web-pin-key:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.web-pin-key:active {
+  transform: scale(0.94);
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.web-pin-key:focus-visible {
+  outline: 2px solid rgba(140, 120, 255, 0.8);
+  outline-offset: 2px;
+}
+
+/* Icon keys (backspace) share the number-key surface; only the glyph is a touch
+   smaller than the digits. */
+.web-pin-key-icon {
+  font-size: 1.1rem;
+}
+
+.web-pin-key-enter {
+  color: #ffffff;
+  background: linear-gradient(180deg, #6d5bd0, #5942b8);
+  border-color: var(--border-default);
+}
+
+.web-pin-key-enter:hover {
+  background: linear-gradient(180deg, #7a68dd, #6650c8);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.web-pin-key-enter:active {
+  background: linear-gradient(180deg, #5942b8, #4a37a0);
+}
+
+/* Mobile bottom-bar controls (clear-selection + Actions). Hidden everywhere by
+   default; only revealed by the mobile-view rules below, and only while a
+   selection exists (body.mobile-view.has-selection). */
+#MOBILE_CLEAR_SELECTION_BTN,
+#MOBILE_ACTIONS_BTN {
+  display: none;
+}
+
+/* =========================================================================
+   Mobile / narrow-viewport layout (body.mobile-view)
+   -------------------------------------------------------------------------
+   `body.mobile-view` is toggled from JS (see InitMobileView in 02-mode.ts) in
+   lockstep with the `(max-width: 768px)` media query, and mobile is *locked* to
+   compact mode, so `body.compact-mode` is always present too and the compact
+   tile/font styling is inherited as-is (no re-declaration needed, which keeps
+   the sizing identical to a normal compact toggle).
+
+   The mobile-only structural changes are:
+     - a single full-width column of groups,
+     - each group's title reflowed into a horizontal header ABOVE its clients
+       (normally a thin vertical rail to the left, hidden in compact mode),
+     - hidden mode/alert/compact toggles,
+     - a taller, more touch-friendly bottom bar with larger buttons,
+     - left-aligned selection status.
+   ========================================================================= */
+@media (max-width: 768px) {
+  /* Single column: every group takes the full width, no multi-column grid.
+     Overrides both the inline `grid-template-columns: repeat(N, ...)` and each
+     item's inline `grid-column: span N`. */
+  body.mobile-view .group-column-grid {
+    grid-template-columns: 1fr !important;
+    column-gap: 0 !important;
+    padding-inline: 0.5rem !important;
+  }
+
+  body.mobile-view .group-column-item {
+    grid-column: span 1 !important;
+    /* Stack the group title header above the client list instead of beside it. */
+    flex-direction: column !important;
+    align-items: stretch !important;
+  }
+
+  /* The Discover section (clients waiting to be adopted, shown in Edit mode) is
+     built like a group but sits outside the group grid, so it is stacked and
+     inset the same way here. Left as a row, its full-width title squeezed the
+     tiles off the side of the screen. */
+  body.mobile-view #PENDING_ADOPTION_SECTION {
+    flex-direction: column;
+    align-items: stretch;
+    padding-inline: 0.5rem;
+  }
+
+  /* Bring the group title back as a full-width horizontal header above the list.
+     compact-mode hides it and the base rules render it as a narrow vertical rail;
+     both are undone here. */
+  body.mobile-view .GROUP_TITLE_CLICKABLE {
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    flex: 0 0 auto !important;
+    height: auto !important;
+    min-height: 2.25rem !important;
+    margin: 0.5rem 0 0 0 !important;
+    overflow: visible !important;
+  }
+
+  /* The base rule absolutely-positions the inner wrapper to fill the vertical
+     rail; on mobile it should just be a normal-flow horizontal bar. */
+  body.mobile-view .GROUP_TITLE_CLICKABLE > div {
+    position: static !important;
+    inset: auto !important;
+    justify-content: center;
+    padding: 0.35rem 0.6rem;
+  }
+
+  /* De-rotate the group label so it reads left-to-right in the header bar. */
+  body.mobile-view .GROUP_TITLE {
+    writing-mode: horizontal-tb !important;
+    transform: none !important;
+    width: auto !important;
+    height: auto !important;
+    inline-size: auto !important;
+    max-inline-size: 100% !important;
+    padding: 0 !important;
+    text-align: center;
+  }
+
+  /* Full-width, single-per-row tiles so nothing overflows a thin screen. The
+     compact height/padding/typography are inherited from body.compact-mode. */
+  body.mobile-view .SHOWTRAK_PC,
+  body.mobile-view .SHOWTRAK_PC_PLACEHOLDER {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  /* The drop zone carries `w-100` (width:100%) plus the compact-mode horizontal
+     margin (0.25rem each side). 100% width + those margins overflow the single
+     column by 0.5rem, pushing the whole list off-centre to the right. The grid's
+     own padding-inline already supplies the edge gutter, so drop the side
+     margins here and let the box fit its column exactly. */
+  body.mobile-view .group-drop-zone {
+    margin-inline: 0 !important;
+    /* One tile per row, at any width: the tiles-fill-the-row grid's minimum
+       column would otherwise overflow a thin phone and fit two on a tablet. */
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* --- Hide desktop-only toggles in the bottom bar on mobile --- */
+  body.mobile-view #APP_BOTTOM_BAR .mode-group,
+  body.mobile-view #ALERT_ACTIONS_TOGGLE_BTN,
+  body.mobile-view #VIEW_MODE_TOGGLE {
+    display: none !important;
+  }
+
+  /* --- Taller, touch-friendly bottom bar --- */
+  /* Installed as a PWA (viewport-fit=cover) the page extends under the rounded
+     screen corners / home indicator, which clipped the bar's icon and
+     "N Targets Selected" text. Grow the bar by the device's safe-area inset and
+     pad its content up above the unsafe region. */
+  :root {
+    --bottom-bar-height-mobile: 60px;
+    --bottom-bar-total-mobile: calc(
+      var(--bottom-bar-height-mobile) + env(safe-area-inset-bottom, 0px)
+    );
+  }
+
+  body.mobile-view #APP_BOTTOM_BAR {
+    height: var(--bottom-bar-total-mobile) !important;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  /* Keep the application content clear of the taller bar, with a little
+     breathing room so the last client tile isn't flush against its edge. */
+  body.mobile-view #APPLICATION {
+    padding-bottom: calc(var(--bottom-bar-total-mobile) + 0.75rem) !important;
+  }
+
+  /* Bottom-anchored overlays tuck 8px over the bar's top edge; keep that
+     relationship as the bar grows with the safe-area inset. */
+  body.mobile-view #SHOWTRAK_CONFIRM_TOAST.confirm-toast,
+  body.mobile-view #ALERTS_TRAY.alerts-tray,
+  body.mobile-view #FOG_TRAY.fog-tray,
+  body.mobile-view #IDENTIFY_STATUS_BANNER {
+    bottom: calc(var(--bottom-bar-total-mobile) - 8px);
+  }
+
+  /* Preserve the identify banner's 74px lift when stacked above the confirm
+     toast (desktop: bar + 82px vs bar + 8px anchors). */
+  body.mobile-view #IDENTIFY_STATUS_BANNER.stacked-above-confirm {
+    bottom: calc(var(--bottom-bar-total-mobile) + 66px);
+  }
+
+  /* iOS Safari scroll fix.
+     The scroll container's `height: calc(100% - 2rem)` resolves `100%` against
+     the initial containing block, which on iOS Safari is the *large* viewport
+     (URL bar collapsed). That makes the container taller than the visible area,
+     so tall content still fits inside it and there is nothing to scroll; the
+     bottom of the client list ends up unreachable behind the URL/bottom bar.
+     Size the scrollport to the *dynamic* viewport (`dvh`, tracking the visible
+     area) so it becomes shorter than the content and scrolls. `vh` is the
+     fallback for engines without `dvh`; there is no dragbar on the web surface,
+     so no 2rem needs subtracting here. `!important` is required to beat the
+     container's Bootstrap `h-100` utility (`height: 100% !important`), which
+     otherwise re-imposes the oversized large-viewport height. */
+  body.mobile-view #APPLICATION_CONTAINER {
+    height: 100vh !important;
+    height: 100dvh !important;
+    -webkit-overflow-scrolling: touch; /* momentum scrolling on iOS */
+  }
+
+  /* Match the app's min-height to the visible viewport too, so a sparse list
+     still fills the screen without forcing the oversized-large-viewport height
+     that reintroduces the clipping. */
+  body.mobile-view #APPLICATION {
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  /* Left-align the "N Targets Selected" status. The left section only held the
+     now-hidden toggles, so drop it and collapse the bar to two columns:
+     selection status at the start, action buttons pinned to the right. */
+  body.mobile-view #APP_BOTTOM_BAR .bar-section.left {
+    display: none !important;
+  }
+
+  body.mobile-view #APP_BOTTOM_BAR .bar-content {
+    grid-template-columns: 1fr auto !important;
+    padding: 0 12px !important;
+  }
+
+  body.mobile-view #APP_BOTTOM_BAR .bar-section.center {
+    grid-column: 1 !important;
+    justify-self: start !important;
+    text-align: left !important;
+    font-size: var(--fs-lg) !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    min-width: 0 !important;
+  }
+
+  body.mobile-view #APP_BOTTOM_BAR .bar-section.right {
+    grid-column: 2 !important;
+    gap: 10px !important;
+  }
+
+  /* On mobile the right side shows the desktop Add + Alerts controls by default;
+     once a selection exists they give way to the Actions button. Settings is
+     already hidden on the Web UI (body.is-web), which is the only surface that
+     ever enters mobile view. */
+  body.mobile-view.has-selection #ADD_MONITORING_TARGET_DROPDOWN,
+  body.mobile-view.has-selection #ALERTS_BUTTON {
+    display: none !important;
+  }
+
+  /* --- Clear-selection button (left of the "N Targets Selected" text) --- */
+  body.mobile-view.has-selection #MOBILE_CLEAR_SELECTION_BTN {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: #fff;
+    cursor: pointer;
+  }
+
+  body.mobile-view #MOBILE_CLEAR_SELECTION_BTN .bi {
+    font-size: 22px;
+    line-height: 1;
+  }
+
+  body.mobile-view #MOBILE_CLEAR_SELECTION_BTN:active {
+    opacity: 0.6;
+  }
+
+  /* --- Actions button (replaces Add/Alerts on the bottom-right when selected).
+     A borderless white tint, deepening on hover/active, like the app's other
+     neutral buttons. --- */
+  body.mobile-view.has-selection #MOBILE_ACTIONS_BTN {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 16px;
+    border: none;
+    border-radius: var(--radius-md);
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--text-strong);
+    font-size: var(--fs-xl);
+    font-weight: 700;
+    cursor: pointer;
+    transition:
+      background-color 120ms ease,
+      color 120ms ease;
+  }
+
+  body.mobile-view #MOBILE_ACTIONS_BTN .bi {
+    font-size: 20px;
+  }
+
+  body.mobile-view #MOBILE_ACTIONS_BTN:hover,
+  body.mobile-view #MOBILE_ACTIONS_BTN:focus {
+    background-color: rgba(255, 255, 255, 0.18);
+  }
+
+  body.mobile-view #MOBILE_ACTIONS_BTN:active {
+    background-color: rgba(255, 255, 255, 0.24);
+  }
+}
