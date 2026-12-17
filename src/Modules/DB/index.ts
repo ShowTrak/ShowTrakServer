@@ -546,28 +546,30 @@ Manager.ReplaceWithFile = async (SourcePath: string): Promise<DBResult<string>> 
 
 Manager.ReadFileInfo = ReadShowFileInfo;
 
-async function SwapInFile(SourcePath: string): Promise<DBResult<string>> {
+// Close the connection, change the database file on disk, then reconnect. When
+// closing or the change fails it reconnects to whatever file is there and
+// reports the error, logged with the message for the step that failed.
+async function ReopenAfter(
+  ChangeFile: () => void,
+  CloseFailedMessage: string,
+  ChangeFailedMessage: string
+): Promise<DBResult<string>> {
   try {
     await new Promise<void>((resolve, reject) => {
       if (!DB) return resolve();
       DB.close((err: Error | null) => (err ? reject(err) : resolve()));
     });
   } catch (err) {
-    Logger.databaseError('Failed to close database before swap:', err);
+    Logger.databaseError(CloseFailedMessage, err);
     // Reconnect to the existing file so the app is not left without a DB.
     await OpenConnection().catch(() => {});
     return [err, null];
   }
 
   try {
-    // Remove stale journal/WAL sidecars so the freshly copied file is read cleanly.
-    for (const Suffix of ['-journal', '-wal', '-shm']) {
-      const Sidecar = `${dbPath}${Suffix}`;
-      if (fs.existsSync(Sidecar)) fs.unlinkSync(Sidecar);
-    }
-    fs.copyFileSync(SourcePath, dbPath);
+    ChangeFile();
   } catch (err) {
-    Logger.databaseError('Failed to swap database file:', err);
+    Logger.databaseError(ChangeFailedMessage, err);
     await OpenConnection().catch(() => {});
     return [err, null];
   }
@@ -580,6 +582,21 @@ async function SwapInFile(SourcePath: string): Promise<DBResult<string>> {
   return [null, dbPath];
 }
 
+function SwapInFile(SourcePath: string): Promise<DBResult<string>> {
+  return ReopenAfter(
+    () => {
+      // Remove stale journal/WAL sidecars so the freshly copied file is read cleanly.
+      for (const Suffix of ['-journal', '-wal', '-shm']) {
+        const Sidecar = `${dbPath}${Suffix}`;
+        if (fs.existsSync(Sidecar)) fs.unlinkSync(Sidecar);
+      }
+      fs.copyFileSync(SourcePath, dbPath);
+    },
+    'Failed to close database before swap:',
+    'Failed to swap database file:'
+  );
+}
+
 // Reset the working database to an empty state: close the connection, delete the
 // database file and any sidecars, then reconnect (which recreates the schema
 // fresh). Used by "New".
@@ -587,37 +604,19 @@ Manager.ResetToEmpty = async (): Promise<DBResult<string>> => {
   return WithExclusiveConnection(WipeAndReopen);
 };
 
-async function WipeAndReopen(): Promise<DBResult<string>> {
-  try {
-    await new Promise<void>((resolve, reject) => {
-      if (!DB) return resolve();
-      DB.close((err: Error | null) => (err ? reject(err) : resolve()));
-    });
-  } catch (err) {
-    Logger.databaseError('Failed to close database before reset:', err);
-    await OpenConnection().catch(() => {});
-    return [err, null];
-  }
-
-  try {
-    // Remove the database and any stale journal/WAL sidecars so a clean,
-    // empty schema is recreated on reconnect.
-    for (const Suffix of ['', '-journal', '-wal', '-shm']) {
-      const Target = `${dbPath}${Suffix}`;
-      if (fs.existsSync(Target)) fs.unlinkSync(Target);
-    }
-  } catch (err) {
-    Logger.databaseError('Failed to delete database file during reset:', err);
-    await OpenConnection().catch(() => {});
-    return [err, null];
-  }
-
-  try {
-    await OpenConnection();
-  } catch (err) {
-    return [err, null];
-  }
-  return [null, dbPath];
+function WipeAndReopen(): Promise<DBResult<string>> {
+  return ReopenAfter(
+    () => {
+      // Remove the database and any stale journal/WAL sidecars so a clean,
+      // empty schema is recreated on reconnect.
+      for (const Suffix of ['', '-journal', '-wal', '-shm']) {
+        const Target = `${dbPath}${Suffix}`;
+        if (fs.existsSync(Target)) fs.unlinkSync(Target);
+      }
+    },
+    'Failed to close database before reset:',
+    'Failed to delete database file during reset:'
+  );
 }
 
 // Run one statement with the connection to itself. It queues behind open and
