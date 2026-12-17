@@ -471,10 +471,10 @@ function registerSampleScripts(): void {
 // of its files, and running a script's mapped executable here.
 function registerLocalScriptFiles(): void {
   RPC.handle('OpenScriptsFolder', async (_event: unknown) => {
-    const LogsPath = AppDataManager.GetScriptsDirectory();
-    Logger.log('Opening scripts folder:', LogsPath);
+    const ScriptsPath = AppDataManager.GetScriptsDirectory();
+    Logger.log('Opening scripts folder:', ScriptsPath);
     // Cross-platform and properly quoted
-    await shell.openPath(LogsPath);
+    await shell.openPath(ScriptsPath);
     return;
   });
 
