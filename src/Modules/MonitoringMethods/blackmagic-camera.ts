@@ -49,16 +49,7 @@
 // Result semantics:
 //   - No HTTP answer, or not the camera REST API   -> offline.
 //   - Any enabled assertion breached               -> degraded.
-import {
-  BuildBaseUrl,
-  WithPath,
-  RequestJson,
-  StrOrNull,
-  NumOrNull,
-  BoolOrNull,
-  TimeoutOf,
-  type JsonResponse,
-} from './_videoproc-http-shared';
+import { StrOrNull, NumOrNull, BoolOrNull, TimeoutOf } from './_videoproc-http-shared';
 import { IsRecord } from '@showtrak/protocol/common';
 import { Card, Esc, FormatLatency, Note, Pill, Row, Rows, TextRow, HealthPill } from './debug';
 import { DEFAULT_MONITORING_INTERVAL_MS } from '../Config/constants';
@@ -69,23 +60,39 @@ import type {
   MonitoringSettingField,
   MonitoringTargetLike,
 } from './types';
+import { FormatDuration } from './_blackmagic-shared';
+import {
+  ParseActive,
+  ParseConfig,
+  ParsePower,
+  ParseWorkingSet,
+  Send,
+  type CameraSnapshot,
+} from './_blackmagic-camera-api';
+import {
+  DEFAULT_MIN_BATTERY_PERCENT,
+  DEFAULT_MIN_RECORD_MINUTES,
+  EvaluateHealth,
+  LOW_BATTERY_FLAGS,
+  LOW_BATTERY_TEXT,
+  ParseOptions,
+  RemainingRecordTime,
+} from './_blackmagic-camera-health';
+
+export type { CameraSlot, CameraBattery, CameraSnapshot } from './_blackmagic-camera-api';
+export type { CameraOptions } from './_blackmagic-camera-health';
+export {
+  ParseWorkingSet,
+  ParseActive,
+  ParsePower,
+  RemainingRecordTime,
+  EvaluateHealth,
+  FormatDuration,
+};
 
 const ID = 'blackmagic-camera';
-const API_ROOT = '/control/api/v1';
 const DEFAULT_TIMEOUT_MS = 5000;
 const ACTION_TIMEOUT_MS = 5000;
-const DEFAULT_MIN_RECORD_MINUTES = 15;
-const DEFAULT_MIN_BATTERY_PERCENT = 20;
-// Cameras have two or three slots (CFast, SD, USB-C); the cap only bounds a
-// nonsense working-set size.
-const MAX_SLOTS = 8;
-// Battery status flags the doc lists that mean "act now", and how each reads.
-const LOW_BATTERY_TEXT: Record<string, string> = {
-  'Battery Is Critically Low': 'critically low',
-  'Battery Percentage Is Low': 'charge low',
-  'Battery Voltage Is Low': 'voltage low',
-};
-const LOW_BATTERY_FLAGS = Object.keys(LOW_BATTERY_TEXT);
 
 const Settings: MonitoringSettingField[] = [
   {
@@ -233,299 +240,6 @@ const Settings: MonitoringSettingField[] = [
     Note: 'The time allowed for the whole check, which makes up to ten small requests.',
   },
 ];
-
-// --- Transport --------------------------------------------------------------
-
-interface CameraConfig {
-  Base: URL;
-  IgnoreTlsErrors: boolean;
-}
-
-function ParseConfig(Target: MonitoringTargetLike): CameraConfig | null {
-  const Cfg = (Target && Target.Settings) || {};
-  const Protocol = Cfg.Protocol === 'https' ? 'https' : 'http';
-  const Port = Number.isFinite(Number(Cfg.Port)) ? Number(Cfg.Port) | 0 : 0;
-  const Base = BuildBaseUrl(Target && Target.Address, Protocol, Port);
-  if (!Base) return null;
-  return { Base, IgnoreTlsErrors: Cfg.IgnoreTlsErrors !== false };
-}
-
-function Send(
-  Config: CameraConfig,
-  Method: 'GET' | 'POST' | 'PUT',
-  Path: string,
-  DeadlineAt: number,
-  Json?: unknown
-): Promise<JsonResponse> {
-  return RequestJson(WithPath(Config.Base, `${API_ROOT}${Path}`), {
-    Method,
-    ...(Json !== undefined ? { Json } : {}),
-    DeadlineAt,
-    IgnoreTlsErrors: Config.IgnoreTlsErrors,
-  });
-}
-
-// --- Parsing ----------------------------------------------------------------
-
-export interface CameraSlot {
-  // 1-based, as an operator counts them.
-  Slot: number;
-  Present: boolean;
-  Volume: string | null;
-  DeviceName: string | null;
-  RemainingRecordSec: number | null;
-  TotalBytes: number | null;
-  RemainingBytes: number | null;
-  ClipCount: number | null;
-}
-
-export interface CameraBattery {
-  MilliVolt: number | null;
-  Percent: number | null;
-  Flags: string[];
-}
-
-export interface CameraSnapshot {
-  DeviceName: string | null;
-  ProductName: string | null;
-  SoftwareVersion: string | null;
-  VideoFormat: string | null;
-  FrameRate: string | null;
-  Width: number | null;
-  Height: number | null;
-  Codec: string | null;
-  Container: string | null;
-  TransportMode: string | null;
-  // null = not read.
-  Recording: boolean | null;
-  Timecode: string | null;
-  // null = the working set was not read.
-  Slots: CameraSlot[] | null;
-  // 1-based; null = none active (or not read; see ActiveRead).
-  ActiveSlot: number | null;
-  ActiveRead: boolean;
-  PowerSource: string | null;
-  PowerMilliVolt: number | null;
-  Batteries: CameraBattery[] | null;
-  Tally: string | null;
-  ReferenceLocked: boolean | null;
-}
-
-export function ParseWorkingSet(Value: unknown): CameraSlot[] | null {
-  if (!IsRecord(Value) || !Array.isArray(Value.workingset)) return null;
-  return Value.workingset.slice(0, MAX_SLOTS).map((Entry: unknown, I: number) => {
-    if (!IsRecord(Entry)) {
-      return {
-        Slot: I + 1,
-        Present: false,
-        Volume: null,
-        DeviceName: null,
-        RemainingRecordSec: null,
-        TotalBytes: null,
-        RemainingBytes: null,
-        ClipCount: null,
-      };
-    }
-    return {
-      Slot: I + 1,
-      Present: true,
-      Volume: StrOrNull(Entry.volume),
-      DeviceName: StrOrNull(Entry.deviceName),
-      RemainingRecordSec: NumOrNull(Entry.remainingRecordTime),
-      TotalBytes: NumOrNull(Entry.totalSpace),
-      RemainingBytes: NumOrNull(Entry.remainingSpace),
-      ClipCount: NumOrNull(Entry.clipCount),
-    };
-  });
-}
-
-// The active slot, 1-based, from GET /media/active; null when none is active.
-export function ParseActive(Value: unknown): number | null {
-  if (!IsRecord(Value)) return null;
-  const Index = NumOrNull(Value.workingsetIndex);
-  return Index != null && Number.isInteger(Index) && Index >= 0 ? Index + 1 : null;
-}
-
-export function ParsePower(Value: unknown): {
-  Source: string | null;
-  MilliVolt: number | null;
-  Batteries: CameraBattery[];
-} | null {
-  if (!IsRecord(Value)) return null;
-  const Batteries = Array.isArray(Value.batteries)
-    ? Value.batteries.filter(IsRecord).map((B) => ({
-        MilliVolt: NumOrNull(B.milliVolt),
-        Percent: NumOrNull(B.chargeRemainingPercent),
-        Flags: Array.isArray(B.statusFlags)
-          ? B.statusFlags.map((F) => StrOrNull(F)).filter((F): F is string => !!F)
-          : [],
-      }))
-    : [];
-  return { Source: StrOrNull(Value.source), MilliVolt: NumOrNull(Value.milliVolt), Batteries };
-}
-
-// --- Verdict ----------------------------------------------------------------
-
-export interface CameraOptions {
-  RequireMedia: boolean;
-  CheckRecording: boolean;
-  CheckRecordTime: boolean;
-  MinRecordMinutes: number;
-  RecordTimeScope: 'active' | 'all';
-  CheckFormat: boolean;
-  ExpectedVideoFormat: string;
-  ExpectedCodec: string;
-  CheckPower: boolean;
-  MinBatteryPercent: number;
-  ExpectedPowerSource: string;
-  CheckReferenceLock: boolean;
-}
-
-function ParseOptions(Target: MonitoringTargetLike): CameraOptions {
-  const Cfg = (Target && Target.Settings) || {};
-  const MinRecord = Number(Cfg.MinRecordMinutes);
-  const MinBattery = Number(Cfg.MinBatteryPercent);
-  return {
-    // Default ON: an absent key still requires media.
-    RequireMedia: Cfg.RequireMedia !== false,
-    CheckRecording: Cfg.CheckRecording === true,
-    CheckRecordTime: Cfg.CheckRecordTime === true,
-    MinRecordMinutes:
-      Number.isFinite(MinRecord) && MinRecord > 0 ? MinRecord : DEFAULT_MIN_RECORD_MINUTES,
-    RecordTimeScope: Cfg.RecordTimeScope === 'all' ? 'all' : 'active',
-    CheckFormat: Cfg.CheckFormat === true,
-    ExpectedVideoFormat: String(Cfg.ExpectedVideoFormat ?? '').trim(),
-    ExpectedCodec: String(Cfg.ExpectedCodec ?? '').trim(),
-    CheckPower: Cfg.CheckPower === true,
-    MinBatteryPercent:
-      Number.isFinite(MinBattery) && MinBattery >= 0
-        ? Math.min(100, MinBattery)
-        : DEFAULT_MIN_BATTERY_PERCENT,
-    ExpectedPowerSource: String(Cfg.ExpectedPowerSource ?? '').trim(),
-    CheckReferenceLock: Cfg.CheckReferenceLock === true,
-  };
-}
-
-/**
- * Seconds of recording left and the slots it was counted from. 'active' reads
- * the active slot only; 'all' adds up every slot with media. Null when there
- * is nothing to count.
- */
-export function RemainingRecordTime(
-  Snap: CameraSnapshot,
-  Scope: 'active' | 'all'
-): { Seconds: number; Slots: number[] } | null {
-  if (!Snap.Slots) return null;
-  if (Scope === 'active') {
-    const Active = Snap.Slots.find((S) => S.Slot === Snap.ActiveSlot);
-    if (!Active || !Active.Present || Active.RemainingRecordSec == null) return null;
-    return { Seconds: Math.max(0, Active.RemainingRecordSec), Slots: [Active.Slot] };
-  }
-  const Counted = Snap.Slots.filter((S) => S.Present && S.RemainingRecordSec != null);
-  if (!Counted.length) return { Seconds: 0, Slots: [] };
-  return {
-    Seconds: Counted.reduce((Sum, S) => Sum + Math.max(0, S.RemainingRecordSec ?? 0), 0),
-    Slots: Counted.map((S) => S.Slot),
-  };
-}
-
-const Same = (A: string | null, B: string): boolean =>
-  String(A ?? '')
-    .trim()
-    .toLowerCase() === B.toLowerCase();
-
-// The reasons a reachable camera is unhealthy, per the enabled assertions. A
-// reading the camera did not give is reported only when it is the thing an
-// enabled assertion needs. Pure.
-export function EvaluateHealth(Snap: CameraSnapshot, Options: CameraOptions): string[] {
-  const Reasons: string[] = [];
-
-  if (Options.RequireMedia) {
-    if (!Snap.Slots) {
-      Reasons.push('Failed to read media status');
-    } else if (!Snap.Slots.some((S) => S.Present)) {
-      Reasons.push('No media inserted');
-    } else if (Snap.ActiveRead && Snap.ActiveSlot == null) {
-      Reasons.push('No active media slot');
-    }
-  }
-
-  if (Options.CheckRecording) {
-    if (Snap.Recording == null) Reasons.push('Failed to read recording state');
-    else if (!Snap.Recording) Reasons.push('Not recording');
-  }
-
-  if (Options.CheckRecordTime) {
-    const Left = RemainingRecordTime(Snap, Options.RecordTimeScope);
-    const Minimum = Options.MinRecordMinutes;
-    if (!Left) {
-      Reasons.push(
-        Options.RecordTimeScope === 'active'
-          ? 'No active slot to read recording time from'
-          : 'Failed to read recording time'
-      );
-    } else if (Left.Seconds < Minimum * 60) {
-      const Where =
-        Left.Slots.length === 1
-          ? `Slot ${Left.Slots[0]}: `
-          : Left.Slots.length > 1
-            ? `Slots ${Left.Slots.join(' + ')}: `
-            : '';
-      Reasons.push(
-        `${Where}${Math.floor(Left.Seconds / 60)} min recording time left (minimum ${Minimum})`
-      );
-    }
-  }
-
-  if (Options.CheckFormat) {
-    if (Options.ExpectedVideoFormat) {
-      if (!Snap.VideoFormat) Reasons.push('Video format not reported');
-      else if (!Same(Snap.VideoFormat, Options.ExpectedVideoFormat)) {
-        Reasons.push(`Format ${Snap.VideoFormat} (expected ${Options.ExpectedVideoFormat})`);
-      }
-    }
-    if (Options.ExpectedCodec) {
-      if (!Snap.Codec) Reasons.push('Codec not reported');
-      else if (!Same(Snap.Codec, Options.ExpectedCodec)) {
-        Reasons.push(`Codec ${Snap.Codec} (expected ${Options.ExpectedCodec})`);
-      }
-    }
-  }
-
-  if (Options.CheckPower) {
-    if (!Snap.Batteries && !Snap.PowerSource) {
-      Reasons.push('Power status not reported');
-    } else {
-      if (Options.ExpectedPowerSource && !Same(Snap.PowerSource, Options.ExpectedPowerSource)) {
-        Reasons.push(
-          `Power source ${Snap.PowerSource || 'unknown'} (expected ${Options.ExpectedPowerSource})`
-        );
-      }
-      const OnBattery = Same(Snap.PowerSource, 'Battery');
-      (Snap.Batteries || []).forEach((B, I) => {
-        const Name = (Snap.Batteries || []).length > 1 ? `Battery ${I + 1}` : 'Battery';
-        const Flag = LOW_BATTERY_FLAGS.find((F) => B.Flags.includes(F));
-        if (Flag) {
-          Reasons.push(`${Name} ${LOW_BATTERY_TEXT[Flag]}`);
-        } else if (
-          OnBattery &&
-          Options.MinBatteryPercent > 0 &&
-          B.Percent != null &&
-          B.Percent < Options.MinBatteryPercent
-        ) {
-          Reasons.push(`${Name} at ${B.Percent}% (minimum ${Options.MinBatteryPercent}%)`);
-        }
-      });
-    }
-  }
-
-  if (Options.CheckReferenceLock) {
-    if (Snap.ReferenceLocked == null) Reasons.push('Reference lock not reported');
-    else if (!Snap.ReferenceLocked) Reasons.push('Not locked to reference');
-  }
-
-  return Reasons;
-}
 
 // --- Run --------------------------------------------------------------------
 
@@ -700,13 +414,6 @@ async function RunAction(
 
 function Mono(Value: unknown): string {
   return `<span class="font-monospace">${Esc(Value)}</span>`;
-}
-
-export function FormatDuration(Seconds: number): string {
-  const Total = Math.max(0, Math.floor(Seconds));
-  const H = Math.floor(Total / 3600);
-  const M = Math.floor((Total % 3600) / 60);
-  return H > 0 ? `${H} h ${M} min` : `${M} min`;
 }
 
 function FormatBytes(Bytes: number): string {
