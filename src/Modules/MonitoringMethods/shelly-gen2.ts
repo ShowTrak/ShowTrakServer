@@ -46,10 +46,6 @@
 // the DEVICE turns it back on after the off time even if ShowTrak loses the
 // connection mid-cycle. Off, toggle and power-cycle can cut power to show kit,
 // so they are Destructive.
-import http from 'http';
-import crypto from 'crypto';
-import { URL } from 'url';
-import { ParseDigestChallenge } from './_brightsign-shared';
 import { Card, Esc, Pill, Rows, Row, TextRow, Note, FormatLatency, HealthPill } from './debug';
 import { DEFAULT_MONITORING_INTERVAL_MS } from '../Config/constants';
 import type {
@@ -60,22 +56,58 @@ import type {
   MonitoringSettingField,
   MonitoringTargetLike,
 } from './types';
-import { CachedLookup, RequestHostname } from './_dns-cache';
 import { AddressPortError } from './_target-checks';
+import {
+  BuildShellyDigest,
+  BuildUrl,
+  CallRpc,
+  DEFAULT_PORT,
+  DEFAULT_TIMEOUT_MS,
+  ParseConfig,
+  RpcPath,
+  type RpcResponse,
+} from './_shelly-gen2-rpc';
+import {
+  Bool,
+  EvaluateConditions,
+  Num,
+  ParseConditions,
+  ReadStatus,
+  Round,
+  Str,
+  type ComponentIssue,
+  type InputReading,
+  type MeterReading,
+  type SensorReading,
+  type SwitchReading,
+} from './_shelly-gen2-readings';
+
+export type { ShellyConfig, RpcResponse } from './_shelly-gen2-rpc';
+export type {
+  SwitchReading,
+  SensorReading,
+  InputReading,
+  MeterReading,
+  ComponentIssue,
+  ShellyReadings,
+  ShellyConditions,
+} from './_shelly-gen2-readings';
+export {
+  BuildUrl,
+  BuildShellyDigest,
+  RpcPath,
+  CallRpc,
+  ReadStatus,
+  ParseConditions,
+  EvaluateConditions,
+};
 
 const ID = 'shelly-gen2';
 
-const DEFAULT_PORT = 80;
-const DEFAULT_TIMEOUT_MS = 6000;
-const MAX_BODY_BYTES = 512 * 1024;
-// The only username Gen2+ devices accept, so it is not a setting.
-const RPC_USERNAME = 'admin';
 // Power-cycle off time bounds. Ours, not the device's: long enough for any
 // piece of kit to drop out, short enough that a typo cannot leave a rack dark.
 const MIN_CYCLE_SECONDS = 1;
 const MAX_CYCLE_SECONDS = 3600;
-// Flags on the meter components that are not alarms.
-const NON_FAULT_FLAGS = new Set(['count_disabled']);
 
 const Settings: MonitoringSettingField[] = [
   {
@@ -211,612 +243,6 @@ const Settings: MonitoringSettingField[] = [
     Note: 'Budget for the whole check, authentication included.',
   },
 ];
-
-// --- Config -------------------------------------------------------------------
-
-export interface ShellyConfig {
-  Address: string;
-  Port: number;
-  Password: string;
-  TimeoutMs: number;
-}
-
-function ParseConfig(Target: MonitoringTargetLike): ShellyConfig {
-  const Cfg = (Target && Target.Settings) || {};
-  const Port = Number(Cfg.Port);
-  const Timeout = Number(Cfg.Timeout);
-  return {
-    Address: Target && Target.Address ? String(Target.Address).trim() : '',
-    Port: Number.isFinite(Port) && Port !== 0 ? Port | 0 : DEFAULT_PORT,
-    // Deliberately not trimmed; whitespace can be part of a password.
-    Password: Cfg.Password == null ? '' : String(Cfg.Password),
-    TimeoutMs: Number.isFinite(Timeout) ? Math.max(500, Timeout | 0) : DEFAULT_TIMEOUT_MS,
-  };
-}
-
-// Build the URL for an RPC path. Accepts a bare host/IP or a pasted URL; any
-// path or query on the address is discarded. An explicit (non-default) Port
-// setting wins over a port pasted into the address.
-export function BuildUrl(Config: ShellyConfig, PathAndQuery: string): URL | null {
-  const Trimmed = String(Config.Address || '').trim();
-  if (!Trimmed) return null;
-  const Raw = /^https?:\/\//i.test(Trimmed) ? Trimmed : `http://${Trimmed}`;
-  let Parsed: URL;
-  try {
-    Parsed = new URL(Raw);
-  } catch {
-    return null;
-  }
-  // The local RPC API is plain HTTP.
-  if (Parsed.protocol !== 'http:') return null;
-  const Q = PathAndQuery.indexOf('?');
-  Parsed.pathname = Q >= 0 ? PathAndQuery.slice(0, Q) : PathAndQuery;
-  Parsed.search = Q >= 0 ? PathAndQuery.slice(Q) : '';
-  if (Config.Port !== DEFAULT_PORT || !Parsed.port) Parsed.port = String(Config.Port);
-  return Parsed;
-}
-
-// --- Digest (SHA-256) -----------------------------------------------------------
-
-function Sha256(Value: string): string {
-  return crypto.createHash('sha256').update(Value, 'utf8').digest('hex');
-}
-
-// Escape a value for a quoted-string header parameter. Stripping CR/LF stops a
-// configured value from injecting a header.
-function EscapeQuoted(Value: unknown): string {
-  return String(Value == null ? '' : Value)
-    .replace(/[\r\n]/g, '')
-    .replace(/(["\\])/g, '\\$1');
-}
-
-// The Authorization header answering a Shelly digest challenge, exactly as the
-// Authentication page specifies: SHA-256 throughout, qop auth.
-export function BuildShellyDigest(
-  Challenge: Record<string, string>,
-  Method: string,
-  Uri: string,
-  Password: string,
-  Cnonce: string,
-  Nc = '00000001'
-): string {
-  const Realm = Challenge.realm || '';
-  const Nonce = Challenge.nonce || '';
-  const HA1 = Sha256(`${RPC_USERNAME}:${Realm}:${Password}`);
-  const HA2 = Sha256(`${Method}:${Uri}`);
-  const Response = Sha256(`${HA1}:${Nonce}:${Nc}:${Cnonce}:auth:${HA2}`);
-  return (
-    'Digest ' +
-    [
-      `username="${RPC_USERNAME}"`,
-      `realm="${EscapeQuoted(Realm)}"`,
-      `nonce="${EscapeQuoted(Nonce)}"`,
-      `uri="${EscapeQuoted(Uri)}"`,
-      'algorithm=SHA-256',
-      `response="${Response}"`,
-      'qop=auth',
-      `nc=${Nc}`,
-      `cnonce="${EscapeQuoted(Cnonce)}"`,
-    ].join(', ')
-  );
-}
-
-// --- HTTP -------------------------------------------------------------------------
-
-interface RawResponse {
-  Status: number;
-  Body: string;
-  Headers: http.IncomingHttpHeaders;
-}
-
-// One GET with a hard kill timer. Rejects on transport error or timeout.
-function SendOnce(Url: URL, AuthHeader: string | null, BudgetMs: number): Promise<RawResponse> {
-  return new Promise<RawResponse>((resolve, reject) => {
-    const TimeoutMs = Math.max(1, BudgetMs | 0);
-    let Settled = false;
-    const Fail = (Err: unknown) => {
-      if (Settled) return;
-      Settled = true;
-      reject(Err instanceof Error ? Err : new Error(String(Err)));
-    };
-    const Headers: Record<string, string> = {
-      Host: Url.host,
-      'User-Agent': 'ShowTrak-Monitoring/1.0',
-      Accept: 'application/json',
-      Connection: 'close',
-    };
-    if (AuthHeader) Headers.Authorization = AuthHeader;
-
-    let Req: http.ClientRequest;
-    try {
-      Req = http.request({
-        method: 'GET',
-        hostname: RequestHostname(Url),
-        lookup: CachedLookup,
-        port: Number(Url.port) || DEFAULT_PORT,
-        path: `${Url.pathname}${Url.search || ''}`,
-        headers: Headers,
-      });
-    } catch (Err) {
-      Fail(Err);
-      return;
-    }
-    const KillTimer = setTimeout(() => {
-      try {
-        Req.destroy(new Error(`Request timed out after ${TimeoutMs}ms`));
-      } catch {
-        // ignore
-      }
-    }, TimeoutMs);
-    Req.on('error', (Err: Error) => {
-      clearTimeout(KillTimer);
-      Fail(Err);
-    });
-    Req.on('response', (Res: http.IncomingMessage) => {
-      let Bytes = 0;
-      const Chunks: Buffer[] = [];
-      Res.on('data', (Chunk: Buffer) => {
-        Bytes += Chunk.length;
-        // Past the cap the body is simply truncated and fails JSON.parse.
-        if (Bytes <= MAX_BODY_BYTES) Chunks.push(Chunk);
-      });
-      Res.on('end', () => {
-        clearTimeout(KillTimer);
-        if (Settled) return;
-        Settled = true;
-        resolve({
-          Status: Res.statusCode || 0,
-          Body: Buffer.concat(Chunks).toString('utf8'),
-          Headers: Res.headers || {},
-        });
-      });
-      Res.on('error', (Err: Error) => {
-        clearTimeout(KillTimer);
-        Fail(Err);
-      });
-    });
-    try {
-      Req.end();
-    } catch (Err) {
-      clearTimeout(KillTimer);
-      Fail(Err);
-    }
-  });
-}
-
-export interface RpcResponse {
-  Ok: boolean;
-  Result?: unknown;
-  Error?: string;
-  // The device answered (any HTTP reply at all), as opposed to a transport failure.
-  Answered?: boolean;
-  // The RPC error code, when the device returned an error object.
-  Code?: number;
-  LatencyMs?: number;
-}
-
-// The error object the device returns in place of a result: {code, message}.
-function RpcErrorOf(Json: unknown): { Code: number; Message: string } | null {
-  if (!Json || typeof Json !== 'object' || Array.isArray(Json)) return null;
-  const Obj = Json as Record<string, unknown>;
-  // A full frame wraps it as {error:{code,message}}; /rpc/<method> returns it bare.
-  const Inner = (Obj.error && typeof Obj.error === 'object' ? Obj.error : Obj) as Record<
-    string,
-    unknown
-  >;
-  if (typeof Inner.code === 'number' && typeof Inner.message === 'string') {
-    return { Code: Inner.code, Message: Inner.message };
-  }
-  return null;
-}
-
-// Encode RPC params as a GET query string. Numbers and booleans go bare, which
-// the RPC Channels page reads as those types.
-export function RpcPath(Method: string, Params: Record<string, number | boolean> = {}): string {
-  const Query = Object.entries(Params)
-    .map(([Key, Value]) => `${encodeURIComponent(Key)}=${encodeURIComponent(String(Value))}`)
-    .join('&');
-  return `/rpc/${Method}${Query ? `?${Query}` : ''}`;
-}
-
-// Call one RPC method over HTTP GET, answering a digest challenge if one comes.
-// `Deadline` is the absolute end of the whole probe's budget. Never throws.
-export async function CallRpc(
-  Config: ShellyConfig,
-  PathAndQuery: string,
-  Deadline: number
-): Promise<RpcResponse> {
-  const Url = BuildUrl(Config, PathAndQuery);
-  if (!Url) return { Ok: false, Error: 'Invalid address' };
-  const Started = Date.now();
-  const Remaining = () => Deadline - Date.now();
-  const TimedOut = (): RpcResponse => ({ Ok: false, Error: 'Timed out waiting for the device' });
-
-  let Res: RawResponse;
-  try {
-    if (Remaining() <= 0) return TimedOut();
-    Res = await SendOnce(Url, null, Remaining());
-    if (Res.Status === 401) {
-      const Challenge = ParseDigestChallenge(Res.Headers['www-authenticate']);
-      if (!Challenge) {
-        return {
-          Ok: false,
-          Answered: true,
-          Error: 'The device asked for authentication but did not offer digest auth',
-        };
-      }
-      if (!Config.Password) {
-        return {
-          Ok: false,
-          Answered: true,
-          Error: 'Authentication is enabled on the device; set its password',
-        };
-      }
-      const Algorithm = String(Challenge.algorithm || '').toUpperCase();
-      if (Algorithm !== 'SHA-256') {
-        return {
-          Ok: false,
-          Answered: true,
-          Error: `Unsupported digest algorithm "${String(Challenge.algorithm || 'MD5').slice(0, 20)}"`,
-        };
-      }
-      const Uri = `${Url.pathname}${Url.search || ''}`;
-      const Auth = BuildShellyDigest(
-        Challenge,
-        'GET',
-        Uri,
-        Config.Password,
-        crypto.randomBytes(8).toString('hex')
-      );
-      if (Remaining() <= 0) return TimedOut();
-      Res = await SendOnce(Url, Auth, Remaining());
-      if (Res.Status === 401) {
-        return { Ok: false, Answered: true, Error: 'Authentication failed; check the password' };
-      }
-    }
-  } catch (Err) {
-    return { Ok: false, Error: Err instanceof Error ? Err.message : String(Err) };
-  }
-
-  if (Res.Status === 429) {
-    return {
-      Ok: false,
-      Answered: true,
-      Error: 'The device is refusing logins after too many failed attempts; wait before retrying',
-    };
-  }
-
-  let Json: unknown;
-  let Parsed = false;
-  try {
-    Json = JSON.parse(Res.Body);
-    Parsed = true;
-  } catch {
-    // handled below
-  }
-  const RpcError = Parsed ? RpcErrorOf(Json) : null;
-  if (RpcError) {
-    return {
-      Ok: false,
-      Answered: true,
-      Code: RpcError.Code,
-      Error: `${RpcError.Message.slice(0, 200)} (error ${RpcError.Code})`,
-    };
-  }
-  if (Res.Status === 404) {
-    return {
-      Ok: false,
-      Answered: true,
-      Error: 'No RPC API at this address (HTTP 404). Gen1 Shelly devices do not have it',
-    };
-  }
-  if (Res.Status < 200 || Res.Status > 299) {
-    return { Ok: false, Answered: true, Error: `HTTP ${Res.Status}` };
-  }
-  if (!Parsed || !Json || typeof Json !== 'object' || Array.isArray(Json)) {
-    return { Ok: false, Answered: true, Error: 'The reply was not a JSON object' };
-  }
-  return { Ok: true, Answered: true, Result: Json, LatencyMs: Date.now() - Started };
-}
-
-// --- Readings ---------------------------------------------------------------------
-
-export interface SwitchReading {
-  Id: number;
-  Output: boolean | null;
-  Power: number | null;
-  Voltage: number | null;
-  Current: number | null;
-  TempC: number | null;
-}
-
-export interface SensorReading {
-  Id: number;
-  Value: number | null;
-}
-
-export interface InputReading {
-  Id: number;
-  State: boolean | null;
-  Percent: number | null;
-}
-
-export interface MeterReading {
-  Key: string;
-  Power: number | null;
-  Voltage: number | null;
-  Current: number | null;
-}
-
-export interface ComponentIssue {
-  Key: string;
-  Issues: string[];
-}
-
-export interface ShellyReadings {
-  Switches: SwitchReading[];
-  Temperatures: SensorReading[];
-  Humidities: SensorReading[];
-  Inputs: InputReading[];
-  Meters: MeterReading[];
-  Battery: number | null;
-  ExternalPower: boolean | null;
-  WifiStatus: string | null;
-  WifiSsid: string | null;
-  WifiRssi: number | null;
-  WifiIp: string | null;
-  CloudConnected: boolean | null;
-  Issues: ComponentIssue[];
-}
-
-const Num = (Value: unknown): number | null =>
-  typeof Value === 'number' && Number.isFinite(Value) ? Value : null;
-const Bool = (Value: unknown): boolean | null => (typeof Value === 'boolean' ? Value : null);
-const Str = (Value: unknown): string | null =>
-  typeof Value === 'string' && Value !== '' ? Value.slice(0, 200) : null;
-const StrList = (Value: unknown): string[] =>
-  Array.isArray(Value) ? Value.filter((V) => typeof V === 'string').map((V) => V.slice(0, 60)) : [];
-
-// Split "switch:0" into its type and numeric id; null for a key without an id.
-function SplitKey(Key: string): { Type: string; Id: number } | null {
-  const Match = /^([a-z0-9_]+):(\d{1,5})$/i.exec(Key);
-  if (!Match) return null;
-  return { Type: (Match[1] as string).toLowerCase(), Id: Number(Match[2]) };
-}
-
-// Every error and alarm flag a component reports: `errors`, the EM per-phase
-// `<a|b|c|n>_errors`, and the meters' `flags` / `<phase>_flags` (alarm flags,
-// bar count_disabled).
-function IssuesOf(Status: Record<string, unknown>): string[] {
-  const Out: string[] = [];
-  for (const [Field, Value] of Object.entries(Status)) {
-    if (Field === 'errors') Out.push(...StrList(Value));
-    else if (/^[abcn]_errors$/.test(Field)) {
-      Out.push(...StrList(Value).map((E) => `${Field.charAt(0).toUpperCase()}: ${E}`));
-    } else if (Field === 'flags' || /^[abc]_flags$/.test(Field)) {
-      const Prefix = Field === 'flags' ? '' : `${Field.charAt(0).toUpperCase()}: `;
-      Out.push(
-        ...StrList(Value)
-          .filter((F) => !NON_FAULT_FLAGS.has(F))
-          .map((F) => `${Prefix}${F}`)
-      );
-    }
-  }
-  return Out;
-}
-
-// Pull the readings this check uses out of a Shelly.GetStatus result. Pure;
-// never throws; unknown components are ignored except for their errors.
-export function ReadStatus(Status: unknown): ShellyReadings {
-  const Out: ShellyReadings = {
-    Switches: [],
-    Temperatures: [],
-    Humidities: [],
-    Inputs: [],
-    Meters: [],
-    Battery: null,
-    ExternalPower: null,
-    WifiStatus: null,
-    WifiSsid: null,
-    WifiRssi: null,
-    WifiIp: null,
-    CloudConnected: null,
-    Issues: [],
-  };
-  if (!Status || typeof Status !== 'object' || Array.isArray(Status)) return Out;
-
-  for (const [Key, Raw] of Object.entries(Status as Record<string, unknown>)) {
-    if (!Raw || typeof Raw !== 'object' || Array.isArray(Raw)) continue;
-    const C = Raw as Record<string, unknown>;
-    const Issues = IssuesOf(C);
-    if (Issues.length) Out.Issues.push({ Key: Key.slice(0, 40), Issues });
-
-    if (Key === 'wifi') {
-      Out.WifiStatus = Str(C.status);
-      Out.WifiSsid = Str(C.ssid);
-      Out.WifiRssi = Num(C.rssi);
-      Out.WifiIp = Str(C.sta_ip);
-      continue;
-    }
-    if (Key === 'cloud') {
-      Out.CloudConnected = Bool(C.connected);
-      continue;
-    }
-    const Split = SplitKey(Key);
-    if (!Split) continue;
-    const { Type, Id } = Split;
-    if (Type === 'switch') {
-      const Temp = (C.temperature || {}) as Record<string, unknown>;
-      Out.Switches.push({
-        Id,
-        Output: Bool(C.output),
-        Power: Num(C.apower),
-        Voltage: Num(C.voltage),
-        Current: Num(C.current),
-        TempC: Num(Temp.tC),
-      });
-    } else if (Type === 'temperature') {
-      Out.Temperatures.push({ Id, Value: Num(C.tC) });
-    } else if (Type === 'humidity') {
-      Out.Humidities.push({ Id, Value: Num(C.rh) });
-    } else if (Type === 'input') {
-      Out.Inputs.push({ Id, State: Bool(C.state), Percent: Num(C.percent) });
-    } else if (Type === 'pm1') {
-      Out.Meters.push({
-        Key,
-        Power: Num(C.apower),
-        Voltage: Num(C.voltage),
-        Current: Num(C.current),
-      });
-    } else if (Type === 'em1') {
-      Out.Meters.push({
-        Key,
-        Power: Num(C.act_power),
-        Voltage: Num(C.voltage),
-        Current: Num(C.current),
-      });
-    } else if (Type === 'em') {
-      Out.Meters.push({
-        Key,
-        Power: Num(C.total_act_power),
-        Voltage: Num(C.a_voltage),
-        Current: Num(C.total_current),
-      });
-    } else if (Type === 'devicepower' && Out.Battery == null) {
-      const Battery = (C.battery || {}) as Record<string, unknown>;
-      const External = (C.external || {}) as Record<string, unknown>;
-      Out.Battery = Num(Battery.percent);
-      Out.ExternalPower = Bool(External.present);
-    }
-  }
-  const ById = (A: { Id: number }, B: { Id: number }) => A.Id - B.Id;
-  Out.Switches.sort(ById);
-  Out.Temperatures.sort(ById);
-  Out.Humidities.sort(ById);
-  Out.Inputs.sort(ById);
-  Out.Meters.sort((A, B) => A.Key.localeCompare(B.Key));
-  Out.Issues.sort((A, B) => A.Key.localeCompare(B.Key));
-  return Out;
-}
-
-// --- Conditions -------------------------------------------------------------------
-
-export interface ShellyConditions {
-  SwitchesOn: number[];
-  SwitchesOff: number[];
-  CheckPower: boolean;
-  MaxPower: number;
-  CheckTemperature: boolean;
-  MinTemperature: number;
-  MaxTemperature: number;
-  CheckHumidity: boolean;
-  MinHumidity: number;
-  MaxHumidity: number;
-  CheckRssi: boolean;
-  MinRssi: number;
-  CheckErrors: boolean;
-}
-
-// A 'list' of switch numbers: integers 0..999, deduplicated, in order given.
-function IdList(Value: unknown): number[] {
-  const List = Array.isArray(Value) ? Value : Value == null || Value === '' ? [] : [Value];
-  const Out: number[] = [];
-  for (const Item of List) {
-    const Text = String(Item).trim();
-    if (!/^\d{1,3}$/.test(Text)) continue;
-    const N = Number(Text);
-    if (!Out.includes(N)) Out.push(N);
-  }
-  return Out;
-}
-
-export function ParseConditions(Cfg: Record<string, unknown>): ShellyConditions {
-  const N = (Value: unknown, Fallback: number): number => {
-    const V = Number(Value);
-    return Value === '' || Value == null || !Number.isFinite(V) ? Fallback : V;
-  };
-  return {
-    SwitchesOn: IdList(Cfg.SwitchesOn),
-    SwitchesOff: IdList(Cfg.SwitchesOff),
-    CheckPower: Cfg.CheckPower === true,
-    MaxPower: N(Cfg.MaxPower, 2000),
-    CheckTemperature: Cfg.CheckTemperature === true,
-    MinTemperature: N(Cfg.MinTemperature, 5),
-    MaxTemperature: N(Cfg.MaxTemperature, 35),
-    CheckHumidity: Cfg.CheckHumidity === true,
-    MinHumidity: N(Cfg.MinHumidity, 20),
-    MaxHumidity: N(Cfg.MaxHumidity, 70),
-    CheckRssi: Cfg.CheckRssi === true,
-    MinRssi: N(Cfg.MinRssi, -75),
-    // On unless explicitly turned off.
-    CheckErrors: Cfg.CheckErrors !== false,
-  };
-}
-
-const Round = (Value: number, Places = 1): number => {
-  const F = 10 ** Places;
-  return Math.round(Value * F) / F;
-};
-
-// Judge the readings against the enabled conditions; returns the failing
-// reasons (empty when healthy). Readings the device did not report are skipped.
-export function EvaluateConditions(R: ShellyReadings, C: ShellyConditions): string[] {
-  const Reasons: string[] = [];
-  const SwitchById = new Map(R.Switches.map((S) => [S.Id, S]));
-
-  for (const Id of C.SwitchesOn) {
-    const S = SwitchById.get(Id);
-    if (!S) Reasons.push(`Switch ${Id} not found`);
-    else if (S.Output === false) Reasons.push(`Switch ${Id} is off (expected on)`);
-  }
-  for (const Id of C.SwitchesOff) {
-    const S = SwitchById.get(Id);
-    if (!S) Reasons.push(`Switch ${Id} not found`);
-    else if (S.Output === true) Reasons.push(`Switch ${Id} is on (expected off)`);
-  }
-
-  if (C.CheckPower) {
-    for (const S of R.Switches) {
-      if (S.Power != null && S.Power > C.MaxPower) {
-        Reasons.push(`Switch ${S.Id} drawing ${Round(S.Power)} W (max ${C.MaxPower} W)`);
-      }
-    }
-  }
-
-  if (C.CheckTemperature) {
-    for (const T of R.Temperatures) {
-      if (T.Value == null) continue;
-      if (T.Value < C.MinTemperature) {
-        Reasons.push(`Temperature ${T.Id} ${Round(T.Value)}°C (min ${C.MinTemperature}°C)`);
-      } else if (T.Value > C.MaxTemperature) {
-        Reasons.push(`Temperature ${T.Id} ${Round(T.Value)}°C (max ${C.MaxTemperature}°C)`);
-      }
-    }
-  }
-
-  if (C.CheckHumidity) {
-    for (const H of R.Humidities) {
-      if (H.Value == null) continue;
-      if (H.Value < C.MinHumidity) {
-        Reasons.push(`Humidity ${H.Id} ${Round(H.Value)}% (min ${C.MinHumidity}%)`);
-      } else if (H.Value > C.MaxHumidity) {
-        Reasons.push(`Humidity ${H.Id} ${Round(H.Value)}% (max ${C.MaxHumidity}%)`);
-      }
-    }
-  }
-
-  // RSSI only means something while associated; a Pro on Ethernet reports
-  // Wi-Fi as disconnected.
-  const OnWifi = R.WifiStatus === 'connected' || R.WifiStatus === 'got ip';
-  if (C.CheckRssi && OnWifi && R.WifiRssi != null && R.WifiRssi < C.MinRssi) {
-    Reasons.push(`Wi-Fi signal ${R.WifiRssi} dBm (min ${C.MinRssi} dBm)`);
-  }
-
-  if (C.CheckErrors) {
-    for (const I of R.Issues) Reasons.push(`${I.Key}: ${I.Issues.join(', ')}`);
-  }
-  return Reasons;
-}
 
 // --- Run --------------------------------------------------------------------------
 
