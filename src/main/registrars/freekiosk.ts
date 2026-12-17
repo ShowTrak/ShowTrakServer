@@ -24,7 +24,8 @@ import { FREEKIOSK_COMMANDS } from '../../Modules/FreeKiosk/commands';
 import { getFreeKioskMetricHistory } from '../freekiosk-history';
 import type { FreeKioskCommandDef, FreeKioskMetricCatalog } from '@showtrak/protocol';
 
-function register(): void {
+// The fixed catalogs the renderer builds its FreeKiosk views from.
+function registerFreeKioskCatalogs(): void {
   // The metric registry, delivered rather than mirrored: the renderer cannot
   // import from src/Modules, and a hand-kept copy of ~60 metrics would drift.
   RPC.handle('FreeKiosk:GetMetrics', async (): Promise<FreeKioskMetricCatalog> => {
@@ -64,7 +65,11 @@ function register(): void {
   RPC.handle('FreeKiosk:GetCommands', async (): Promise<FreeKioskCommandDef[]> =>
     FREEKIOSK_COMMANDS.slice()
   );
+}
 
+// Readers: the terminals, one terminal for its editor, its history, the
+// defaults for a new one and its cameras.
+function registerFreeKioskReaders(): void {
   RPC.handle('GetAllFreeKioskTerminals', async () => {
     const [Err, List] = await FreeKioskManager.GetAll();
     if (Err) return [];
@@ -118,7 +123,9 @@ function register(): void {
     if (Err) return [];
     return Cameras || [];
   });
+}
 
+function registerFreeKioskEdits(): void {
   RPC.handle(
     'CreateFreeKioskTerminal',
     createTupleHandler<[Record<string, unknown>], unknown>(
@@ -148,7 +155,10 @@ function register(): void {
       { invalidFallback: false }
     )
   );
+}
 
+// Polling, commands and captures, sent to the terminals.
+function registerFreeKioskActions(): void {
   RPC.handle(
     'FreeKiosk:RunNow',
     createTupleHandler<[string[]], unknown>(
@@ -194,6 +204,13 @@ function register(): void {
         FreeKioskManager.Capture(UUID, 'camera', Options)
     )
   );
+}
+
+function register(): void {
+  registerFreeKioskCatalogs();
+  registerFreeKioskReaders();
+  registerFreeKioskEdits();
+  registerFreeKioskActions();
 }
 
 export { register };
