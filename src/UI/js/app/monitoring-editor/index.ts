@@ -16,6 +16,7 @@
 import { closeModal, openModal } from '../lib/modal';
 import { buildModalHeader } from '@showtrak/protocol/ui/modal-header';
 import type { MonitoringTargetView } from '@showtrak/protocol';
+import type { MonitoringEditorStateShape } from '../state';
 import {
   MonitoringEditorState,
   MonitoringMethodsCache,
@@ -284,6 +285,15 @@ const MONITORING_TARGET_TAG_PICKER: TagPickerMount = {
   Namespace: 'monitorEditorTags',
 };
 
+// What the Add Monitor flow can start from.
+interface MonitoringTargetPrefill {
+  Nickname?: string;
+  Address?: string;
+  Hostname?: string | null;
+  // Checks the new monitor starts with (LAN discovery's suggestions).
+  Checks?: DiscoveryCheckPrefill[];
+}
+
 /**
  * The monitor editor. An existing monitor's settings now live on the Settings
  * tab of its view modal, so with a TargetID and no `Check` this opens that tab
@@ -293,13 +303,7 @@ const MONITORING_TARGET_TAG_PICKER: TagPickerMount = {
  */
 export async function OpenMonitoringTargetEditor(
   TargetID: number | null,
-  Prefill: {
-    Nickname?: string;
-    Address?: string;
-    Hostname?: string | null;
-    // Checks the new monitor starts with (LAN discovery's suggestions).
-    Checks?: DiscoveryCheckPrefill[];
-  } | null = null,
+  Prefill: MonitoringTargetPrefill | null = null,
   Options: { Check?: { CheckID: number } | 'new' } = {}
 ) {
   if (TargetID && Options.Check == null) {
@@ -315,8 +319,44 @@ export async function OpenMonitoringTargetEditor(
   let Existing: MonitoringTargetView | null = null;
   if (TargetID) Existing = await window.API.GetMonitoringTarget(String(TargetID));
 
+  setMonitoringEditorState(BuildMonitoringEditorState(Existing, Prefill, DefaultMethod));
+  setMonitoringEditorTargetID(MonitoringEditorState!.TargetID);
+
+  MountMonitoringEditorHeaders();
+  FillMonitoringTargetFields(Existing);
+  WireMonitoringTargetInputs();
+  SyncAddCheckButtonState();
+  WireMonitoringCheckList(DefaultMethod);
+  WireMonitoringCheckFields();
+  WireMonitoringEditorButtons();
+
+  ShowMonitoringListView();
+  if (Options.Check != null && MonitoringEditorState!.TargetID != null) {
+    if (Options.Check === 'new') {
+      OpenNewMonitoringCheck(DefaultMethod);
+    } else {
+      const CheckID = Options.Check.CheckID;
+      const Index = MonitoringEditorState!.Checks.findIndex(
+        (Check) => Number(Check.CheckID) === Number(CheckID)
+      );
+      if (Index !== -1) OpenMonitoringCheckView(Index);
+    }
+  }
+  openModal('SHOWTRAK_MODAL_MONITORING_TARGET');
+
+  // Prefilled discovery adds already have a name+address, so try an initial save.
+  // Opening on a check saves nothing until that check is edited.
+  if (Options.Check == null) ScheduleMonitoringAutoSave();
+}
+
+/** The editor's working state: an existing monitor's, or a new one from the prefill. */
+function BuildMonitoringEditorState(
+  Existing: MonitoringTargetView | null,
+  Prefill: MonitoringTargetPrefill | null,
+  DefaultMethod: string | undefined
+): MonitoringEditorStateShape {
   if (Existing) {
-    setMonitoringEditorState({
+    return {
       TargetID: Existing.TargetID,
       Nickname: Existing.Nickname || '',
       Interval: Number(Existing.Interval) || 30000,
@@ -338,33 +378,33 @@ export async function OpenMonitoringTargetEditor(
       saveTimer: null,
       saving: false,
       pendingSave: false,
-    });
-  } else {
-    setMonitoringEditorState({
-      TargetID: null,
-      Nickname: (Prefill && Prefill.Nickname) || '',
-      Interval: 30000,
-      GroupID: null,
-      FailureThreshold: null,
-      Slug: '',
-      OriginalSlug: '',
-      Checks: ((Prefill && Prefill.Checks) || []).map((Check) => ({
-        Name: Check.Name,
-        Address: Check.Address,
-        Method: Check.Method,
-        Settings: { ...Check.Settings },
-        DegradedThresholdMs: 0,
-        FailureThreshold: null,
-      })),
-      View: 'list',
-      EditingIndex: null,
-      saveTimer: null,
-      saving: false,
-      pendingSave: false,
-    });
+    };
   }
-  setMonitoringEditorTargetID(MonitoringEditorState!.TargetID);
+  return {
+    TargetID: null,
+    Nickname: (Prefill && Prefill.Nickname) || '',
+    Interval: 30000,
+    GroupID: null,
+    FailureThreshold: null,
+    Slug: '',
+    OriginalSlug: '',
+    Checks: ((Prefill && Prefill.Checks) || []).map((Check) => ({
+      Name: Check.Name,
+      Address: Check.Address,
+      Method: Check.Method,
+      Settings: { ...Check.Settings },
+      DegradedThresholdMs: 0,
+      FailureThreshold: null,
+    })),
+    View: 'list',
+    EditingIndex: null,
+    saveTimer: null,
+    saving: false,
+    pendingSave: false,
+  };
+}
 
+function MountMonitoringEditorHeaders() {
   // The list view is the modal's top level (title + close). The per-check view
   // adds a Back that commits the check and returns to the list. Title elements
   // keep their ids so the text is still updated below and on autosave.
@@ -394,7 +434,10 @@ export async function OpenMonitoringTargetEditor(
         onClose: () => closeModal('SHOWTRAK_MODAL_MONITORING_TARGET'),
       }).$el
     );
+}
 
+// The monitor's own settings, filled from the working state.
+function FillMonitoringTargetFields(Existing: MonitoringTargetView | null) {
   $('#MONITORING_TARGET_MODAL_TITLE').text(Existing ? 'Edit Monitor' : 'Add Monitor');
   $('#MONITORING_TARGET_DANGER_ZONE').toggleClass('d-none', !Existing);
   // Slug is only shown for an existing target; a new target's slug is generated
@@ -419,7 +462,9 @@ export async function OpenMonitoringTargetEditor(
     MonitoringEditorState!.FailureThreshold
   );
   SetMonitoringSaveHint('', null);
+}
 
+function WireMonitoringTargetInputs() {
   // Global (target-level) inputs
   $('#MONITORING_TARGET_NICKNAME')
     .off('input.mon')
@@ -446,23 +491,15 @@ export async function OpenMonitoringTargetEditor(
       MonitoringEditorState!.FailureThreshold = ParseFailureThreshold($(this).val());
       ScheduleMonitoringAutoSave();
     });
+}
 
-  SyncAddCheckButtonState();
-
+function WireMonitoringCheckList(DefaultMethod: string | undefined) {
   // Add a new (blank) check and drop straight into its edit view.
   $('#MONITORING_TARGET_ADD_CHECK')
     .off('click.mon')
     .on('click.mon', function () {
       if (!MonitoringEditorState || MonitoringEditorState.TargetID == null) return;
-      MonitoringEditorState.Checks.push({
-        Name: '',
-        Address: '',
-        Method: DefaultMethod || '',
-        Settings: {},
-        DegradedThresholdMs: 0,
-        FailureThreshold: null,
-      });
-      OpenMonitoringCheckView(MonitoringEditorState.Checks.length - 1);
+      OpenNewMonitoringCheck(DefaultMethod);
     });
 
   // Check rows open the per-check edit view.
@@ -474,7 +511,22 @@ export async function OpenMonitoringTargetEditor(
       const index = parseInt($(this).attr('data-index') || '', 10);
       if (Number.isFinite(index)) OpenMonitoringCheckView(index);
     });
+}
 
+/** Append a blank check to the working state and open it in the check view. */
+function OpenNewMonitoringCheck(DefaultMethod: string | undefined) {
+  MonitoringEditorState!.Checks.push({
+    Name: '',
+    Address: '',
+    Method: DefaultMethod || '',
+    Settings: {},
+    DegradedThresholdMs: 0,
+    FailureThreshold: null,
+  });
+  OpenMonitoringCheckView(MonitoringEditorState!.Checks.length - 1);
+}
+
+function WireMonitoringCheckFields() {
   // Check edit view field bindings (auto-save on change).
   $('#MONITORING_CHECK_NAME, #MONITORING_CHECK_ADDRESS, #MONITORING_CHECK_DEGRADED_THRESHOLD')
     .off('input.moncheck')
@@ -537,7 +589,9 @@ export async function OpenMonitoringTargetEditor(
       ValidateMonitoringRequiredFields();
       CommitMonitoringCheckView();
     });
+}
 
+function WireMonitoringEditorButtons() {
   // Info-panel documentation links open in the default browser.
   $('#MONITORING_CHECK_INFO')
     .off('click.moninfo')
@@ -586,32 +640,6 @@ export async function OpenMonitoringTargetEditor(
       await Notify('Monitor deleted.', 'success');
       await CloseAllModals();
     });
-
-  ShowMonitoringListView();
-  if (Options.Check != null && MonitoringEditorState!.TargetID != null) {
-    if (Options.Check === 'new') {
-      MonitoringEditorState!.Checks.push({
-        Name: '',
-        Address: '',
-        Method: DefaultMethod || '',
-        Settings: {},
-        DegradedThresholdMs: 0,
-        FailureThreshold: null,
-      });
-      OpenMonitoringCheckView(MonitoringEditorState!.Checks.length - 1);
-    } else {
-      const CheckID = Options.Check.CheckID;
-      const Index = MonitoringEditorState!.Checks.findIndex(
-        (Check) => Number(Check.CheckID) === Number(CheckID)
-      );
-      if (Index !== -1) OpenMonitoringCheckView(Index);
-    }
-  }
-  openModal('SHOWTRAK_MODAL_MONITORING_TARGET');
-
-  // Prefilled discovery adds already have a name+address, so try an initial save.
-  // Opening on a check saves nothing until that check is edited.
-  if (Options.Check == null) ScheduleMonitoringAutoSave();
 }
 
 // A list-chip edit inside ./method-fields has to land in the working state
