@@ -39,302 +39,48 @@
 // control system's connection on a unit that already has six. Every session
 // here is closed the moment it settles, by any path (see RunTcpSession).
 import { ReplyQueue, RunTcpSession, type TcpSession } from './_tcp-session';
-import { Card, Esc, FormatLatency, Note, Pill, Row, Rows, TextRow, HealthPill } from './debug';
+import { Card, Esc, Note, Pill, Row, Rows, TextRow } from './debug';
 import { DEFAULT_MONITORING_INTERVAL_MS } from '../Config/constants';
-import type {
-  MonitoringActionDef,
-  MonitoringActionResult,
-  MonitoringResult,
-  MonitoringSettingField,
-  MonitoringTargetLike,
-} from './types';
+import type { MonitoringResult, MonitoringTargetLike } from './types';
 import { AddressPortError } from './_target-checks';
+import {
+  DebugHead,
+  FinishWithReadError,
+  HeadAndNote,
+  ReachedResult,
+  SessionEnded,
+  SocketFailure,
+  UnreachableResult,
+  type SessionProbe,
+  type TcpConfig,
+} from './_dsp-console-shared';
+import {
+  ParseConfig,
+  ParseControlAssertions,
+  ParseHealthOptions,
+  Settings,
+  type HealthOptions,
+} from './_symetrix-dsp-settings';
+import {
+  ControlMatches,
+  DescribeExpected,
+  MAX_BUFFERED_CHARS,
+  ParseGs2,
+  ParsePreset,
+  ParseVersionReport,
+  ReplyLines,
+  ReplyTo,
+  UpToAck,
+  VersionReportLines,
+  type ControlReading,
+  type VersionLine,
+} from './_symetrix-dsp-protocol';
+import { Actions, BuildActionCommand, DescribeAction, RunAction } from './_symetrix-dsp-actions';
+
+export type { Comparison, ControlAssertion } from './_symetrix-dsp-settings';
+export type { ControlReading, VersionLine } from './_symetrix-dsp-protocol';
 
 const ID = 'symetrix-dsp';
-const DEFAULT_PORT = 48631;
-const DEFAULT_TIMEOUT_MS = 4000;
-// The version report is about a kilobyte; anything this large is not a unit.
-const MAX_BUFFERED_CHARS = 200_000;
-const MAX_CONTROL_NUMBER = 10000;
-const MAX_CONTROL_VALUE = 65535;
-const MAX_PRESET = 1000;
-
-const Settings: MonitoringSettingField[] = [
-  {
-    Key: 'Port',
-    Label: 'Control port',
-    Type: 'number',
-    Default: DEFAULT_PORT,
-    Min: 1,
-    Max: 65535,
-    Required: true,
-    Note: 'Symetrix units accept control commands on TCP 48631.',
-  },
-  {
-    Key: 'CheckPreset',
-    Label: 'Check last preset',
-    Type: 'boolean',
-    Default: false,
-    Note: 'Degraded when the last preset loaded is not the expected one.',
-  },
-  {
-    Key: 'ExpectedPreset',
-    Label: 'Expected preset number',
-    Type: 'number',
-    Default: 1,
-    Min: 1,
-    Max: MAX_PRESET,
-    VisibleWhen: { Key: 'CheckPreset', Equals: true },
-    Note: 'The preset number as shown in Composer. A unit that has not loaded a preset since it started reports none.',
-  },
-  {
-    Key: 'CheckControls',
-    Label: 'Check control numbers',
-    Type: 'boolean',
-    Default: false,
-    Note: 'Degraded when a listed control number does not hold its expected value, or does not exist in the site file.',
-  },
-  {
-    Key: 'ControlAssertions',
-    Label: 'Control assertions',
-    Type: 'list',
-    ItemType: 'string',
-    Default: [],
-    VisibleWhen: { Key: 'CheckControls', Equals: true },
-    Note: 'One per entry: control number, a comparison (=, <, >, <= or >=) and a value from 0 to 65535, e.g. 101=0 or 205>=30000. On and off also work with =, e.g. 12=off. Control values are always 0 to 65535: a button reads 0 or 65535.',
-  },
-  {
-    Key: 'Timeout',
-    Label: 'Timeout (ms)',
-    Type: 'number',
-    Default: DEFAULT_TIMEOUT_MS,
-    Min: 500,
-    Max: 30000,
-    Advanced: true,
-    Note: 'Budget for the whole session: connect and every read.',
-  },
-];
-
-// --- Options -----------------------------------------------------------------
-
-export type Comparison = '=' | '<' | '>' | '<=' | '>=';
-
-export interface ControlAssertion {
-  // The entry as written, for messages.
-  Label: string;
-  Number: number;
-  Op: Comparison;
-  // 'on' / 'off' compare by state (non-zero / zero); otherwise a number.
-  Expected: number | 'on' | 'off';
-}
-
-interface SymetrixConfig {
-  Address: string;
-  Port: number;
-  TimeoutMs: number;
-}
-
-interface HealthOptions {
-  CheckPreset: boolean;
-  ExpectedPreset: number;
-  CheckControls: boolean;
-  Assertions: ControlAssertion[];
-  // Entries that could not be read as an assertion; reported, never sent.
-  InvalidAssertions: string[];
-}
-
-function ParseConfig(Target: MonitoringTargetLike): SymetrixConfig {
-  const Cfg = (Target && Target.Settings) || {};
-  const Port = Number(Cfg.Port);
-  const Timeout = Number(Cfg.Timeout);
-  return {
-    Address: Target && Target.Address ? String(Target.Address).trim() : '',
-    Port: Number.isFinite(Port) && Port > 0 ? Port | 0 : DEFAULT_PORT,
-    TimeoutMs: Number.isFinite(Timeout) && Timeout > 0 ? Timeout : DEFAULT_TIMEOUT_MS,
-  };
-}
-
-const ASSERTION_RE = /^(\d+)\s*(<=|>=|=|<|>)\s*(\S+)$/;
-
-function ParseControlAssertions(Input: unknown): {
-  Assertions: ControlAssertion[];
-  Invalid: string[];
-} {
-  const Assertions: ControlAssertion[] = [];
-  const Invalid: string[] = [];
-  const List = Array.isArray(Input) ? Input : [];
-  for (const Raw of List) {
-    const Entry = String(Raw == null ? '' : Raw).trim();
-    if (!Entry) continue;
-    const Match = ASSERTION_RE.exec(Entry);
-    const Number_ = Match ? Number(Match[1]) : NaN;
-    const Op = (Match ? Match[2] : '=') as Comparison;
-    const Word = Match ? (Match[3] as string).toLowerCase() : '';
-    let Expected: ControlAssertion['Expected'] | null = null;
-    if (Word === 'on' || Word === 'true') Expected = 'on';
-    else if (Word === 'off' || Word === 'false') Expected = 'off';
-    else if (/^\d+$/.test(Word) && Number(Word) <= MAX_CONTROL_VALUE) Expected = Number(Word);
-    const Valid =
-      Number_ >= 1 &&
-      Number_ <= MAX_CONTROL_NUMBER &&
-      Expected != null &&
-      (typeof Expected === 'number' || Op === '=');
-    if (!Valid || Expected == null) {
-      Invalid.push(Entry);
-      continue;
-    }
-    Assertions.push({ Label: Entry.replace(/\s+/g, ''), Number: Number_, Op, Expected });
-  }
-  return { Assertions, Invalid };
-}
-
-function ParseHealthOptions(Target: MonitoringTargetLike): HealthOptions {
-  const Cfg = (Target && Target.Settings) || {};
-  const CheckControls = Cfg.CheckControls === true;
-  const Parsed = CheckControls
-    ? ParseControlAssertions(Cfg.ControlAssertions)
-    : { Assertions: [], Invalid: [] };
-  const Preset = Number(Cfg.ExpectedPreset);
-  return {
-    CheckPreset: Cfg.CheckPreset === true,
-    ExpectedPreset:
-      Number.isFinite(Preset) && Preset >= 1 && Preset <= MAX_PRESET ? Math.trunc(Preset) : 1,
-    CheckControls,
-    Assertions: Parsed.Assertions,
-    InvalidAssertions: Parsed.Invalid,
-  };
-}
-
-// --- Pure protocol helpers -----------------------------------------------------
-
-const LINE_END_RE = /\r\n|\r|\n/g;
-
-// A received line without its surrounding whitespace or `>` prompt marks.
-// Verbose output is framed by `>` with no line end after it (the V example on
-// the Setup Commands page ends "TCP/IP instance #1 of 4 >", the $v SSYSS
-// example reads ">Set System String ... succeeded>"), so a `>` can be left at
-// either end of the next line. Tolerated rather than documented as framing.
-function CleanLine(Line: string): string {
-  return Line.trim()
-    .replace(/^>+\s*/, '')
-    .replace(/\s*>+$/, '');
-}
-
-/**
- * A predicate for ReplyQueue: how many leading characters end with the first
- * line that answers Sent, skipping blank lines, pushed data (`#...`) and an echo
- * of Sent itself. Null while no such line has arrived.
- */
-function ReplyTo(Sent: string): (Buffered: string) => number | null {
-  return (Buffered) => {
-    const Re = new RegExp(LINE_END_RE.source, 'g');
-    let Start = 0;
-    let Match: RegExpExecArray | null;
-    while ((Match = Re.exec(Buffered))) {
-      const Line = CleanLine(Buffered.slice(Start, Match.index));
-      Start = Match.index + Match[0].length;
-      if (Line && !Line.startsWith('#') && Line !== Sent) return Start;
-    }
-    return null;
-  };
-}
-
-// Everything up to and including the closing NOP's ACK. The report's last line
-// ends in a `>` prompt with no line end, so that ACK can arrive glued to it
-// ("... TCP/IP instance #1 of 4 >ACK"): a line that is ACK, or ends in `>ACK`.
-const ACK_LINE_RE = /(?:^|>)\s*ACK$/i;
-
-function UpToAck(Buffered: string): number | null {
-  const Re = new RegExp(LINE_END_RE.source, 'g');
-  let Start = 0;
-  let Match: RegExpExecArray | null;
-  while ((Match = Re.exec(Buffered))) {
-    const Line = Buffered.slice(Start, Match.index).trim();
-    Start = Match.index + Match[0].length;
-    if (ACK_LINE_RE.test(Line)) return Start;
-  }
-  return null;
-}
-
-// The meaningful lines of a consumed reply: cleaned, no blanks, no pushes,
-// no echo of Sent.
-function ReplyLines(Consumed: string, Sent: string): string[] {
-  return Consumed.split(LINE_END_RE)
-    .map(CleanLine)
-    .filter((L) => L && !L.startsWith('#') && L !== Sent);
-}
-
-// The version report's lines out of everything up to the closing ACK: the
-// echoes, the ACK itself and a `>ACK` glued to the last line all removed.
-function VersionReportLines(Consumed: string): string[] {
-  return Consumed.split(LINE_END_RE)
-    .map((L) => CleanLine(L.trim().replace(/\s*>\s*ACK$/i, '')))
-    .filter((L) => L && !L.startsWith('#') && L !== '$v V' && L !== '$q NOP' && L !== 'ACK');
-}
-
-export interface VersionLine {
-  Key: string;
-  Value: string;
-}
-
-// `Key: Value` lines of the version report. The first "Firmware Version"
-// line is the unit's firmware.
-function ParseVersionReport(Lines: string[]): VersionLine[] {
-  const Out: VersionLine[] = [];
-  for (const Line of Lines) {
-    const Match = /^([A-Za-z][A-Za-z0-9 /.-]*?)\s*:\s*(.+)$/.exec(Line);
-    if (!Match) continue;
-    const Value = (Match[2] as string).replace(/\s*>\s*$/, '').trim();
-    if (Value) Out.push({ Key: (Match[1] as string).trim(), Value });
-  }
-  return Out;
-}
-
-// GPR: four digits, 0000 = no preset recalled. Null for anything else.
-function ParsePreset(Line: string): number | null {
-  const Trimmed = Line.trim();
-  return /^\d{1,4}$/.test(Trimmed) ? Number(Trimmed) : null;
-}
-
-// GS2: `<control number> <value>`, possibly zero-padded. Null for anything else.
-function ParseGs2(Line: string): { Number: number; Value: number } | null {
-  const Match = /^(\d+)\s+(-?\d+)$/.exec(Line.trim());
-  if (!Match) return null;
-  return { Number: Number(Match[1]), Value: Number(Match[2]) };
-}
-
-export interface ControlReading {
-  Number: number;
-  Found: boolean;
-  Value?: number;
-  // Why the control could not be read.
-  Error?: string;
-}
-
-function ControlMatches(Assertion: ControlAssertion, Value: number | undefined): boolean {
-  if (Value == null || !Number.isFinite(Value)) return false;
-  const Want = Assertion.Expected;
-  if (Want === 'on') return Value !== 0;
-  if (Want === 'off') return Value === 0;
-  switch (Assertion.Op) {
-    case '<':
-      return Value < Want;
-    case '>':
-      return Value > Want;
-    case '<=':
-      return Value <= Want;
-    case '>=':
-      return Value >= Want;
-    default:
-      return Value === Want;
-  }
-}
-
-function DescribeExpected(Assertion: ControlAssertion): string {
-  return Assertion.Op === '='
-    ? String(Assertion.Expected)
-    : `${Assertion.Op} ${Assertion.Expected}`;
-}
 
 // --- One-connection probe --------------------------------------------------------
 
@@ -353,13 +99,9 @@ export interface SymetrixSnapshot {
   Incomplete: string | null;
 }
 
-export type SymetrixProbe =
-  | { Reachable: false; Error: string; Refused: boolean }
-  | { Reachable: true; LatencyMs: number; Snapshot: SymetrixSnapshot };
+export type SymetrixProbe = SessionProbe<SymetrixSnapshot>;
 
-class SessionEnded extends Error {}
-
-function QueryUnit(Config: SymetrixConfig, Numbers: number[]): Promise<SymetrixProbe> {
+function QueryUnit(Config: TcpConfig, Numbers: number[]): Promise<SymetrixProbe> {
   const BudgetMs = Math.max(500, Config.TimeoutMs | 0);
   const Snapshot: SymetrixSnapshot = {
     IsSymetrix: false,
@@ -416,11 +158,7 @@ function QueryUnit(Config: SymetrixConfig, Numbers: number[]): Promise<SymetrixP
     },
     OnTimeout: (Session) =>
       Unfinished(Session, `No reply from the Symetrix unit after ${BudgetMs}ms`),
-    OnError: (Message) => ({
-      Reachable: false,
-      Error: Message,
-      Refused: Message.includes('ECONNREFUSED') || Message.includes('ECONNRESET'),
-    }),
+    OnError: SocketFailure,
     OnClose: (Session) => Unfinished(Session, 'Connection closed before any reply'),
     OnConnect: (Session) => {
       void (async () => {
@@ -470,12 +208,7 @@ function QueryUnit(Config: SymetrixConfig, Numbers: number[]): Promise<SymetrixP
           }
           Session.Finish(Reached(Session));
         } catch (Err) {
-          if (Err instanceof SessionEnded) return; // already settled by timeout/close
-          Session.Finish({
-            Reachable: false,
-            Error: Err instanceof Error ? Err.message : String(Err),
-            Refused: false,
-          });
+          FinishWithReadError(Session, Err);
         }
       })();
     },
@@ -535,16 +268,12 @@ async function Run(Target: MonitoringTargetLike): Promise<MonitoringResult> {
   const Numbers = Array.from(new Set(Options.Assertions.map((A) => A.Number)));
 
   const Probe = await QueryUnit(Config, Numbers);
-  if (!Probe.Reachable) {
-    return { Success: false, ...(Probe.Refused ? { Degraded: true } : {}), Error: Probe.Error };
-  }
+  if (!Probe.Reachable) return UnreachableResult(Probe);
 
   const { Snapshot } = Probe;
   const Reasons = EvaluateHealth(Snapshot, Options);
   return {
-    Success: true,
-    ...(Reasons.length ? { Degraded: true, DegradedReason: Reasons.join('; ') } : {}),
-    LatencyMs: Probe.LatencyMs,
+    ...ReachedResult(Reasons, Probe.LatencyMs),
     IsSymetrix: Snapshot.IsSymetrix,
     UnexpectedReply: Snapshot.UnexpectedReply,
     Firmware: Snapshot.Firmware,
@@ -555,243 +284,22 @@ async function Run(Target: MonitoringTargetLike): Promise<MonitoringResult> {
   };
 }
 
-// --- Controllable actions ------------------------------------------------------------
-//
-// Each press opens its own short session (same port and budget as the check),
-// sends ONE documented command and closes it as soon as the unit answers:
-//   $q LP <preset>             (LP) Load Preset, preset 1-1000
-//   $q CS <control> <value>    (CS) Control Set, control 1-10000, value 0-65535
-// Both answer ACK when accepted and NAK when refused; the docs give an undefined
-// preset and a control number not in the site file as the typical refusals.
-// CS (not CSQ) is used because CS checks the control exists, so a mistyped
-// number is reported rather than silently acknowledged. `$q` forces the quiet
-// ACK/NAK reply whatever the port's saved mode.
-
-const Actions: MonitoringActionDef[] = [
-  {
-    ID: 'preset.load',
-    Label: 'Load Preset',
-    Icon: 'collection-play',
-    Group: 'Presets',
-    Destructive: true,
-    Params: [
-      {
-        Key: 'Preset',
-        Label: 'Preset number',
-        Type: 'string',
-        Default: '',
-        Required: true,
-        Note: 'The preset number as shown in Composer, from 1 to 1000.',
-      },
-    ],
-    Note: 'Loads a preset on the unit. The unit refuses a preset that is not defined in its site file.',
-  },
-  {
-    ID: 'control.set',
-    Label: 'Set Control',
-    Icon: 'sliders',
-    Group: 'Controls',
-    Destructive: true,
-    Params: [
-      {
-        Key: 'Control',
-        Label: 'Control number',
-        Type: 'string',
-        Default: '',
-        Required: true,
-        Note: 'The control number assigned in Composer, from 1 to 10000.',
-      },
-      {
-        Key: 'Value',
-        Label: 'Value',
-        Type: 'string',
-        Default: '',
-        Required: true,
-        Note: 'The control position, from 0 to 65535. A button is 0 for off and 65535 for on; on and off also work.',
-      },
-    ],
-    Note: 'Moves a control to an absolute position. The unit refuses a control number that is not in its site file.',
-  },
-];
-
-// Validate an action's parameters and build its one command. Pure; exported
-// via _internal for unit tests.
-function BuildActionCommand(
-  ActionID: string,
-  Params: Record<string, unknown>
-): { Ok: true; Command: string; Detail: string; Refused: string } | { Ok: false; Error: string } {
-  const Text = (Value: unknown) => String(Value == null ? '' : Value).trim();
-  if (ActionID === 'preset.load') {
-    const Raw = Text(Params.Preset);
-    const Preset = /^\d{1,4}$/.test(Raw) ? Number(Raw) : NaN;
-    if (!(Preset >= 1 && Preset <= MAX_PRESET)) {
-      return { Ok: false, Error: `Preset must be a number from 1 to ${MAX_PRESET}.` };
-    }
-    return {
-      Ok: true,
-      Command: `$q LP ${Preset}`,
-      Detail: `Preset ${Preset} loaded`,
-      Refused: `The unit refused to load preset ${Preset}. Check that it is defined in the site file.`,
-    };
-  }
-  if (ActionID === 'control.set') {
-    const RawControl = Text(Params.Control);
-    const Control = /^\d{1,5}$/.test(RawControl) ? Number(RawControl) : NaN;
-    if (!(Control >= 1 && Control <= MAX_CONTROL_NUMBER)) {
-      return {
-        Ok: false,
-        Error: `Control number must be a number from 1 to ${MAX_CONTROL_NUMBER}.`,
-      };
-    }
-    const RawValue = Text(Params.Value).toLowerCase();
-    const Value =
-      RawValue === 'on'
-        ? MAX_CONTROL_VALUE
-        : RawValue === 'off'
-          ? 0
-          : /^\d{1,5}$/.test(RawValue)
-            ? Number(RawValue)
-            : NaN;
-    if (!(Value >= 0 && Value <= MAX_CONTROL_VALUE)) {
-      return {
-        Ok: false,
-        Error: `Value must be a number from 0 to ${MAX_CONTROL_VALUE}, or on or off.`,
-      };
-    }
-    return {
-      Ok: true,
-      Command: `$q CS ${Control} ${Value}`,
-      Detail: `Control ${Control} set to ${Value}`,
-      Refused: `The unit refused control ${Control}. Check that the number is in the site file.`,
-    };
-  }
-  return { Ok: false, Error: `Unknown Symetrix action "${ActionID}"` };
-}
-
-// One command on its own session: the reply line, or why there is none. The
-// session closes the moment it settles, so a press holds one of the unit's six
-// TCP sessions only for the length of one exchange.
-function SendUnitCommand(
-  Config: SymetrixConfig,
-  Command: string
-): Promise<{ Ok: true; Reply: string } | { Ok: false; Error: string }> {
-  type Outcome = { Ok: true; Reply: string } | { Ok: false; Error: string };
-  const BudgetMs = Math.max(500, Config.TimeoutMs | 0);
-  const Queue = new ReplyQueue(MAX_BUFFERED_CHARS);
-  let Sent = false;
-  const NoAnswer = (): Outcome => ({
-    Ok: false,
-    Error: Sent
-      ? 'The unit did not answer in time. The command may or may not have been applied.'
-      : `No reply from the Symetrix unit after ${BudgetMs}ms`,
-  });
-  return RunTcpSession<Outcome>({
-    Address: Config.Address,
-    Port: Config.Port,
-    IdleMs: BudgetMs,
-    DeadlineMs: BudgetMs,
-    NoDelay: true,
-    OnSettle: () => Queue.FailPending(new SessionEnded('session ended')),
-    OnData: (Chunk, Session) => {
-      if (!Queue.Feed(Chunk.toString('latin1').replace(/\0/g, ''))) {
-        Session.Finish({ Ok: false, Error: 'The unit sent an oversized reply' });
-      }
-    },
-    OnTimeout: NoAnswer,
-    OnError: (Message) => ({ Ok: false, Error: Message }),
-    OnClose: () =>
-      Sent
-        ? { Ok: false, Error: 'The unit closed the connection before answering' }
-        : { Ok: false, Error: 'Connection closed before any reply' },
-    OnConnect: (Session) => {
-      Session.Socket.write(`${Command}\r`);
-      Sent = true;
-      Queue.Next(ReplyTo(Command)).then(
-        (Consumed) => {
-          const Lines = ReplyLines(Consumed, Command);
-          Session.Finish({ Ok: true, Reply: Lines[Lines.length - 1] || '' });
-        },
-        () => {
-          // SessionEnded: already settled by timeout, close or error.
-        }
-      );
-    },
-  });
-}
-
-async function RunAction(
-  Target: MonitoringTargetLike,
-  ActionID: string,
-  Params: Record<string, unknown>
-): Promise<MonitoringActionResult> {
-  const Config = ParseConfig(Target);
-  const AddressError = AddressPortError(Config);
-  if (AddressError) return { Success: false, Error: AddressError };
-  const Built = BuildActionCommand(ActionID, Params || {});
-  if (!Built.Ok) return { Success: false, Error: Built.Error };
-
-  const Outcome = await SendUnitCommand(Config, Built.Command);
-  if (!Outcome.Ok) return { Success: false, Error: Outcome.Error };
-  const Reply = Outcome.Reply.toUpperCase();
-  if (Reply === 'ACK') return { Success: true, Detail: Built.Detail };
-  if (Reply === 'NAK') return { Success: false, Error: Built.Refused };
-  return {
-    Success: false,
-    Error: `Unexpected reply "${Outcome.Reply.slice(0, 60)}". Is this a Symetrix control port?`,
-  };
-}
-
-// No GetActionOptions: offering the asserted control numbers would turn Set
-// Control into a fixed dropdown of just those, and a show programmer needs any
-// control number in the site file.
-function DescribeAction(ActionID: string, Params: Record<string, unknown>): string | null {
-  const Text = (Value: unknown) => String(Value == null ? '' : Value).trim();
-  if (ActionID === 'preset.load') {
-    const Preset = Text(Params.Preset);
-    return Preset ? `Load Preset ${Preset}` : null;
-  }
-  if (ActionID === 'control.set') {
-    const Control = Text(Params.Control);
-    const Value = Text(Params.Value);
-    if (!Control) return null;
-    return Value ? `Set Control ${Control} to ${Value}` : `Set Control ${Control}`;
-  }
-  return null;
-}
-
 // --- Debug panel -----------------------------------------------------------------------
 
 function Debug(Result: MonitoringResult, Target: MonitoringTargetLike): string {
   const Config = ParseConfig(Target);
   const Options = ParseHealthOptions(Target);
   const Reachable = !!(Result && Result.Success === true);
-  const StatePill = HealthPill(Result, 'Healthy');
-
-  const Head = [
-    TextRow('Host', `${Config.Address || '-'}:${Config.Port}`),
-    Row('Status', StatePill),
-    Reachable
-      ? Row('Reply time', `<span class="font-monospace">${FormatLatency(Result.LatencyMs)}</span>`)
-      : TextRow('Error', (Result && Result.Error) || 'Failed to reach the unit'),
-  ];
+  const Head = DebugHead(Result, Config, 'Failed to reach the unit');
   if (!Reachable) {
-    return (
-      Rows(Head) +
-      '<div class="mt-2">' +
-      Note(`Failed to reach the Symetrix control port on TCP ${Config.Port}`) +
-      '</div>'
-    );
+    return HeadAndNote(Head, `Failed to reach the Symetrix control port on TCP ${Config.Port}`);
   }
   if (Result.IsSymetrix === false) {
-    return (
-      Rows(Head) +
-      '<div class="mt-2">' +
-      Note(
-        Result.UnexpectedReply
-          ? `The device answered "${String(Result.UnexpectedReply)}", not as a Symetrix control port`
-          : 'The device answered, but not as a Symetrix control port'
-      ) +
-      '</div>'
+    return HeadAndNote(
+      Head,
+      Result.UnexpectedReply
+        ? `The device answered "${String(Result.UnexpectedReply)}", not as a Symetrix control port`
+        : 'The device answered, but not as a Symetrix control port'
     );
   }
 
