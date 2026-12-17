@@ -65,8 +65,6 @@ import { EmptyNetworkStatusView, NETWORK_KIND } from './network';
 import {
   EmptyObservedStorage,
   EmptyStorageView,
-  buildStorageView,
-  normalizeStorageSnapshot,
   STORAGE_KIND,
   type ObservedStorage,
 } from './storage';
@@ -127,6 +125,7 @@ import {
   MergeNetworkInterfaceDelta,
   RebuildNetworkView,
 } from './client-network';
+import { ApplyStorageVolumes, RebuildStorageView } from './client-storage';
 import { ReportSignatures } from './client-working-state';
 import type {
   ClientConstructorInput,
@@ -840,20 +839,8 @@ class Client {
   _emitNetworkTransitions(Previous: NormalizedNetworkInterface[]) {
     EmitNetworkTransitions(this, Previous);
   }
-  /** Store a storage report and judge the monitored volumes against it. */
   SetStorageVolumes(Snapshot: ValidatedStorageVolumes) {
-    const Next = normalizeStorageSnapshot(Snapshot);
-    const SampleTrusted = !!Next.Status && Next.Status.State === 'ok';
-    if (this._isRepeatReport('storage', Next) && this.HasStorageTelemetry === SampleTrusted) {
-      this.ObservedStorage.SampledAt = Next.SampledAt;
-      this.StorageStatus.SampledAt = Next.SampledAt;
-      return;
-    }
-    this.ObservedStorage = Next;
-    this.HasStorageTelemetry = SampleTrusted;
-    this._rebuildStorageView();
-    Logger.debug(`Client ${this.UUID} Storage volumes updated (${Next.Volumes.length})`);
-    BroadcastManager.emit('ClientUpdated', this);
+    ApplyStorageVolumes(this, Snapshot);
   }
   SetCriticalStorageVolumes(Volumes: unknown) {
     this.CriticalStorageVolumes = CriticalListFrom(STORAGE_KIND, Volumes);
@@ -878,15 +865,7 @@ class Client {
     return true;
   }
   _rebuildStorageView(Refresh = true) {
-    const Result = buildStorageView(
-      this.ObservedStorage,
-      this.CriticalStorageVolumes,
-      this.HasStorageTelemetry
-    );
-    this.StorageStatus = Result.View;
-    this.MissingCriticalStorageVolumes = Result.Missing;
-    this.StorageWarnings = Result.Warnings;
-    if (Refresh) this._refreshClientHealthState();
+    RebuildStorageView(this, Refresh);
   }
   SetScriptsFingerprint(ScriptsFingerprint: unknown) {
     const NextValue =
