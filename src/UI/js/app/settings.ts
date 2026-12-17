@@ -110,11 +110,12 @@ const SOUND_SOURCES: Record<string, string[]> = {
 
 export const Sounds: Record<string, Howl> = {};
 
-// Created by InitSettings, not at import time, and not preloaded: every page
-// load (every phone opening the Web UI) used to download and decode all three
-// before anything had alerted. Creating the Howls up front still matters, as
-// that is what arms Howler's unlock-on-first-touch for mobile browsers, which
-// otherwise refuse to play a sound that a push (not a tap) starts.
+// Never created at import time, and never preloaded: every page load (every
+// phone opening the Web UI) used to download and decode all three before
+// anything had alerted. The Web UI creates the Howls when it starts (see
+// InitSettings), as that is what arms Howler's unlock-on-first-touch for mobile
+// browsers, which otherwise refuse to play a sound that a push (not a tap)
+// starts. The desktop creates them for the first sound it plays.
 function CreateSounds() {
   if (typeof Howl === 'undefined') return;
   for (const [Name, Src] of Object.entries(SOUND_SOURCES)) {
@@ -134,9 +135,20 @@ function PlayBuiltInSound(SoundName: string) {
   sound.play();
 }
 
+/**
+ * Create the sounds now if this surface needs them armed up front: only the Web
+ * UI does (see CreateSounds). On the desktop, the first Howl creates Howler's
+ * AudioContext, which starts Chromium's audio service process (about 45 MB) and
+ * opens the output device: a cost to pay when the first alert sounds, not on
+ * every launch.
+ */
+export function ArmSounds() {
+  if (Capabilities.isWeb) CreateSounds();
+}
+
 // Called by the bootstrap orchestrator in main.ts, never at import time.
 export function InitSettings() {
-  CreateSounds();
+  ArmSounds();
   void WireSettingsControls();
   window.API.PlaySound(async (SoundName) => {
     PlayBuiltInSound(SoundName);
