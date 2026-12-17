@@ -8,119 +8,119 @@ import { TRIGGERS } from '../AlertsManager/triggers';
 // refuses is a rule that cannot be saved.
 const ALERT_TRIGGER_TYPES: ReadonlySet<string> = new Set(Object.values(TRIGGERS));
 
+function normalizeAlertScope(Manager: IPCValidationManager, value: unknown) {
+  if (!isPlainObject(value)) {
+    fail('Alert Scope must be an object');
+  }
+
+  const out: Record<string, unknown> = {
+    Workspace: !!value.Workspace,
+    Groups: [],
+    Clients: [],
+    Tags: [],
+  };
+
+  if (Array.isArray(value.Groups)) {
+    const next: (number | null)[] = [];
+    for (const g of value.Groups) {
+      next.push(Manager.GroupID(g, 'Scope group ID'));
+    }
+    out.Groups = Array.from(new Set(next.filter((x) => x != null)));
+  }
+
+  if (Array.isArray(value.Clients)) {
+    const next: string[] = [];
+    for (const c of value.Clients) {
+      if (typeof c !== 'string') fail('Scope client entries must be strings');
+      const normalized = c.trim();
+      if (!normalized) continue;
+      if (normalized.startsWith('monitor:')) {
+        const id = normalized.slice('monitor:'.length).trim();
+        if (!/^\d+$/.test(id)) fail('Scope monitor entries must use monitor:<TargetID> format');
+        next.push(`monitor:${parseInt(id, 10)}`);
+      } else if (normalized.startsWith('check:')) {
+        const id = normalized.slice('check:'.length).trim();
+        if (!/^\d+$/.test(id)) fail('Scope check entries must use check:<CheckID> format');
+        next.push(`check:${parseInt(id, 10)}`);
+      } else {
+        next.push(Manager.UUID(normalized, 'Scope client UUID'));
+      }
+    }
+    out.Clients = Array.from(new Set(next));
+  }
+
+  // Tags the rule watches. Membership resolves when the event fires, so a
+  // machine tagged later is covered without touching the rule.
+  if (Array.isArray(value.Tags)) {
+    const next: number[] = [];
+    for (const t of value.Tags) {
+      next.push(Manager.TagID(t, 'Scope tag ID'));
+    }
+    out.Tags = Array.from(new Set(next));
+  }
+
+  return out;
+}
+
+function normalizeAlertAction(value: unknown) {
+  if (!isPlainObject(value)) {
+    fail('Alert action must be an object');
+  }
+
+  const out: Record<string, unknown> = {};
+  out.Type = normalizeNonEmptyString(value.Type, 'Action Type', { minLength: 2, maxLength: 64 });
+  out.Title =
+    Object.prototype.hasOwnProperty.call(value, 'Title') && value.Title != null
+      ? normalizeNonEmptyString(value.Title, 'Action Title', { minLength: 1, maxLength: 80 })
+      : '';
+  if (Object.prototype.hasOwnProperty.call(value, 'Settings')) {
+    if (!isPlainObject(value.Settings)) fail('Action Settings must be an object');
+    out.Settings = value.Settings;
+  } else {
+    out.Settings = {};
+  }
+
+  return out;
+}
+
+function normalizeAlertActions(value: unknown) {
+  if (!Array.isArray(value)) {
+    fail('Actions must be an array');
+  }
+  const out: Record<string, unknown>[] = [];
+  for (const item of value) out.push(normalizeAlertAction(item));
+  return out;
+}
+
+// Accepts an array of trigger IDs (preferred) or a single legacy string, and
+// returns a deduped, validated, non-empty array.
+function normalizeAlertTriggerTypes(value: unknown): string[] {
+  const list = Array.isArray(value) ? value : value == null ? [] : [value];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of list) {
+    const TriggerType = normalizeNonEmptyString(raw, 'TriggerType', {
+      minLength: 2,
+      maxLength: 64,
+    });
+    if (!ALERT_TRIGGER_TYPES.has(TriggerType)) {
+      fail(`Unsupported TriggerType: ${TriggerType}`);
+    }
+    if (seen.has(TriggerType)) continue;
+    seen.add(TriggerType);
+    out.push(TriggerType);
+  }
+  if (!out.length) fail('At least one TriggerType is required');
+  return out;
+}
+
+function normalizeAlertTriggerConfig(value: unknown): Record<string, unknown> {
+  if (value == null) return {};
+  if (!isPlainObject(value)) fail('TriggerConfig must be an object');
+  return value;
+}
+
 export = function registerAlertValidators(Manager: IPCValidationManager): void {
-  function normalizeAlertScope(value: unknown) {
-    if (!isPlainObject(value)) {
-      fail('Alert Scope must be an object');
-    }
-
-    const out: Record<string, unknown> = {
-      Workspace: !!value.Workspace,
-      Groups: [],
-      Clients: [],
-      Tags: [],
-    };
-
-    if (Array.isArray(value.Groups)) {
-      const next: (number | null)[] = [];
-      for (const g of value.Groups) {
-        next.push(Manager.GroupID(g, 'Scope group ID'));
-      }
-      out.Groups = Array.from(new Set(next.filter((x) => x != null)));
-    }
-
-    if (Array.isArray(value.Clients)) {
-      const next: string[] = [];
-      for (const c of value.Clients) {
-        if (typeof c !== 'string') fail('Scope client entries must be strings');
-        const normalized = c.trim();
-        if (!normalized) continue;
-        if (normalized.startsWith('monitor:')) {
-          const id = normalized.slice('monitor:'.length).trim();
-          if (!/^\d+$/.test(id)) fail('Scope monitor entries must use monitor:<TargetID> format');
-          next.push(`monitor:${parseInt(id, 10)}`);
-        } else if (normalized.startsWith('check:')) {
-          const id = normalized.slice('check:'.length).trim();
-          if (!/^\d+$/.test(id)) fail('Scope check entries must use check:<CheckID> format');
-          next.push(`check:${parseInt(id, 10)}`);
-        } else {
-          next.push(Manager.UUID(normalized, 'Scope client UUID'));
-        }
-      }
-      out.Clients = Array.from(new Set(next));
-    }
-
-    // Tags the rule watches. Membership resolves when the event fires, so a
-    // machine tagged later is covered without touching the rule.
-    if (Array.isArray(value.Tags)) {
-      const next: number[] = [];
-      for (const t of value.Tags) {
-        next.push(Manager.TagID(t, 'Scope tag ID'));
-      }
-      out.Tags = Array.from(new Set(next));
-    }
-
-    return out;
-  }
-
-  function normalizeAlertAction(value: unknown) {
-    if (!isPlainObject(value)) {
-      fail('Alert action must be an object');
-    }
-
-    const out: Record<string, unknown> = {};
-    out.Type = normalizeNonEmptyString(value.Type, 'Action Type', { minLength: 2, maxLength: 64 });
-    out.Title =
-      Object.prototype.hasOwnProperty.call(value, 'Title') && value.Title != null
-        ? normalizeNonEmptyString(value.Title, 'Action Title', { minLength: 1, maxLength: 80 })
-        : '';
-    if (Object.prototype.hasOwnProperty.call(value, 'Settings')) {
-      if (!isPlainObject(value.Settings)) fail('Action Settings must be an object');
-      out.Settings = value.Settings;
-    } else {
-      out.Settings = {};
-    }
-
-    return out;
-  }
-
-  function normalizeAlertActions(value: unknown) {
-    if (!Array.isArray(value)) {
-      fail('Actions must be an array');
-    }
-    const out: Record<string, unknown>[] = [];
-    for (const item of value) out.push(normalizeAlertAction(item));
-    return out;
-  }
-
-  // Accepts an array of trigger IDs (preferred) or a single legacy string, and
-  // returns a deduped, validated, non-empty array.
-  function normalizeAlertTriggerTypes(value: unknown): string[] {
-    const list = Array.isArray(value) ? value : value == null ? [] : [value];
-    const out: string[] = [];
-    const seen = new Set<string>();
-    for (const raw of list) {
-      const TriggerType = normalizeNonEmptyString(raw, 'TriggerType', {
-        minLength: 2,
-        maxLength: 64,
-      });
-      if (!ALERT_TRIGGER_TYPES.has(TriggerType)) {
-        fail(`Unsupported TriggerType: ${TriggerType}`);
-      }
-      if (seen.has(TriggerType)) continue;
-      seen.add(TriggerType);
-      out.push(TriggerType);
-    }
-    if (!out.length) fail('At least one TriggerType is required');
-    return out;
-  }
-
-  function normalizeAlertTriggerConfig(value: unknown): Record<string, unknown> {
-    if (value == null) return {};
-    if (!isPlainObject(value)) fail('TriggerConfig must be an object');
-    return value;
-  }
-
   Manager.AlertRuleID = (value: unknown, fieldName = 'RuleID') =>
     normalizeNumericID(value, fieldName);
 
@@ -128,7 +128,7 @@ export = function registerAlertValidators(Manager: IPCValidationManager): void {
     if (!isPlainObject(value)) fail('Alert rule payload must be an object');
     return {
       Title: normalizeNonEmptyString(value.Title, 'Title', { minLength: 2, maxLength: 120 }),
-      Scope: normalizeAlertScope(value.Scope),
+      Scope: normalizeAlertScope(Manager, value.Scope),
       TriggerTypes: normalizeAlertTriggerTypes(
         Object.prototype.hasOwnProperty.call(value, 'TriggerTypes')
           ? value.TriggerTypes
@@ -148,7 +148,7 @@ export = function registerAlertValidators(Manager: IPCValidationManager): void {
       out.Title = normalizeNonEmptyString(value.Title, 'Title', { minLength: 2, maxLength: 120 });
     }
     if (Object.prototype.hasOwnProperty.call(value, 'Scope')) {
-      out.Scope = normalizeAlertScope(value.Scope);
+      out.Scope = normalizeAlertScope(Manager, value.Scope);
     }
     if (Object.prototype.hasOwnProperty.call(value, 'TriggerTypes')) {
       out.TriggerTypes = normalizeAlertTriggerTypes(value.TriggerTypes);
