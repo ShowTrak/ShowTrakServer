@@ -30,10 +30,21 @@
 // being sent an address it may not have.
 import { StringDecoder } from 'string_decoder';
 import { ReplyQueue, RunTcpSession } from './_tcp-session';
-import { FormatLatency, Note, Pill, Row, Rows, TextRow, HealthPill } from './debug';
+import { Pill, Row, Rows, TextRow } from './debug';
 import { DEFAULT_MONITORING_INTERVAL_MS } from '../Config/constants';
 import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
 import { AddressPortError } from './_target-checks';
+import {
+  DebugHead,
+  HeadAndNote,
+  ParseTcpConfig,
+  ReachedResult,
+  SessionEnded,
+  SocketFailure,
+  UnreachableResult,
+  type SessionProbe,
+  type TcpConfig,
+} from './_dsp-console-shared';
 
 const ID = 'yamaha-console';
 const DEFAULT_PORT = 49280;
@@ -107,12 +118,6 @@ const Settings: MonitoringSettingField[] = [
 
 // --- Options -----------------------------------------------------------------
 
-interface YamahaConfig {
-  Address: string;
-  Port: number;
-  TimeoutMs: number;
-}
-
 interface HealthOptions {
   CheckRunMode: boolean;
   CheckModel: boolean;
@@ -121,15 +126,8 @@ interface HealthOptions {
   CheckMasterMute: boolean;
 }
 
-function ParseConfig(Target: MonitoringTargetLike): YamahaConfig {
-  const Cfg = (Target && Target.Settings) || {};
-  const Port = Number(Cfg.Port);
-  const Timeout = Number(Cfg.Timeout);
-  return {
-    Address: Target && Target.Address ? String(Target.Address).trim() : '',
-    Port: Number.isFinite(Port) && Port > 0 ? Port | 0 : DEFAULT_PORT,
-    TimeoutMs: Number.isFinite(Timeout) && Timeout > 0 ? Timeout : DEFAULT_TIMEOUT_MS,
-  };
+function ParseConfig(Target: MonitoringTargetLike): TcpConfig {
+  return ParseTcpConfig(Target, DEFAULT_PORT, DEFAULT_TIMEOUT_MS);
 }
 
 function ParseHealthOptions(Target: MonitoringTargetLike): HealthOptions {
@@ -326,18 +324,14 @@ export interface ConsoleSnapshot {
   Incomplete: string | null;
 }
 
-export type ConsoleProbe =
-  | { Reachable: false; Error: string; Refused: boolean }
-  | { Reachable: true; LatencyMs: number; Snapshot: ConsoleSnapshot };
-
-class SessionEnded extends Error {}
+export type ConsoleProbe = SessionProbe<ConsoleSnapshot>;
 
 function ErrorText(Answer: RcpAnswer): string | null {
   return Answer.Ok ? null : Answer.Error;
 }
 
 function QueryConsole(
-  Config: YamahaConfig,
+  Config: TcpConfig,
   Want: { Alerts: boolean; Master: boolean }
 ): Promise<ConsoleProbe> {
   const BudgetMs = Math.max(500, Config.TimeoutMs | 0);
@@ -385,11 +379,7 @@ function QueryConsole(
     },
     OnTimeout: (Session) =>
       Unfinished(Session.StartedAt, `No reply from the console after ${BudgetMs}ms`),
-    OnError: (Message) => ({
-      Reachable: false,
-      Error: Message,
-      Refused: Message.includes('ECONNREFUSED') || Message.includes('ECONNRESET'),
-    }),
+    OnError: SocketFailure,
     OnClose: (Session) => Unfinished(Session.StartedAt, 'Connection closed before any reply'),
     OnConnect: (Session) => {
       const Ask = async (Command: string, Echo: string[]): Promise<RcpAnswer> => {
@@ -549,16 +539,12 @@ async function Run(Target: MonitoringTargetLike): Promise<MonitoringResult> {
     Alerts: Options.CheckAlerts,
     Master: Options.CheckMasterMute,
   });
-  if (!Probe.Reachable) {
-    return { Success: false, ...(Probe.Refused ? { Degraded: true } : {}), Error: Probe.Error };
-  }
+  if (!Probe.Reachable) return UnreachableResult(Probe);
 
   const { Snapshot } = Probe;
   const Reasons = EvaluateHealth(Snapshot, Options);
   return {
-    Success: true,
-    ...(Reasons.length ? { Degraded: true, DegradedReason: Reasons.join('; ') } : {}),
-    LatencyMs: Probe.LatencyMs,
+    ...ReachedResult(Reasons, Probe.LatencyMs),
     IsYamaha: Snapshot.IsYamaha,
     ProductName: Snapshot.ProductName,
     Series: DetectSeries(Snapshot.ProductName),
@@ -578,30 +564,12 @@ function Debug(Result: MonitoringResult, Target: MonitoringTargetLike): string {
   const Config = ParseConfig(Target);
   const Options = ParseHealthOptions(Target);
   const Reachable = !!(Result && Result.Success === true);
-  const StatePill = HealthPill(Result, 'Healthy');
-
-  const Head = [
-    TextRow('Host', `${Config.Address || '-'}:${Config.Port}`),
-    Row('Status', StatePill),
-    Reachable
-      ? Row('Reply time', `<span class="font-monospace">${FormatLatency(Result.LatencyMs)}</span>`)
-      : TextRow('Error', (Result && Result.Error) || 'Failed to reach the console'),
-  ];
+  const Head = DebugHead(Result, Config, 'Failed to reach the console');
   if (!Reachable) {
-    return (
-      Rows(Head) +
-      '<div class="mt-2">' +
-      Note(`Failed to reach the Yamaha remote control port (TCP ${Config.Port})`) +
-      '</div>'
-    );
+    return HeadAndNote(Head, `Failed to reach the Yamaha remote control port (TCP ${Config.Port})`);
   }
   if (Result.IsYamaha === false) {
-    return (
-      Rows(Head) +
-      '<div class="mt-2">' +
-      Note('The device answered, but not as a Yamaha console') +
-      '</div>'
-    );
+    return HeadAndNote(Head, 'The device answered, but not as a Yamaha console');
   }
 
   const Product =
