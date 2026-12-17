@@ -398,6 +398,7 @@ function InterpretState(State: Json): SennheiserDevice {
     Channels,
   };
 }
+
 // --- Evaluation -------------------------------------------------------------
 
 // Receiver warnings handled elsewhere (battery, link) or too transient to alert

@@ -187,6 +187,7 @@ const Settings: MonitoringSettingField[] = [
     Note: 'Budget for the whole check: every request it makes.',
   },
 ];
+
 // --- Config ---------------------------------------------------------------------------
 
 interface HealthOptions {
@@ -512,6 +513,7 @@ function DescribeAction(ActionID: string, Params: Record<string, unknown>): stri
   }
   return null;
 }
+
 // --- Debug panel ----------------------------------------------------------------------
 
 function Debug(Result: MonitoringResult, Target: MonitoringTargetLike): string {
