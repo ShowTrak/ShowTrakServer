@@ -324,6 +324,32 @@ export function applyGhostSize(ghost: HTMLElement, fallbackRect: DOMRect | null)
   ghost.style.height = `${Math.max(1, Math.round(height))}px`;
 }
 
+// Drop-slot placement tuning, in px.
+const HYSTERESIS_X = 6; // horizontal jitter buffer within a row
+const ROW_TOL = 14; // tolerance to group tiles into rows
+const ROW_STICKY = 16; // vertical stickiness to keep current row
+const EDGE_X = 12; // edge stickiness at start/end of rows
+const EDGE_Y = 12; // vertical edge tolerance for group start/end
+
+interface TileRect {
+  el: Element;
+  r: DOMRect;
+}
+
+interface RowEntry {
+  top: number;
+  bottom: number;
+  tiles: TileRect[];
+  left: number;
+  right: number;
+}
+
+// The drag ghost, created on first use.
+function ensureGhostEl(): HTMLElement {
+  if (!DnDState.ghostEl) DnDState.ghostEl = createGhostEl();
+  return DnDState.ghostEl;
+}
+
 export function positionGhostMarker(container: HTMLElement, x: number, y: number) {
   // When the ghost enters the source group the spacer's job is done by the
   // ghost itself; hide it so we don't have two slots for one tile.
@@ -342,22 +368,9 @@ export function positionGhostMarker(container: HTMLElement, x: number, y: number
       !el.classList.contains('CLIENT_ITEM') &&
       el.getAttribute('data-uuid') !== DnDState.dragUUID
   );
-  const HYSTERESIS_X = 6; // horizontal jitter buffer within a row
-  const ROW_TOL = 14; // tolerance to group tiles into rows
-  const ROW_STICKY = 16; // vertical stickiness to keep current row
-  const EDGE_X = 12; // edge stickiness at start/end of rows
-  const EDGE_Y = 12; // vertical edge tolerance for group start/end
 
   if (tiles.length === 0) {
-    if (!DnDState.ghostEl) DnDState.ghostEl = createGhostEl();
-    applyGhostSize(DnDState.ghostEl!, null);
-    const placeholder = container.querySelector<HTMLElement>('.SHOWTRAK_PC_PLACEHOLDER');
-    if (placeholder) {
-      placeholder.style.display = 'none';
-      container.insertBefore(DnDState.ghostEl, placeholder);
-    } else {
-      container.appendChild(DnDState.ghostEl);
-    }
+    placeGhostInEmptyGroup(container);
     return;
   }
 
@@ -367,19 +380,7 @@ export function positionGhostMarker(container: HTMLElement, x: number, y: number
   // which for a full-width row would hinge on which half of the screen the
   // pointer happens to be in.
   if (document.body.classList.contains('list-mode')) {
-    if (!DnDState.ghostEl) DnDState.ghostEl = createGhostEl();
-    const ghost = DnDState.ghostEl;
-    applyGhostSize(ghost, tiles[0]!.getBoundingClientRect());
-    const below = tiles.find((t) => {
-      const r = t.getBoundingClientRect();
-      return y < r.top + r.height / 2;
-    });
-    if (below) {
-      if (ghost.nextSibling !== below) below.parentNode!.insertBefore(ghost, below);
-    } else {
-      const last = tiles[tiles.length - 1]!;
-      if (last.nextSibling !== ghost) last.parentNode!.insertBefore(ghost, last.nextSibling);
-    }
+    placeGhostInListRows(tiles, y);
     return;
   }
 
@@ -387,13 +388,50 @@ export function positionGhostMarker(container: HTMLElement, x: number, y: number
   const rects = tiles
     .map((t) => ({ el: t, r: t.getBoundingClientRect() }))
     .sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left);
-  interface RowEntry {
-    top: number;
-    bottom: number;
-    tiles: Array<{ el: Element; r: DOMRect }>;
-    left: number;
-    right: number;
+  const rows = groupTilesIntoRows(rects);
+
+  if (placeGhostAtGroupEdge(container, tiles, rects, rows, x, y)) return;
+
+  // Determine active row with hysteresis
+  const rowIdx = pickActiveRow(rows, y, DnDState.rowIndex);
+  DnDState.rowIndex = rowIdx;
+
+  // Place within the selected row
+  // rowIdx is clamped to a valid index above
+  placeGhostInRow(rows[rowIdx]!, x);
+}
+
+function placeGhostInEmptyGroup(container: HTMLElement) {
+  const ghost = ensureGhostEl();
+  applyGhostSize(ghost, null);
+  const placeholder = container.querySelector<HTMLElement>('.SHOWTRAK_PC_PLACEHOLDER');
+  if (placeholder) {
+    placeholder.style.display = 'none';
+    container.insertBefore(ghost, placeholder);
+  } else {
+    container.appendChild(ghost);
   }
+}
+
+// List view: before the first row whose midpoint is below the pointer.
+function placeGhostInListRows(tiles: Element[], y: number) {
+  const ghost = ensureGhostEl();
+  applyGhostSize(ghost, tiles[0]!.getBoundingClientRect());
+  const below = tiles.find((t) => {
+    const r = t.getBoundingClientRect();
+    return y < r.top + r.height / 2;
+  });
+  if (below) {
+    if (ghost.nextSibling !== below) below.parentNode!.insertBefore(ghost, below);
+  } else {
+    const last = tiles[tiles.length - 1]!;
+    if (last.nextSibling !== ghost) last.parentNode!.insertBefore(ghost, last.nextSibling);
+  }
+}
+
+// Group sorted tile rects into rows: a tile within ROW_TOL of the last row's
+// top joins it.
+function groupTilesIntoRows(rects: TileRect[]): RowEntry[] {
   const rows: RowEntry[] = [];
   for (const o of rects) {
     const last = rows[rows.length - 1];
@@ -407,6 +445,19 @@ export function positionGhostMarker(container: HTMLElement, x: number, y: number
       last.right = Math.max(last.right, o.r.right);
     }
   }
+  return rows;
+}
+
+// Snap the ghost before the first tile or after the last one when the pointer
+// is in the group's start or end zone. True when it did.
+function placeGhostAtGroupEdge(
+  container: HTMLElement,
+  tiles: Element[],
+  rects: TileRect[],
+  rows: RowEntry[],
+  x: number,
+  y: number
+): boolean {
   // Useful group edges
   // tiles.length === 0 returned above, so rows/tiles/rects are non-empty here
   const firstRow = rows[0]!;
@@ -419,31 +470,34 @@ export function positionGhostMarker(container: HTMLElement, x: number, y: number
     (x <= firstRow.left + EDGE_X && y <= firstRow.bottom + EDGE_Y) ||
     y <= firstRect.top - EDGE_Y
   ) {
-    if (!DnDState.ghostEl) DnDState.ghostEl = createGhostEl();
-    const ghost = DnDState.ghostEl!;
+    const ghost = ensureGhostEl();
     applyGhostSize(ghost, firstRect);
     firstTile.parentNode!.insertBefore(ghost, firstTile);
-    return;
+    return true;
   }
 
   // End-of-group zone: snap after last
   const lastRect = rects[rects.length - 1]!.r;
   if ((x >= lastRow.right - EDGE_X && y >= lastRow.top - EDGE_Y) || y >= lastRow.bottom - 2) {
-    if (!DnDState.ghostEl) DnDState.ghostEl = createGhostEl();
-    const ghost = DnDState.ghostEl!;
+    const ghost = ensureGhostEl();
     applyGhostSize(ghost, lastRect);
     container.appendChild(ghost);
-    return;
+    return true;
   }
+  return false;
+}
 
-  // Determine active row with hysteresis
+// The row the pointer is over, with hysteresis: the previous row while the
+// pointer stays within its sticky band, else the first row whose band holds
+// it, else the row whose centre is nearest.
+function pickActiveRow(rows: RowEntry[], y: number, previousIndex: number | null): number {
   let rowIdx = -1;
   // Keep previous row if cursor still within its sticky band
-  if (DnDState.rowIndex !== null && rows[DnDState.rowIndex]) {
+  if (previousIndex !== null && rows[previousIndex]) {
     // guarded by the truthy check above
-    const prev = rows[DnDState.rowIndex]!;
+    const prev = rows[previousIndex]!;
     if (y >= prev.top - ROW_STICKY && y <= prev.bottom + ROW_STICKY) {
-      rowIdx = DnDState.rowIndex;
+      rowIdx = previousIndex;
     }
   }
   if (rowIdx === -1) {
@@ -471,11 +525,12 @@ export function positionGhostMarker(container: HTMLElement, x: number, y: number
     }
   }
   if (rowIdx < 0) rowIdx = 0;
-  DnDState.rowIndex = rowIdx;
+  return rowIdx;
+}
 
-  // Place within the selected row
-  // rowIdx is clamped to a valid index above
-  const row = rows[rowIdx]!;
+// Place the ghost within a row: at its ends with edge stickiness, otherwise
+// before or after the tile nearest the pointer, with horizontal hysteresis.
+function placeGhostInRow(row: RowEntry, x: number) {
   // Find nearest tile by x within the row
   let nearest: { tile: Element; rect: DOMRect } | null = null;
   let nearestDist = Infinity;
@@ -491,16 +546,14 @@ export function positionGhostMarker(container: HTMLElement, x: number, y: number
 
   // Snap to row ends with edge stickiness
   if (x <= row.left + EDGE_X) {
-    if (!DnDState.ghostEl) DnDState.ghostEl = createGhostEl();
-    const ghost = DnDState.ghostEl!;
+    const ghost = ensureGhostEl();
     applyGhostSize(ghost, nearest.rect);
     const firstInRow = row.tiles[0]!.el;
     firstInRow.parentNode!.insertBefore(ghost, firstInRow);
     return;
   }
   if (x >= row.right - EDGE_X) {
-    if (!DnDState.ghostEl) DnDState.ghostEl = createGhostEl();
-    const ghost = DnDState.ghostEl!;
+    const ghost = ensureGhostEl();
     applyGhostSize(ghost, nearest.rect);
     const lastInRow = row.tiles[row.tiles.length - 1]!.el;
     lastInRow.parentNode!.insertBefore(ghost, lastInRow.nextSibling);
@@ -510,8 +563,7 @@ export function positionGhostMarker(container: HTMLElement, x: number, y: number
   // General within-row placement with horizontal hysteresis
   const centerX = (nearest.rect.left + nearest.rect.right) / 2;
   const before = x < centerX - HYSTERESIS_X;
-  if (!DnDState.ghostEl) DnDState.ghostEl = createGhostEl();
-  const ghost = DnDState.ghostEl;
+  const ghost = ensureGhostEl();
   applyGhostSize(ghost, nearest.rect);
   if (before) {
     nearest.tile.parentNode!.insertBefore(ghost, nearest.tile);
