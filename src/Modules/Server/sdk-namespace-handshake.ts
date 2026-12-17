@@ -15,6 +15,8 @@ import { CreateLogger } from '../Logger';
 import { Manager as RemoteDeviceManager } from '../RemoteDeviceManager';
 import { Manager as SettingsManager } from '../SettingsManager';
 import { PasscodeMatches } from './webui-namespace';
+import { CreateAuthThrottle } from './auth-throttle';
+import type { AuthThrottle } from './auth-throttle';
 
 const Logger = CreateLogger('SdkServer');
 
@@ -22,8 +24,8 @@ const Logger = CreateLogger('SdkServer');
 // Per-IP failures are counted over a rolling window; tripping the threshold arms
 // a short cool-off. State is in-memory and swept lazily on each handshake, so the
 // map stays bounded to currently-active IPs without a lingering timer. Mirrors
-// the Web UI login throttle in webui-namespace.ts (kept separate to avoid
-// coupling the two).
+// the Web UI login throttle: both are ./auth-throttle instances with counters and
+// thresholds of their own, so neither namespace depends on the other.
 //
 // There are TWO instances below, with deliberately different thresholds, because
 // the two credentials this namespace accepts are not remotely comparable in
@@ -44,58 +46,16 @@ const SDK_AUTH_MAX_FAILURES = 100;
 // well under two hours; at 10 with a five-minute lockout it does not.
 const SDK_PAIRING_MAX_FAILURES = 10;
 
-interface SdkAuthRecord {
-  failures: number;
-  windowStart: number;
-  lockedUntil: number;
-}
-
-/**
- * A per-IP failure counter with its own threshold. Each returned throttle owns a
- * private Map, so a device fumbling its PIN can never contribute to locking out
- * an integration presenting an API key, or vice versa.
- */
-function CreateAuthThrottle(MaxFailures: number) {
-  const Attempts = new Map<string, SdkAuthRecord>();
-  return {
-    // How long this IP must wait before another attempt (0 = not limited).
-    RetryAfterMs(ip: string, now: number): number {
-      const Rec = Attempts.get(ip);
-      if (Rec && Rec.lockedUntil > now) return Rec.lockedUntil - now;
-      return 0;
-    },
-    // Record a failure, arming a lockout once too many land inside the window.
-    RecordFailure(ip: string, now: number): void {
-      let Rec = Attempts.get(ip);
-      if (!Rec || now - Rec.windowStart > SDK_AUTH_WINDOW_MS) {
-        Rec = { failures: 0, windowStart: now, lockedUntil: 0 };
-      }
-      Rec.failures += 1;
-      if (Rec.failures >= MaxFailures) {
-        Rec.lockedUntil = now + SDK_AUTH_LOCKOUT_MS;
-        Rec.failures = 0;
-        Rec.windowStart = now;
-      }
-      Attempts.set(ip, Rec);
-    },
-    // Clear an IP's failure record after a success.
-    Clear(ip: string): void {
-      Attempts.delete(ip);
-    },
-    // Evict records that are neither locked nor inside their counting window.
-    Sweep(now: number): void {
-      for (const [Ip, Rec] of Attempts) {
-        if (Rec.lockedUntil <= now && now - Rec.windowStart > SDK_AUTH_WINDOW_MS) {
-          Attempts.delete(Ip);
-        }
-      }
-    },
-  };
-}
-
-const ApiKeyThrottle = CreateAuthThrottle(SDK_AUTH_MAX_FAILURES);
-const PairingThrottle = CreateAuthThrottle(SDK_PAIRING_MAX_FAILURES);
-type AuthThrottle = ReturnType<typeof CreateAuthThrottle>;
+const ApiKeyThrottle = CreateAuthThrottle({
+  MaxFailures: SDK_AUTH_MAX_FAILURES,
+  WindowMs: SDK_AUTH_WINDOW_MS,
+  LockoutMs: SDK_AUTH_LOCKOUT_MS,
+});
+const PairingThrottle = CreateAuthThrottle({
+  MaxFailures: SDK_PAIRING_MAX_FAILURES,
+  WindowMs: SDK_AUTH_WINDOW_MS,
+  LockoutMs: SDK_AUTH_LOCKOUT_MS,
+});
 
 // Structural socket/namespace types: the `/sdk` namespace speaks its own
 // command/push protocol (the protocol's sdk.d.ts), not the client wire contract.

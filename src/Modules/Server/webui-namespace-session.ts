@@ -11,6 +11,7 @@ import type {
   WebUiHandshakeAuth,
 } from '@showtrak/protocol';
 import type { FanoutNamespace } from './push-fanout';
+import { CreateAuthThrottle } from './auth-throttle';
 import { Config } from '../Config';
 import { Manager as SettingsManager } from '../SettingsManager';
 import { Manager as ModeManager } from '../ModeManager';
@@ -102,49 +103,32 @@ function SweepExpiredSessions(now: number): void {
 const LOGIN_MAX_FAILURES = 10; // failures allowed within the window before lockout
 const LOGIN_WINDOW_MS = 60 * 1000; // rolling window over which failures are counted
 const LOGIN_LOCKOUT_MS = 5 * 60 * 1000; // lockout duration once the threshold trips
-interface LoginAttemptRecord {
-  failures: number;
-  windowStart: number;
-  lockedUntil: number;
-}
-const LoginAttempts = new Map<string, LoginAttemptRecord>();
+const LoginThrottle = CreateAuthThrottle({
+  MaxFailures: LOGIN_MAX_FAILURES,
+  WindowMs: LOGIN_WINDOW_MS,
+  LockoutMs: LOGIN_LOCKOUT_MS,
+});
 
 // How long this IP must wait before another login attempt (0 = not limited).
 function LoginRetryAfterMs(ip: string, now: number): number {
-  const Rec = LoginAttempts.get(ip);
-  if (Rec && Rec.lockedUntil > now) return Rec.lockedUntil - now;
-  return 0;
+  return LoginThrottle.RetryAfterMs(ip, now);
 }
 
 // Record a failed attempt, arming a lockout once too many failures land inside
 // the rolling window.
 function RecordLoginFailure(ip: string, now: number): void {
-  let Rec = LoginAttempts.get(ip);
-  if (!Rec || now - Rec.windowStart > LOGIN_WINDOW_MS) {
-    Rec = { failures: 0, windowStart: now, lockedUntil: 0 };
-  }
-  Rec.failures += 1;
-  if (Rec.failures >= LOGIN_MAX_FAILURES) {
-    Rec.lockedUntil = now + LOGIN_LOCKOUT_MS;
-    Rec.failures = 0;
-    Rec.windowStart = now;
-  }
-  LoginAttempts.set(ip, Rec);
+  LoginThrottle.RecordFailure(ip, now);
 }
 
 // Clear an IP's failure record after a successful login.
 function ClearLoginFailures(ip: string): void {
-  LoginAttempts.delete(ip);
+  LoginThrottle.Clear(ip);
 }
 
 // Evict attempt records that are neither locked nor inside their counting
 // window, keeping the map bounded to currently-active clients.
 function SweepLoginAttempts(now: number): void {
-  for (const [Ip, Rec] of LoginAttempts) {
-    if (Rec.lockedUntil <= now && now - Rec.windowStart > LOGIN_WINDOW_MS) {
-      LoginAttempts.delete(Ip);
-    }
-  }
+  LoginThrottle.Sweep(now);
 }
 
 // Constant-time passcode comparison. Hashing both sides to a fixed-width digest
