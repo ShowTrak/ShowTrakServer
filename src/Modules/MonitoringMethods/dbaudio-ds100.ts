@@ -54,53 +54,33 @@
 // the document's example shows `777 95`, so a string with a dot or a blank, two
 // ints, or one int are all accepted. Status text and error text contents are
 // not enumerated anywhere, so they are reported verbatim and never matched.
-import dgram from 'dgram';
-import dns from 'dns';
-import net from 'net';
-import { EncodeOscMessage, ParseOscPacket, type OscArg, type OscMessage } from './_osc-shared';
 import { ErrorMessage } from './_tcp-session';
 import { Card, FormatLatency, Note, Pill, Row, Rows, TextRow, HealthPill } from './debug';
-import { DEFAULT_MONITORING_INTERVAL_MS, MONITORING_INTEREST_TTL_MS } from '../Config/constants';
-import type {
-  MonitoringActionDef,
-  MonitoringActionResult,
-  MonitoringResult,
-  MonitoringSettingField,
-  MonitoringTargetLike,
-} from './types';
+import { DEFAULT_MONITORING_INTERVAL_MS } from '../Config/constants';
+import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
+import {
+  DEFAULT_DEVICE_PORT,
+  DEFAULT_REPLY_PORT,
+  DEFAULT_TIMEOUT_MS,
+  Ds100Receiver,
+  FormatScene,
+  ParseConfig,
+  ParseSceneReply,
+  ParseSceneText,
+  QueryDs100,
+  SameScene,
+  ValidateConfig,
+  type Ds100OutputState,
+  type Ds100ProbeOutcome,
+  type Ds100Snapshot,
+  type SceneIndex,
+} from './_dbaudio-ds100-probe';
+import { Actions, DescribeAction, RunAction, SceneRecallPacket } from './_dbaudio-ds100-actions';
+import { ParseNumberList, ParseWhole } from './_whole-number-params';
 
 const ID = 'dbaudio-ds100';
 
-export const DEFAULT_DEVICE_PORT = 50010;
-export const DEFAULT_REPLY_PORT = 50011;
-const DEFAULT_TIMEOUT_MS = 4000;
-const MIN_RESEND_MS = 250;
 const MAX_OUTPUTS = 64;
-// After every required read is in, how long to keep listening for the
-// optional ones (firmware, matrix size, scene, room) that older firmware or a
-// missing licence never answers.
-const OPTIONAL_GRACE_MS = 150;
-const SWEEP_INTERVAL_MS = 30000;
-const RETRY_COOLDOWN_MS = 5000;
-// Pauses before reading the scene back after a recall. A scene load is not
-// instant, so a second read follows if the first still shows the old scene.
-const READBACK_DELAYS_MS = [300, 1000];
-
-const PREFIX = '/dbaudio1';
-const DEVICE_NAME_PATH = `${PREFIX}/settings/devicename`;
-const FIRMWARE_PATH = `${PREFIX}/fixed/firmwareversion`;
-const GENERAL_ERROR_PATH = `${PREFIX}/error/gnrlerr`;
-const ERROR_TEXT_PATH = `${PREFIX}/error/errortext`;
-const STATUS_TEXT_PATH = `${PREFIX}/status/statustext`;
-const SAMPLE_STATUS_PATH = `${PREFIX}/status/audionetworksamplestatus`;
-const INPUT_COUNT_PATH = `${PREFIX}/status/matrixinputcount`;
-const OUTPUT_COUNT_PATH = `${PREFIX}/status/matrixoutputcount`;
-const SCENE_INDEX_PATH = `${PREFIX}/scene/sceneindex`;
-const SCENE_NAME_PATH = `${PREFIX}/scene/scenename`;
-const ROOM_PATH = `${PREFIX}/matrixsettings/reverbroomid`;
-const SCENE_RECALL_PATH = `${PREFIX}/scene/recall`;
-const SCENE_NEXT_PATH = `${PREFIX}/scene/next`;
-const SCENE_PREVIOUS_PATH = `${PREFIX}/scene/previous`;
 
 // The En-Space rooms the document lists for reverbroomid (4.9).
 export const ENSPACE_ROOMS: Record<number, string> = {
@@ -227,19 +207,7 @@ const Settings: MonitoringSettingField[] = [
   },
 ];
 
-// --- Config ---------------------------------------------------------------------
-
-export interface Ds100Config {
-  Address: string;
-  Port: number;
-  ReplyPort: number;
-  TimeoutMs: number;
-}
-
-export interface SceneIndex {
-  Major: number;
-  Minor: number;
-}
+// --- Options ---------------------------------------------------------------------
 
 interface HealthOptions {
   CheckError: boolean;
@@ -255,34 +223,10 @@ interface HealthOptions {
   Outputs: number[];
 }
 
-function PortOr(Value: unknown, Fallback: number): number {
-  const N = Number(Value);
-  return Number.isFinite(N) && N > 0 ? Math.floor(N) : Fallback;
-}
-
-function ParseConfig(Target: MonitoringTargetLike): Ds100Config {
-  const Cfg = (Target && Target.Settings) || {};
-  const Timeout = Number(Cfg.Timeout);
-  return {
-    Address: String((Target && Target.Address) || '').trim(),
-    Port: PortOr(Cfg.Port, DEFAULT_DEVICE_PORT),
-    ReplyPort: PortOr(Cfg.ReplyPort, DEFAULT_REPLY_PORT),
-    TimeoutMs: Number.isFinite(Timeout) && Timeout > 0 ? Math.floor(Timeout) : DEFAULT_TIMEOUT_MS,
-  };
-}
-
 // Unique output numbers in the order given. Numbers past the licensed size are
 // kept: only the probe knows the size, and EvaluateHealth says so by name.
 function ParseOutputList(Value: unknown): number[] {
-  const Raw = Array.isArray(Value) ? Value : Value == null || Value === '' ? [] : [Value];
-  const Out: number[] = [];
-  for (const Item of Raw) {
-    const N = Number(String(Item == null ? '' : Item).trim());
-    if (!Number.isInteger(N) || N < 1 || N > 999) continue;
-    if (!Out.includes(N)) Out.push(N);
-    if (Out.length >= MAX_OUTPUTS) break;
-  }
-  return Out;
+  return ParseNumberList(Value, MAX_OUTPUTS);
 }
 
 function ParseRoomId(Value: unknown): number | null {
@@ -313,73 +257,6 @@ function ParseHealthOptions(Target: MonitoringTargetLike): HealthOptions {
 
 // --- Value helpers ------------------------------------------------------------------
 
-function OutputMutePath(Output: number): string {
-  return `${PREFIX}/matrixoutput/mute/${Output}`;
-}
-
-function OutputNamePath(Output: number): string {
-  return `${PREFIX}/matrixoutput/channelname/${Output}`;
-}
-
-function ParseIntArg(Arg: unknown): number | null {
-  return typeof Arg === 'number' && Number.isFinite(Arg) ? Math.trunc(Arg) : null;
-}
-
-// A 0/1 switch as a boolean. Documented as int32; float and T/F accepted.
-function ParseSwitch(Arg: unknown): boolean | null {
-  if (typeof Arg === 'boolean') return Arg;
-  if (typeof Arg === 'number' && Number.isFinite(Arg)) return Arg >= 0.5;
-  return null;
-}
-
-function ParseText(Arg: unknown): string | null {
-  return typeof Arg === 'string' ? Arg.trim() : null;
-}
-
-function InRange(Major: number, Minor: number): boolean {
-  return (
-    Number.isInteger(Major) &&
-    Number.isInteger(Minor) &&
-    Major >= 0 &&
-    Major <= 999 &&
-    Minor >= 0 &&
-    Minor <= 99
-  );
-}
-
-// "7", "7.00", "777.95" or "777 95" as a scene index. The minor part is read
-// as written ("12.05" = minor 5, "12.5" = minor 5 too), so the setting's note
-// asks for two digits. Null for anything else.
-function ParseSceneText(Text: unknown): SceneIndex | null {
-  const S = String(Text == null ? '' : Text).trim();
-  const M = /^(\d{1,3})(?:\s*[.\s]\s*(\d{1,2}))?$/.exec(S);
-  if (!M) return null;
-  const Major = Number(M[1]);
-  const Minor = M[2] == null ? 0 : Number(M[2]);
-  return InRange(Major, Minor) ? { Major, Minor } : null;
-}
-
-// The sceneindex reply. Typed ,s "major.minor" in the document, whose example
-// nevertheless shows two values, so two ints and a single int are accepted.
-function ParseSceneReply(Args: Array<string | number | boolean>): SceneIndex | null {
-  const [First, Second] = Args;
-  if (typeof First === 'string') return ParseSceneText(First);
-  if (typeof First === 'number' && Number.isInteger(First)) {
-    const Minor = typeof Second === 'number' && Number.isInteger(Second) ? Second : 0;
-    return InRange(First, Minor) ? { Major: First, Minor } : null;
-  }
-  return null;
-}
-
-function FormatScene(Scene: SceneIndex | null | undefined): string {
-  if (!Scene) return '-';
-  return `${Scene.Major}.${Scene.Minor < 10 ? '0' : ''}${Scene.Minor}`;
-}
-
-function SameScene(A: SceneIndex | null, B: SceneIndex | null): boolean {
-  return !!A && !!B && A.Major === B.Major && A.Minor === B.Minor;
-}
-
 function RoomLabel(Room: number | null | undefined): string {
   if (Room == null) return '-';
   return ENSPACE_ROOMS[Room] || `Room ${Room}`;
@@ -398,434 +275,6 @@ function ParseFirmware(Text: string | null): { Model: string | null; Version: st
   const M = /^(\S+)\s+(.+)$/.exec(Text.trim());
   if (!M) return { Model: null, Version: Text.trim() || null };
   return { Model: M[1] || null, Version: M[2]!.trim() || null };
-}
-
-export function NormalizeAddress(Address: unknown): string {
-  return String(Address == null ? '' : Address)
-    .trim()
-    .replace(/^::ffff:/i, '')
-    .toLowerCase();
-}
-
-// --- Shared receiver ------------------------------------------------------------------
-
-type Handler = (Msg: OscMessage) => void;
-
-interface PortListener {
-  Port: number;
-  Socket: dgram.Socket | null;
-  State: 'binding' | 'ready' | 'failed';
-  LastError: string | null;
-  LastFailAt: number;
-  LastInterestAt: number;
-  Ready: Array<(Error: string | null) => void>;
-  // Probe handlers keyed by the device's source IP.
-  Handlers: Map<string, Set<Handler>>;
-}
-
-class Ds100ReceiverImpl {
-  private Ports = new Map<number, PortListener>();
-  private SweepTimer: NodeJS.Timeout | null = null;
-
-  /**
-   * Register interest in a reply port and wait for its socket. Resolves to the
-   * socket, or to the reason it cannot listen.
-   */
-  Acquire(Port: number): Promise<{ Socket: dgram.Socket } | { Error: string }> {
-    let Listener = this.Ports.get(Port);
-    if (!Listener) {
-      Listener = {
-        Port,
-        Socket: null,
-        State: 'failed',
-        LastError: null,
-        LastFailAt: 0,
-        LastInterestAt: Date.now(),
-        Ready: [],
-        Handlers: new Map(),
-      };
-      this.Ports.set(Port, Listener);
-    }
-    Listener.LastInterestAt = Date.now();
-    this.EnsureSweep();
-    const L = Listener;
-    if (L.State === 'ready' && L.Socket) return Promise.resolve({ Socket: L.Socket });
-    if (L.State === 'failed' && L.LastFailAt && Date.now() - L.LastFailAt < RETRY_COOLDOWN_MS) {
-      return Promise.resolve({ Error: L.LastError || 'listen failed' });
-    }
-    return new Promise((Resolve) => {
-      L.Ready.push((Err) =>
-        Resolve(Err || !L.Socket ? { Error: Err || 'listen failed' } : { Socket: L.Socket })
-      );
-      if (L.State !== 'binding') this.Bind(L);
-    });
-  }
-
-  Subscribe(Port: number, Source: string, H: Handler): () => void {
-    const Listener = this.Ports.get(Port);
-    if (!Listener) return () => {};
-    let Set_ = Listener.Handlers.get(Source);
-    if (!Set_) {
-      Set_ = new Set();
-      Listener.Handlers.set(Source, Set_);
-    }
-    Set_.add(H);
-    return () => {
-      const Current = Listener.Handlers.get(Source);
-      if (!Current) return;
-      Current.delete(H);
-      if (!Current.size) Listener.Handlers.delete(Source);
-    };
-  }
-
-  private Bind(Listener: PortListener): void {
-    Listener.State = 'binding';
-    Listener.LastError = null;
-    const Settle = (Err: string | null): void => {
-      const Waiters = Listener.Ready;
-      Listener.Ready = [];
-      for (const W of Waiters) W(Err);
-    };
-    let Sock: dgram.Socket;
-    try {
-      // No reuseAddr: when another controller on this computer already holds
-      // the port, binding must fail rather than split the replies with it.
-      Sock = dgram.createSocket({ type: 'udp4', reuseAddr: false });
-    } catch (Err) {
-      this.Fail(Listener, ErrorMessage(Err));
-      Settle(Listener.LastError);
-      return;
-    }
-    Listener.Socket = Sock;
-    Sock.on('error', (Err: NodeJS.ErrnoException) => {
-      if (Listener.Socket === Sock) {
-        const InUse = Err && Err.code === 'EADDRINUSE';
-        this.Fail(
-          Listener,
-          InUse
-            ? `port ${Listener.Port} is already in use by another program on this computer (another OSC controller such as the Soundscape plug-in or Companion)`
-            : ErrorMessage(Err)
-        );
-        Settle(Listener.LastError);
-      }
-      try {
-        Sock.close();
-      } catch {
-        // already closing
-      }
-    });
-    Sock.on('message', (Buf: Buffer, RInfo: dgram.RemoteInfo) => {
-      const Handlers = Listener.Handlers.get(NormalizeAddress(RInfo && RInfo.address));
-      if (!Handlers || !Handlers.size) return;
-      for (const Msg of ParseOscPacket(Buf)) for (const H of Handlers) H(Msg);
-    });
-    Sock.on('listening', () => {
-      if (Listener.Socket !== Sock) return;
-      Listener.State = 'ready';
-      Settle(null);
-    });
-    try {
-      Sock.bind(Listener.Port);
-      Sock.unref();
-    } catch (Err) {
-      this.Fail(Listener, ErrorMessage(Err));
-      Settle(Listener.LastError);
-    }
-  }
-
-  private Fail(Listener: PortListener, Message: string): void {
-    Listener.LastError = Message;
-    Listener.LastFailAt = Date.now();
-    Listener.State = 'failed';
-    Listener.Socket = null;
-  }
-
-  private EnsureSweep(): void {
-    if (this.SweepTimer) return;
-    this.SweepTimer = setInterval(() => this.Sweep(), SWEEP_INTERVAL_MS);
-    if (typeof this.SweepTimer.unref === 'function') this.SweepTimer.unref();
-  }
-
-  // Close any port no probe has used within the interest TTL.
-  Sweep(Now = Date.now()): void {
-    for (const [Port, Listener] of this.Ports) {
-      if (Now - Listener.LastInterestAt <= MONITORING_INTEREST_TTL_MS) continue;
-      if (Listener.Socket) {
-        try {
-          Listener.Socket.close();
-        } catch {
-          // ignore
-        }
-      }
-      this.Ports.delete(Port);
-    }
-    if (!this.Ports.size && this.SweepTimer) {
-      clearInterval(this.SweepTimer);
-      this.SweepTimer = null;
-    }
-  }
-
-  OpenPorts(): number[] {
-    return Array.from(this.Ports.keys());
-  }
-
-  // Test-only teardown.
-  Stop(): void {
-    if (this.SweepTimer) {
-      clearInterval(this.SweepTimer);
-      this.SweepTimer = null;
-    }
-    for (const Listener of this.Ports.values()) {
-      if (Listener.Socket) {
-        try {
-          Listener.Socket.close();
-        } catch {
-          // ignore
-        }
-      }
-    }
-    this.Ports.clear();
-  }
-}
-
-const Ds100Receiver = new Ds100ReceiverImpl();
-
-// --- Probe ------------------------------------------------------------------------
-
-export interface Ds100OutputState {
-  Output: number;
-  // False when the device reported fewer matrix outputs than this number.
-  Supported: boolean;
-  Name: string | null;
-  // true = muted, false = unmuted, null = not read.
-  Muted: boolean | null;
-}
-
-export interface Ds100Snapshot {
-  LatencyMs: number;
-  DeviceName: string | null;
-  Firmware: string | null;
-  GeneralError: boolean | null;
-  ErrorText: string | null;
-  StatusText: string | null;
-  SampleStatus: number | null;
-  InputCount: number | null;
-  OutputCount: number | null;
-  Scene: SceneIndex | null;
-  SceneName: string | null;
-  Room: number | null;
-  Outputs: Ds100OutputState[];
-}
-
-export type Ds100ProbeOutcome =
-  { Reachable: true; Snapshot: Ds100Snapshot } | { Reachable: false; Error: string };
-
-export interface Ds100ProbeWants {
-  // Wait for the scene (index and name) rather than taking it if it comes.
-  Scene: boolean;
-  // Wait for the En-Space room.
-  Room: boolean;
-  Outputs: number[];
-}
-
-async function ResolveAddress(Address: string, BudgetMs: number): Promise<string> {
-  // The shared listener is udp4, so an IPv6 address could never be answered.
-  if (net.isIP(Address) === 6) throw new Error('Use the DS100’s IPv4 address');
-  if (net.isIP(Address)) return NormalizeAddress(Address);
-  const Lookup = dns.promises.lookup(Address, { family: 4 }).then((R) => R.address);
-  const Timer = new Promise<never>((_, Reject) =>
-    setTimeout(
-      () => Reject(new Error(`DNS lookup timed out after ${BudgetMs}ms`)),
-      BudgetMs
-    ).unref()
-  );
-  return NormalizeAddress(await Promise.race([Lookup, Timer]));
-}
-
-export async function QueryDs100(
-  Config: Ds100Config,
-  Wants: Ds100ProbeWants
-): Promise<Ds100ProbeOutcome> {
-  const BudgetMs = Math.max(500, Config.TimeoutMs | 0);
-  const ResendMs = Math.max(MIN_RESEND_MS, Math.floor(BudgetMs / 4));
-  const StartedAt = Date.now();
-  const Remaining = (): number => Math.max(0, BudgetMs - (Date.now() - StartedAt));
-
-  let Source: string;
-  try {
-    Source = await ResolveAddress(Config.Address, BudgetMs);
-  } catch (Err) {
-    return { Reachable: false, Error: ErrorMessage(Err) };
-  }
-
-  const Acquired = await Promise.race([
-    Ds100Receiver.Acquire(Config.ReplyPort),
-    new Promise<{ Error: string }>((Resolve) =>
-      setTimeout(() => Resolve({ Error: 'timed out' }), Remaining()).unref()
-    ),
-  ]);
-  if ('Error' in Acquired) {
-    return {
-      Reachable: false,
-      Error: `Failed to listen on UDP port ${Config.ReplyPort}: ${Acquired.Error}`,
-    };
-  }
-  const Socket = Acquired.Socket;
-
-  return new Promise<Ds100ProbeOutcome>((Resolve) => {
-    const Snap: Ds100Snapshot = {
-      LatencyMs: 0,
-      DeviceName: null,
-      Firmware: null,
-      GeneralError: null,
-      ErrorText: null,
-      StatusText: null,
-      SampleStatus: null,
-      InputCount: null,
-      OutputCount: null,
-      Scene: null,
-      SceneName: null,
-      Room: null,
-      Outputs: Wants.Outputs.map((Output) => ({
-        Output,
-        Supported: true,
-        Name: null,
-        Muted: null,
-      })),
-    };
-    let Settled = false;
-    let FirstReplyAt: number | null = null;
-    const SentAt = Date.now();
-
-    // Required reads decide when the probe is complete; optional ones are
-    // asked for and kept if they arrive, within a short grace.
-    const Required = new Set<string>([
-      DEVICE_NAME_PATH,
-      GENERAL_ERROR_PATH,
-      ERROR_TEXT_PATH,
-      STATUS_TEXT_PATH,
-      SAMPLE_STATUS_PATH,
-    ]);
-    const Optional = new Set<string>([FIRMWARE_PATH, INPUT_COUNT_PATH, OUTPUT_COUNT_PATH]);
-    (Wants.Scene ? Required : Optional).add(SCENE_INDEX_PATH);
-    (Wants.Scene ? Required : Optional).add(SCENE_NAME_PATH);
-    (Wants.Room ? Required : Optional).add(ROOM_PATH);
-    for (const Output of Wants.Outputs) {
-      Required.add(OutputMutePath(Output));
-      Required.add(OutputNamePath(Output));
-    }
-
-    let ResendTimer: ReturnType<typeof setInterval> | null = null;
-    let DeadlineTimer: ReturnType<typeof setTimeout> | null = null;
-    let GraceTimer: ReturnType<typeof setTimeout> | null = null;
-    let Unsubscribe: () => void = () => {};
-
-    const Finish = (Outcome: Ds100ProbeOutcome): void => {
-      if (Settled) return;
-      Settled = true;
-      if (ResendTimer) clearInterval(ResendTimer);
-      if (DeadlineTimer) clearTimeout(DeadlineTimer);
-      if (GraceTimer) clearTimeout(GraceTimer);
-      Unsubscribe();
-      Resolve(Outcome);
-    };
-
-    const Reached = (): Ds100ProbeOutcome => {
-      Snap.LatencyMs = (FirstReplyAt ?? Date.now()) - SentAt;
-      for (const O of Snap.Outputs) {
-        if (Snap.OutputCount != null && O.Output > Snap.OutputCount) O.Supported = false;
-      }
-      return { Reachable: true, Snapshot: Snap };
-    };
-
-    const Send = (Path: string): void => {
-      if (Settled) return;
-      try {
-        // The callback takes any send error (host unreachable, no route) so it
-        // is not emitted on the shared socket, where it would close the port
-        // for every other DS100 check. An unanswered probe ends at the deadline.
-        Socket.send(EncodeOscMessage(Path), Config.Port, Source, () => {});
-      } catch {
-        // A send on a closed socket is ended by the deadline.
-      }
-    };
-
-    const MaybeDone = (): void => {
-      if (Settled || Required.size) return;
-      if (!Optional.size) {
-        Finish(Reached());
-        return;
-      }
-      if (!GraceTimer) {
-        GraceTimer = setTimeout(
-          () => Finish(Reached()),
-          Math.max(1, Math.min(OPTIONAL_GRACE_MS, Remaining()))
-        );
-      }
-    };
-
-    const OnMessage = (Msg: OscMessage): void => {
-      if (Settled) return;
-      const Path = Msg.Address;
-      if (!Required.has(Path) && !Optional.has(Path)) return;
-      const Arg = Msg.Args[0];
-      if (Arg === undefined) return; // a read echoed without a value
-      if (Path === DEVICE_NAME_PATH) Snap.DeviceName = ParseText(Arg) || null;
-      else if (Path === FIRMWARE_PATH) Snap.Firmware = ParseText(Arg) || null;
-      else if (Path === GENERAL_ERROR_PATH) Snap.GeneralError = ParseSwitch(Arg);
-      else if (Path === ERROR_TEXT_PATH) Snap.ErrorText = ParseText(Arg);
-      else if (Path === STATUS_TEXT_PATH) Snap.StatusText = ParseText(Arg);
-      else if (Path === SAMPLE_STATUS_PATH) Snap.SampleStatus = ParseIntArg(Arg);
-      else if (Path === INPUT_COUNT_PATH) Snap.InputCount = ParseIntArg(Arg);
-      else if (Path === OUTPUT_COUNT_PATH) {
-        Snap.OutputCount = ParseIntArg(Arg);
-        // Outputs past the licensed size will never answer: stop waiting.
-        for (const O of Snap.Outputs) {
-          if (Snap.OutputCount == null || O.Output <= Snap.OutputCount) continue;
-          Required.delete(OutputMutePath(O.Output));
-          Required.delete(OutputNamePath(O.Output));
-        }
-      } else if (Path === SCENE_INDEX_PATH) Snap.Scene = ParseSceneReply(Msg.Args);
-      else if (Path === SCENE_NAME_PATH) Snap.SceneName = ParseText(Arg);
-      else if (Path === ROOM_PATH) Snap.Room = ParseIntArg(Arg);
-      else {
-        const Match = /^\/dbaudio1\/matrixoutput\/(mute|channelname)\/(\d+)$/.exec(Path);
-        if (!Match) return;
-        const Entry = Snap.Outputs.find((O) => O.Output === Number(Match[2]));
-        if (Entry) {
-          if (Match[1] === 'mute') Entry.Muted = ParseSwitch(Arg);
-          else Entry.Name = ParseText(Arg) || null;
-        }
-      }
-      Required.delete(Path);
-      Optional.delete(Path);
-      if (FirstReplyAt == null) FirstReplyAt = Date.now();
-      MaybeDone();
-    };
-
-    Unsubscribe = Ds100Receiver.Subscribe(Config.ReplyPort, Source, OnMessage);
-
-    DeadlineTimer = setTimeout(
-      () => {
-        if (FirstReplyAt != null) {
-          Finish(Reached());
-          return;
-        }
-        Finish({
-          Reachable: false,
-          Error: `No reply from the DS100 within ${BudgetMs}ms. Check the address, that UDP ${Config.Port} reaches the device, and that the DS100 can send to this computer on UDP ${Config.ReplyPort}.`,
-        });
-      },
-      Math.max(1, Remaining())
-    );
-
-    const SendPending = (): void => {
-      for (const Path of Required) Send(Path);
-      for (const Path of Optional) Send(Path);
-    };
-    SendPending();
-    ResendTimer = setInterval(SendPending, ResendMs);
-  });
 }
 
 // --- Evaluation -----------------------------------------------------------------
@@ -900,202 +349,6 @@ function EvaluateHealth(Snapshot: Ds100Snapshot, Options: HealthOptions): string
     }
   }
   return Reasons;
-}
-
-// Shared by Run and RunAction: the reason a config cannot be used, or null.
-function ValidateConfig(Config: Ds100Config): string | null {
-  if (!Config.Address) return 'No address configured';
-  for (const P of [Config.Port, Config.ReplyPort]) {
-    if (P < 1 || P > 65535) return `Invalid port: ${P}`;
-  }
-  return null;
-}
-
-// --- Actions -------------------------------------------------------------------------
-//
-// Params carry no Default, Min or Max on purpose: the shared normaliser would
-// otherwise turn a missing or out-of-range number into a real scene instead of
-// letting RunAction refuse it.
-
-const Actions: MonitoringActionDef[] = [
-  {
-    ID: 'scene.recall',
-    Label: 'Recall Scene',
-    Icon: 'collection-play',
-    Group: 'Scenes',
-    Destructive: true,
-    Params: [
-      {
-        Key: 'Major',
-        Label: 'Scene number',
-        Type: 'number',
-        Required: true,
-        Note: 'The major scene number, 0–999. Scene 7.00 is 7.',
-      },
-      {
-        Key: 'Minor',
-        Label: 'Minor number',
-        Type: 'number',
-        Note: 'Optional, 0–99. Scene 12.05 is scene number 12, minor number 5. Leave blank for .00.',
-      },
-    ],
-    Note: 'Recalls a scene stored in the R1 project, then reads the scene back to confirm it.',
-  },
-  {
-    ID: 'scene.next',
-    Label: 'Next Scene',
-    Icon: 'skip-forward',
-    Group: 'Scenes',
-    Destructive: true,
-    Note: 'Recalls the next scene in the R1 project.',
-  },
-  {
-    ID: 'scene.previous',
-    Label: 'Previous Scene',
-    Icon: 'skip-backward',
-    Group: 'Scenes',
-    Destructive: true,
-    Note: 'Recalls the previous scene in the R1 project.',
-  },
-];
-
-// A whole number in [Min, Max], or null. Accepts numeric strings.
-function ParseWhole(Value: unknown, Min: number, Max: number): number | null {
-  if (Value == null || Value === '' || typeof Value === 'boolean') return null;
-  const N = Number(typeof Value === 'string' ? Value.trim() : Value);
-  return Number.isInteger(N) && N >= Min && N <= Max ? N : null;
-}
-
-function IsBlank(Value: unknown): boolean {
-  return Value == null || (typeof Value === 'string' && Value.trim() === '');
-}
-
-// `/scene/recall ,i major` for an .00 scene, `,ii major minor` otherwise. The
-// document lists both forms; the single-int one is used for .00 so a firmware
-// that predates the minor form still recalls the scene.
-function SceneRecallPacket(Scene: SceneIndex): Buffer {
-  const Args: OscArg[] = [{ Int: Scene.Major }];
-  if (Scene.Minor) Args.push({ Int: Scene.Minor });
-  return EncodeOscMessage(SCENE_RECALL_PATH, Args);
-}
-
-// Send one packet from the shared reply socket. Exactly one datagram: never
-// re-sent, because every write here changes the show.
-export async function SendDs100(Config: Ds100Config, Packet: Buffer): Promise<string | null> {
-  const BudgetMs = Math.max(500, Config.TimeoutMs | 0);
-  let Destination: string;
-  try {
-    Destination = await ResolveAddress(Config.Address, BudgetMs);
-  } catch (Err) {
-    return ErrorMessage(Err);
-  }
-  const Acquired = await Ds100Receiver.Acquire(Config.ReplyPort);
-  if ('Error' in Acquired) {
-    return `Failed to use UDP port ${Config.ReplyPort}: ${Acquired.Error}`;
-  }
-  return new Promise<string | null>((Resolve) => {
-    try {
-      Acquired.Socket.send(Packet, Config.Port, Destination, (Err) =>
-        Resolve(Err ? ErrorMessage(Err) : null)
-      );
-    } catch (Err) {
-      Resolve(ErrorMessage(Err));
-    }
-  });
-}
-
-const SCENE_WANTS: Ds100ProbeWants = { Scene: true, Room: false, Outputs: [] };
-
-function SceneText(Scene: SceneIndex | null, Name: string | null): string {
-  return Name ? `${FormatScene(Scene)} (${Name})` : FormatScene(Scene);
-}
-
-async function RunAction(
-  Target: MonitoringTargetLike,
-  ActionID: string,
-  Params: Record<string, unknown>
-): Promise<MonitoringActionResult> {
-  const Config = ParseConfig(Target);
-  const ConfigError = ValidateConfig(Config);
-  if (ConfigError) return { Success: false, Error: ConfigError };
-
-  let Wanted: SceneIndex | null = null;
-  let Packet: Buffer;
-  if (ActionID === 'scene.recall') {
-    const Major = ParseWhole(Params && Params.Major, 0, 999);
-    if (Major == null) return { Success: false, Error: 'Scene number must be 0 to 999' };
-    const MinorRaw = Params && Params.Minor;
-    const Minor = IsBlank(MinorRaw) ? 0 : ParseWhole(MinorRaw, 0, 99);
-    if (Minor == null) return { Success: false, Error: 'Minor number must be 0 to 99' };
-    Wanted = { Major, Minor };
-    Packet = SceneRecallPacket(Wanted);
-  } else if (ActionID === 'scene.next') {
-    Packet = EncodeOscMessage(SCENE_NEXT_PATH);
-  } else if (ActionID === 'scene.previous') {
-    Packet = EncodeOscMessage(SCENE_PREVIOUS_PATH);
-  } else {
-    return { Success: false, Error: `Unknown DS100 action "${ActionID}"` };
-  }
-
-  // A UDP send cannot fail on its own, so prove the device is answering first;
-  // otherwise the press would report success to a silent DS100.
-  const Pre = await QueryDs100(Config, SCENE_WANTS);
-  if (!Pre.Reachable) return { Success: false, Error: `${Pre.Error} Nothing was sent.` };
-  const Before = Pre.Snapshot.Scene;
-
-  const SendError = await SendDs100(Config, Packet);
-  if (SendError) return { Success: false, Error: SendError };
-
-  // Read the scene back. A lost read-back still reports what was sent; only a
-  // definite answer decides success. Scene loads take a moment, so a read that
-  // still shows the old scene is repeated once before it counts.
-  let After: { Scene: SceneIndex | null; Name: string | null } | null = null;
-  for (const Delay of READBACK_DELAYS_MS) {
-    await new Promise((Res) => setTimeout(Res, Delay));
-    const Post = await QueryDs100(Config, SCENE_WANTS);
-    After = Post.Reachable ? { Scene: Post.Snapshot.Scene, Name: Post.Snapshot.SceneName } : null;
-    if (!After || !After.Scene) continue;
-    if (Wanted ? SameScene(After.Scene, Wanted) : !SameScene(After.Scene, Before)) break;
-  }
-
-  if (Wanted) {
-    if (After && After.Scene && !SameScene(After.Scene, Wanted)) {
-      return {
-        Success: false,
-        Error: `The DS100 still reports scene ${SceneText(After.Scene, After.Name)}. Check that scene ${FormatScene(Wanted)} exists in the R1 project.`,
-      };
-    }
-    if (After && After.Scene) {
-      return { Success: true, Detail: `Scene ${SceneText(After.Scene, After.Name)} recalled` };
-    }
-    return { Success: true, Detail: `Scene ${FormatScene(Wanted)} recall sent` };
-  }
-
-  const Word = ActionID === 'scene.next' ? 'Next' : 'Previous';
-  if (After && After.Scene && Before && !SameScene(After.Scene, Before)) {
-    return {
-      Success: true,
-      Detail: `Scene ${SceneText(After.Scene, After.Name)} recalled (was ${FormatScene(Before)})`,
-    };
-  }
-  if (After && After.Scene && Before) {
-    return {
-      Success: false,
-      Error: `The DS100 still reports scene ${SceneText(After.Scene, After.Name)}. There may be no ${Word.toLowerCase()} scene in the R1 project.`,
-    };
-  }
-  return { Success: true, Detail: `${Word} scene sent` };
-}
-
-// Bind the scene into a favourite's label.
-function DescribeAction(ActionID: string, Params: Record<string, unknown>): string | null {
-  if (ActionID !== 'scene.recall') return null;
-  const Major = ParseWhole(Params && Params.Major, 0, 999);
-  if (Major == null) return null;
-  const MinorRaw = Params && Params.Minor;
-  const Minor = IsBlank(MinorRaw) ? 0 : ParseWhole(MinorRaw, 0, 99);
-  if (Minor == null) return null;
-  return `Recall Scene ${FormatScene({ Major, Minor })}`;
 }
 
 // --- Run / Debug --------------------------------------------------------------------
@@ -1253,3 +506,16 @@ export const _internal = {
   Ds100Receiver,
 };
 export { ID, Settings, Actions, Run, RunAction, DescribeAction, Debug };
+export { NormalizeAddress } from './_osc-reply-port';
+export {
+  DEFAULT_DEVICE_PORT,
+  DEFAULT_REPLY_PORT,
+  QueryDs100,
+  SendDs100,
+  type Ds100Config,
+  type Ds100OutputState,
+  type Ds100ProbeOutcome,
+  type Ds100ProbeWants,
+  type Ds100Snapshot,
+  type SceneIndex,
+} from './_dbaudio-ds100-probe';

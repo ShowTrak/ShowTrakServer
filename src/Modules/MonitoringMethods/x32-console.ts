@@ -33,14 +33,15 @@
 //   - A mute group or DCA mute does NOT change a channel's `mix/on` (the
 //     console keeps the two separate), so the channel check reports the
 //     channel's own mute button only.
-import dgram from 'dgram';
 import net from 'net';
 import { EncodeOscMessage, ParseOscPacket, type OscMessage } from './_osc-shared';
 import { ErrorMessage } from './_tcp-session';
+import { RunUdpProbe, type UdpProbeSession } from './_connected-udp-probe';
 import { Card, FormatLatency, Note, Pill, Row, Rows, TextRow, HealthPill } from './debug';
 import { DEFAULT_MONITORING_INTERVAL_MS } from '../Config/constants';
 import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
 import { AddressPortError } from './_target-checks';
+import { ParseNumberList } from './_whole-number-params';
 
 const ID = 'x32-console';
 
@@ -142,14 +143,7 @@ interface HealthOptions {
 // Out-of-range numbers are kept: whether channel 20 exists depends on the model,
 // which only the probe knows, and EvaluateHealth says so by name.
 function ParseChannelList(Value: unknown): number[] {
-  const Raw = Array.isArray(Value) ? Value : Value == null || Value === '' ? [] : [Value];
-  const Out: number[] = [];
-  for (const Item of Raw) {
-    const N = Number(String(Item == null ? '' : Item).trim());
-    if (!Number.isInteger(N) || N < 1 || N > 999) continue;
-    if (!Out.includes(N)) Out.push(N);
-  }
-  return Out;
+  return ParseNumberList(Value);
 }
 
 function ParseHealthOptions(Target: MonitoringTargetLike): HealthOptions {
@@ -263,16 +257,105 @@ export interface X32ProbeWants {
   Channels: number[];
 }
 
+// One probe's progress, shared by the handlers below.
+interface X32ProbeState {
+  StartedAt: number;
+  XinfoAt: number | null;
+  AnyReply: boolean;
+  Snap: X32Snapshot;
+  // OSC addresses still awaiting a reply; each is re-sent until answered.
+  Pending: Set<string>;
+}
+
+function Reached(State: X32ProbeState): X32ProbeOutcome {
+  State.Snap.LatencyMs = (State.XinfoAt ?? Date.now()) - State.StartedAt;
+  return { Reachable: true, Snapshot: State.Snap };
+}
+
+// Done once the fingerprint is in and every follow-up read has answered.
+// /status is informational, so it is never waited for.
+function IsDone(State: X32ProbeState): boolean {
+  if (State.XinfoAt == null) return false;
+  for (const Address of State.Pending) if (Address !== '/status') return false;
+  return true;
+}
+
+function OnXinfo(
+  State: X32ProbeState,
+  Info: NonNullable<ReturnType<typeof ParseXinfo>>,
+  Wants: X32ProbeWants,
+  Session: UdpProbeSession<X32ProbeOutcome>
+): void {
+  if (State.XinfoAt != null) return; // a re-sent /xinfo answered twice
+  State.XinfoAt = Date.now();
+  const Snap = State.Snap;
+  Snap.IsConsole = true;
+  Snap.ReportedIp = Info.Ip || null;
+  Snap.ConsoleName = Info.Name || null;
+  Snap.Model = Info.Model;
+  Snap.Firmware = Info.Firmware || null;
+  const Family = FamilyOfModel(Info.Model);
+  Snap.Family = Family;
+  const Followups: string[] = [];
+  if (Wants.MainMute) Followups.push(MainMutePath(Family));
+  for (const Channel of Wants.Channels) {
+    const Supported = Channel <= ChannelCount(Family);
+    Snap.Channels.push({ Channel, Supported, Name: null, On: null });
+    if (Supported) Followups.push(ChannelOnPath(Channel), ChannelNamePath(Channel));
+  }
+  for (const Address of Followups) {
+    State.Pending.add(Address);
+    Session.Send(EncodeOscMessage(Address));
+  }
+}
+
+function OnMessage(
+  State: X32ProbeState,
+  Msg: OscMessage,
+  Wants: X32ProbeWants,
+  Session: UdpProbeSession<X32ProbeOutcome>
+): void {
+  const { Snap, Pending } = State;
+  if (Msg.Address === '/xinfo') {
+    const Info = ParseXinfo(Msg);
+    if (Info) {
+      Pending.delete('/xinfo');
+      OnXinfo(State, Info, Wants, Session);
+    }
+    return;
+  }
+  if (!Pending.has(Msg.Address)) return; // stale duplicate or unsolicited
+  if (Msg.Address === '/status') {
+    const Status = Msg.Args[0];
+    if (typeof Status === 'string') Snap.StatusState = Status;
+    Pending.delete('/status');
+    return;
+  }
+  if (Snap.Family && Msg.Address === MainMutePath(Snap.Family)) {
+    Snap.MainOn = ParseOnSwitch(Msg.Args[0]);
+    Pending.delete(Msg.Address);
+    return;
+  }
+  const ChannelMatch = /^\/ch\/(\d{2})\/(mix\/on|config\/name)$/.exec(Msg.Address);
+  if (ChannelMatch) {
+    const Channel = Number(ChannelMatch[1]);
+    const Entry = Snap.Channels.find((C) => C.Channel === Channel);
+    if (Entry) {
+      if (ChannelMatch[2] === 'mix/on') Entry.On = ParseOnSwitch(Msg.Args[0]);
+      else if (typeof Msg.Args[0] === 'string') Entry.Name = Msg.Args[0].trim() || null;
+    }
+    Pending.delete(Msg.Address);
+  }
+}
+
 export function QueryX32(Config: X32Config, Wants: X32ProbeWants): Promise<X32ProbeOutcome> {
   const BudgetMs = Math.max(500, Config.TimeoutMs | 0);
   const ResendMs = Math.max(MIN_RESEND_MS, Math.floor(BudgetMs / 4));
-
-  return new Promise<X32ProbeOutcome>((Resolve) => {
-    let Settled = false;
-    let StartedAt = Date.now();
-    let XinfoAt: number | null = null;
-    let AnyReply = false;
-    const Snap: X32Snapshot = {
+  const State: X32ProbeState = {
+    StartedAt: Date.now(),
+    XinfoAt: null,
+    AnyReply: false,
+    Snap: {
       LatencyMs: 0,
       IsConsole: false,
       ReportedIp: null,
@@ -283,164 +366,47 @@ export function QueryX32(Config: X32Config, Wants: X32ProbeWants): Promise<X32Pr
       StatusState: null,
       MainOn: null,
       Channels: [],
-    };
-    // OSC addresses still awaiting a reply; each is re-sent until answered.
-    const Pending = new Set<string>();
-    let Socket: dgram.Socket | null = null;
-    let ResendTimer: ReturnType<typeof setInterval> | null = null;
-    let DeadlineTimer: ReturnType<typeof setTimeout> | null = null;
+    },
+    Pending: new Set<string>(),
+  };
 
-    const Finish = (Outcome: X32ProbeOutcome): void => {
-      if (Settled) return;
-      Settled = true;
-      if (ResendTimer) clearInterval(ResendTimer);
-      if (DeadlineTimer) clearTimeout(DeadlineTimer);
-      try {
-        Socket?.close();
-      } catch {
-        // already closed
-      }
-      Resolve(Outcome);
-    };
-
-    const Reached = (): X32ProbeOutcome => {
-      Snap.LatencyMs = (XinfoAt ?? Date.now()) - StartedAt;
-      return { Reachable: true, Snapshot: Snap };
-    };
-
-    const Send = (Address: string): void => {
-      if (!Socket || Settled) return;
-      try {
-        Socket.send(EncodeOscMessage(Address));
-      } catch {
-        // A send on a socket that errored is reported by the 'error' handler.
-      }
-    };
-
-    // Done once the fingerprint is in and every follow-up read has answered.
-    // /status is informational, so it is never waited for.
-    const MaybeDone = (): void => {
-      if (XinfoAt == null) return;
-      for (const Address of Pending) if (Address !== '/status') return;
-      Finish(Reached());
-    };
-
-    const OnXinfo = (Info: NonNullable<ReturnType<typeof ParseXinfo>>): void => {
-      if (XinfoAt != null) return; // a re-sent /xinfo answered twice
-      XinfoAt = Date.now();
-      Snap.IsConsole = true;
-      Snap.ReportedIp = Info.Ip || null;
-      Snap.ConsoleName = Info.Name || null;
-      Snap.Model = Info.Model;
-      Snap.Firmware = Info.Firmware || null;
-      const Family = FamilyOfModel(Info.Model);
-      Snap.Family = Family;
-      const Followups: string[] = [];
-      if (Wants.MainMute) Followups.push(MainMutePath(Family));
-      for (const Channel of Wants.Channels) {
-        const Supported = Channel <= ChannelCount(Family);
-        Snap.Channels.push({ Channel, Supported, Name: null, On: null });
-        if (Supported) Followups.push(ChannelOnPath(Channel), ChannelNamePath(Channel));
-      }
-      for (const Address of Followups) {
-        Pending.add(Address);
-        Send(Address);
-      }
-    };
-
-    const OnMessage = (Msg: OscMessage): void => {
-      if (Msg.Address === '/xinfo') {
-        const Info = ParseXinfo(Msg);
-        if (Info) {
-          Pending.delete('/xinfo');
-          OnXinfo(Info);
-        }
-        return;
-      }
-      if (!Pending.has(Msg.Address)) return; // stale duplicate or unsolicited
-      if (Msg.Address === '/status') {
-        const State = Msg.Args[0];
-        if (typeof State === 'string') Snap.StatusState = State;
-        Pending.delete('/status');
-        return;
-      }
-      if (Snap.Family && Msg.Address === MainMutePath(Snap.Family)) {
-        Snap.MainOn = ParseOnSwitch(Msg.Args[0]);
-        Pending.delete(Msg.Address);
-        return;
-      }
-      const ChannelMatch = /^\/ch\/(\d{2})\/(mix\/on|config\/name)$/.exec(Msg.Address);
-      if (ChannelMatch) {
-        const Channel = Number(ChannelMatch[1]);
-        const Entry = Snap.Channels.find((C) => C.Channel === Channel);
-        if (Entry) {
-          if (ChannelMatch[2] === 'mix/on') Entry.On = ParseOnSwitch(Msg.Args[0]);
-          else if (typeof Msg.Args[0] === 'string') Entry.Name = Msg.Args[0].trim() || null;
-        }
-        Pending.delete(Msg.Address);
-      }
-    };
-
-    try {
-      Socket = dgram.createSocket(net.isIPv6(Config.Address) ? 'udp6' : 'udp4');
-    } catch (Err) {
-      Finish({ Reachable: false, Error: ErrorMessage(Err), Refused: false });
-      return;
-    }
-
-    Socket.on('error', (Err: NodeJS.ErrnoException) => {
-      const Code = Err && Err.code;
-      // ICMP port-unreachable surfaces as ECONNREFUSED on a connected UDP socket:
-      // the host is up, nothing is listening. Once the fingerprint is in, a
-      // late error cannot unmake it.
-      if (XinfoAt != null) {
-        Finish(Reached());
-        return;
-      }
-      Finish({
-        Reachable: false,
-        Error: ErrorMessage(Err),
-        Refused: Code === 'ECONNREFUSED',
-      });
-    });
-
-    Socket.on('message', (Buf: Buffer) => {
-      if (Settled) return;
-      AnyReply = true;
-      for (const Msg of ParseOscPacket(Buf)) OnMessage(Msg);
-      MaybeDone();
-    });
-
-    DeadlineTimer = setTimeout(() => {
-      if (XinfoAt != null || AnyReply) {
-        // Something answered. With /xinfo in, report what was read; without
-        // it, the responder is not a console of this family.
-        Finish(Reached());
-        return;
-      }
-      Finish({
-        Reachable: false,
-        Error: `No reply within ${BudgetMs}ms`,
-        Refused: false,
-      });
-    }, BudgetMs);
-
-    try {
-      // Connecting a UDP socket fixes the peer, so stray datagrams from other
-      // hosts are dropped by the kernel and an ICMP unreachable is reported.
-      Socket.connect(Config.Port, Config.Address, () => {
-        StartedAt = Date.now();
-        Pending.add('/xinfo');
-        Pending.add('/status');
-        Send('/xinfo');
-        Send('/status');
-        ResendTimer = setInterval(() => {
-          for (const Address of Pending) Send(Address);
-        }, ResendMs);
-      });
-    } catch (Err) {
-      Finish({ Reachable: false, Error: ErrorMessage(Err), Refused: false });
-    }
+  return RunUdpProbe<X32ProbeOutcome>({
+    Address: Config.Address,
+    Port: Config.Port,
+    DeadlineMs: BudgetMs,
+    OnConnect: (Session) => {
+      State.StartedAt = Date.now();
+      State.Pending.add('/xinfo');
+      State.Pending.add('/status');
+      Session.Send(EncodeOscMessage('/xinfo'));
+      Session.Send(EncodeOscMessage('/status'));
+      Session.StartResending(() => {
+        for (const Address of State.Pending) Session.Send(EncodeOscMessage(Address));
+      }, ResendMs);
+    },
+    OnMessage: (Buf, Session) => {
+      State.AnyReply = true;
+      for (const Msg of ParseOscPacket(Buf)) OnMessage(State, Msg, Wants, Session);
+      if (IsDone(State)) Session.Finish(Reached(State));
+    },
+    // ICMP port-unreachable surfaces as ECONNREFUSED on a connected UDP socket:
+    // the host is up, nothing is listening. Once the fingerprint is in, a
+    // late error cannot unmake it.
+    OnSocketError: (Err) =>
+      State.XinfoAt != null
+        ? Reached(State)
+        : {
+            Reachable: false,
+            Error: ErrorMessage(Err),
+            Refused: (Err && Err.code) === 'ECONNREFUSED',
+          },
+    // Something answered. With /xinfo in, report what was read; without
+    // it, the responder is not a console of this family.
+    OnDeadline: () =>
+      State.XinfoAt != null || State.AnyReply
+        ? Reached(State)
+        : { Reachable: false, Error: `No reply within ${BudgetMs}ms`, Refused: false },
+    OnThrow: (Message) => ({ Reachable: false, Error: Message, Refused: false }),
   });
 }
 

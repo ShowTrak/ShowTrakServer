@@ -52,7 +52,7 @@
 // "no reply"), and the SQ LR mute parameter: the Issue 5 'get' example lists
 // "LR Mute" as 00/00, which is Input 1 in its own mute table; the table value
 // 00/44 (also used by Companion's SQ module) is used here.
-import { ErrorMessage, RunTcpSession, type TcpSession } from './_tcp-session';
+import { ErrorMessage } from './_tcp-session';
 import { Card, FormatLatency, Note, Pill, Row, Rows, TextRow, HealthPill } from './debug';
 import { DEFAULT_MONITORING_INTERVAL_MS } from '../Config/constants';
 import type {
@@ -63,17 +63,35 @@ import type {
   MonitoringTargetLike,
 } from './types';
 import { AddressPortError } from './_target-checks';
+import {
+  DliveMuteRequest,
+  INPUT_COUNTS,
+  MidiStreamParser,
+  MuteMessage,
+  NameRequest,
+  NrpnTracker,
+  ParseNameReply,
+  SceneRecallMessage,
+  SqGetRequest,
+  SqInputMute,
+  type AhFamily,
+} from './_allen-heath-console-midi';
+import {
+  QueryConsole,
+  SendConsoleAction,
+  type AhChannelState,
+  type AhConfig,
+  type AhProbeOutcome,
+  type AhSnapshot,
+} from './_allen-heath-console-session';
+import { ParseNumberList, ParseWhole } from './_whole-number-params';
 
 const ID = 'allen-heath-console';
 const DEFAULT_PORT = 51325;
 const DLIVE_SURFACE_PORT = 51328;
 const DEFAULT_TIMEOUT_MS = 4000;
-// A SysEx message longer than this is not a reply this probe asked for.
-const MAX_SYSEX_BYTES = 512;
 // More channels than this in one probe is a configuration mistake, not a check.
 const MAX_CHANNELS = 128;
-
-export type AhFamily = 'dlive' | 'avantis' | 'sq';
 
 const FAMILY_LABELS: Record<AhFamily, string> = {
   dlive: 'dLive',
@@ -81,17 +99,8 @@ const FAMILY_LABELS: Record<AhFamily, string> = {
   sq: 'SQ',
 };
 
-// Input channel counts per family, from each protocol's channel table.
-const INPUT_COUNTS: Record<AhFamily, number> = { dlive: 128, avantis: 96, sq: 48 };
 // Scene counts per family, from each protocol's scene recall section.
 const SCENE_COUNTS: Record<AhFamily, number> = { dlive: 500, avantis: 500, sq: 300 };
-
-const SYSEX_HEADER = [0xf0, 0x00, 0x00, 0x1a, 0x50, 0x10, 0x01, 0x00];
-// dLive/Avantis: mains are on MIDI channel N+4, Main 1 at note 0x30.
-const DLIVE_MAIN_OFFSET = 4;
-const DLIVE_MAIN_NOTE = 0x30;
-// SQ: mute parameter numbers (MSB/LSB) from the Issue 5 mute table.
-const SQ_LR_MUTE = { Msb: 0x00, Lsb: 0x44 };
 
 const MUTE_FAMILIES = ['dlive', 'sq'];
 
@@ -170,16 +179,6 @@ const Settings: MonitoringSettingField[] = [
 
 // --- Options -----------------------------------------------------------------
 
-export interface AhConfig {
-  Address: string;
-  Port: number;
-  TimeoutMs: number;
-  Family: AhFamily;
-  // 0-based base MIDI channel, as it goes on the wire. -1 when the stored
-  // setting is not a whole number (refused rather than guessed).
-  BaseChannel: number;
-}
-
 interface HealthOptions {
   CheckMainMute: boolean;
   CheckChannelMutes: boolean;
@@ -214,15 +213,7 @@ function ParseConfig(Target: MonitoringTargetLike): AhConfig {
 // Coerce the channel list to unique positive integers, in the order given.
 // Out-of-range numbers are kept so EvaluateHealth can name them.
 function ParseChannelList(Value: unknown): number[] {
-  const Raw = Array.isArray(Value) ? Value : Value == null || Value === '' ? [] : [Value];
-  const Out: number[] = [];
-  for (const Item of Raw) {
-    const N = Number(String(Item == null ? '' : Item).trim());
-    if (!Number.isInteger(N) || N < 1 || N > 999) continue;
-    if (!Out.includes(N)) Out.push(N);
-    if (Out.length >= MAX_CHANNELS) break;
-  }
-  return Out;
+  return ParseNumberList(Value, MAX_CHANNELS);
 }
 
 function ParseHealthOptions(Target: MonitoringTargetLike): HealthOptions {
@@ -241,358 +232,6 @@ function ParseHealthOptions(Target: MonitoringTargetLike): HealthOptions {
 // Avantis use five consecutive channels from the base, so it stops at 12.
 function MaxBaseChannel(Family: AhFamily): number {
   return Family === 'sq' ? 16 : 12;
-}
-
-// --- MIDI stream parsing -------------------------------------------------------
-
-export type MidiEvent =
-  | { Type: 'note'; Channel: number; Note: number; Velocity: number }
-  | { Type: 'cc'; Channel: number; Controller: number; Value: number }
-  | { Type: 'sysex'; Data: number[] };
-
-// Data byte count for a channel-voice status byte.
-function DataLength(Status: number): number {
-  const Kind = Status & 0xf0;
-  return Kind === 0xc0 || Kind === 0xd0 ? 1 : 2;
-}
-
-// Data byte count for a system-common status byte (F1-F6).
-function SystemCommonLength(Status: number): number {
-  if (Status === 0xf2) return 2;
-  if (Status === 0xf1 || Status === 0xf3) return 1;
-  return 0;
-}
-
-/**
- * Incremental MIDI byte-stream parser with running status. Real-time bytes
- * (F8-FF) are dropped wherever they appear, as MIDI allows them mid-message.
- * Only the event types this probe reads are emitted; everything else is
- * consumed and dropped. Pure: no I/O, exported via _internal for tests.
- */
-export class MidiStreamParser {
-  private Running = 0;
-  private Data: number[] = [];
-  private Expect = 0;
-  private SysEx: number[] | null = null;
-  private SysExOverflow = false;
-  private SkipCommon = 0;
-
-  Feed(Chunk: Buffer | number[]): MidiEvent[] {
-    const Events: MidiEvent[] = [];
-    for (const Byte of Chunk) {
-      if (Byte >= 0xf8) continue; // real-time: ignored, never breaks a message
-      if (this.SysEx) {
-        if (Byte === 0xf7) {
-          if (!this.SysExOverflow) Events.push({ Type: 'sysex', Data: [...this.SysEx, 0xf7] });
-          this.SysEx = null;
-          continue;
-        }
-        if (Byte < 0x80) {
-          if (this.SysEx.length < MAX_SYSEX_BYTES) this.SysEx.push(Byte);
-          else this.SysExOverflow = true;
-          continue;
-        }
-        // Any other status byte ends an unterminated SysEx; fall through.
-        this.SysEx = null;
-      }
-      if (Byte === 0xf0) {
-        this.SysEx = [0xf0];
-        this.SysExOverflow = false;
-        this.Running = 0;
-        continue;
-      }
-      if (Byte >= 0xf1 && Byte <= 0xf7) {
-        // System common clears running status.
-        this.Running = 0;
-        this.Data = [];
-        this.SkipCommon = SystemCommonLength(Byte);
-        continue;
-      }
-      if (Byte >= 0x80) {
-        this.Running = Byte;
-        this.Data = [];
-        this.Expect = DataLength(Byte);
-        this.SkipCommon = 0;
-        continue;
-      }
-      // A data byte.
-      if (this.SkipCommon > 0) {
-        this.SkipCommon--;
-        continue;
-      }
-      if (!this.Running) continue; // stray data byte with no status
-      this.Data.push(Byte);
-      if (this.Data.length < this.Expect) continue;
-      const Status = this.Running;
-      const [D1 = 0, D2 = 0] = this.Data;
-      this.Data = [];
-      const Kind = Status & 0xf0;
-      const Channel = Status & 0x0f;
-      if (Kind === 0x90) Events.push({ Type: 'note', Channel, Note: D1, Velocity: D2 });
-      else if (Kind === 0xb0) Events.push({ Type: 'cc', Channel, Controller: D1, Value: D2 });
-    }
-    return Events;
-  }
-}
-
-/**
- * Per-MIDI-channel NRPN assembly for the SQ: CC 63 (parameter MSB), CC 62
- * (parameter LSB), CC 06 (value coarse), then CC 26 (value fine) completes one
- * parameter report. Returns the completed report, or null.
- */
-export class NrpnTracker {
-  private State = new Map<number, { Msb: number; Lsb: number; Coarse: number }>();
-
-  Feed(
-    Event: MidiEvent
-  ): { Channel: number; Msb: number; Lsb: number; Coarse: number; Fine: number } | null {
-    if (Event.Type !== 'cc') return null;
-    let S = this.State.get(Event.Channel);
-    if (!S) {
-      S = { Msb: -1, Lsb: -1, Coarse: 0 };
-      this.State.set(Event.Channel, S);
-    }
-    if (Event.Controller === 0x63) S.Msb = Event.Value;
-    else if (Event.Controller === 0x62) S.Lsb = Event.Value;
-    else if (Event.Controller === 0x06) S.Coarse = Event.Value;
-    else if (Event.Controller === 0x26 && S.Msb >= 0 && S.Lsb >= 0) {
-      return {
-        Channel: Event.Channel,
-        Msb: S.Msb,
-        Lsb: S.Lsb,
-        Coarse: S.Coarse,
-        Fine: Event.Value,
-      };
-    }
-    return null;
-  }
-}
-
-// --- Request encoding ------------------------------------------------------------
-
-function NameRequest(MidiChannel: number, Note: number): Buffer {
-  return Buffer.from([...SYSEX_HEADER, MidiChannel & 0x0f, 0x01, Note & 0x7f, 0xf7]);
-}
-
-function DliveMuteRequest(MidiChannel: number, Note: number): Buffer {
-  return Buffer.from([...SYSEX_HEADER, MidiChannel & 0x0f, 0x05, 0x09, Note & 0x7f, 0xf7]);
-}
-
-function SqGetRequest(MidiChannel: number, Msb: number, Lsb: number): Buffer {
-  const Cc = 0xb0 | (MidiChannel & 0x0f);
-  return Buffer.from([Cc, 0x63, Msb & 0x7f, Cc, 0x62, Lsb & 0x7f, Cc, 0x60, 0x7f]);
-}
-
-// SQ input N (1-based) mute parameter: MSB 00, LSB N-1 (Ip1 = 00/00 ... Ip48 = 00/2F).
-function SqInputMute(Channel: number): { Msb: number; Lsb: number } {
-  return { Msb: 0x00, Lsb: (Channel - 1) & 0x7f };
-}
-
-// Decode a channel-name SysEx reply: header, 0N, 02, CH, name..., F7. The two
-// version bytes after the A&H ID are not checked.
-function ParseNameReply(
-  Data: number[]
-): { MidiChannel: number; Note: number; Name: string } | null {
-  if (Data.length < 12 || Data[Data.length - 1] !== 0xf7) return null;
-  for (let I = 0; I < 6; I++) if (Data[I] !== SYSEX_HEADER[I]) return null;
-  if (Data[9] !== 0x02) return null;
-  const MidiChannel = Data[8];
-  const Note = Data[10];
-  if (MidiChannel == null || MidiChannel > 0x0f || Note == null) return null;
-  const Name = Data.slice(11, -1)
-    .filter((B) => B >= 0x20 && B <= 0x7e)
-    .map((B) => String.fromCharCode(B))
-    .join('')
-    .trim();
-  return { MidiChannel, Note, Name };
-}
-
-// --- Probe ---------------------------------------------------------------------
-
-export interface AhChannelState {
-  Channel: number;
-  // Whether the channel exists on this family.
-  Supported: boolean;
-  Name: string | null;
-  // true = muted, false = unmuted, null = not read.
-  Muted: boolean | null;
-}
-
-export interface AhSnapshot {
-  LatencyMs: number;
-  // A documented reply arrived (name or mute). Null when nothing was asked
-  // (an SQ with no mute checks): the TCP connection is then all there is.
-  IsAllenHeath: boolean | null;
-  BytesSeen: number;
-  // Name of Input 1 (dLive / Avantis identity read).
-  Input1Name: string | null;
-  MainMuted: boolean | null;
-  Channels: AhChannelState[];
-}
-
-export type AhProbeOutcome =
-  { Reachable: true; Snapshot: AhSnapshot } | { Reachable: false; Error: string; Refused: boolean };
-
-export interface AhProbeWants {
-  MainMute: boolean;
-  Channels: number[];
-}
-
-export function QueryConsole(Config: AhConfig, Wants: AhProbeWants): Promise<AhProbeOutcome> {
-  const BudgetMs = Math.max(500, Config.TimeoutMs | 0);
-  const Family = Config.Family;
-  const N = Config.BaseChannel;
-  const Parser = new MidiStreamParser();
-  const Nrpn = new NrpnTracker();
-  const Snap: AhSnapshot = {
-    LatencyMs: 0,
-    IsAllenHeath: null,
-    BytesSeen: 0,
-    Input1Name: null,
-    MainMuted: null,
-    Channels: [],
-  };
-  let FirstReplyAt: number | null = null;
-  // Keys of queries still awaiting an answer.
-  const Pending = new Set<string>();
-  const Requests: Buffer[] = [];
-
-  const Ask = (Key: string, Bytes: Buffer): void => {
-    if (Pending.has(Key)) return;
-    Pending.add(Key);
-    Requests.push(Bytes);
-  };
-
-  const ChannelEntry = (Channel: number): AhChannelState | undefined =>
-    Snap.Channels.find((C) => C.Channel === Channel);
-
-  // Build the query list.
-  if (Family !== 'sq') Ask(`name:${N}:0`, NameRequest(N, 0));
-  for (const Channel of Wants.Channels) {
-    const Supported = Channel <= INPUT_COUNTS[Family];
-    Snap.Channels.push({ Channel, Supported, Name: null, Muted: null });
-    if (!Supported) continue;
-    const Note = Channel - 1;
-    if (Family === 'sq') {
-      const P = SqInputMute(Channel);
-      Ask(`nrpn:${N}:${P.Msb}:${P.Lsb}`, SqGetRequest(N, P.Msb, P.Lsb));
-    } else {
-      if (Note !== 0) Ask(`name:${N}:${Note}`, NameRequest(N, Note));
-      Ask(`mute:${N}:${Note}`, DliveMuteRequest(N, Note));
-    }
-  }
-  if (Wants.MainMute) {
-    if (Family === 'sq') {
-      Ask(
-        `nrpn:${N}:${SQ_LR_MUTE.Msb}:${SQ_LR_MUTE.Lsb}`,
-        SqGetRequest(N, SQ_LR_MUTE.Msb, SQ_LR_MUTE.Lsb)
-      );
-    } else {
-      const MainChannel = N + DLIVE_MAIN_OFFSET;
-      Ask(`mute:${MainChannel}:${DLIVE_MAIN_NOTE}`, DliveMuteRequest(MainChannel, DLIVE_MAIN_NOTE));
-    }
-  }
-
-  const Answered = (Key: string): void => {
-    if (!Pending.delete(Key)) return;
-    Snap.IsAllenHeath = true;
-    if (FirstReplyAt == null) FirstReplyAt = Date.now();
-  };
-
-  const HandleEvent = (Event: MidiEvent): void => {
-    if (Event.Type === 'sysex') {
-      const Reply = ParseNameReply(Event.Data);
-      if (!Reply) return;
-      const Key = `name:${Reply.MidiChannel}:${Reply.Note}`;
-      if (!Pending.has(Key)) return;
-      if (Reply.MidiChannel === N) {
-        if (Reply.Note === 0) Snap.Input1Name = Reply.Name || null;
-        const Entry = ChannelEntry(Reply.Note + 1);
-        if (Entry) Entry.Name = Reply.Name || null;
-      }
-      Answered(Key);
-      return;
-    }
-    if (Event.Type === 'note' && Family !== 'sq') {
-      // Velocity 00 is the trailing note-off of the pair and carries nothing.
-      if (Event.Velocity === 0) return;
-      const Key = `mute:${Event.Channel}:${Event.Note}`;
-      if (!Pending.has(Key)) return;
-      const Muted = Event.Velocity >= 0x40;
-      if (Event.Channel === N + DLIVE_MAIN_OFFSET && Event.Note === DLIVE_MAIN_NOTE) {
-        Snap.MainMuted = Muted;
-      } else if (Event.Channel === N) {
-        const Entry = ChannelEntry(Event.Note + 1);
-        if (Entry) Entry.Muted = Muted;
-      }
-      Answered(Key);
-      return;
-    }
-    if (Event.Type === 'cc' && Family === 'sq') {
-      const Report = Nrpn.Feed(Event);
-      if (!Report) return;
-      const Key = `nrpn:${Report.Channel}:${Report.Msb}:${Report.Lsb}`;
-      if (!Pending.has(Key)) return;
-      const Muted = Report.Fine === 0x01;
-      if (Report.Msb === SQ_LR_MUTE.Msb && Report.Lsb === SQ_LR_MUTE.Lsb) {
-        Snap.MainMuted = Muted;
-      } else if (Report.Msb === 0x00 && Report.Lsb < INPUT_COUNTS.sq) {
-        const Entry = ChannelEntry(Report.Lsb + 1);
-        if (Entry) Entry.Muted = Muted;
-      }
-      Answered(Key);
-    }
-  };
-
-  return RunTcpSession<AhProbeOutcome>({
-    Address: Config.Address,
-    Port: Config.Port,
-    IdleMs: BudgetMs,
-    DeadlineMs: BudgetMs,
-    NoDelay: true,
-    OnConnect: (Session) => {
-      if (!Requests.length) {
-        // Nothing documented is safe to ask (an SQ with no mute checks): the
-        // accepted connection is the whole probe.
-        Snap.LatencyMs = Date.now() - Session.StartedAt;
-        Session.Finish({ Reachable: true, Snapshot: Snap });
-        return;
-      }
-      Session.Socket.write(Buffer.concat(Requests));
-    },
-    OnData: (Chunk, Session) => {
-      Snap.BytesSeen += Chunk.length;
-      for (const Event of Parser.Feed(Chunk)) HandleEvent(Event);
-      if (!Pending.size) {
-        Snap.LatencyMs = (FirstReplyAt ?? Date.now()) - Session.StartedAt;
-        Session.Finish({ Reachable: true, Snapshot: Snap });
-      }
-    },
-    OnTimeout: (Session) => {
-      if (Snap.IsAllenHeath == null && Snap.BytesSeen === 0) {
-        return {
-          Reachable: false,
-          Error: `The console accepted the connection but did not answer within ${BudgetMs}ms. Check the console family and base MIDI channel.`,
-          Refused: false,
-        };
-      }
-      if (Snap.IsAllenHeath == null) Snap.IsAllenHeath = false;
-      Snap.LatencyMs = (FirstReplyAt ?? Date.now()) - Session.StartedAt;
-      return { Reachable: true, Snapshot: Snap };
-    },
-    OnError: (Message) => ({
-      Reachable: false,
-      Error: Message,
-      Refused: Message.includes('ECONNREFUSED') || Message.includes('ECONNRESET'),
-    }),
-    OnClose: (Session) => {
-      if (Snap.IsAllenHeath) {
-        Snap.LatencyMs = (FirstReplyAt ?? Date.now()) - Session.StartedAt;
-        return { Reachable: true, Snapshot: Snap };
-      }
-      return { Reachable: false, Error: 'Connection closed before any reply', Refused: false };
-    },
-  });
 }
 
 // --- Evaluation ------------------------------------------------------------------
@@ -695,124 +334,6 @@ const Actions: MonitoringActionDef[] = [
     Note: 'Unmutes one input channel. Mute groups and DCA mutes still apply.',
   },
 ];
-
-// A whole number in [Min, Max], or null. Accepts numeric strings (OSC values).
-function ParseWhole(Value: unknown, Min: number, Max: number): number | null {
-  if (Value == null || Value === '' || typeof Value === 'boolean') return null;
-  const N = Number(typeof Value === 'string' ? Value.trim() : Value);
-  return Number.isInteger(N) && N >= Min && N <= Max ? N : null;
-}
-
-// Scene recall: bank select (CC 00) then program change, on the base channel.
-// Scene 1-128 = bank 00, 129-256 = 01, 257-384 = 02, 385-500 = 03.
-function SceneRecallMessage(MidiChannel: number, Scene: number): Buffer {
-  const Index = Scene - 1;
-  const Bank = Math.floor(Index / 128) & 0x7f;
-  const Program = Index % 128;
-  const Ch = MidiChannel & 0x0f;
-  return Buffer.from([0xb0 | Ch, 0x00, Bank, 0xc0 | Ch, Program]);
-}
-
-// Input mute set. dLive/Avantis: Note On velocity 7F (on) or 3F (off), then the
-// Note Off (velocity 00) the protocol pairs with it. SQ: absolute NRPN mute.
-function MuteMessage(
-  Family: AhFamily,
-  MidiChannel: number,
-  Channel: number,
-  Mute: boolean
-): Buffer {
-  const Ch = MidiChannel & 0x0f;
-  const Note = (Channel - 1) & 0x7f;
-  if (Family === 'sq') {
-    const P = SqInputMute(Channel);
-    const Cc = 0xb0 | Ch;
-    return Buffer.from([Cc, 0x63, P.Msb, Cc, 0x62, P.Lsb, Cc, 0x06, 0x00, Cc, 0x26, Mute ? 1 : 0]);
-  }
-  return Buffer.from([0x90 | Ch, Note, Mute ? 0x7f : 0x3f, 0x90 | Ch, Note, 0x00]);
-}
-
-interface AhActionPlan {
-  // Sent once, after the console has proved it is listening (dLive/Avantis).
-  Command: Buffer;
-  // dLive/Avantis: name of this input (0-based note) is asked first, so a
-  // console that is not answering on the base channel is never sent the command.
-  PreflightNote: number | null;
-  // dLive input mute: read the mute back after the command.
-  ConfirmMuteNote: number | null;
-}
-
-type AhActionOutcome =
-  { Sent: true; Name: string | null; Muted: boolean | null } | { Sent: false; Error: string };
-
-export function SendConsoleAction(Config: AhConfig, Plan: AhActionPlan): Promise<AhActionOutcome> {
-  const BudgetMs = Math.max(500, Config.TimeoutMs | 0);
-  const N = Config.BaseChannel;
-  const Parser = new MidiStreamParser();
-  let Phase: 'preflight' | 'confirm' | 'done' = 'preflight';
-  let Name: string | null = null;
-
-  const SendCommand = (Session: TcpSession<AhActionOutcome>): void => {
-    const Bytes =
-      Plan.ConfirmMuteNote == null
-        ? Plan.Command
-        : Buffer.concat([Plan.Command, DliveMuteRequest(N, Plan.ConfirmMuteNote)]);
-    Phase = Plan.ConfirmMuteNote == null ? 'done' : 'confirm';
-    Session.Socket.write(Bytes, (Err) => {
-      if (Err) Session.Finish({ Sent: false, Error: ErrorMessage(Err) });
-      else if (Phase === 'done') Session.Finish({ Sent: true, Name, Muted: null });
-    });
-  };
-
-  return RunTcpSession<AhActionOutcome>({
-    Address: Config.Address,
-    Port: Config.Port,
-    IdleMs: BudgetMs,
-    DeadlineMs: BudgetMs,
-    NoDelay: true,
-    OnConnect: (Session) => {
-      if (Plan.PreflightNote == null) {
-        SendCommand(Session);
-        return;
-      }
-      Session.Socket.write(NameRequest(N, Plan.PreflightNote));
-    },
-    OnData: (Chunk, Session) => {
-      for (const Event of Parser.Feed(Chunk)) {
-        if (Phase === 'preflight' && Event.Type === 'sysex') {
-          const Reply = ParseNameReply(Event.Data);
-          if (!Reply || Reply.MidiChannel !== N || Reply.Note !== Plan.PreflightNote) continue;
-          Name = Reply.Name || null;
-          SendCommand(Session);
-        } else if (
-          Phase === 'confirm' &&
-          Event.Type === 'note' &&
-          Event.Velocity !== 0 &&
-          Event.Channel === N &&
-          Event.Note === Plan.ConfirmMuteNote
-        ) {
-          Session.Finish({ Sent: true, Name, Muted: Event.Velocity >= 0x40 });
-          return;
-        }
-      }
-    },
-    OnTimeout: () =>
-      Phase === 'preflight'
-        ? {
-            Sent: false,
-            Error: `The console did not answer on MIDI channel ${N + 1} within ${BudgetMs}ms, so nothing was sent. Check the console family and base MIDI channel.`,
-          }
-        : // Sent; the read-back did not arrive in time.
-          { Sent: true, Name, Muted: null },
-    OnError: (Message) =>
-      Phase === 'preflight'
-        ? { Sent: false, Error: `${Message}. Nothing was sent.` }
-        : { Sent: false, Error: `${Message}. The command may not have reached the console.` },
-    OnClose: () =>
-      Phase === 'preflight'
-        ? { Sent: false, Error: 'The console closed the connection, so nothing was sent.' }
-        : { Sent: true, Name, Muted: null },
-  });
-}
 
 async function RunAction(
   Target: MonitoringTargetLike,
@@ -1017,3 +538,18 @@ export const _internal = {
   QueryConsole,
 };
 export { ID, Settings, Actions, Run, RunAction, DescribeAction, Debug };
+export {
+  MidiStreamParser,
+  NrpnTracker,
+  type AhFamily,
+  type MidiEvent,
+} from './_allen-heath-console-midi';
+export {
+  QueryConsole,
+  SendConsoleAction,
+  type AhChannelState,
+  type AhConfig,
+  type AhProbeOutcome,
+  type AhProbeWants,
+  type AhSnapshot,
+} from './_allen-heath-console-session';
