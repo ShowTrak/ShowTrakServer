@@ -41,6 +41,7 @@ import { Card, FormatLatency, Note, Pill, Row, Rows, TextRow, HealthPill } from 
 import { DEFAULT_MONITORING_INTERVAL_MS } from '../Config/constants';
 import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
 import { AddressPortError } from './_target-checks';
+import { ParseNumberList } from './_whole-number-params';
 
 const ID = 'x32-console';
 
@@ -142,14 +143,7 @@ interface HealthOptions {
 // Out-of-range numbers are kept: whether channel 20 exists depends on the model,
 // which only the probe knows, and EvaluateHealth says so by name.
 function ParseChannelList(Value: unknown): number[] {
-  const Raw = Array.isArray(Value) ? Value : Value == null || Value === '' ? [] : [Value];
-  const Out: number[] = [];
-  for (const Item of Raw) {
-    const N = Number(String(Item == null ? '' : Item).trim());
-    if (!Number.isInteger(N) || N < 1 || N > 999) continue;
-    if (!Out.includes(N)) Out.push(N);
-  }
-  return Out;
+  return ParseNumberList(Value);
 }
 
 function ParseHealthOptions(Target: MonitoringTargetLike): HealthOptions {

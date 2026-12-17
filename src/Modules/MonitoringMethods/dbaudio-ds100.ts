@@ -75,13 +75,8 @@ import {
   type Ds100Snapshot,
   type SceneIndex,
 } from './_dbaudio-ds100-probe';
-import {
-  Actions,
-  DescribeAction,
-  ParseWhole,
-  RunAction,
-  SceneRecallPacket,
-} from './_dbaudio-ds100-actions';
+import { Actions, DescribeAction, RunAction, SceneRecallPacket } from './_dbaudio-ds100-actions';
+import { ParseNumberList, ParseWhole } from './_whole-number-params';
 
 const ID = 'dbaudio-ds100';
 
@@ -231,15 +226,7 @@ interface HealthOptions {
 // Unique output numbers in the order given. Numbers past the licensed size are
 // kept: only the probe knows the size, and EvaluateHealth says so by name.
 function ParseOutputList(Value: unknown): number[] {
-  const Raw = Array.isArray(Value) ? Value : Value == null || Value === '' ? [] : [Value];
-  const Out: number[] = [];
-  for (const Item of Raw) {
-    const N = Number(String(Item == null ? '' : Item).trim());
-    if (!Number.isInteger(N) || N < 1 || N > 999) continue;
-    if (!Out.includes(N)) Out.push(N);
-    if (Out.length >= MAX_OUTPUTS) break;
-  }
-  return Out;
+  return ParseNumberList(Value, MAX_OUTPUTS);
 }
 
 function ParseRoomId(Value: unknown): number | null {

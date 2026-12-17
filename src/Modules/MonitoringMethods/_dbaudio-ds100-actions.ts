@@ -15,6 +15,7 @@ import {
   type Ds100ProbeWants,
   type SceneIndex,
 } from './_dbaudio-ds100-probe';
+import { ParseWhole } from './_whole-number-params';
 
 // Pauses before reading the scene back after a recall. A scene load is not
 // instant, so a second read follows if the first still shows the old scene.
@@ -67,13 +68,6 @@ export const Actions: MonitoringActionDef[] = [
     Note: 'Recalls the previous scene in the R1 project.',
   },
 ];
-
-// A whole number in [Min, Max], or null. Accepts numeric strings.
-export function ParseWhole(Value: unknown, Min: number, Max: number): number | null {
-  if (Value == null || Value === '' || typeof Value === 'boolean') return null;
-  const N = Number(typeof Value === 'string' ? Value.trim() : Value);
-  return Number.isInteger(N) && N >= Min && N <= Max ? N : null;
-}
 
 function IsBlank(Value: unknown): boolean {
   return Value == null || (typeof Value === 'string' && Value.trim() === '');

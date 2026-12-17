@@ -88,6 +88,7 @@ import {
   ParseChannelParam,
   RunAction,
 } from './_powersoft-amp-actions';
+import { ParseNumberList } from './_whole-number-params';
 
 const ID = 'powersoft-amp';
 
@@ -189,14 +190,7 @@ interface HealthOptions {
 // channel count are kept and named by EvaluateHealth: only the probe knows the
 // count.
 function ParseChannelList(Value: unknown): number[] {
-  const Raw = Array.isArray(Value) ? Value : Value == null || Value === '' ? [] : [Value];
-  const Out: number[] = [];
-  for (const Item of Raw) {
-    const N = Number(String(Item == null ? '' : Item).trim());
-    if (!Number.isInteger(N) || N < 1 || N > 999) continue;
-    if (!Out.includes(N)) Out.push(N);
-  }
-  return Out;
+  return ParseNumberList(Value);
 }
 
 // A toggle that defaults ON when the stored settings predate it.

@@ -84,6 +84,7 @@ import {
   type AhProbeOutcome,
   type AhSnapshot,
 } from './_allen-heath-console-session';
+import { ParseNumberList, ParseWhole } from './_whole-number-params';
 
 const ID = 'allen-heath-console';
 const DEFAULT_PORT = 51325;
@@ -212,15 +213,7 @@ function ParseConfig(Target: MonitoringTargetLike): AhConfig {
 // Coerce the channel list to unique positive integers, in the order given.
 // Out-of-range numbers are kept so EvaluateHealth can name them.
 function ParseChannelList(Value: unknown): number[] {
-  const Raw = Array.isArray(Value) ? Value : Value == null || Value === '' ? [] : [Value];
-  const Out: number[] = [];
-  for (const Item of Raw) {
-    const N = Number(String(Item == null ? '' : Item).trim());
-    if (!Number.isInteger(N) || N < 1 || N > 999) continue;
-    if (!Out.includes(N)) Out.push(N);
-    if (Out.length >= MAX_CHANNELS) break;
-  }
-  return Out;
+  return ParseNumberList(Value, MAX_CHANNELS);
 }
 
 function ParseHealthOptions(Target: MonitoringTargetLike): HealthOptions {
@@ -341,13 +334,6 @@ const Actions: MonitoringActionDef[] = [
     Note: 'Unmutes one input channel. Mute groups and DCA mutes still apply.',
   },
 ];
-
-// A whole number in [Min, Max], or null. Accepts numeric strings (OSC values).
-function ParseWhole(Value: unknown, Min: number, Max: number): number | null {
-  if (Value == null || Value === '' || typeof Value === 'boolean') return null;
-  const N = Number(typeof Value === 'string' ? Value.trim() : Value);
-  return Number.isInteger(N) && N >= Min && N <= Max ? N : null;
-}
 
 async function RunAction(
   Target: MonitoringTargetLike,

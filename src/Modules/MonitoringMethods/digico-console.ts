@@ -73,6 +73,7 @@ import {
   type DigicoProbeOutcome,
   type DigicoSnapshot,
 } from './_digico-console-probe';
+import { ParseNumberList, ParseWhole } from './_whole-number-params';
 
 const ID = 'digico-console';
 
@@ -154,15 +155,7 @@ interface HealthOptions {
 }
 
 function ParseChannelList(Value: unknown): number[] {
-  const Raw = Array.isArray(Value) ? Value : Value == null || Value === '' ? [] : [Value];
-  const Out: number[] = [];
-  for (const Item of Raw) {
-    const N = Number(String(Item == null ? '' : Item).trim());
-    if (!Number.isInteger(N) || N < 1 || N > 999) continue;
-    if (!Out.includes(N)) Out.push(N);
-    if (Out.length >= MAX_CHANNELS) break;
-  }
-  return Out;
+  return ParseNumberList(Value, MAX_CHANNELS);
 }
 
 function ParseHealthOptions(Target: MonitoringTargetLike): HealthOptions {
@@ -277,13 +270,6 @@ const Actions: MonitoringActionDef[] = [
     Note: 'Unmutes one input channel. Control group mutes still apply.',
   },
 ];
-
-// A whole number in [Min, Max], or null. Accepts numeric strings (OSC values).
-function ParseWhole(Value: unknown, Min: number, Max: number): number | null {
-  if (Value == null || Value === '' || typeof Value === 'boolean') return null;
-  const N = Number(typeof Value === 'string' ? Value.trim() : Value);
-  return Number.isInteger(N) && N >= Min && N <= Max ? N : null;
-}
 
 function SnapshotRecallPacket(Index: number): Buffer {
   return EncodeOscMessage(`/Snapshots/Recall_Snapshot/${Index}`);

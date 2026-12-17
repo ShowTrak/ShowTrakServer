@@ -29,6 +29,7 @@ import {
   type WingSession,
   type WingStripState,
 } from './_behringer-wing-session';
+import { ParseWhole } from './_whole-number-params';
 
 // Companion's "Recall Scene by Number" range.
 const MAX_SCENE_INDEX = 16384;
@@ -104,13 +105,6 @@ export const Actions: MonitoringActionDef[] = [
     Note: `Selects the previous scene and presses Go. ${SHOW_NOTE}`,
   },
 ];
-
-// A whole number in [Min, Max], or null. Accepts numeric strings (OSC values).
-function ParseWhole(Value: unknown, Min: number, Max: number): number | null {
-  if (Value == null || Value === '' || typeof Value === 'boolean') return null;
-  const N = Number(typeof Value === 'string' ? Value.trim() : Value);
-  return Number.isInteger(N) && N >= Min && N <= Max ? N : null;
-}
 
 // Open a session and prove a WING is answering before anything is written.
 async function WithWing<T>(
