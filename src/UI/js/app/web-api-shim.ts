@@ -83,62 +83,68 @@ function makeSub(socket: WebUiSocket) {
   };
 }
 
-// Create the `window.API` implementation for the web surface.
-function createWebApi(socket: WebUiSocket): RendererAPI {
-  const rpc = makeRpc(socket);
-  const sub = makeSub(socket);
+type Rpc = ReturnType<typeof makeRpc>;
+type Sub = ReturnType<typeof makeSub>;
 
-  // Rainbow Mode rides its own socket events (see webui-namespace.ts). Any
-  // failure or a lost ack reads as "off".
-  const AckOrFalse = (Event: string, ...Args: unknown[]): Promise<boolean> =>
-    new Promise((resolve) => {
-      const Timer = setTimeout(() => resolve(false), CONSOLE_ACK_TIMEOUT_MS);
-      try {
-        socket.emit(Event, ...Args, (res: Ack) => {
-          clearTimeout(Timer);
-          resolve(!!(res && res.result === true));
-        });
-      } catch {
+// Desktop-only no-op resolvers with shapes matching what callers expect.
+// Generic so each assignment adopts the ShowTrakAPI return type it stands in
+// for (the runtime values are fixed; the assertions only widen the type).
+const nullTuple = async <T>(): Promise<T> => [null, null] as unknown as T;
+const emptyArray = async <T>(): Promise<T> => [] as unknown as T;
+const resolveNull = async <T>(): Promise<T> => null as unknown as T;
+const resolveFalse = async () => false;
+const noSub = () => () => {};
+
+// Rainbow Mode rides its own socket events (see webui-namespace.ts). Any
+// failure or a lost ack reads as "off".
+function AckOrFalse(socket: WebUiSocket, Event: string, ...Args: unknown[]): Promise<boolean> {
+  return new Promise((resolve) => {
+    const Timer = setTimeout(() => resolve(false), CONSOLE_ACK_TIMEOUT_MS);
+    try {
+      socket.emit(Event, ...Args, (res: Ack) => {
         clearTimeout(Timer);
-        resolve(false);
-      }
-    });
-
-  // A reconnect is a new socket to the server, so an open log console has to
-  // ask again. Lines logged during the gap are not replayed.
-  let LogConsoleLevel: string | null = null;
-  socket.on('connect', () => {
-    if (LogConsoleLevel === null) return;
-    try {
-      socket.emit('logconsole:open', LogConsoleLevel, () => undefined);
+        resolve(!!(res && res.result === true));
+      });
     } catch {
-      /* intentional: the next reconnect tries again */
+      clearTimeout(Timer);
+      resolve(false);
     }
   });
+}
 
-  // Likewise an open monitor view's live levels, and the dashboard's tile meters.
-  let LiveLevelsTarget: number | null = null;
-  let TileLevelsOpen = false;
-  socket.on('connect', () => {
+// Open one of the hidden-console streams (log feed, monitor live levels, tile
+// meters) with its own socket event, resolving to its first snapshot.
+// Socket.IO drops an ack whose socket disconnects before replying, so the
+// request gives up after a while rather than leaving the console waiting
+// (and holding back live lines) forever.
+function OpenStream<T>(socket: WebUiSocket, Event: string, ...Args: unknown[]): Promise<T | null> {
+  return new Promise((resolve) => {
+    const Timer = setTimeout(() => resolve(null), CONSOLE_ACK_TIMEOUT_MS);
+    const Settle = (Snapshot: T | null) => {
+      clearTimeout(Timer);
+      resolve(Snapshot);
+    };
     try {
-      if (LiveLevelsTarget !== null) {
-        socket.emit('monitorlive:open', LiveLevelsTarget, () => undefined);
-      }
-      if (TileLevelsOpen) socket.emit('monitortiles:open', () => undefined);
+      socket.emit(Event, ...Args, (res: WebUiResponse<T>) =>
+        Settle(res && res.result ? res.result : null)
+      );
     } catch {
-      /* intentional: the next reconnect tries again */
+      Settle(null);
     }
   });
+}
 
-  // Desktop-only no-op resolvers with shapes matching what callers expect.
-  // Generic so each assignment adopts the ShowTrakAPI return type it stands in
-  // for (the runtime values are fixed; the assertions only widen the type).
-  const nullTuple = async <T>(): Promise<T> => [null, null] as unknown as T;
-  const emptyArray = async <T>(): Promise<T> => [] as unknown as T;
-  const resolveNull = async <T>(): Promise<T> => null as unknown as T;
-  const resolveFalse = async () => false;
-  const noSub = () => () => {};
+function CloseStream(socket: WebUiSocket, Event: string): null {
+  try {
+    socket.emit(Event);
+  } catch {
+    /* intentional: the server also stops on disconnect */
+  }
+  return null;
+}
 
+// External links and meta, paired devices, adoption and updates, lifecycle.
+function linkAndLifecycleMethods(rpc: Rpc) {
   return {
     // ---- External links / meta (desktop-only; no-op on web) ---------------
     OpenDiscordInviteLinkInBrowser: async () =>
@@ -180,7 +186,12 @@ function createWebApi(socket: WebUiSocket): RendererAPI {
     // ---- Lifecycle (desktop-only) ----------------------------------------
     Loaded: resolveNull,
     Shutdown: resolveNull,
+  } satisfies Partial<RendererAPI>;
+}
 
+// Clients and groups.
+function clientAndGroupMethods(rpc: Rpc) {
+  return {
     // ---- Clients ----------------------------------------------------------
     GetClient: async (UUID) => rpc('GetClient', UUID),
     GetClientHistory: async (UUID, WindowMs?: number) => rpc('GetClientHistory', UUID, WindowMs),
@@ -260,7 +271,12 @@ function createWebApi(socket: WebUiSocket): RendererAPI {
     SetGroupKeyBind: async (GroupID, KeyBind) => rpc('Groups:SetKeyBind', GroupID, KeyBind),
     SetGroupSlug: async (GroupID, Slug) => rpc('Groups:SetSlug', GroupID, Slug),
     SetGroupOrder: async (GroupID, OrderedUUIDs) => rpc('SetGroupOrder', GroupID, OrderedUUIDs),
+  } satisfies Partial<RendererAPI>;
+}
 
+// The show file, server identity, folders and window, mode, settings, FOG.
+function showAndSettingsMethods(rpc: Rpc, sub: Sub) {
+  return {
     // ---- Show file (desktop-only) ----------------------------------------
     NewShow: nullTuple,
     SaveShow: nullTuple,
@@ -325,7 +341,12 @@ function createWebApi(socket: WebUiSocket): RendererAPI {
     ClearFinishedFogTasks: nullTuple,
     OnFogStatusUpdated: noSub,
     OnSetFogTaskList: noSub,
+  } satisfies Partial<RendererAPI>;
+}
 
+// Server pushes (OSC, toasts, the client list), scripts, app update.
+function pushAndScriptMethods(rpc: Rpc, sub: Sub) {
+  return {
     // ---- OSC / traffic / toasts ------------------------------------------
     OSCBulkAction: (cb) => sub('OSCBulkAction', cb),
     PlaySound: (cb) => sub('PlaySound', cb),
@@ -376,7 +397,12 @@ function createWebApi(socket: WebUiSocket): RendererAPI {
     CheckForAppUpdates: nullTuple,
     InstallAppUpdate: nullTuple,
     OnAppUpdateStatus: noSub,
+  } satisfies Partial<RendererAPI>;
+}
 
+// Monitoring targets, dummy clients, FreeKiosk, network discovery.
+function monitoringAndKioskMethods(rpc: Rpc, sub: Sub) {
+  return {
     // ---- Monitoring targets ----------------------------------------------
     GetMonitoringMethods: async () => rpc('GetMonitoringMethods'),
     GetAllMonitoringTargets: async () => rpc('GetAllMonitoringTargets'),
@@ -435,7 +461,12 @@ function createWebApi(socket: WebUiSocket): RendererAPI {
     StartNetworkDeviceScan: nullTuple,
     StopNetworkDeviceScan: nullTuple,
     OnNetworkDeviceScanEvent: noSub,
+  } satisfies Partial<RendererAPI>;
+}
 
+// Alert rules, tags, show variables, custom audio assets.
+function alertTagAndAssetMethods(rpc: Rpc, sub: Sub) {
+  return {
     // ---- Alert rules ------------------------------------------------------
     GetAlertTriggers: async () => rpc('GetAlertTriggers'),
     GetAlertActionTypes: async () => rpc('GetAlertActionTypes'),
@@ -497,38 +528,50 @@ function createWebApi(socket: WebUiSocket): RendererAPI {
     OpenAudioAssetsFolder: resolveNull,
     PlayCustomAudio: (cb) => sub('PlayCustomAudio', cb),
     OnAudioAssetsUpdated: (cb) => sub('AudioAssetsUpdated', cb),
+  } satisfies Partial<RendererAPI>;
+}
 
+// The log console, Live Terminal, monitor live levels and tile meters, Rainbow
+// Mode and the audit log. Owns the open-stream state the reconnect handlers
+// replay, so it registers them.
+function liveFeedMethods(socket: WebUiSocket, rpc: Rpc, sub: Sub) {
+  // A reconnect is a new socket to the server, so an open log console has to
+  // ask again. Lines logged during the gap are not replayed.
+  let LogConsoleLevel: string | null = null;
+  socket.on('connect', () => {
+    if (LogConsoleLevel === null) return;
+    try {
+      socket.emit('logconsole:open', LogConsoleLevel, () => undefined);
+    } catch {
+      /* intentional: the next reconnect tries again */
+    }
+  });
+
+  // Likewise an open monitor view's live levels, and the dashboard's tile meters.
+  let LiveLevelsTarget: number | null = null;
+  let TileLevelsOpen = false;
+  socket.on('connect', () => {
+    try {
+      if (LiveLevelsTarget !== null) {
+        socket.emit('monitorlive:open', LiveLevelsTarget, () => undefined);
+      }
+      if (TileLevelsOpen) socket.emit('monitortiles:open', () => undefined);
+    } catch {
+      /* intentional: the next reconnect tries again */
+    }
+  });
+
+  return {
     // ---- Log console -------------------------------------------------------
     // Own socket events rather than rpc: the server streams to this socket only
     // while it is open.
-    // Socket.IO drops an ack whose socket disconnects before replying, so the
-    // request gives up after a while rather than leaving the console waiting
-    // (and holding back live lines) forever.
     OpenLogConsole: async (Level) => {
       LogConsoleLevel = Level;
-      return new Promise((resolve) => {
-        const Timer = setTimeout(() => resolve(null), CONSOLE_ACK_TIMEOUT_MS);
-        const Settle = (Snapshot: LogConsoleSnapshot | null) => {
-          clearTimeout(Timer);
-          resolve(Snapshot);
-        };
-        try {
-          socket.emit('logconsole:open', Level, (res: WebUiResponse<LogConsoleSnapshot>) =>
-            Settle(res && res.result ? res.result : null)
-          );
-        } catch {
-          Settle(null);
-        }
-      });
+      return OpenStream<LogConsoleSnapshot>(socket, 'logconsole:open', Level);
     },
     CloseLogConsole: async () => {
       LogConsoleLevel = null;
-      try {
-        socket.emit('logconsole:close');
-      } catch {
-        /* intentional: the server also stops on disconnect */
-      }
-      return null;
+      return CloseStream(socket, 'logconsole:close');
     },
     OnLogConsoleEntries: (cb) => sub('LogConsole:Entries', cb),
     // Live Terminal is desktop only: these channels are on no remote allowlist,
@@ -543,68 +586,45 @@ function createWebApi(socket: WebUiSocket): RendererAPI {
     OnTerminalExit: noSub,
     OpenMonitorLiveLevels: async (TargetID) => {
       LiveLevelsTarget = TargetID;
-      return new Promise((resolve) => {
-        const Timer = setTimeout(() => resolve(null), CONSOLE_ACK_TIMEOUT_MS);
-        const Settle = (Snapshot: MonitorLiveLevelsSnapshot | null) => {
-          clearTimeout(Timer);
-          resolve(Snapshot);
-        };
-        try {
-          socket.emit(
-            'monitorlive:open',
-            TargetID,
-            (res: WebUiResponse<MonitorLiveLevelsSnapshot>) =>
-              Settle(res && res.result ? res.result : null)
-          );
-        } catch {
-          Settle(null);
-        }
-      });
+      return OpenStream<MonitorLiveLevelsSnapshot>(socket, 'monitorlive:open', TargetID);
     },
     CloseMonitorLiveLevels: async () => {
       LiveLevelsTarget = null;
-      try {
-        socket.emit('monitorlive:close');
-      } catch {
-        /* intentional: the server also stops on disconnect */
-      }
-      return null;
+      return CloseStream(socket, 'monitorlive:close');
     },
     OnMonitorLiveLevels: (cb) => sub('MonitorLiveLevels:Frames', cb),
     SetMonitorLiveLevel: async (TargetID, CheckID, ChannelID, Change, Final) =>
       rpc('MonitorLiveLevels:Set', TargetID, CheckID, ChannelID, Change, Final),
     OpenMonitorTileLevels: async () => {
       TileLevelsOpen = true;
-      return new Promise((resolve) => {
-        const Timer = setTimeout(() => resolve(null), CONSOLE_ACK_TIMEOUT_MS);
-        const Settle = (Snapshot: MonitorTileLevelsSnapshot | null) => {
-          clearTimeout(Timer);
-          resolve(Snapshot);
-        };
-        try {
-          socket.emit('monitortiles:open', (res: WebUiResponse<MonitorTileLevelsSnapshot>) =>
-            Settle(res && res.result ? res.result : null)
-          );
-        } catch {
-          Settle(null);
-        }
-      });
+      return OpenStream<MonitorTileLevelsSnapshot>(socket, 'monitortiles:open');
     },
     CloseMonitorTileLevels: async () => {
       TileLevelsOpen = false;
-      try {
-        socket.emit('monitortiles:close');
-      } catch {
-        /* intentional: the server also stops on disconnect */
-      }
-      return null;
+      return CloseStream(socket, 'monitortiles:close');
     },
     OnMonitorTileLevels: (cb) => sub('MonitorTileLevels:Frames', cb),
-    GetRainbowMode: async () => AckOrFalse('rainbow:get'),
-    SetRainbowMode: async (Enabled) => AckOrFalse('rainbow:set', Enabled),
+    GetRainbowMode: async () => AckOrFalse(socket, 'rainbow:get'),
+    SetRainbowMode: async (Enabled) => AckOrFalse(socket, 'rainbow:set', Enabled),
     OnRainbowModeUpdated: (cb) => sub('RainbowModeUpdated', cb),
     GetAuditLog: async (Query) => rpc('AuditLog:Get', Query),
     AuditLogAppended: (cb) => sub('AuditLogAppended', cb),
+  } satisfies Partial<RendererAPI>;
+}
+
+// Create the `window.API` implementation for the web surface.
+function createWebApi(socket: WebUiSocket): RendererAPI {
+  const rpc = makeRpc(socket);
+  const sub = makeSub(socket);
+
+  return {
+    ...linkAndLifecycleMethods(rpc),
+    ...clientAndGroupMethods(rpc),
+    ...showAndSettingsMethods(rpc, sub),
+    ...pushAndScriptMethods(rpc, sub),
+    ...monitoringAndKioskMethods(rpc, sub),
+    ...alertTagAndAssetMethods(rpc, sub),
+    ...liveFeedMethods(socket, rpc, sub),
   };
 }
 
