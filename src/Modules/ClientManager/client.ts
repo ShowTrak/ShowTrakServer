@@ -21,12 +21,7 @@ import type {
 } from '../SocketValidation';
 import { CreateLogger } from '../Logger';
 import { Manager as BroadcastManager } from '../Broadcast';
-import {
-  AsRecord,
-  normalizeSerialNumber,
-  usbDeviceModelKey,
-  normalizeDisplayID,
-} from './normalizers';
+import { AsRecord, normalizeDisplayID } from './normalizers';
 import type {
   USBDevice,
   IntegratedAction,
@@ -74,7 +69,7 @@ import {
   WithCriticalEntry,
   WithoutCriticalEntry,
 } from './critical-kind';
-import { buildUSBView, USB_NAME_KIND, USB_SERIAL_KIND, type USBDeviceViewEntry } from './usb';
+import { USB_NAME_KIND, USB_SERIAL_KIND, type USBDeviceViewEntry } from './usb';
 import { EmptyNetworkStatusView, buildNetworkView, NETWORK_KIND } from './network';
 import {
   EmptyObservedStorage,
@@ -84,12 +79,7 @@ import {
   STORAGE_KIND,
   type ObservedStorage,
 } from './storage';
-import {
-  diffDisplays,
-  diffNetworkInterfaces,
-  trackUSBDevices,
-  type ClientHealthEvent,
-} from './health';
+import { diffDisplays, diffNetworkInterfaces, type ClientHealthEvent } from './health';
 import { EmptySystemChecks, SystemCheckField, type SystemCheck } from './system-checks';
 import { TRIGGERS } from '../AlertsManager/triggers';
 import {
@@ -125,7 +115,14 @@ import {
   RefreshClientHealthState,
   SyncStartupGraceTimer,
 } from './client-health-state';
-import { ReportSignatures, USBMemories } from './client-working-state';
+import {
+  AddUSBDevice,
+  ApplyUSBDeviceList,
+  EmitUSBTransitions,
+  RebuildUSBDeviceView,
+  RemoveUSBDevice,
+} from './client-usb';
+import { ReportSignatures } from './client-working-state';
 import type {
   ClientConstructorInput,
   ClientRunningApplicationsView,
@@ -670,18 +667,7 @@ class Client {
     return true;
   }
   SetUSBDeviceList(USBDeviceList: ValidatedUSBDevice[]) {
-    const BaselineTrusted = this.HasUSBTelemetry;
-    const List = Array.isArray(USBDeviceList) ? USBDeviceList : [];
-    // The periodic resync repeating what is stored: nothing moved, nothing to
-    // judge or announce.
-    if (this._isRepeatReport('usb', List) && BaselineTrusted) return;
-    this.ConnectedUSBDeviceList = List;
-    this.HasUSBTelemetry = true;
-    this._rebuildUSBDeviceView();
-    this._trackUSBDevices(BaselineTrusted);
-    Logger.debug(`Client ${this.UUID} USB Device List updated`);
-    BroadcastManager.emit('ClientUpdated', this);
-    return;
+    ApplyUSBDeviceList(this, USBDeviceList);
   }
   SetCriticalUSBDevices(Devices: unknown) {
     this.CriticalUSBDevices = CriticalListFrom(USB_SERIAL_KIND, Devices);
@@ -921,66 +907,11 @@ class Client {
   _syncStartupGraceTimer() {
     SyncStartupGraceTimer(this);
   }
-  // Moved, re-flashed or failing devices, judged against what was last seen of
-  // each (see trackUSBDevices). An untrusted pass only records the baseline.
   _trackUSBDevices(Trusted: boolean) {
-    let Memory = USBMemories.get(this);
-    if (!Memory) {
-      Memory = new Map();
-      USBMemories.set(this, Memory);
-    }
-    const Transitions = trackUSBDevices(Memory, this.ConnectedUSBDeviceList, Trusted);
-    for (const Transition of Transitions) {
-      const Device = Transition.Device;
-      const IsCritical =
-        this.IsUSBDeviceCritical(Device.SerialNumber) ||
-        this.USBDeviceList.some(
-          (Entry) =>
-            Entry.IsCritical &&
-            Entry.IsConnected &&
-            !Entry.SerialNumber &&
-            Entry.Location === Device.Location &&
-            Entry.ProductName === (Device.ProductName ?? null)
-        );
-      const Base = { Device, IsCritical };
-      if (Transition.Kind === 'moved') {
-        this._emitHealthEvent({
-          TriggerTypes: [TRIGGERS.USB_DEVICE_MOVED],
-          Severity: 'warning',
-          Details: { ...Base, PreviousLocation: Transition.Previous?.Location ?? null },
-        });
-      } else if (Transition.Kind === 'firmware') {
-        this._emitHealthEvent({
-          TriggerTypes: [TRIGGERS.USB_FIRMWARE_CHANGED],
-          Severity: 'warning',
-          Details: {
-            ...Base,
-            PreviousFirmwareVersion: Transition.Previous?.FirmwareVersion ?? null,
-          },
-        });
-      } else {
-        this._emitHealthEvent({
-          TriggerTypes: [TRIGGERS.USB_DEVICE_ERROR],
-          Severity: 'error',
-          Details: Base,
-        });
-      }
-    }
+    EmitUSBTransitions(this, Trusted);
   }
   _rebuildUSBDeviceView(Refresh = true) {
-    const Result = buildUSBView(
-      Array.isArray(this.ConnectedUSBDeviceList) ? this.ConnectedUSBDeviceList : [],
-      Array.isArray(this.CriticalUSBDevices) ? this.CriticalUSBDevices : [],
-      Array.isArray(this.CriticalUSBNames) ? this.CriticalUSBNames : [],
-      this.HasUSBTelemetry
-    );
-    this.CriticalUSBSerials = this.CriticalUSBDevices.map((Entry) => Entry.SerialNumber);
-    this.USBDeviceList = Result.List;
-    this.MissingCriticalUSBDevices = Result.MissingDevices;
-    this.MissingCriticalUSBNames = Result.MissingNames;
-    this.USBWarnings = Result.Warnings;
-    this.USBCapabilities = Result.Capabilities;
-    if (Refresh) this._refreshClientHealthState();
+    RebuildUSBDeviceView(this, Refresh);
   }
   _rebuildDisplayView(Refresh = true) {
     const Result = buildDisplayView(
@@ -1329,52 +1260,10 @@ class Client {
   }
 
   async USBDeviceAdded(Device: USBDevice) {
-    const AddedSerial = normalizeSerialNumber(Device && Device.SerialNumber);
-    const Current = Array.isArray(this.ConnectedUSBDeviceList) ? this.ConnectedUSBDeviceList : [];
-    // A serial number identifies one physical device, so re-announcing it
-    // replaces the existing entry rather than duplicating it. Without one there
-    // is nothing to match on: matching by serial anyway meant every OTHER
-    // serial-less device (null === null) was filtered out, so plugging in one
-    // unserialised device erased the rest from the list. Nothing distinguishes
-    // two identical serial-less devices, so an add is simply an add.
-    this.ConnectedUSBDeviceList = AddedSerial
-      ? Current.filter(
-          (Entry) => normalizeSerialNumber(Entry && Entry.SerialNumber) !== AddedSerial
-        )
-      : Current.slice();
-    this.ConnectedUSBDeviceList.push(Device || {});
-    this._forgetReport('usb');
-    this._rebuildUSBDeviceView();
-    this._trackUSBDevices(this.HasUSBTelemetry);
-    BroadcastManager.emit('ClientUpdated', this);
-    BroadcastManager.emit('USBDeviceAdded', this, Device);
-    return;
+    AddUSBDevice(this, Device);
   }
   async USBDeviceRemoved(Device: USBDevice) {
-    const RemovedSerial = normalizeSerialNumber(Device && Device.SerialNumber);
-    const Current = Array.isArray(this.ConnectedUSBDeviceList) ? this.ConnectedUSBDeviceList : [];
-    if (RemovedSerial) {
-      this.ConnectedUSBDeviceList = Current.filter(
-        (Entry) => normalizeSerialNumber(Entry && Entry.SerialNumber) !== RemovedSerial
-      );
-    } else {
-      // Unplugging one serial-less device used to remove every serial-less
-      // device. Drop a single entry matching this device's make/model instead,
-      // leaving any identical siblings connected.
-      const Index = Current.findIndex(
-        (Entry) =>
-          !normalizeSerialNumber(Entry && Entry.SerialNumber) &&
-          usbDeviceModelKey(Entry) === usbDeviceModelKey(Device)
-      );
-      this.ConnectedUSBDeviceList =
-        Index === -1 ? Current.slice() : Current.slice(0, Index).concat(Current.slice(Index + 1));
-    }
-    this._forgetReport('usb');
-    this._rebuildUSBDeviceView();
-    this._trackUSBDevices(this.HasUSBTelemetry);
-    BroadcastManager.emit('ClientUpdated', this);
-    BroadcastManager.emit('USBDeviceRemoved', this, Device);
-    return;
+    RemoveUSBDevice(this, Device);
   }
 
   _persistColumn(
