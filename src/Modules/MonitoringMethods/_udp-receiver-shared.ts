@@ -1,12 +1,13 @@
 // Plumbing shared by the process-wide passive UDP receivers (Art-Net, sACN,
 // Ableton Link, Millumin and Green-GO): matching a datagram's sender against a
 // configured address, opening the shared listening socket, waiting for it to
-// come up, keeping a multicast group joined on the right interfaces, and
-// sweeping per-port listeners.
+// come up, keeping a multicast group joined on the right interfaces, sweeping
+// per-port listeners, and judging a DMX universe from the sources heard on it.
 //
 // Nothing here logs or keeps module state; each receiver owns its socket, its
 // state machine and its log lines, and hands this module only the moving parts.
 import dgram from 'dgram';
+import type { MonitoringResult } from './types';
 
 // --- Addresses -----------------------------------------------------------------
 
@@ -203,4 +204,92 @@ export function SweepPortListeners<L extends PortListenerLike>(
 export function ClosePortListeners<L extends PortListenerLike>(Ports: Map<number, L>): void {
   for (const Listener of Ports.values()) CloseListenerSocket(Listener);
   Ports.clear();
+}
+
+// --- Judging a universe -------------------------------------------------------------
+
+// A source a universe receiver (Art-Net, sACN) has heard.
+export interface HeardSource {
+  Address: string;
+  LastSeenAt: number;
+}
+
+export interface UniverseEvaluation<S extends HeardSource> {
+  // How the messages name the protocol: 'Art-Net' or 'sACN'.
+  Protocol: string;
+  Snapshot: { Ready: boolean; Error: string | null; Sources: S[] };
+  // The fields every result starts with.
+  Base: Record<string, unknown>;
+  Address: string;
+  Universe: number;
+  GracePeriodMs: number;
+  Now: number;
+  // Why the target's own source is not right after all (sACN's priority), or
+  // null when it is.
+  MatchProblem: ((Src: S) => string | null) | null;
+}
+
+// The verdict on one universe from the sources heard within the grace period,
+// newest first: online when the target's address is among them, Degraded when
+// only another source is (or MatchProblem objects to the target's), offline
+// when nobody is.
+export function EvaluateUniverse<S extends HeardSource>(
+  P: UniverseEvaluation<S>
+): MonitoringResult {
+  if (P.Snapshot.Error) {
+    return {
+      Success: false,
+      Error: `${P.Protocol} listener error: ${P.Snapshot.Error}`,
+      ...P.Base,
+      Sources: [],
+    };
+  }
+
+  const Fresh = P.Snapshot.Sources.filter((S) => P.Now - S.LastSeenAt <= P.GracePeriodMs).sort(
+    (A, B) => B.LastSeenAt - A.LastSeenAt
+  );
+  const WithSources = { ...P.Base, Sources: Fresh };
+
+  const FromTarget = Fresh.filter((S) => AddressesEqual(S.Address, P.Address));
+  if (FromTarget.length) {
+    const Src = FromTarget[0]!; // non-empty: length checked above
+    const Problem = P.MatchProblem ? P.MatchProblem(Src) : null;
+    if (Problem) {
+      return {
+        Success: false,
+        Degraded: true,
+        DegradedReason: Problem,
+        Matched: false,
+        MatchedSource: Src,
+        ...WithSources,
+      };
+    }
+    return {
+      Success: true,
+      LatencyMs: P.Now - Src.LastSeenAt,
+      Matched: true,
+      MatchedSource: Src,
+      ...WithSources,
+    };
+  }
+
+  if (Fresh.length) {
+    const Other = Fresh[0]!; // non-empty: length checked above
+    return {
+      Success: false,
+      Degraded: true,
+      DegradedReason: `Universe ${P.Universe} present from ${Other.Address}, not ${P.Address}`,
+      Matched: false,
+      ...WithSources,
+    };
+  }
+
+  return {
+    Success: false,
+    Error: P.Snapshot.Ready
+      ? `No ${P.Protocol} data for universe ${P.Universe} from ${P.Address}`
+      : `${P.Protocol} listener starting...`,
+    Matched: false,
+    ...WithSources,
+  };
 }

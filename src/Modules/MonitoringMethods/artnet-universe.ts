@@ -37,6 +37,7 @@ import {
   type ArtnetSnapshot,
 } from './_artnet-shared';
 import { Pill, Rows, TextRow, Row, Note, FormatLatency, Card } from './debug';
+import { EvaluateUniverse } from './_udp-receiver-shared';
 import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
 
 const ID = 'artnet-universe';
@@ -90,56 +91,19 @@ interface EvaluateParams {
 //   Success:false + Degraded   -> amber (universe present, but from another source)
 //   Success:false              -> offline (universe not seen from anyone)
 export function EvaluateArtnet(P: EvaluateParams): MonitoringResult {
-  const Base = {
-    Universe: P.Universe,
+  return EvaluateUniverse({
+    Protocol: 'Art-Net',
+    Snapshot: P.Snapshot,
+    Base: {
+      Universe: P.Universe,
+      Address: P.Address,
+    },
     Address: P.Address,
-  };
-
-  if (P.Snapshot.Error) {
-    return {
-      Success: false,
-      Error: `Art-Net listener error: ${P.Snapshot.Error}`,
-      ...Base,
-      Sources: [],
-    };
-  }
-
-  const Fresh = P.Snapshot.Sources.filter((S) => P.Now - S.LastSeenAt <= P.GracePeriodMs).sort(
-    (A, B) => B.LastSeenAt - A.LastSeenAt
-  );
-  const WithSources = { ...Base, Sources: Fresh };
-
-  const FromTarget = Fresh.filter((S) => AddressesEqual(S.Address, P.Address));
-  if (FromTarget.length) {
-    const Src = FromTarget[0]!; // non-empty: length checked above
-    return {
-      Success: true,
-      LatencyMs: P.Now - Src.LastSeenAt,
-      Matched: true,
-      MatchedSource: Src,
-      ...WithSources,
-    };
-  }
-
-  if (Fresh.length) {
-    const Other = Fresh[0]!; // non-empty: length checked above
-    return {
-      Success: false,
-      Degraded: true,
-      DegradedReason: `Universe ${P.Universe} present from ${Other.Address}, not ${P.Address}`,
-      Matched: false,
-      ...WithSources,
-    };
-  }
-
-  return {
-    Success: false,
-    Error: P.Snapshot.Ready
-      ? `No Art-Net data for universe ${P.Universe} from ${P.Address}`
-      : 'Art-Net listener starting...',
-    Matched: false,
-    ...WithSources,
-  };
+    Universe: P.Universe,
+    GracePeriodMs: P.GracePeriodMs,
+    Now: P.Now,
+    MatchProblem: null,
+  });
 }
 
 function Run(Target: MonitoringTargetLike): MonitoringResult {

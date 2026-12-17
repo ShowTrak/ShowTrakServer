@@ -24,6 +24,7 @@ import { Esc, Pill, Rows, TextRow, Row, Note, FormatLatency } from './debug';
 import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
 import {
   AddressesEqual,
+  EvaluateUniverse,
   NormalizeAddress,
   OpenReceiverSocket,
   ReconcileMemberships,
@@ -400,68 +401,24 @@ interface EvaluateParams {
 //   Success:false + Degraded     -> amber (present but wrong source/priority)
 //   Success:false                -> offline (universe not seen from anyone)
 export function EvaluateSacn(P: EvaluateParams): MonitoringResult {
-  const Base = {
-    Universe: P.Universe,
+  return EvaluateUniverse({
+    Protocol: 'sACN',
+    Snapshot: P.Snapshot,
+    Base: {
+      Universe: P.Universe,
+      Address: P.Address,
+      Priority: P.Priority,
+      Group: MulticastAddressForUniverse(P.Universe),
+    },
     Address: P.Address,
-    Priority: P.Priority,
-    Group: MulticastAddressForUniverse(P.Universe),
-  };
-
-  if (P.Snapshot.Error) {
-    return {
-      Success: false,
-      Error: `sACN listener error: ${P.Snapshot.Error}`,
-      ...Base,
-      Sources: [],
-    };
-  }
-
-  const Fresh = P.Snapshot.Sources.filter((S) => P.Now - S.LastSeenAt <= P.GracePeriodMs).sort(
-    (A, B) => B.LastSeenAt - A.LastSeenAt
-  );
-  const WithSources = { ...Base, Sources: Fresh };
-
-  const FromTarget = Fresh.filter((S) => AddressesEqual(S.Address, P.Address));
-  if (FromTarget.length) {
-    const Src = FromTarget[0]!; // non-empty: length checked above
-    if (P.RequirePriority && Src.Priority !== P.Priority) {
-      return {
-        Success: false,
-        Degraded: true,
-        DegradedReason: `Priority ${Src.Priority} (expected ${P.Priority})`,
-        Matched: false,
-        MatchedSource: Src,
-        ...WithSources,
-      };
-    }
-    return {
-      Success: true,
-      LatencyMs: P.Now - Src.LastSeenAt,
-      Matched: true,
-      MatchedSource: Src,
-      ...WithSources,
-    };
-  }
-
-  if (Fresh.length) {
-    const Other = Fresh[0]!; // non-empty: length checked above
-    return {
-      Success: false,
-      Degraded: true,
-      DegradedReason: `Universe ${P.Universe} present from ${Other.Address}, not ${P.Address}`,
-      Matched: false,
-      ...WithSources,
-    };
-  }
-
-  return {
-    Success: false,
-    Error: P.Snapshot.Ready
-      ? `No sACN data for universe ${P.Universe} from ${P.Address}`
-      : 'sACN listener starting...',
-    Matched: false,
-    ...WithSources,
-  };
+    Universe: P.Universe,
+    GracePeriodMs: P.GracePeriodMs,
+    Now: P.Now,
+    MatchProblem: (Src) =>
+      P.RequirePriority && Src.Priority !== P.Priority
+        ? `Priority ${Src.Priority} (expected ${P.Priority})`
+        : null,
+  });
 }
 
 export function RunSacn(
