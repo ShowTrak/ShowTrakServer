@@ -2,12 +2,12 @@
 // Line): the "Monitored ports" list parser, a JSON-over-HTTP(S) request with a
 // hard deadline (GET, POST and PUT, since GigaCore writes are PUTs; the
 // transport is ./_videoproc-http-shared's), and the small debug-panel helpers
-// both methods render port rows with.
+// both methods render port rows and port lists with.
 //
 // Nothing here logs. Error strings are built from the socket error only, never
 // from the URL or headers, so a credential can never end up in a message.
 import { URL } from 'url';
-import { Card, Esc, Pill } from './debug';
+import { Card, Esc, Note, Pill } from './debug';
 import {
   RequestJson,
   WithPath,
@@ -189,4 +189,47 @@ export function CardList(Title: string, CardsHtml: string[]): string {
     `<div class="mt-2"><span class="text-muted small">${Esc(Title)}</span></div>` +
     `<div class="mt-1 d-grid gap-1">${CardsHtml.join('')}</div>`
   );
+}
+
+// The badge colour of a monitored port's card: fine, a problem, or not found
+// on the switch at all.
+export function PortVerdictOf(State: { Problem: string | null; Found: boolean }): PortVerdict {
+  return State.Problem ? (State.Found ? 'warning' : 'danger') : 'ok';
+}
+
+// The monitored-port card lists, links then PoE, each titled with the ports it
+// covers.
+export function MonitoredPortLists(
+  Ports: number[],
+  PortCards: string[],
+  PoePorts: number[],
+  PoeCards: string[]
+): string {
+  return (
+    CardList(
+      Ports.length ? `Monitored ports (${DescribePorts(Ports)})` : 'Monitored ports',
+      PortCards
+    ) +
+    CardList(
+      PoePorts.length ? `Monitored PoE ports (${DescribePorts(PoePorts)})` : 'Monitored PoE ports',
+      PoeCards
+    )
+  );
+}
+
+// A note for each port check that is switched on with no ports listed.
+export function EmptyPortListNotes(Options: {
+  CheckPorts: boolean;
+  Ports: number[];
+  CheckPoe: boolean;
+  PoePorts: number[];
+}): string {
+  let Notes = '';
+  if (Options.CheckPorts && !Options.Ports.length) {
+    Notes += `<div class="mt-2">${Note('Check port links is on, but no Monitored ports are listed.')}</div>`;
+  }
+  if (Options.CheckPoe && !Options.PoePorts.length) {
+    Notes += `<div class="mt-2">${Note('Check PoE is on, but no Monitored PoE ports are listed.')}</div>`;
+  }
+  return Notes;
 }
