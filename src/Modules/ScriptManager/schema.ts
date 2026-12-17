@@ -194,24 +194,13 @@ function ResolveLegacyPathTargets(legacyPath: string): string[] {
   return ['Windows', 'macOS', 'Linux'];
 }
 
-// Produce a fully-normalized config object for a script folder: the managed
-// keys every normalized Script.json carries (ScriptConfig; ConfirmationStyle is
-// present only when "Critical", see CONFIRMATION_LEVELS), with any unknown keys
-// the author added preserved alongside them.
-function NormalizeScriptConfig(
-  RawData: unknown,
+// The Name and Description keys.
+function NormalizeIdentityKeys(
+  data: Record<string, unknown>,
+  config: Record<string, unknown>,
+  errors: string[],
   ID: string
-): { config: ScriptConfig; changed: boolean; errors: string[] } {
-  const errors: string[] = [];
-  const data: Record<string, unknown> = IsRecord(RawData) ? RawData : {};
-  if (!IsRecord(RawData)) {
-    errors.push('Root value was not a JSON object; rebuilt from defaults.');
-  }
-
-  // Preserve any unknown keys the author added (e.g. comments/notes), then
-  // overwrite the managed keys with validated values below.
-  const config: Record<string, unknown> = { ...data };
-
+): void {
   // Name -----------------------------------------------------------------
   if (typeof data.Name === 'string' && data.Name.trim()) {
     config.Name = data.Name;
@@ -229,7 +218,14 @@ function NormalizeScriptConfig(
       errors.push('"Description" was not a string; reset to empty.');
     }
   }
+}
 
+// The Colour, Icon and Weight keys: how the script's button looks, and where.
+function NormalizeAppearanceKeys(
+  data: Record<string, unknown>,
+  config: Record<string, unknown>,
+  errors: string[]
+): void {
   // Colour ---------------------------------------------------------------
   const rawColour = data.Colour;
   const legacyStyle =
@@ -282,7 +278,15 @@ function NormalizeScriptConfig(
     config.Weight = 0;
     errors.push('"Weight" was missing or invalid; defaulted to 0.');
   }
+}
 
+// The Confirmation (with ConfirmationStyle), Elevated, Enabled and Timeout
+// keys: how the script runs.
+function NormalizeRunKeys(
+  data: Record<string, unknown>,
+  config: Record<string, unknown>,
+  errors: string[]
+): void {
   // Confirmation ---------------------------------------------------------
   if (typeof data.Confirmation === 'boolean') {
     config.Confirmation = data.Confirmation;
@@ -338,8 +342,15 @@ function NormalizeScriptConfig(
       errors.push(`"Timeout" was missing; defaulted to ${SCRIPT_EXECUTION_DEFAULT_TIMEOUT_MS}ms.`);
     }
   }
+}
 
-  // Platforms ------------------------------------------------------------
+// The Platforms key: each platform's launch file, including the legacy
+// "Platforms.RPM" and top-level "Path" shapes folded into it.
+function NormalizePlatformsKey(
+  data: Record<string, unknown>,
+  config: Record<string, unknown>,
+  errors: string[]
+): void {
   const rawPlatforms = IsRecord(data.Platforms) ? data.Platforms : null;
   const legacyPath =
     typeof data.Path === 'string' && data.Path.trim() ? NormalizeRelativePath(data.Path) : null;
@@ -392,8 +403,14 @@ function NormalizeScriptConfig(
   }
 
   config.Platforms = platforms;
+}
 
-  // Arguments ------------------------------------------------------------
+// The Arguments key: each platform's argument string.
+function NormalizeArgumentsKey(
+  data: Record<string, unknown>,
+  config: Record<string, unknown>,
+  errors: string[]
+): void {
   const rawArguments = IsRecord(data.Arguments) ? data.Arguments : null;
   if (!rawArguments) {
     errors.push('"Arguments" was missing; added an empty cross-platform map.');
@@ -417,6 +434,35 @@ function NormalizeScriptConfig(
   }
 
   config.Arguments = argumentsByPlatform;
+}
+
+// Produce a fully-normalized config object for a script folder: the managed
+// keys every normalized Script.json carries (ScriptConfig; ConfirmationStyle is
+// present only when "Critical", see CONFIRMATION_LEVELS), with any unknown keys
+// the author added preserved alongside them.
+//
+// The key groups below run in a fixed order: a managed key missing from the
+// file is appended to the config in that order, and the errors are reported in
+// it too.
+function NormalizeScriptConfig(
+  RawData: unknown,
+  ID: string
+): { config: ScriptConfig; changed: boolean; errors: string[] } {
+  const errors: string[] = [];
+  const data: Record<string, unknown> = IsRecord(RawData) ? RawData : {};
+  if (!IsRecord(RawData)) {
+    errors.push('Root value was not a JSON object; rebuilt from defaults.');
+  }
+
+  // Preserve any unknown keys the author added (e.g. comments/notes), then
+  // overwrite the managed keys with validated values below.
+  const config: Record<string, unknown> = { ...data };
+
+  NormalizeIdentityKeys(data, config, errors, ID);
+  NormalizeAppearanceKeys(data, config, errors);
+  NormalizeRunKeys(data, config, errors);
+  NormalizePlatformsKey(data, config, errors);
+  NormalizeArgumentsKey(data, config, errors);
 
   // ConsoleFilter ---------------------------------------------------------
   const { filter: consoleFilter, errors: consoleFilterErrors } = NormalizeConsoleFilter(

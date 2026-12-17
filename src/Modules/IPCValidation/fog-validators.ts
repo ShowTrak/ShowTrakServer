@@ -4,24 +4,15 @@
 // These validate shape only. Whether a task type is actually permitted, and whether
 // the client is linked to a host, is re-checked inside FogManager.ScheduleTask; the
 // renderer is never the authority on what may be scheduled.
-import { fail } from './primitives';
+import { fail, normalizeNumericID } from './primitives';
 import type { IPCValidationManager } from './index';
 
+// A row ID that must be positive: normalizeNumericID, which reads a string of
+// zeros as 0, plus refusing that 0.
 function toPositiveInt(value: unknown, fieldName: string): number {
-  if (typeof value === 'number') {
-    if (!Number.isInteger(value) || value <= 0) fail(`${fieldName} must be a positive integer`);
-    return value;
-  }
-  if (typeof value === 'string') {
-    const normalized = value.trim();
-    if (!/^\d+$/.test(normalized)) fail(`${fieldName} must be numeric`);
-    const Parsed = parseInt(normalized, 10);
-    if (Parsed <= 0) fail(`${fieldName} must be a positive integer`);
-    return Parsed;
-  }
-  fail(`${fieldName} is invalid`);
-  // unreachable: fail throws
-  return 0;
+  const Parsed = normalizeNumericID(value, fieldName);
+  if (Parsed <= 0) fail(`${fieldName} must be a positive integer`);
+  return Parsed;
 }
 
 export = function registerFogValidators(Manager: IPCValidationManager): void {

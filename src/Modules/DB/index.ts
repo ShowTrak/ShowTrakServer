@@ -6,50 +6,37 @@ import { CreateLogger } from '../Logger';
 import { DB_PENDING_OPERATION_TIMEOUT_MS } from '../Config/constants';
 import { Manager as AppDataManager } from '../AppData';
 import type { ShowFileInfo } from '@showtrak/protocol';
+import type {
+  CompactOptions,
+  DBManager,
+  DBResult,
+  DefaultRow,
+  RunOptions,
+  RunResult,
+  SqliteConnection,
+  TxRun,
+} from './types';
+import {
+  ReadShowFileInfo,
+  RenameWithRetry,
+  SyncDirectory,
+  SyncFile,
+  ValidateDatabaseFile,
+} from './show-file';
+import { ApplySchema, ConfigureConnection } from './schema-init';
 
 const Logger = CreateLogger('DB');
 
-import {
-  Database as SqliteDatabase,
-  OPEN_READONLY,
-  verbose as EnableSqliteVerboseMode,
-} from 'sqlite3';
+import { Database as SqliteDatabase, verbose as EnableSqliteVerboseMode } from 'sqlite3';
 // Verbose mode adds long stack traces to every query at a measurable cost;
 // opt in via env when debugging instead of paying for it in production.
 if (process.env.SHOWTRAK_SQLITE_VERBOSE === '1') EnableSqliteVerboseMode();
 // Note: On macOS/ARM64, ensure prebuilt sqlite3 is available or rebuild during packaging.
 
-// Minimal shape of the callback-style sqlite3 connection we use: exactly the
-// surface this module touches.
-interface SqliteConnection {
-  get(sql: string, params: unknown, cb: (err: Error | null, row: unknown) => void): void;
-  all(sql: string, params: unknown, cb: (err: Error | null, rows: unknown[]) => void): void;
-  run(sql: string, params: unknown, cb: (this: RunResult, err: Error | null) => void): void;
-  close(cb: (err: Error | null) => void): void;
-}
-
-// The `this` context sqlite3 binds inside a `run` callback: the row id of the
-// last inserted row and the number of rows affected by the statement.
-interface RunResult {
-  lastID: number;
-  changes: number;
-}
-
-// Row shape for a query that doesn't pass an explicit type argument. Every
-// caller supplies its own row type (the repositories use ./rows), so the default
-// is `unknown`: a new untyped call site has to say what it reads rather than
-// silently getting a string map.
-type DefaultRow = unknown;
-
 const DatabasePath = AppDataManager.GetStorageDirectory();
 const DatabaseFileName = 'DB.sqlite';
 
 const dbPath = path.join(DatabasePath, DatabaseFileName);
-
-// SQLite header "application_id" magic number used to tag ShowTrak database
-// files (.ShowTrak). Spells "SHOT" (ShowTrak) so a file can be positively
-// identified as ours before it is swapped in. See sqlite.org/fileformat2.html
-const SHOWTRAK_APPLICATION_ID = 0x53484f54;
 
 // The live connection is mutable so a .ShowTrak file can be swapped in at
 // runtime (Open) by closing the connection, replacing the file on disk, and
@@ -94,53 +81,8 @@ let openTransaction: OpenTransactionState | null = null;
 let outsideOperations = 0;
 let outsideDrainResolvers: Array<() => void> = [];
 
-type DBResult<T> = [unknown, T | null];
-
-// A statement runner scoped to an open transaction, handed to WithTransaction's
-// callback. Repositories accept it as an optional trailing arg so their writes
-// can enlist in a caller-owned transaction instead of autocommitting each one.
-type TxRun = (Query: string, Params?: unknown) => Promise<DBResult<RunResult>>;
-
-interface RunOptions {
-  // Pass false for writes that must not flip the "unsaved changes" flag
-  // (schema bookkeeping, telemetry-driven cache refreshes, snapshot plumbing).
-  markDirty?: boolean;
-}
-
-// The typed public surface of the DB module. Methods are assigned below in
-// definition order; the assertion is safe because every member is populated at
-// module scope before the module exports.
-interface DBManager {
-  InitializeSchema(): Promise<void>;
-  Ready(): Promise<void>;
-  Get<T = DefaultRow>(Query: string, Params?: unknown): Promise<DBResult<T>>;
-  All<T = DefaultRow>(Query: string, Params?: unknown): Promise<DBResult<T[]>>;
-  Run(Query: string, Params?: unknown, options?: RunOptions): Promise<DBResult<RunResult>>;
-  WithTransaction<T>(fn: (run: TxRun) => Promise<T>, options?: RunOptions): Promise<DBResult<T>>;
-  Shutdown(Options?: { TimeoutMs?: number }): Promise<void>;
-  RunWithoutDirtyTracking(Query: string, Params?: unknown): Promise<DBResult<RunResult>>;
-  HasUnsavedChanges(): Promise<boolean>;
-  MarkClean(): void;
-  SnapshotTo(TargetPath: string): Promise<DBResult<string>>;
-  ReplaceWithFile(SourcePath: string): Promise<DBResult<string>>;
-  ReadFileInfo(SourcePath: string): Promise<DBResult<ShowFileInfo>>;
-  ResetToEmpty(): Promise<DBResult<string>>;
-  HasData(): Promise<boolean>;
-  CompactIfFragmented(Options?: CompactOptions): Promise<DBResult<boolean>>;
-}
-
-// When the working database is worth compacting: at least this share of its
-// pages, and this many bytes, are free.
-interface CompactOptions {
-  MinFreeRatio?: number;
-  MinFreeBytes?: number;
-}
-
-// What a .ShowTrak file records about itself in its ShowFileInfo table is the
-// protocol's ShowFileInfo (a persisted format later releases read). Both stamps
-// are null for a file saved before the table existed; this server writes no
-// SchemaVersion (ShowTrak Timers' files carry one).
-
+// Methods are assigned below in definition order; the assertion is safe because
+// every member is populated at module scope before the module exports.
 const Manager = {} as DBManager;
 
 // Consumed by the repository factories in ./repositories/* (they receive the
@@ -265,118 +207,27 @@ function ShouldMarkAsUnsaved(Query: unknown): boolean {
   return /^(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(String(Query || '').trim());
 }
 
+// markDirty: false; a migration is schema maintenance, never a user edit,
+// so applying one must not leave a freshly opened workspace looking unsaved.
+function InMigrationTransaction<T>(fn: (run: TxRun) => Promise<T>): Promise<DBResult<T>> {
+  return swapHoldsExclusive
+    ? RunHeldTransaction(fn, false)
+    : Manager.WithTransaction(fn, { markDirty: false });
+}
+
+function MarkSchemaInitialized(): void {
+  schemaInitialized = true;
+}
+
 // Create tables idempotently using schema.js definitions
 Manager.InitializeSchema = async (): Promise<void> => {
   if (schemaInitialized) return;
   if (schemaInitializationPromise) return schemaInitializationPromise;
 
-  schemaInitializationPromise = (async () => {
-    const Tables = require('./schema') as typeof import('./schema');
-    for (const Table of Tables) {
-      Logger.database(`Creating table: ${Table.Name}`);
-      const [Err] = await Manager.Run(Table.SQL);
-      if (Err) {
-        Logger.databaseError(`Failed to create table ${Table.Name}:`, Err);
-      } else {
-        Logger.database(`Table ${Table.Name} created successfully.`);
-      }
-    }
-    // Versioned migrations. Applied versions are recorded in SchemaMigrations;
-    // only versions above the recorded maximum run. Installs that predate the
-    // version table back-fill naturally: the PRAGMA probe skips ALTERs whose
-    // column already exists, and the version is recorded either way.
-    const [MigTableErr] = await Manager.Run(
-      'CREATE TABLE IF NOT EXISTS `SchemaMigrations` ( \
-            Version INTEGER PRIMARY KEY, \
-            AppliedAt BIGINT(11) NOT NULL \
-      )'
-    );
-    if (MigTableErr) {
-      Logger.databaseError('Failed to create SchemaMigrations table:', MigTableErr);
-    }
-    const [VersionErr, VersionRow] = await Manager.Get<{ MaxVersion: number | null }>(
-      'SELECT MAX(Version) AS MaxVersion FROM SchemaMigrations'
-    );
-    const AppliedVersion =
-      !VersionErr && VersionRow && VersionRow.MaxVersion ? VersionRow.MaxVersion : 0;
-
-    // Migrations run strictly in order and stop at the first failure. Only the
-    // recorded MAX(Version) is consulted on the next boot, so recording anything
-    // above a failed migration would hide it forever; stopping leaves the failed
-    // one (and everything after it) to be retried on the next open.
-    //
-    // Each migration and its SchemaMigrations row commit together. Applied but
-    // unrecorded, a data back-fill would run a second time on the next open;
-    // recorded but not applied, it would never run at all.
-    //
-    // markDirty: false; a migration is schema maintenance, never a user edit,
-    // so applying one must not leave a freshly opened workspace looking unsaved.
-    const InMigrationTransaction = <T>(fn: (run: TxRun) => Promise<T>) =>
-      swapHoldsExclusive
-        ? RunHeldTransaction(fn, false)
-        : Manager.WithTransaction(fn, { markDirty: false });
-    const Migrations = Array.isArray(Tables.Migrations) ? Tables.Migrations : [];
-    for (const Migration of Migrations) {
-      if (Migration.Version <= AppliedVersion) continue;
-      const SQL = Migration.SQL;
-      const [MigrationErr, Applied] = await InMigrationTransaction(async (run) => {
-        const Match =
-          /ALTER\s+TABLE\s+`?([A-Za-z_][A-Za-z0-9_]*)`?\s+ADD\s+COLUMN\s+([A-Za-z_][A-Za-z0-9_]*)/i.exec(
-            SQL
-          );
-        let alreadyApplied = false;
-        if (Match) {
-          const [, Table, Column] = Match;
-          const [PErr, Cols] = await Manager.All<{ name: string }>(
-            `PRAGMA table_info(\`${Table}\`)`
-          );
-          if (PErr) throw PErr;
-          alreadyApplied = (Cols || []).some((c) => c && c.name === Column);
-        }
-        if (!alreadyApplied) {
-          const [Err] = await run(SQL);
-          if (Err) throw Err;
-        }
-        const [RecordErr] = await run(
-          'INSERT OR REPLACE INTO SchemaMigrations (Version, AppliedAt) VALUES (?, ?)',
-          [Migration.Version, Date.now()]
-        );
-        if (RecordErr) throw RecordErr;
-        return !alreadyApplied;
-      });
-      if (MigrationErr) {
-        Logger.databaseError(
-          `Migration ${Migration.Version} failed and was rolled back; stopping migrations here so it is retried on the next open: ${SQL}`,
-          MigrationErr
-        );
-        break;
-      }
-      if (Applied) Logger.database(`Applied migration ${Migration.Version}`);
-    }
-    // Tag the database header so saved .ShowTrak files are positively
-    // identifiable as ShowTrak documents (used when validating Open targets).
-    const [TagErr] = await Manager.Run(`PRAGMA application_id = ${SHOWTRAK_APPLICATION_ID}`);
-    if (TagErr) Logger.databaseError('Failed to set application_id', TagErr);
-    schemaInitialized = true;
-  })();
+  schemaInitializationPromise = ApplySchema(Manager, InMigrationTransaction, MarkSchemaInitialized);
 
   return schemaInitializationPromise;
 };
-
-// Connection-level tuning applied on every (re)open, before schema init.
-// WAL lets readers and a writer proceed concurrently instead of blocking one
-// another; synchronous=NORMAL is the safe, durable companion under WAL (a crash
-// can lose only the last transaction, never corrupt the DB); busy_timeout makes
-// a contended write wait-and-retry rather than fail fast with SQLITE_BUSY. These
-// are per-connection PRAGMAs (WAL persists in the file header) and must be set
-// on the raw handle, so they intentionally run outside dirty-change tracking.
-async function ConfigureConnection(): Promise<void> {
-  const Pragmas = ['journal_mode = WAL', 'synchronous = NORMAL', 'busy_timeout = 5000'];
-  for (const Pragma of Pragmas) {
-    const [Err] = await Manager.Run(`PRAGMA ${Pragma}`, undefined, { markDirty: false });
-    if (Err) Logger.databaseError(`Failed to apply PRAGMA ${Pragma}`, Err);
-  }
-}
 
 // Open (or reopen) the SQLite connection and ensure the schema exists before
 // the returned promise resolves. Resets the schema-init state so migrations are
@@ -395,7 +246,7 @@ function OpenConnection(): Promise<void> {
       }
       Logger.success('Connected to SQLite database.');
       try {
-        await ConfigureConnection();
+        await ConfigureConnection(Manager);
         await Manager.InitializeSchema();
         resolve();
       } catch (schemaError) {
@@ -617,57 +468,6 @@ Manager.MarkClean = (): void => {
   snapshotGeneration = null;
 };
 
-// Error codes a rename over an existing file can transiently fail with on
-// Windows, while antivirus, a sync client (OneDrive, Dropbox) or the search
-// indexer briefly holds the target open. Elsewhere a rename over an open file
-// succeeds, so these only ever retry there in practice.
-const TRANSIENT_RENAME_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
-const RENAME_RETRY_DELAYS_MS = [50, 100, 200, 400, 800];
-
-async function RenameWithRetry(From: string, To: string): Promise<void> {
-  for (let Attempt = 0; ; Attempt++) {
-    try {
-      await fs.promises.rename(From, To);
-      return;
-    } catch (err) {
-      const Code = (err as NodeJS.ErrnoException | null)?.code;
-      const Delay = RENAME_RETRY_DELAYS_MS[Attempt];
-      if (Delay === undefined || !Code || !TRANSIENT_RENAME_CODES.has(Code)) throw err;
-      Logger.warn(`Show file is busy (${Code}); retrying the save in ${Delay} ms`);
-      await new Promise((resolve) => setTimeout(resolve, Delay));
-    }
-  }
-}
-
-// Flush a file's contents to the disk. VACUUM INTO does not sync what it writes,
-// and a rename can reach the disk before the data it points at: a power cut
-// just after a save could otherwise leave the show file empty or torn, with the
-// previous version already replaced.
-async function SyncFile(FilePath: string): Promise<void> {
-  const Handle = await fs.promises.open(FilePath, 'r+');
-  try {
-    await Handle.sync();
-  } finally {
-    await Handle.close();
-  }
-}
-
-// Flush a folder's entries (the rename itself). Not possible on Windows, where
-// opening a folder fails; NTFS journals the rename instead.
-async function SyncDirectory(Dir: string): Promise<void> {
-  if (process.platform === 'win32') return;
-  try {
-    const Handle = await fs.promises.open(Dir, 'r');
-    try {
-      await Handle.sync();
-    } finally {
-      await Handle.close();
-    }
-  } catch {
-    /* intentional: best-effort; the file itself is already on disk */
-  }
-}
-
 // Write a consistent, compacted snapshot of the entire database to TargetPath.
 // Used by "Save As" to produce a portable .ShowTrak file. VACUUM INTO requires
 // the destination to not already exist.
@@ -714,52 +514,6 @@ Manager.SnapshotTo = async (TargetPath: string): Promise<DBResult<string>> => {
   }
 };
 
-// Validate that SourcePath is a ShowTrak SQLite database before we trust it.
-// Opens read-only so a malformed or unrelated file can never corrupt the live
-// working database. Accepts the file if the header application_id matches or, as
-// a fallback, all of the core tables are present.
-function ValidateDatabaseFile(SourcePath: string): Promise<DBResult<boolean>> {
-  return new Promise((resolve) => {
-    const Probe = new SqliteDatabase(SourcePath, OPEN_READONLY, (err: Error | null) => {
-      if (err) {
-        return resolve([new Error('Selected file is not a valid ShowTrak file'), null]);
-      }
-      Probe.get(
-        'PRAGMA application_id',
-        (idErr: Error | null, idRow: { application_id?: number } | undefined) => {
-          const ApplicationId =
-            idRow && typeof idRow.application_id === 'number' ? idRow.application_id : null;
-          if (!idErr && ApplicationId === SHOWTRAK_APPLICATION_ID) {
-            Probe.close(() => {});
-            return resolve([null, true]);
-          }
-          Probe.all(
-            "SELECT name FROM sqlite_master WHERE type = 'table'",
-            (qErr: Error | null, rows: Array<{ name?: string }> | undefined) => {
-              Probe.close(() => {});
-              if (qErr) {
-                return resolve([new Error('Selected file is not a valid ShowTrak file'), null]);
-              }
-              const Names = new Set((rows || []).map((r) => r && r.name));
-              const Required = ['Groups', 'Clients', 'Settings', 'MonitoringTargets'];
-              const Missing = Required.filter((name) => !Names.has(name));
-              if (Missing.length) {
-                return resolve([
-                  new Error(
-                    `Selected file is not a valid ShowTrak file (missing: ${Missing.join(', ')})`
-                  ),
-                  null,
-                ]);
-              }
-              resolve([null, true]);
-            }
-          );
-        }
-      );
-    });
-  });
-}
-
 // Replace the live working database with SourcePath: validate it, close the
 // current connection, swap the file (clearing any stale sidecar journals), then
 // reconnect and re-run schema migrations. Used by "Open".
@@ -790,57 +544,32 @@ Manager.ReplaceWithFile = async (SourcePath: string): Promise<DBResult<string>> 
   return WithExclusiveConnection(() => SwapInFile(SourcePath));
 };
 
-// Read the ShowFileInfo of a .ShowTrak file on disk without opening it as the
-// working database: validated first, then probed read-only, so the file is
-// never modified. A valid file with no ShowFileInfo table predates version
-// stamping and reports both versions as null.
-Manager.ReadFileInfo = async (SourcePath: string): Promise<DBResult<ShowFileInfo>> => {
-  const [ValidationErr] = await ValidateDatabaseFile(SourcePath);
-  if (ValidationErr) return [ValidationErr, null];
-  return new Promise((resolve) => {
-    const Probe = new SqliteDatabase(SourcePath, OPEN_READONLY, (err: Error | null) => {
-      if (err) return resolve([new Error('Selected file is not a valid ShowTrak file'), null]);
-      Probe.all(
-        'SELECT Key, Value FROM ShowFileInfo',
-        (qErr: Error | null, rows: Array<{ Key?: unknown; Value?: unknown }> | undefined) => {
-          Probe.close(() => {});
-          const Info: ShowFileInfo = { CreatedWithVersion: null, SavedWithVersion: null };
-          // No such table: a file from before version stamping.
-          if (qErr) return resolve([null, Info]);
-          for (const Row of rows || []) {
-            const Value = typeof Row.Value === 'string' && Row.Value ? Row.Value : null;
-            if (Row.Key === 'CreatedWithVersion') Info.CreatedWithVersion = Value;
-            if (Row.Key === 'SavedWithVersion') Info.SavedWithVersion = Value;
-          }
-          resolve([null, Info]);
-        }
-      );
-    });
-  });
-};
+Manager.ReadFileInfo = ReadShowFileInfo;
 
-async function SwapInFile(SourcePath: string): Promise<DBResult<string>> {
+// Close the connection, change the database file on disk, then reconnect. When
+// closing or the change fails it reconnects to whatever file is there and
+// reports the error, logged with the message for the step that failed.
+async function ReopenAfter(
+  ChangeFile: () => void,
+  CloseFailedMessage: string,
+  ChangeFailedMessage: string
+): Promise<DBResult<string>> {
   try {
     await new Promise<void>((resolve, reject) => {
       if (!DB) return resolve();
       DB.close((err: Error | null) => (err ? reject(err) : resolve()));
     });
   } catch (err) {
-    Logger.databaseError('Failed to close database before swap:', err);
+    Logger.databaseError(CloseFailedMessage, err);
     // Reconnect to the existing file so the app is not left without a DB.
     await OpenConnection().catch(() => {});
     return [err, null];
   }
 
   try {
-    // Remove stale journal/WAL sidecars so the freshly copied file is read cleanly.
-    for (const Suffix of ['-journal', '-wal', '-shm']) {
-      const Sidecar = `${dbPath}${Suffix}`;
-      if (fs.existsSync(Sidecar)) fs.unlinkSync(Sidecar);
-    }
-    fs.copyFileSync(SourcePath, dbPath);
+    ChangeFile();
   } catch (err) {
-    Logger.databaseError('Failed to swap database file:', err);
+    Logger.databaseError(ChangeFailedMessage, err);
     await OpenConnection().catch(() => {});
     return [err, null];
   }
@@ -853,6 +582,21 @@ async function SwapInFile(SourcePath: string): Promise<DBResult<string>> {
   return [null, dbPath];
 }
 
+function SwapInFile(SourcePath: string): Promise<DBResult<string>> {
+  return ReopenAfter(
+    () => {
+      // Remove stale journal/WAL sidecars so the freshly copied file is read cleanly.
+      for (const Suffix of ['-journal', '-wal', '-shm']) {
+        const Sidecar = `${dbPath}${Suffix}`;
+        if (fs.existsSync(Sidecar)) fs.unlinkSync(Sidecar);
+      }
+      fs.copyFileSync(SourcePath, dbPath);
+    },
+    'Failed to close database before swap:',
+    'Failed to swap database file:'
+  );
+}
+
 // Reset the working database to an empty state: close the connection, delete the
 // database file and any sidecars, then reconnect (which recreates the schema
 // fresh). Used by "New".
@@ -860,37 +604,19 @@ Manager.ResetToEmpty = async (): Promise<DBResult<string>> => {
   return WithExclusiveConnection(WipeAndReopen);
 };
 
-async function WipeAndReopen(): Promise<DBResult<string>> {
-  try {
-    await new Promise<void>((resolve, reject) => {
-      if (!DB) return resolve();
-      DB.close((err: Error | null) => (err ? reject(err) : resolve()));
-    });
-  } catch (err) {
-    Logger.databaseError('Failed to close database before reset:', err);
-    await OpenConnection().catch(() => {});
-    return [err, null];
-  }
-
-  try {
-    // Remove the database and any stale journal/WAL sidecars so a clean,
-    // empty schema is recreated on reconnect.
-    for (const Suffix of ['', '-journal', '-wal', '-shm']) {
-      const Target = `${dbPath}${Suffix}`;
-      if (fs.existsSync(Target)) fs.unlinkSync(Target);
-    }
-  } catch (err) {
-    Logger.databaseError('Failed to delete database file during reset:', err);
-    await OpenConnection().catch(() => {});
-    return [err, null];
-  }
-
-  try {
-    await OpenConnection();
-  } catch (err) {
-    return [err, null];
-  }
-  return [null, dbPath];
+function WipeAndReopen(): Promise<DBResult<string>> {
+  return ReopenAfter(
+    () => {
+      // Remove the database and any stale journal/WAL sidecars so a clean,
+      // empty schema is recreated on reconnect.
+      for (const Suffix of ['', '-journal', '-wal', '-shm']) {
+        const Target = `${dbPath}${Suffix}`;
+        if (fs.existsSync(Target)) fs.unlinkSync(Target);
+      }
+    },
+    'Failed to close database before reset:',
+    'Failed to delete database file during reset:'
+  );
 }
 
 // Run one statement with the connection to itself. It queues behind open and

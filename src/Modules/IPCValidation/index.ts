@@ -56,6 +56,7 @@ export interface IPCValidationManager {
   ScriptID(value: unknown): string;
   IntegratedEventID(value: unknown): string;
   UnassignedClientCreatePayload(value: unknown): { Name: string; Count: number };
+  Boolean(value: unknown, fieldName?: string): boolean;
 
   // Script catalog (script-validators.ts)
   ScriptFolderID(value: unknown, fieldName?: string): string;
@@ -68,7 +69,8 @@ export interface IPCValidationManager {
     Clients: string[];
     Tags: number[];
   };
-  Boolean(value: unknown, fieldName?: string): boolean;
+
+  // Monitored conditions of a client (client-condition-validators.ts)
   USBSerialNumber(value: unknown, fieldName?: string): string;
   CriticalUSBDevicePayload(value: unknown): CriticalUSBDevicePayloadResult;
   CriticalUSBNamePayload(value: unknown): CriticalUSBNamePayloadResult;
@@ -89,6 +91,8 @@ export interface IPCValidationManager {
   CriticalStorageVolumePayload(value: unknown): CriticalStorageVolumePayload;
   SystemCheckKey(value: unknown): ClientSystemCheckKey;
   ClientSystemCheckPayload(value: unknown): ClientSystemCheckPayload;
+
+  // Client edits (client-validators.ts)
   ClientUpdatePayload(value: unknown): Record<string, unknown>;
 
   // Monitoring targets (monitoring-validators.ts)
