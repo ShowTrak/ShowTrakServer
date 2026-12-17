@@ -3,6 +3,7 @@
 
 import { RPC } from '../rpc';
 import { createTupleHandler, validationErrorTuple } from '../ipc/create-handler';
+import type { Result } from '@showtrak/protocol';
 import { Manager as GroupManager } from '../../Modules/GroupManager';
 import { Manager as MonitoringTargetManager } from '../../Modules/MonitoringTargetManager';
 import { Manager as DummyClientManager } from '../../Modules/DummyClientManager';
@@ -11,7 +12,22 @@ import { Manager as ClientManager } from '../../Modules/ClientManager';
 import { Manager as BroadcastManager } from '../../Modules/Broadcast';
 import { Manager as IPCValidation } from '../../Modules/IPCValidation';
 
-function register(): void {
+// The shape of the per-group edits: the group's ID and one more argument,
+// validated in that order, then handed to `Run` unless no group is selected.
+function GroupArgHandler<T, R>(
+  Validate: (Raw: unknown) => T,
+  Run: (GroupID: number, Value: T) => Promise<Result<R>> | Result<R>
+) {
+  return createTupleHandler<[number | null, T], R>(
+    (GroupID: unknown, Raw: unknown) => [IPCValidation.GroupID(GroupID), Validate(Raw)],
+    (GroupID: number | null, Value: T) =>
+      GroupID == null ? ['No group selected', null] : Run(GroupID, Value)
+  );
+}
+
+// The groups themselves: listing, creating, renaming and deleting them, and
+// their per-group settings.
+function registerGroupEdits(): void {
   RPC.handle('GetAllGroups', async (_Event: unknown) => {
     const [Err, Groups] = await GroupManager.GetAll();
     if (Err) return [];
@@ -29,13 +45,9 @@ function register(): void {
 
   RPC.handle(
     'RenameGroup',
-    createTupleHandler<[number | null, string], unknown>(
-      (GroupID: unknown, Title: unknown) => [
-        IPCValidation.GroupID(GroupID),
-        IPCValidation.GroupTitle(Title),
-      ],
-      (GroupID: number | null, Title: string) =>
-        GroupID == null ? ['No group selected', null] : GroupManager.Rename(GroupID, Title)
+    GroupArgHandler(
+      (Title) => IPCValidation.GroupTitle(Title),
+      (GroupID, Title) => GroupManager.Rename(GroupID, Title)
     )
   );
 
@@ -50,68 +62,47 @@ function register(): void {
 
   RPC.handle(
     'Groups:SetFullWidth',
-    createTupleHandler<[number | null, boolean], unknown>(
-      (GroupID: unknown, FullWidth: unknown) => [
-        IPCValidation.GroupID(GroupID),
-        IPCValidation.Boolean(FullWidth, 'FullWidth'),
-      ],
-      (GroupID: number | null, FullWidth: boolean) =>
-        GroupID == null
-          ? ['No group selected', null]
-          : GroupManager.SetFullWidth(GroupID, FullWidth)
+    GroupArgHandler(
+      (FullWidth) => IPCValidation.Boolean(FullWidth, 'FullWidth'),
+      (GroupID, FullWidth) => GroupManager.SetFullWidth(GroupID, FullWidth)
     )
   );
 
   RPC.handle(
     'Groups:SetColumnSpan',
-    createTupleHandler<[number | null, number], unknown>(
-      (GroupID: unknown, ColumnSpan: unknown) => [
-        IPCValidation.GroupID(GroupID),
-        IPCValidation.GroupColumnSpan(ColumnSpan),
-      ],
-      (GroupID: number | null, ColumnSpan: number) =>
-        GroupID == null
-          ? ['No group selected', null]
-          : GroupManager.SetColumnSpan(GroupID, ColumnSpan)
+    GroupArgHandler(
+      (ColumnSpan) => IPCValidation.GroupColumnSpan(ColumnSpan),
+      (GroupID, ColumnSpan) => GroupManager.SetColumnSpan(GroupID, ColumnSpan)
     )
   );
 
   RPC.handle(
     'Groups:SetColour',
-    createTupleHandler<[number | null, number | null], unknown>(
-      (GroupID: unknown, Colour: unknown) => [
-        IPCValidation.GroupID(GroupID),
-        IPCValidation.GroupColour(Colour),
-      ],
-      (GroupID: number | null, Colour: number | null) =>
-        GroupID == null ? ['No group selected', null] : GroupManager.SetColour(GroupID, Colour)
+    GroupArgHandler(
+      (Colour) => IPCValidation.GroupColour(Colour),
+      (GroupID, Colour) => GroupManager.SetColour(GroupID, Colour)
     )
   );
 
   RPC.handle(
     'Groups:SetKeyBind',
-    createTupleHandler<[number | null, string | null], unknown>(
-      (GroupID: unknown, KeyBind: unknown) => [
-        IPCValidation.GroupID(GroupID),
-        IPCValidation.GroupKeyBind(KeyBind),
-      ],
-      (GroupID: number | null, KeyBind: string | null) =>
-        GroupID == null ? ['No group selected', null] : GroupManager.SetKeyBind(GroupID, KeyBind)
+    GroupArgHandler(
+      (KeyBind) => IPCValidation.GroupKeyBind(KeyBind),
+      (GroupID, KeyBind) => GroupManager.SetKeyBind(GroupID, KeyBind)
     )
   );
 
   RPC.handle(
     'Groups:SetSlug',
-    createTupleHandler<[number | null, string], unknown>(
-      (GroupID: unknown, Slug: unknown) => [
-        IPCValidation.GroupID(GroupID),
-        IPCValidation.Slug(Slug),
-      ],
-      (GroupID: number | null, Slug: string) =>
-        GroupID == null ? ['No group selected', null] : GroupManager.SetSlug(GroupID, Slug)
+    GroupArgHandler(
+      (Slug) => IPCValidation.Slug(Slug),
+      (GroupID, Slug) => GroupManager.SetSlug(GroupID, Slug)
     )
   );
+}
 
+// The order of the groups, and of everything inside one.
+function registerGroupOrdering(): void {
   RPC.handle('Groups:SetOrder', async (_Event: unknown, OrderedGroupIDs: unknown) => {
     if (!Array.isArray(OrderedGroupIDs)) return ['Invalid order', null];
 
@@ -207,6 +198,11 @@ function register(): void {
     }
     return true;
   });
+}
+
+function register(): void {
+  registerGroupEdits();
+  registerGroupOrdering();
 }
 
 export { register };
