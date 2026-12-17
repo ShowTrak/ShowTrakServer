@@ -2,7 +2,7 @@
 //
 // The server holds one in-memory flag for every surface (desktop and Web UI);
 // this module just mirrors it as a class on <body>. The rainbow itself is pure
-// CSS on the tiles and list rows (see 04-toasts.css), so with the mode off there
+// CSS on the tiles and list rows (see 04-3-discovery-debug.css), so with the mode off there
 // is nothing on the page at all.
 //
 // Only healthy online tiles get the rainbow; the CSS decides which, so a tile
@@ -18,7 +18,7 @@ import { HandleNonFatalError } from './utils';
 const ON_CLASS = 'st-rainbow';
 const ENTERING_CLASS = 'st-rainbow-entering';
 const LEAVING_CLASS = 'st-rainbow-leaving';
-// Matches the fade in 04-toasts.css.
+// Matches the fade in 04-3-discovery-debug.css.
 const FADE_MS = 1200;
 const HUE_ANIMATION = 'st-rainbow-hue';
 

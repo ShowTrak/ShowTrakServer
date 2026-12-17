@@ -37,7 +37,7 @@
 //
 // DESIGN. A full state dump runs to ~100 KB on a Constellation 8K and ATEMs
 // accept only a handful of control clients, so reconnecting per probe would be
-// wasteful and could lock real operators out. Instead, like _qlab-shared's
+// wasteful and could lock real operators out. Instead, like _qlab-connection's
 // connection manager, one persistent session is held per address:port, every
 // reliable packet is acked, a cached snapshot is updated from incoming commands,
 // and a sweep reaps any session no check has asked about for a few minutes.

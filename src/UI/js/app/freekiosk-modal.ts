@@ -67,7 +67,7 @@ import {
 export { DescribeExpected, FreeKioskMetricLiveState };
 import { EffectiveFreeKioskSettings, FreeKioskMonitorCardHtml } from './freekiosk-monitoring';
 
-/** Mirrors FREEKIOSK_DISPLAY_MODES in src/Modules/FreeKiosk/metrics. */
+/** Mirrors FREEKIOSK_DISPLAY_MODES in src/Modules/FreeKiosk/metric-gates. */
 const DISPLAY_MODE_LABELS: Record<string, string> = {
   webview: 'WebView',
   external_app: 'External app',

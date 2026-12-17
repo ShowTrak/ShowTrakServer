@@ -2,7 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 
-// Exercises the pure decision layer of src/UI/js/app/update-manager.ts.
+// Exercises the pure decision layer of src/UI/js/app/update-manager-model.ts,
+// loaded through the re-exports of update-manager.ts.
 //
 // This module decides which machines a client update is pushed to. Two failure
 // directions, both bad and both silent:

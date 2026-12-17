@@ -321,7 +321,7 @@ function submitLogin() {
 // Silently re-authenticate with the stored passcode. Falls back to `onFail`
 // (typically the login screen) when nothing is stored or the server rejects
 // it; rejected credentials are cleared so the keypad is the next stop. On
-// success the server re-runs SendInitialState, which refreshes all live state.
+// success the server re-runs SendWebUiInitialState, which refreshes all live state.
 function tryStoredLogin(onFail: () => void) {
   const stored = getStored(PASS_KEY);
   if (!stored) return onFail();

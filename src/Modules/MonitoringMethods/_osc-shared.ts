@@ -9,7 +9,7 @@
 // framings on the main port depending on the console's "OSC TCP Mode" setting,
 // so the encode/decode here is framing-parameterised rather than hard-coded.
 //
-// The QLab check (via _qlab-shared) uses this same codec with SLIP framing; the
+// The QLab check (via _qlab-connection) uses this same codec with SLIP framing; the
 // console family additionally needs the OSC 1.0 length-prefix framing below.
 
 // --- SLIP (RFC 1055) framing ------------------------------------------------

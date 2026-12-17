@@ -95,7 +95,7 @@ const resolveNull = async <T>(): Promise<T> => null as unknown as T;
 const resolveFalse = async () => false;
 const noSub = () => () => {};
 
-// Rainbow Mode rides its own socket events (see webui-namespace.ts). Any
+// Rainbow Mode rides its own socket events (see webui-namespace-handlers.ts). Any
 // failure or a lost ack reads as "off".
 function AckOrFalse(socket: WebUiSocket, Event: string, ...Args: unknown[]): Promise<boolean> {
   return new Promise((resolve) => {

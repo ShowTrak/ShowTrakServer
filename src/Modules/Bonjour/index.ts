@@ -89,7 +89,7 @@ let publishedService: BonjourPublishedService | null = null;
 // can describe a server before anyone taps it: "PIN required", or greyed out
 // because it will refuse the connection anyway. They are HINTS ONLY: mDNS is
 // unauthenticated and trivially spoofed on a hostile network, so the handshake in
-// sdk-namespace.ts re-reads every one of these from settings and remains the sole
+// sdk-namespace-handshake.ts re-reads every one of these from settings and remains the sole
 // authority. Read once at publish time; a settings change is picked up on the
 // next restart, which is acceptable for a list-screen affordance.
 async function ReadDiscoveryHints(): Promise<Record<string, string>> {

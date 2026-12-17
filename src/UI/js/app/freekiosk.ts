@@ -50,7 +50,7 @@ export function FreeKioskScopedID(UUID: string): string {
   return `kiosk:${UUID}`;
 }
 
-// The group and display-mode rules mirror src/Modules/FreeKiosk/metrics; the
+// The group and display-mode rules mirror src/Modules/FreeKiosk/metric-gates; the
 // renderer's tsconfig rootDir is src/UI, so it cannot import the server's copy.
 // They live in lib/freekiosk-monitoring (pure, tested against the server's);
 // these are the names the rest of the renderer already uses. The server remains

@@ -1,5 +1,5 @@
 // IPC registrar: live levels for an open monitor view, desktop side. The Web UI
-// opens the same stream over its own socket events (webui-namespace.ts) because
+// opens the same stream over its own socket events (webui-namespace-handlers.ts) because
 // streaming has to target the one socket that asked, which the shared rpc bridge
 // cannot see; it passes a null event.
 

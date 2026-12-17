@@ -162,7 +162,7 @@ export function CriticalConfirmationDialog(Options: CriticalConfirmationOptions)
 let execToastRemoveTimer: ReturnType<typeof setTimeout> | null = null;
 
 // Whether the last executions push held any queued or running (non-deployment)
-// work. Kept by the push handler in client-list.ts.
+// work. Kept by the push handler in client-list-executions.ts.
 let executionsInProgress = false;
 
 export function SetExecutionsInProgress(InProgress: boolean) {

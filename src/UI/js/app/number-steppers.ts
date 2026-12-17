@@ -1,4 +1,4 @@
-// Number inputs: the browser's spin buttons are hidden app-wide (02-controls.css)
+// Number inputs: the browser's spin buttons are hidden app-wide (02-3-inputs-pickers.css)
 // and replaced with a plain up/down chevron pair on the input's right edge.
 //
 // Every number input is picked up as it lands in the DOM (a MutationObserver

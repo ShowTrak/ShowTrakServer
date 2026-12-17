@@ -21,12 +21,12 @@ import { FormatMetricValue } from './metric-format';
 
 type Settings = Record<string, unknown>;
 
-// Mirrors EDGE_OPERATORS / RANGE_OPERATORS in src/Modules/FreeKiosk/metrics.
+// Mirrors EDGE_OPERATORS / RANGE_OPERATORS in src/Modules/FreeKiosk/alarm-fields.
 const EDGE_OPERATORS = ['changes', 'decreases'];
 const RANGE_OPERATORS = ['outside', 'inside'];
 
 // Fallback wording, used only if the catalogue's operator field is missing.
-// Mirrors OPERATOR_LABELS in src/Modules/FreeKiosk/metrics: each stored (breach)
+// Mirrors OPERATOR_LABELS in src/Modules/FreeKiosk/alarm-fields: each stored (breach)
 // operator worded as the expectation it breaks, read after "Expected".
 const OPERATOR_LABELS: Record<string, string> = {
   below: 'At least',

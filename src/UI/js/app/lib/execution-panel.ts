@@ -1,8 +1,8 @@
 // Pure rules for the script execution panel.
 //
-// Extracted from client-list.ts so the decisions can be tested without a DOM:
+// Extracted from the client list so the decisions can be tested without a DOM:
 // which visual state a row is in, and how the collapsed "completed" section at
-// the top of the panel is labelled. The rendering stays in client-list.ts.
+// the top of the panel is labelled. The rendering is in client-list-executions.ts and client-list-execution-rows.ts.
 //
 // Completed rows collapse into that section the moment they finish, so the
 // list itself only ever shows what still needs the operator's eye: queued,

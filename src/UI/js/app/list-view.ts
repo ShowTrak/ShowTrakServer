@@ -3,7 +3,7 @@
 //
 // The list is not a second rendering of the page. Every tile renders the same
 // element in all three view modes, and body.list-mode lays it out as a table
-// row (07-list-view.css). That is deliberate: selection, the context menu,
+// row (07-1-list-view-layout.css, 07-2-list-view-rows.css). That is deliberate: selection, the context menu,
 // double-click, the edit cog, drag-and-drop, the offline counters and every
 // live in-place patch already target the tile, so they all keep working in the
 // list without knowing it exists. This module only adds what a row has and a

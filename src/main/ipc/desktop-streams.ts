@@ -1,6 +1,6 @@
 // Streams a desktop window opens over IPC (the log console, a monitor's live
 // levels): pushed to the one window that asked, so they are keyed by it. The
-// Web UI opens the same streams over its own socket events (webui-namespace.ts),
+// Web UI opens the same streams over its own socket events (webui-namespace-handlers.ts),
 // because the shared rpc bridge cannot see which socket asked: it passes a null
 // event.
 //

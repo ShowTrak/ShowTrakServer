@@ -2,7 +2,8 @@
 //
 // The Web UI reuses the SAME markup and renderer as the Electron desktop app.
 // Rather than maintain a second HTML file (which is exactly how the old Web UI
-// drifted), we DERIVE dist/WebUI/index.html from src/UI/index.html by swapping
+// drifted), we DERIVE dist/WebUI/index.html from src/UI/index.html (assembled
+// from src/UI/html by scripts/build-html.js) by swapping
 // the desktop bundle <script> for the Socket.IO client + the web bundle, and by
 // injecting the mobile/PWA <head> tags. The shared UI vendor/css/img/audio
 // assets are copied alongside so the relative asset paths resolve when Express
@@ -16,7 +17,7 @@ const SRC_UI = path.join(ROOT, 'src', 'UI');
 const SRC_WEBUI = path.join(ROOT, 'src', 'WebUI');
 const DIST_WEBUI = path.join(ROOT, 'dist', 'WebUI');
 
-// The desktop bundle <script> tag (single source of truth in src/UI/index.html).
+// The desktop bundle <script> tag (single source of truth in src/UI/html/index.html).
 const DESKTOP_BUNDLE_TAG = '<script src="./js/app/bundle.js" defer></script>';
 // Socket.IO must load before the web bundle (web-main.ts uses the `io` global at
 // module load); both are deferred so document order is preserved.
