@@ -346,7 +346,7 @@ button.btn:focus {
   margin-top: 0.35rem;
 }
 
-/* The level bar itself is the app-wide slider (02-controls.css). */
+/* The level bar itself is the app-wide slider (02-3-inputs-pickers.css). */
 input[type='range'].SHOWTRAK_AUDIO_LEVEL {
   flex: 1 1 auto;
 }

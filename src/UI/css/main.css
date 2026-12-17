@@ -14,7 +14,7 @@
    * Tile washes: the translucent fills behind client tiles, the check editor's
    * live status card and drag ghosts. IDLE / UNAVAILABLE -> grey,
    * OFFLINE -> red, DEGRADED -> orange, ONLINE -> green, PENDING -> blue.
-   * The alphas are percentages so the solid tile colours in 05-monitoring.css
+   * The alphas are percentages so the solid tile colours in 05-1-tiles.css
    * can color-mix by exactly the same amount. */
   --status-online-rgb: 18 255 0;
   --status-online-a: 32%;
@@ -426,7 +426,7 @@ body.is-web #APPLICATION {
 /* Bottom-bar toggles */
 
 /* The bottom-bar SHOW/EDIT and GRID/COMPACT/LIST switches use the shared
-   `.st-segmented-toggle` look (see 02-controls.css); here they are just sized
+   `.st-segmented-toggle` look (see 02-4-modal-panes.css); here they are just sized
    to the bottom-bar toggle height. */
 .mode-group.st-segmented-toggle {
   height: var(--bottom-bar-toggle-height);
@@ -459,7 +459,7 @@ body.is-web #APPLICATION {
 }
 
 /* The ALERTS toggle wears the same `.st-segmented-toggle` track as the SHOW/EDIT
-   switch (see 02-controls.css), but as a single-segment button: the segment
+   switch (see 02-4-modal-panes.css), but as a single-segment button: the segment
    lights green while alert actions are armed and red while they are suppressed. */
 #ALERT_ACTIONS_TOGGLE_BTN.alert-actions-toggle-btn {
   appearance: none;
@@ -514,7 +514,7 @@ body.is-web #APPLICATION {
 
 /* A failing monitored condition: text, icons, and the rows/pills that carry
    one. The pill and table-row variants live beside their components in
-   03-layout.css; this is the colour itself. */
+   03-widgets.css; this is the colour itself. */
 .st-condition-failing,
 .st-condition-failing .bi {
   color: var(--condition-failing) !important;
@@ -3911,7 +3911,7 @@ button.btn:focus {
   margin-top: 0.35rem;
 }
 
-/* The level bar itself is the app-wide slider (02-controls.css). */
+/* The level bar itself is the app-wide slider (02-3-inputs-pickers.css). */
 input[type='range'].SHOWTRAK_AUDIO_LEVEL {
   flex: 1 1 auto;
 }
@@ -8675,7 +8675,7 @@ body:not(.compact-mode):not(.list-mode)
 /* FreeKiosk terminals: tiles, metric charts, the view modal and the editor's
    alarm section.
 
-   Appended after 05-monitoring.css by the build (scripts/build-css.js globs
+   Appended after the 05-*.css monitoring parts by the build (scripts/build-css.js globs
    parts/*.css in filename order), so it can lean on the monitoring timeline
    styles it sits beside: the metric chart deliberately reuses the same
    --status-graph-* palette so a chart and a timeline in one modal read as one
@@ -8684,7 +8684,7 @@ body:not(.compact-mode):not(.list-mode)
 /* ---- Tile ---------------------------------------------------------------- */
 
 /* The battery and brightness bars are plain `.progress` elements, styled by
-   03-layout.css exactly as a client's CPU/RAM pair, and nothing is added here.
+   03-groups-navbar-menu.css exactly as a client's CPU/RAM pair, and nothing is added here.
 
    Charging once animated the battery bar with a moving stripe. It was removed:
    a tile wall is scanned for the one thing that is wrong, and the only moving
@@ -8804,7 +8804,7 @@ body:not(.compact-mode):not(.list-mode)
 /* The Status pane is a list of status-card + chart sections, spaced as the
    client's Status tab spaces them (.monitor-history-timelines). The pane's top
    margin under the legend header is shared with monitoring targets and lives
-   in 05-monitoring.css. */
+   in 05-2-monitor-history.css. */
 .freekiosk-tab-pane[data-client-info-tab='status'] {
   gap: 1rem;
 }
@@ -8846,7 +8846,7 @@ body:not(.compact-mode):not(.list-mode)
 
 /* ---- Monitoring cards (section tabs) ------------------------------------ */
 /* A section's card reuses the client's monitored-item card, toggle and
-   conditions table (03-layout.css). Only what a FreeKiosk condition needs on top
+   conditions table (03-widgets.css). Only what a FreeKiosk condition needs on top
    lives here: a fourth column (the reading, then the condition it alerts on)
    and an inline operator + threshold. */
 .FREEKIOSK_CONDITIONS th {
