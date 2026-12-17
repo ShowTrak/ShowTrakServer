@@ -1161,7 +1161,6 @@ body.mode-edit #ADD_MONITORING_TARGET_DROPDOWN {
   font-size: var(--fs-sm);
   color: var(--text-muted);
 }
-
 /* Alerts tray */
 #ALERTS_TRAY.alerts-tray {
   position: fixed;
@@ -1441,7 +1440,6 @@ body.mode-edit #ADD_MONITORING_TARGET_DROPDOWN {
     flex-direction: column;
   }
 }
-
 /* Sliders, app-wide: the monitoring volume bar. A macOS-style level pill
    whose filled part IS the control, no visible knob. The thumb is a
    fill-coloured circle the height of the track, so the fill ends in a rounded
@@ -2030,7 +2028,6 @@ input[type='number']::-webkit-inner-spin-button {
 .bg-ghost {
   background-color: var(--surface-ghost) !important;
 }
-
 /* Shared modal titlebar: back button + centred title + close button. The row
    stretches its children, so the back/close buttons automatically match the
    height of the (taller) title box without any per-panel sizing. */
