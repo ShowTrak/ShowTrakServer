@@ -56,46 +56,45 @@
 //   - No HTTP answer, or a reply without a serial number -> offline.
 //   - Any enabled assertion breached                     -> degraded.
 import {
-  BuildBaseUrl,
-  WithPath,
-  RequestJson,
   StrOrNull,
   NumOrNull,
   BoolOrNull,
   TimeoutOf,
-  type JsonResponse,
+  ParseResolution,
+  PushInputFormatReasons,
 } from './_videoproc-http-shared';
-import { IsRecord } from '@showtrak/protocol/common';
 import { Card, Esc, FormatLatency, Note, Pill, Row, Rows, TextRow, HealthPill } from './debug';
 import { DEFAULT_MONITORING_INTERVAL_MS } from '../Config/constants';
-import type {
-  MonitoringActionDef,
-  MonitoringActionResult,
-  MonitoringResult,
-  MonitoringSettingField,
-  MonitoringTargetLike,
-} from './types';
+import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
+import {
+  BaseOf,
+  Call,
+  DEFAULT_TIMEOUT_MS,
+  INPUT_COUNT,
+  LIVE_SOURCE,
+  OneBased,
+  OUTPUT_COUNT,
+  OutputsOf,
+  ParseBody,
+  ParseFormat,
+  ParseHealth,
+  SourceLabel,
+  type Fx4Format,
+  type Fx4Output,
+  type Fx4Snapshot,
+} from './_datapath-fx4-api';
+import {
+  Actions,
+  DescribeAction,
+  ParseInputParam,
+  ParseOutputParam,
+  ParsePatternParam,
+  RunAction,
+} from './_datapath-fx4-actions';
+
+export type { Fx4Format, Fx4Output, Fx4Snapshot } from './_datapath-fx4-api';
 
 const ID = 'datapath-fx4';
-const DEFAULT_TIMEOUT_MS = 5000;
-// Actions answer quickly; a short budget keeps a press from hanging the panel.
-const ACTION_TIMEOUT_MS = 5000;
-const INPUT_COUNT = 3;
-const OUTPUT_COUNT = 4;
-const LIVE_SOURCE = 'InputCapture';
-// The test patterns the doc lists for OutputImageSource. FlatColour is left
-// out of the action: its colour comes from a separate setting.
-const PATTERNS: Array<{ value: string; label: string }> = [
-  { value: 'Colourbars', label: 'Colour bars' },
-  { value: 'Greyscale', label: 'Greyscale' },
-  { value: 'MovingColourbars', label: 'Moving colour bars' },
-  { value: 'MovingGreyscale', label: 'Moving greyscale' },
-];
-const SOURCE_LABELS: Record<string, string> = {
-  InputCapture: 'Live input',
-  FlatColour: 'Flat colour',
-  ...Object.fromEntries(PATTERNS.map((P) => [P.value, P.label])),
-};
 
 const Settings: MonitoringSettingField[] = [
   {
@@ -220,151 +219,7 @@ const Settings: MonitoringSettingField[] = [
   },
 ];
 
-// --- Transport --------------------------------------------------------------
-
-// The body as JSON, tolerating the trailing commas some of the doc's examples
-// show. Undefined when it is not JSON at all.
-function ParseBody(Res: JsonResponse): unknown {
-  if (!Res.Ok) return undefined;
-  if (Res.Json !== undefined) return Res.Json;
-  const Body = String(Res.Body || '').trim();
-  if (!Body) return undefined;
-  try {
-    return JSON.parse(Body.replace(/,(\s*[}\]])/g, '$1'));
-  } catch {
-    return undefined;
-  }
-}
-
-type CallResult =
-  | { Ok: true; Value: Record<string, unknown> }
-  | { Ok: false; Error: string; Transport: boolean; TimedOut?: boolean };
-
-// One API call. Transport = the request itself failed (no answer, non-200,
-// not JSON); otherwise the Fx4 answered with its own {"Success": false} error.
-async function Call(
-  Base: URL,
-  Path: string,
-  DeadlineAt: number,
-  Body?: Record<string, unknown>
-): Promise<CallResult> {
-  const Res = await RequestJson(WithPath(Base, Path), {
-    Method: Body ? 'POST' : 'GET',
-    ...(Body ? { Json: Body } : {}),
-    DeadlineAt,
-  });
-  if (!Res.Ok) return { Ok: false, Error: Res.Error, Transport: true, TimedOut: Res.TimedOut };
-  if (Res.Status !== 200) return { Ok: false, Error: `HTTP ${Res.Status}`, Transport: true };
-  const Json = ParseBody(Res);
-  if (!IsRecord(Json)) return { Ok: false, Error: 'Reply was not JSON', Transport: true };
-  if (Json.Success === false) {
-    const Message = StrOrNull(Json.ErrorMessage);
-    const Code = NumOrNull(Json.ErrorCode);
-    return {
-      Ok: false,
-      Error: `${Message || 'Error'}${Code != null ? ` (code ${Code})` : ''}`,
-      Transport: false,
-    };
-  }
-  return { Ok: true, Value: Json };
-}
-
-// --- Parsing ----------------------------------------------------------------
-
-export interface Fx4Format {
-  Width: number | null;
-  Height: number | null;
-  RefreshHz: number | null;
-  ColourSpace: string | null;
-  ColourRange: string | null;
-  Subsampling: string | null;
-  SdiLevel: string | null;
-}
-
-export interface Fx4Output {
-  // 1-based, as an operator counts them.
-  Output: number;
-  Enabled: boolean | null;
-  ImageSource: string | null;
-  Format: Fx4Format | null;
-  Hdcp: string | null;
-}
-
-export interface Fx4Snapshot {
-  Serial: string | null;
-  FriendlyName: string | null;
-  FirmwareVersion: number | null;
-  ConfigVersion: number | null;
-  HardwareVersion: number | null;
-  FpgaVersion: number | null;
-  BuildDate: string | null;
-  PowerRails: Array<{ Name: string; Ok: boolean }>;
-  TemperatureAverage: number | null;
-  TemperatureMaximum: number | null;
-  TemperatureMinimum: number | null;
-  // 1-based input numbers; null = none.
-  PreferredInput: number | null;
-  ActiveInput: number | null;
-  InputFormat: Fx4Format | null;
-  InputHdcp: string | null;
-  Outputs: Fx4Output[];
-}
-
-function ParseFormat(Value: Record<string, unknown>): Fx4Format {
-  const MilliHz = NumOrNull(Value.VerFrequency);
-  return {
-    Width: NumOrNull(Value.HorAddrTime),
-    Height: NumOrNull(Value.VerAddrTime),
-    // Millihertz, inferred from the doc's 1080p59.94 example (59939).
-    RefreshHz: MilliHz != null && MilliHz > 0 ? Math.round(MilliHz / 10) / 100 : null,
-    ColourSpace: StrOrNull(Value.ColourSpace),
-    ColourRange: StrOrNull(Value.ColourRange),
-    Subsampling: StrOrNull(Value.Subsampling),
-    SdiLevel: StrOrNull(Value.SDILevel),
-  };
-}
-
-// API input/output index (0-based, may be null) -> operator number (1-based).
-function OneBased(Value: unknown, Count: number): number | null {
-  const N = NumOrNull(Value);
-  return N != null && Number.isInteger(N) && N >= 0 && N < Count ? N + 1 : null;
-}
-
-function ParseHealth(Value: Record<string, unknown>): {
-  PowerRails: Array<{ Name: string; Ok: boolean }>;
-  Average: number | null;
-  Maximum: number | null;
-  Minimum: number | null;
-} {
-  const Rails: Array<{ Name: string; Ok: boolean }> = [];
-  if (IsRecord(Value.PowerSupply)) {
-    for (const [Name, Ok] of Object.entries(Value.PowerSupply)) {
-      const B = BoolOrNull(Ok);
-      if (B != null) Rails.push({ Name, Ok: B });
-    }
-  }
-  const T = IsRecord(Value.Temperature) ? Value.Temperature : {};
-  return {
-    PowerRails: Rails,
-    Average: NumOrNull(T.Average),
-    Maximum: NumOrNull(T.Maximum),
-    Minimum: NumOrNull(T.Minimum),
-  };
-}
-
-function OutputsOf(Cfg: Record<string, unknown>): number {
-  const N = Number(Cfg.Outputs);
-  return Number.isFinite(N) ? Math.min(OUTPUT_COUNT, Math.max(1, N | 0)) : OUTPUT_COUNT;
-}
-
 // --- Verdict ----------------------------------------------------------------
-
-function ParseResolution(Value: unknown): { W: number; H: number } | null {
-  const Match = String(Value == null ? '' : Value)
-    .trim()
-    .match(/^(\d+)\s*[x×*]\s*(\d+)$/i);
-  return Match ? { W: Number(Match[1]), H: Number(Match[2]) } : null;
-}
 
 function IsHdcpFailure(Status: string | null): boolean {
   return Status === 'Error' || Status === 'Failure';
@@ -396,17 +251,7 @@ function EvaluateHealth(Snap: Fx4Snapshot, Cfg: Record<string, unknown>): string
     if (!F || F.Width == null || F.Height == null) {
       Reasons.push('Input format not reported');
     } else {
-      const Want = ParseResolution(Cfg.ExpectedResolution);
-      if (Want && (Want.W !== F.Width || Want.H !== F.Height)) {
-        Reasons.push(`Input ${F.Width}x${F.Height} (expected ${Want.W}x${Want.H})`);
-      }
-      const WantRate = Number(Cfg.ExpectedRefreshRate);
-      if (Number.isFinite(WantRate) && WantRate > 0) {
-        if (F.RefreshHz == null) Reasons.push('Input refresh rate not reported');
-        else if (Math.abs(F.RefreshHz - WantRate) > 0.1) {
-          Reasons.push(`Input ${F.RefreshHz} Hz (expected ${WantRate} Hz)`);
-        }
-      }
+      PushInputFormatReasons(Reasons, Cfg, F.Width, F.Height, F.RefreshHz);
     }
   }
 
@@ -450,17 +295,7 @@ function EvaluateHealth(Snap: Fx4Snapshot, Cfg: Record<string, unknown>): string
   return Reasons;
 }
 
-function SourceLabel(Source: string): string {
-  return SOURCE_LABELS[Source] || Source;
-}
-
 // --- Run --------------------------------------------------------------------
-
-function BaseOf(Target: MonitoringTargetLike): URL | null {
-  const Cfg = (Target && Target.Settings) || {};
-  const Port = Number.isFinite(Number(Cfg.Port)) ? Number(Cfg.Port) | 0 : 80;
-  return BuildBaseUrl(Target && Target.Address, 'http', Port > 0 ? Port : 80);
-}
 
 async function Run(Target: MonitoringTargetLike): Promise<MonitoringResult> {
   const Cfg = (Target && Target.Settings) || {};
@@ -564,238 +399,6 @@ async function Run(Target: MonitoringTargetLike): Promise<MonitoringResult> {
     LatencyMs: Date.now() - Started,
     ...Snap,
   };
-}
-
-// --- Actions ----------------------------------------------------------------
-//
-// Parameters are free text with suggested choices, never a select or a number
-// with a default: the shared normaliser turns an unknown select value into its
-// default and clamps a number, which would let a mistyped OSC value become a
-// real command. RunAction validates every value strictly instead.
-
-const OUTPUT_PARAM: MonitoringSettingField = {
-  Key: 'Output',
-  Label: 'Output',
-  Type: 'string',
-  Required: true,
-  Options: [
-    { value: 'all', label: 'All outputs' },
-    ...Array.from({ length: OUTPUT_COUNT }, (_v, I) => ({
-      value: String(I + 1),
-      label: `Output ${I + 1}`,
-    })),
-  ],
-  Note: '1 to 4, or All for every output.',
-};
-
-const Actions: MonitoringActionDef[] = [
-  {
-    ID: 'input.preferred',
-    Label: 'Set Preferred Input',
-    Icon: 'box-arrow-in-right',
-    Group: 'Input',
-    Destructive: true,
-    Params: [
-      {
-        Key: 'Input',
-        Label: 'Input',
-        Type: 'string',
-        Required: true,
-        Options: [
-          ...Array.from({ length: INPUT_COUNT }, (_v, I) => ({
-            value: String(I + 1),
-            label: `Input ${I + 1}`,
-          })),
-          { value: 'auto', label: 'No preference (automatic)' },
-        ],
-        Note: '1, 2 or 3, or Auto for no preferred input.',
-      },
-    ],
-    Note: 'Switches the wall to another input while it has a signal. Not saved, so a restart brings back the saved preferred input.',
-  },
-  {
-    ID: 'output.pattern',
-    Label: 'Show Test Pattern',
-    Icon: 'grid-3x3',
-    Group: 'Output',
-    Destructive: true,
-    Params: [
-      OUTPUT_PARAM,
-      {
-        Key: 'Pattern',
-        Label: 'Pattern',
-        Type: 'string',
-        Required: true,
-        Options: PATTERNS,
-        Note: 'Colourbars, Greyscale, MovingColourbars or MovingGreyscale.',
-      },
-    ],
-    Note: 'Replaces the picture on an output with a test pattern until Show Live Input is pressed.',
-  },
-  {
-    ID: 'output.live',
-    Label: 'Show Live Input',
-    Icon: 'play-circle',
-    Group: 'Output',
-    Params: [OUTPUT_PARAM],
-    Note: 'Returns an output from a test pattern to the live input.',
-  },
-  {
-    ID: 'output.disable',
-    Label: 'Switch Output Off',
-    Icon: 'display',
-    Group: 'Output',
-    Destructive: true,
-    Params: [OUTPUT_PARAM],
-    Note: 'Stops sending a signal on an output, so its screen goes blank.',
-  },
-  {
-    ID: 'output.enable',
-    Label: 'Switch Output On',
-    Icon: 'display',
-    Group: 'Output',
-    Params: [OUTPUT_PARAM],
-    Note: 'Starts sending a signal on an output again.',
-  },
-];
-
-// 1-based input number, 'auto' (no preference), or null for anything else.
-function ParseInputParam(Value: unknown): number | 'auto' | null {
-  const Text = String(Value == null ? '' : Value)
-    .trim()
-    .toLowerCase();
-  if (Text === 'auto' || Text === 'none') return 'auto';
-  return /^[1-3]$/.test(Text) ? Number(Text) : null;
-}
-
-// 1-based output numbers, or null when the value names none.
-function ParseOutputParam(Value: unknown): number[] | null {
-  const Text = String(Value == null ? '' : Value)
-    .trim()
-    .toLowerCase();
-  if (Text === 'all') return Array.from({ length: OUTPUT_COUNT }, (_v, I) => I + 1);
-  return /^[1-4]$/.test(Text) ? [Number(Text)] : null;
-}
-
-// The documented pattern name, matched without regard to case or spaces.
-function ParsePatternParam(Value: unknown): string | null {
-  const Text = String(Value == null ? '' : Value)
-    .replace(/[\s_-]+/g, '')
-    .toLowerCase();
-  const Match = PATTERNS.find((P) => P.value.toLowerCase() === Text);
-  return Match ? Match.value : null;
-}
-
-function OutputsLabel(Outputs: number[]): string {
-  if (Outputs.length === OUTPUT_COUNT) return 'All outputs';
-  return Outputs.length === 1 ? `Output ${Outputs[0]}` : `Outputs ${Outputs.join(', ')}`;
-}
-
-function RefusalText(Error: string): string {
-  return /password/i.test(Error)
-    ? `The controller refused: ${Error}. Check the Device password setting.`
-    : `The controller refused: ${Error}`;
-}
-
-async function RunAction(
-  Target: MonitoringTargetLike,
-  ActionID: string,
-  Params: Record<string, unknown> = {}
-): Promise<MonitoringActionResult> {
-  const Cfg = (Target && Target.Settings) || {};
-  const Base = BaseOf(Target);
-  if (!Base) return { Success: false, Error: 'No address configured' };
-  const Password = String(Cfg.Password == null ? '' : Cfg.Password);
-  const WithPassword = (Body: Record<string, unknown>) => (Password ? { ...Body, Password } : Body);
-  const DeadlineAt = Date.now() + Math.min(TimeoutOf(Cfg, DEFAULT_TIMEOUT_MS), ACTION_TIMEOUT_MS);
-
-  if (ActionID === 'input.preferred') {
-    const Input = ParseInputParam(Params.Input);
-    if (Input == null) return { Success: false, Error: 'Choose an input: 1, 2, 3 or Auto' };
-    const Res = await Call(
-      Base,
-      '/PreferredInput.cgx',
-      DeadlineAt,
-      WithPassword({ Input: Input === 'auto' ? null : Input - 1 })
-    );
-    if (!Res.Ok)
-      return { Success: false, Error: Res.Transport ? Res.Error : RefusalText(Res.Error) };
-    return {
-      Success: true,
-      Detail:
-        Input === 'auto' ? 'Preferred input cleared' : `Preferred input set to input ${Input}`,
-    };
-  }
-
-  let Body: (Output: number) => Record<string, unknown>;
-  let Path: string;
-  let Verb: string;
-  const Outputs = ParseOutputParam(Params.Output);
-  if (ActionID === 'output.pattern') {
-    const Pattern = ParsePatternParam(Params.Pattern);
-    if (!Outputs) return { Success: false, Error: 'Choose an output: 1 to 4, or All' };
-    if (!Pattern) {
-      return {
-        Success: false,
-        Error: 'Choose a pattern: Colourbars, Greyscale, MovingColourbars or MovingGreyscale',
-      };
-    }
-    Path = '/OutputImageSource.cgx';
-    Body = (Output) => ({ Output, Source: Pattern });
-    Verb = `showing ${SourceLabel(Pattern).toLowerCase()}`;
-  } else if (ActionID === 'output.live') {
-    Path = '/OutputImageSource.cgx';
-    Body = (Output) => ({ Output, Source: LIVE_SOURCE });
-    Verb = 'back on the live input';
-  } else if (ActionID === 'output.disable' || ActionID === 'output.enable') {
-    const Enable = ActionID === 'output.enable';
-    Path = '/OutputEnable.cgx';
-    Body = (Output) => ({ Output, Enable });
-    Verb = Enable ? 'switched on' : 'switched off';
-  } else {
-    return { Success: false, Error: `Unknown Datapath Fx4 action "${ActionID}"` };
-  }
-  if (!Outputs) return { Success: false, Error: 'Choose an output: 1 to 4, or All' };
-
-  // One POST per output, in order; stop at the first failure and say which
-  // outputs did change.
-  const Done: number[] = [];
-  for (const Output of Outputs) {
-    const Res = await Call(Base, Path, DeadlineAt, WithPassword(Body(Output - 1)));
-    if (!Res.Ok) {
-      const Why = Res.Transport ? Res.Error : RefusalText(Res.Error);
-      return {
-        Success: false,
-        Error: Done.length
-          ? `${OutputsLabel(Done)} ${Verb}, but output ${Output} failed: ${Why}`
-          : Why,
-      };
-    }
-    Done.push(Output);
-  }
-  return { Success: true, Detail: `${OutputsLabel(Done)} ${Verb}` };
-}
-
-// No GetActionOptions: every Fx4 model has three inputs and four outputs, so
-// the parameters' own Options already list the real choices.
-
-function DescribeAction(ActionID: string, Params: Record<string, unknown>): string | null {
-  if (ActionID === 'input.preferred') {
-    const Input = ParseInputParam(Params && Params.Input);
-    if (Input == null) return null;
-    return Input === 'auto' ? 'Clear Preferred Input' : `Preferred Input ${Input}`;
-  }
-  const Outputs = ParseOutputParam(Params && Params.Output);
-  if (!Outputs) return null;
-  const Which = OutputsLabel(Outputs);
-  if (ActionID === 'output.pattern') {
-    const Pattern = ParsePatternParam(Params && Params.Pattern);
-    return Pattern ? `${SourceLabel(Pattern)} on ${Which}` : null;
-  }
-  if (ActionID === 'output.live') return `Live Input on ${Which}`;
-  if (ActionID === 'output.disable') return `Switch Off ${Which}`;
-  if (ActionID === 'output.enable') return `Switch On ${Which}`;
-  return null;
 }
 
 // --- Debug ------------------------------------------------------------------

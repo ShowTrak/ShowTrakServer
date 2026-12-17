@@ -19,6 +19,10 @@
 // (`200 ok`, `102 invalid value`, `120 connection failed`): a header that does
 // not end in a colon is a complete message on its own. Videohub's `ACK` / `NAK`
 // look similar but ARE followed by a blank line, so the framer takes a flag.
+//
+// Below the parsing: helpers several checks share (the Timeout setting, the
+// snapshot TTL, a monospace debug row) and the recording-time wording of the
+// HyperDeck and Blackmagic camera checks.
 import { Esc, Row } from './debug';
 import type { MonitoringSettingField } from './types';
 
@@ -162,6 +166,34 @@ export function ResolveSnapshotTtlMs(TimeoutMs: number): number {
 
 export function MonoRow(Label: string, Value: unknown): string {
   return Row(Label, `<span class="font-monospace">${Esc(String(Value))}</span>`);
+}
+
+// --- Recording time (HyperDeck and Blackmagic camera) ---------------------------
+
+/** Whole hours and minutes of recording time: `1 h 5 min`, `42 min`. */
+export function FormatDuration(Seconds: number): string {
+  const Total = Math.max(0, Math.floor(Seconds));
+  const H = Math.floor(Total / 3600);
+  const M = Math.floor((Total % 3600) / 60);
+  return H > 0 ? `${H} h ${M} min` : `${M} min`;
+}
+
+/** Why a recording-time check has nothing to count, for its scope. */
+export function MissingRecordTimeReason(Scope: 'active' | 'all'): string {
+  return Scope === 'active'
+    ? 'No active slot to read recording time from'
+    : 'Failed to read recording time';
+}
+
+/** Recording time below the minimum, naming the slots it was counted from. */
+export function LowRecordTimeReason(Seconds: number, Slots: number[], Minimum: number): string {
+  const Where =
+    Slots.length === 1
+      ? `Slot ${Slots[0]}: `
+      : Slots.length > 1
+        ? `Slots ${Slots.join(' + ')}: `
+        : '';
+  return `${Where}${Math.floor(Seconds / 60)} min recording time left (minimum ${Minimum})`;
 }
 
 export const _internal = {
