@@ -21,7 +21,7 @@ import type {
 } from '../SocketValidation';
 import { CreateLogger } from '../Logger';
 import { Manager as BroadcastManager } from '../Broadcast';
-import { AsRecord, normalizeDisplayID } from './normalizers';
+import { AsRecord } from './normalizers';
 import type {
   USBDevice,
   IntegratedAction,
@@ -61,7 +61,7 @@ import {
   AUDIO_KIND,
   type ObservedAudio,
 } from './audio';
-import { buildDisplayView, DISPLAY_KIND, type DisplayViewEntry } from './display';
+import { DISPLAY_KIND, type DisplayViewEntry } from './display';
 import { APPLICATION_KIND, type CriticalApplicationEntry } from './applications';
 import {
   CriticalListFrom,
@@ -79,7 +79,7 @@ import {
   STORAGE_KIND,
   type ObservedStorage,
 } from './storage';
-import { diffDisplays, diffNetworkInterfaces, type ClientHealthEvent } from './health';
+import { diffNetworkInterfaces, type ClientHealthEvent } from './health';
 import { EmptySystemChecks, SystemCheckField, type SystemCheck } from './system-checks';
 import { TRIGGERS } from '../AlertsManager/triggers';
 import {
@@ -122,6 +122,14 @@ import {
   RebuildUSBDeviceView,
   RemoveUSBDevice,
 } from './client-usb';
+import {
+  ApplyDisplayList,
+  EmitDisplayTransitions,
+  MatchCriticalDisplay,
+  MergeDisplayDelta,
+  RebuildDisplayView,
+  type CriticalDisplayMatch,
+} from './client-displays';
 import { ReportSignatures } from './client-working-state';
 import type {
   ClientConstructorInput,
@@ -714,112 +722,14 @@ class Client {
     return true;
   }
   SetDisplayList(DisplayList: ValidatedDisplay[]) {
-    const Previous = this.ConnectedDisplayList;
-    const PreviousView = this.DisplayList;
-    const BaselineTrusted = this.HasDisplayTelemetry;
-    const List = Array.isArray(DisplayList) ? DisplayList : [];
-    if (this._isRepeatReport('display', List) && BaselineTrusted) return;
-    this.ConnectedDisplayList = List;
-    this.HasDisplayTelemetry = true;
-    this._rebuildDisplayView();
-    if (BaselineTrusted) this._emitDisplayTransitions(Previous, PreviousView);
-    Logger.debug(`Client ${this.UUID} Display List updated`);
-    BroadcastManager.emit('ClientUpdated', this);
-    return;
+    ApplyDisplayList(this, DisplayList);
   }
 
-  /**
-   * Merge an incremental display change into the connected list.
-   *
-   * Keyed by DisplayID, which is the client's most durable identifier for a
-   * panel (EDID fingerprint where available, falling back through port and
-   * attribute composites). A display whose resolution or refresh rate changed
-   * keeps its DisplayID only when identified by EDID or port; an
-   * attribute-derived id bakes the configuration in, so such a change arrives
-   * as a Removed plus an Added, which merges correctly either way.
-   */
   ApplyDisplayDelta(Delta: ValidatedDisplayDelta) {
-    const current = Array.isArray(this.ConnectedDisplayList) ? this.ConnectedDisplayList : [];
-    const PreviousView = this.DisplayList;
-    const BaselineTrusted = this.HasDisplayTelemetry;
-    const byID = new Map<string, ValidatedDisplay>();
-    for (const display of current) {
-      const ID = normalizeDisplayID(display.DisplayID);
-      if (ID) byID.set(ID, display);
-    }
-
-    for (const rawID of Delta.Removed) {
-      const ID = normalizeDisplayID(rawID);
-      if (ID) byID.delete(ID);
-    }
-    for (const display of [...Delta.Added, ...Delta.Changed]) {
-      const ID = normalizeDisplayID(display.DisplayID);
-      if (ID) byID.set(ID, display);
-    }
-
-    this.ConnectedDisplayList = Array.from(byID.values());
-    this._forgetReport('display');
-    // A delta only ever follows the full list this connection opened with, so
-    // by the time one lands the topology has been reported at least once.
-    this.HasDisplayTelemetry = true;
-    this._rebuildDisplayView();
-    if (BaselineTrusted) this._emitDisplayTransitions(current, PreviousView);
-    Logger.debug(
-      `Client ${this.UUID} Display delta applied (${this.ConnectedDisplayList.length} displays)`
-    );
-    BroadcastManager.emit('ClientUpdated', this);
+    MergeDisplayDelta(this, Delta);
   }
-  // Displays that appeared, went or changed between two trusted lists. Whether
-  // one is critical is read from the view it was judged in: before the change
-  // for one that went, after it for one that arrived or changed.
   _emitDisplayTransitions(Previous: ValidatedDisplay[], PreviousView: DisplayViewEntry[]) {
-    const Transitions = diffDisplays(Previous, this.ConnectedDisplayList);
-    const CriticalIn = (View: DisplayViewEntry[], DisplayID: unknown) => {
-      const ID = normalizeDisplayID(DisplayID);
-      return !!ID && View.some((Entry) => Entry.IsCritical && Entry.DisplayID === ID);
-    };
-    const Describe = (Display: ValidatedDisplay) => ({
-      DisplayID: Display.DisplayID,
-      Label: Display.Label ?? null,
-      ScreenNumber: Display.ScreenNumber ?? null,
-      Width: Display.Width,
-      Height: Display.Height,
-      RefreshRate: Display.RefreshRate ?? null,
-      ScaleFactor: Display.ScaleFactor,
-      Rotation: Display.Rotation,
-      Primary: !!Display.Primary,
-    });
-    for (const Display of Transitions.Added) {
-      const IsCritical = CriticalIn(this.DisplayList, Display.DisplayID);
-      this._emitHealthEvent({
-        TriggerTypes: IsCritical
-          ? [TRIGGERS.DISPLAY_CONNECTED, TRIGGERS.CRITICAL_DISPLAY_CONNECTED]
-          : [TRIGGERS.DISPLAY_CONNECTED],
-        Severity: 'info',
-        Details: { Display: Describe(Display), IsCritical },
-      });
-    }
-    for (const Display of Transitions.Removed) {
-      const IsCritical = CriticalIn(PreviousView, Display.DisplayID);
-      this._emitHealthEvent({
-        TriggerTypes: IsCritical
-          ? [TRIGGERS.DISPLAY_DISCONNECTED, TRIGGERS.CRITICAL_DISPLAY_DISCONNECTED]
-          : [TRIGGERS.DISPLAY_DISCONNECTED],
-        Severity: 'warning',
-        Details: { Display: Describe(Display), IsCritical },
-      });
-    }
-    for (const Change of Transitions.Changed) {
-      this._emitHealthEvent({
-        TriggerTypes: [TRIGGERS.DISPLAY_CONFIGURATION_CHANGED],
-        Severity: 'warning',
-        Details: {
-          Display: Describe(Change.Display),
-          Previous: Describe(Change.Previous),
-          IsCritical: CriticalIn(this.DisplayList, Change.Display.DisplayID),
-        },
-      });
-    }
+    EmitDisplayTransitions(this, Previous, PreviousView);
   }
   SetCriticalDisplays(Displays: unknown) {
     this.CriticalDisplays = CriticalListFrom(DISPLAY_KIND, Displays);
@@ -828,28 +738,8 @@ class Client {
   IsDisplayCritical(DisplayID: unknown) {
     return HasCriticalEntry(DISPLAY_KIND, this.CriticalDisplays, DisplayID);
   }
-  /**
-   * The critical entry a display id refers to, and the reported display it is
-   * matched to. The id may be the entry's own or that of the display it matched
-   * under another tier of identity; either finds the same pair.
-   */
-  FindCriticalDisplay(DisplayID: unknown): {
-    Critical: CriticalDisplay | null;
-    Live: ValidatedDisplay | null;
-  } {
-    const Normalized = normalizeDisplayID(DisplayID);
-    if (!Normalized) return { Critical: null, Live: null };
-    const Entry =
-      this.DisplayList.find((View) => View.Critical?.DisplayID === Normalized) ||
-      this.DisplayList.find((View) => View.IsConnected && View.DisplayID === Normalized) ||
-      null;
-    const Live =
-      Entry && Entry.IsConnected
-        ? this.ConnectedDisplayList.find(
-            (Display) => normalizeDisplayID(Display && Display.DisplayID) === Entry.DisplayID
-          ) || null
-        : null;
-    return { Critical: Entry?.Critical ?? null, Live };
+  FindCriticalDisplay(DisplayID: unknown): CriticalDisplayMatch {
+    return MatchCriticalDisplay(this, DisplayID);
   }
   /** Add or replace one critical entry. Returns whether it was new. */
   MarkCriticalDisplay(Entry: unknown) {
@@ -914,17 +804,7 @@ class Client {
     RebuildUSBDeviceView(this, Refresh);
   }
   _rebuildDisplayView(Refresh = true) {
-    const Result = buildDisplayView(
-      Array.isArray(this.ConnectedDisplayList) ? this.ConnectedDisplayList : [],
-      Array.isArray(this.CriticalDisplays) ? this.CriticalDisplays : [],
-      this.HasDisplayTelemetry
-    );
-    this.CriticalDisplayIDs = this.CriticalDisplays.map((Entry) => Entry.DisplayID);
-    this.DisplayList = Result.List;
-    this.MissingCriticalDisplays = Result.Missing;
-    this.MismatchedCriticalDisplays = Result.Mismatched;
-    this.DisplayWarnings = Result.Warnings;
-    if (Refresh) this._refreshClientHealthState();
+    RebuildDisplayView(this, Refresh);
   }
   _rebuildRunningApplicationsView() {
     RebuildRunningApplicationsView(this);
