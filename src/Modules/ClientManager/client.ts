@@ -88,29 +88,15 @@ import {
 import {
   APPLICATION_NOT_FOREGROUND_WARNING,
   APPLICATION_NOT_RESPONDING_WARNING,
-  ActiveResourceAlarms,
-  EmptyResourceAlarmState,
-  IsReboot,
-  PercentReading,
-  StepResourceAlarm,
-  UptimeSecondsOf,
   diffDisplays,
   diffNetworkInterfaces,
-  normalizePowerStatus,
-  normalizeTemperatures,
   trackUSBDevices,
   type ClientHealthEvent,
 } from './health';
 import {
   EmptySystemChecks,
-  HottestSensor,
-  PowerBreaches,
-  RESOURCE_ALARM_KEYS,
   SYSTEM_CHECK_WARNINGS,
   SystemCheckField,
-  ThermalBreaches,
-  UptimeBreach,
-  UsageBreach,
   type SystemCheck,
 } from './system-checks';
 import { TRIGGERS } from '../AlertsManager/triggers';
@@ -132,11 +118,16 @@ import {
   type ApplicationFaultMaps,
 } from './client-applications';
 import {
-  ReportSignatures,
-  ResourceAlarmStates,
-  StartupGraceTimers,
-  USBMemories,
-} from './client-working-state';
+  AdvanceResourceAlarm,
+  ApplyPowerStatus,
+  ApplyTemperatures,
+  ApplyVitals,
+  EvaluateSystemChecks,
+  ObserveUptime,
+  PublishResourceAlarms,
+  ResetResourceAlarms,
+} from './client-vitals';
+import { ReportSignatures, StartupGraceTimers, USBMemories } from './client-working-state';
 import type {
   ClientConstructorInput,
   ClientRunningApplicationsView,
@@ -576,124 +567,15 @@ class Client {
     return;
   }
   SetVitals(Vitals: unknown) {
-    const Source = AsRecord(Vitals);
-    this.Vitals = {
-      CPU: AsRecord(Source.CPU),
-      Ram: AsRecord(Source.Ram),
-      Uptime: AsRecord(Source.Uptime),
-    };
-    this._observeUptime(UptimeSecondsOf(this.Vitals.Uptime));
-    // Judged on every heartbeat: the sustain window of the usage checks is
-    // timed by the readings themselves.
-    if (this._evaluateSystemChecks()) this._refreshClientHealthState();
-    BroadcastManager.emit('ClientUpdated', this);
+    ApplyVitals(this, Vitals);
   }
 
-  /**
-   * Step every system-check alarm against the latest readings. Returns true
-   * when an alarm was raised or cleared, so the caller knows to re-judge health.
-   * Cheap enough to run on every report: each step is a few comparisons.
-   */
   _evaluateSystemChecks(): boolean {
-    const Checks = this.SystemChecks;
-    const Cpu = PercentReading(this.Vitals.CPU.UsagePercentage);
-    const Ram = PercentReading(this.Vitals.Ram.UsagePercentage);
-    const Power = PowerBreaches(Checks.Power, this.PowerStatus);
-    const Thermal = ThermalBreaches(Checks.Thermal, this.Temperatures);
-    const Battery = this.PowerStatus ? this.PowerStatus.Battery : null;
-    const Hottest = HottestSensor(this.Temperatures);
-    const Uptime = this.UptimeSeconds;
-    let Changed = 0;
-    Changed |= this._stepResourceAlarm(
-      'cpu',
-      UsageBreach(Checks.Cpu, Cpu),
-      Cpu === null ? null : Math.round(Cpu),
-      Checks.Cpu ? Checks.Cpu.MaxPercent : null,
-      (Checks.Cpu ? Checks.Cpu.SustainSeconds : 0) * 1000
-    );
-    Changed |= this._stepResourceAlarm(
-      'ram',
-      UsageBreach(Checks.Ram, Ram),
-      Ram === null ? null : Math.round(Ram),
-      Checks.Ram ? Checks.Ram.MaxPercent : null,
-      (Checks.Ram ? Checks.Ram.SustainSeconds : 0) * 1000
-    );
-    Changed |= this._stepResourceAlarm(
-      'uptime',
-      UptimeBreach(Checks.Uptime, Uptime),
-      Uptime === null ? null : Math.round((Uptime / 86400) * 10) / 10,
-      Checks.Uptime ? Checks.Uptime.MaxDays : null,
-      0,
-      { BootTime: this.BootTime }
-    );
-    Changed |= this._stepResourceAlarm('power', Power.power, 'battery', null, 0, {
-      Battery,
-    });
-    Changed |= this._stepResourceAlarm(
-      'battery',
-      Power.battery,
-      Battery ? Battery.Percent : null,
-      Checks.Power ? Checks.Power.MinBatteryPercent : null,
-      0,
-      { Battery }
-    );
-    Changed |= this._stepResourceAlarm(
-      'charging',
-      Power.charging,
-      Battery ? Battery.Percent : null,
-      Checks.Power ? Checks.Power.ChargingBelowPercent : null,
-      0,
-      { Battery }
-    );
-    Changed |= this._stepResourceAlarm(
-      'temperature',
-      Thermal.temperature,
-      Hottest ? Hottest.Celsius : null,
-      Checks.Thermal ? Checks.Thermal.MaxCelsius : null,
-      0,
-      { Sensor: Hottest ? Hottest.Name : null }
-    );
-    Changed |= this._stepResourceAlarm(
-      'thermal',
-      Thermal.thermal,
-      this.Temperatures ? this.Temperatures.ThermalState : null,
-      Checks.Thermal ? Checks.Thermal.MaxThermalState : null,
-      0
-    );
-    this._publishResourceAlarms();
-    return Changed !== 0;
+    return EvaluateSystemChecks(this);
   }
 
-  /**
-   * Publish the active alarms as ResourceAlarms, once per evaluation. The
-   * array (and its entries) are only replaced when an alarm or its reading
-   * actually changed, so an unchanged heartbeat leaves the reference alone and
-   * the push pipeline, audit recorder and serializers can tell nothing moved.
-   * Entries are copies: the tracking state mutates its own records in place.
-   */
   _publishResourceAlarms() {
-    const State = ResourceAlarmStates.get(this);
-    const Current = this.ResourceAlarms;
-    let Count = 0;
-    let Same = true;
-    if (State) {
-      for (const Key of RESOURCE_ALARM_KEYS) {
-        const Active = State[Key].Active;
-        if (!Active) continue;
-        const Published = Current[Count++];
-        if (
-          !Published ||
-          Published.Key !== Active.Key ||
-          Published.Value !== Active.Value ||
-          Published.Threshold !== Active.Threshold ||
-          Published.Since !== Active.Since
-        ) {
-          Same = false;
-        }
-      }
-    }
-    if (Same && Count === Current.length) return;
-    this.ResourceAlarms = State ? ActiveResourceAlarms(State).map((Alarm) => ({ ...Alarm })) : [];
+    PublishResourceAlarms(this);
   }
 
   /** Replace every system check (on load). */
@@ -727,35 +609,10 @@ class Client {
     return this.SystemChecks[SystemCheckField(Key)];
   }
 
-  // Track boot time from uptime, and announce a restart: uptime only ever
-  // counts up, so a reading well below the last one is a fresh boot. The first
-  // reading this server sees is a baseline, not a reboot, and because this
-  // object outlives the connection, the comparison spans the outage a reboot
-  // causes, which is exactly the window it has to see across.
   _observeUptime(UptimeSeconds: number | null) {
-    if (UptimeSeconds === null) return;
-    const Previous = this.UptimeSeconds;
-    const PreviousBoot = this.BootTime;
-    this.UptimeSeconds = UptimeSeconds;
-    const Boot = Date.now() - UptimeSeconds * 1000;
-    // Round to the minute so a boot time derived a second apart each heartbeat
-    // reads (and serializes) as the same instant.
-    this.BootTime = Math.round(Boot / 60000) * 60000;
-    if (!IsReboot(Previous, UptimeSeconds)) return;
-    this._emitHealthEvent({
-      TriggerTypes: [TRIGGERS.CLIENT_REBOOTED],
-      Severity: 'warning',
-      Details: {
-        BootTime: this.BootTime,
-        PreviousBootTime: PreviousBoot,
-        PreviousUptimeSeconds: Previous,
-        UptimeSeconds,
-      },
-    });
+    ObserveUptime(this, UptimeSeconds);
   }
 
-  // Advance one threshold alarm and announce a change. Returns 1 when the
-  // alarm was raised or cleared (so the caller knows to re-judge health), else 0.
   _stepResourceAlarm(
     Key: ClientResourceAlarmKey,
     Breaching: boolean | null,
@@ -764,51 +621,11 @@ class Client {
     SustainMs: number,
     Extra: Record<string, unknown> = {}
   ): number {
-    let State = ResourceAlarmStates.get(this);
-    if (!State) {
-      State = EmptyResourceAlarmState();
-      ResourceAlarmStates.set(this, State);
-    }
-    // Judged only while connected: an offline machine has no readings.
-    const Effective = this.Online ? Breaching : null;
-    const Outcome = StepResourceAlarm(
-      State[Key],
-      Key,
-      Effective,
-      Value,
-      Threshold,
-      SustainMs,
-      Date.now()
-    );
-    if (!Outcome) return 0;
-    const Trigger = {
-      cpu: TRIGGERS.CPU_USAGE_HIGH,
-      ram: TRIGGERS.RAM_USAGE_HIGH,
-      uptime: TRIGGERS.UPTIME_HIGH,
-      power: TRIGGERS.CRITICAL_POWER_ON_BATTERY,
-      battery: TRIGGERS.BATTERY_LOW,
-      charging: TRIGGERS.BATTERY_NOT_CHARGING,
-      temperature: TRIGGERS.TEMPERATURE_HIGH,
-      thermal: TRIGGERS.THERMAL_STATE_HIGH,
-    }[Key];
-    // Raising alerts; clearing only tells the alert manager the condition has
-    // ended (CLIENT_RECOVERED speaks for the client as a whole).
-    this._emitHealthEvent({
-      TriggerTypes: Outcome === 'raised' ? [Trigger] : [],
-      Severity: 'warning',
-      Details: { Metric: Key, Value, Threshold, ...Extra },
-      Condition: { Key: `resource:${Key}`, Active: Outcome === 'raised' },
-    });
-    return 1;
+    return AdvanceResourceAlarm(this, Key, Breaching, Value, Threshold, SustainMs, Extra);
   }
 
   _resetResourceAlarms() {
-    const State = ResourceAlarmStates.get(this);
-    if (!State) return;
-    for (const Key of RESOURCE_ALARM_KEYS) {
-      this._stepResourceAlarm(Key, null, null, null, 0);
-    }
-    this._publishResourceAlarms();
+    ResetResourceAlarms(this);
   }
 
   _emitHealthEvent(Event: ClientHealthEvent) {
@@ -838,86 +655,12 @@ class Client {
     if (Signatures) Signatures.delete(Domain);
   }
 
-  /**
-   * Store a battery / mains / sleep report and derive what changed.
-   *
-   * Sleep and wake are read from the client's own timestamps rather than from
-   * the moment a report lands: a machine going to sleep may not get its last
-   * report out, and the one it sends on waking carries both. The first report
-   * this server sees is a baseline; an old resume is not news.
-   */
   SetPowerStatus(Snapshot: ValidatedPowerStatus) {
-    const Previous = this.PowerStatus;
-    const Next = normalizePowerStatus(Snapshot);
-    // A keepalive repeating the stored report changes nothing anyone judges or
-    // draws; only its sample time moves (kept in place, so the view keeps its
-    // reference and no push goes out for it).
-    if (this._isRepeatReport('power', Next) && Previous) {
-      Previous.SampledAt = Next.SampledAt;
-      return;
-    }
-    this.PowerStatus = Next;
-
-    if (Previous) {
-      const Suspended =
-        Next.LastSuspendAt !== null && Next.LastSuspendAt !== Previous.LastSuspendAt;
-      const Resumed = Next.LastResumeAt !== null && Next.LastResumeAt !== Previous.LastResumeAt;
-      // Both at once means the "going to sleep" report never made it out, so
-      // the wake is the news; announcing the sleep after the fact helps no one.
-      if (Suspended && !Resumed) {
-        this._emitHealthEvent({
-          TriggerTypes: [TRIGGERS.CLIENT_SLEEPING],
-          Severity: 'warning',
-          Details: { SuspendedAt: Next.LastSuspendAt },
-        });
-      }
-      if (Resumed) {
-        this._emitHealthEvent({
-          TriggerTypes: [TRIGGERS.CLIENT_RESUMED],
-          Severity: 'info',
-          Details: {
-            SuspendedAt: Next.LastSuspendAt,
-            ResumedAt: Next.LastResumeAt,
-            AsleepSeconds:
-              Next.LastSuspendAt !== null &&
-              Next.LastResumeAt !== null &&
-              Next.LastResumeAt >= Next.LastSuspendAt
-                ? Math.round((Next.LastResumeAt - Next.LastSuspendAt) / 1000)
-                : null,
-          },
-        });
-      }
-      if (Previous.OnBattery !== null && Next.OnBattery !== null) {
-        if (!Previous.OnBattery && Next.OnBattery) {
-          this._emitHealthEvent({
-            TriggerTypes: [TRIGGERS.POWER_ON_BATTERY],
-            Severity: 'warning',
-            Details: { Battery: Next.Battery },
-          });
-        } else if (Previous.OnBattery && !Next.OnBattery) {
-          this._emitHealthEvent({
-            TriggerTypes: [TRIGGERS.POWER_RESTORED],
-            Severity: 'success',
-            Details: { Battery: Next.Battery },
-          });
-        }
-      }
-    }
-
-    if (this._evaluateSystemChecks()) this._refreshClientHealthState();
-    BroadcastManager.emit('ClientUpdated', this);
+    ApplyPowerStatus(this, Snapshot);
   }
 
-  /** Store a temperature report and judge the thermal check against it. */
   SetTemperatures(Snapshot: ValidatedTemperatures) {
-    const Next = normalizeTemperatures(Snapshot);
-    if (this._isRepeatReport('temperatures', Next) && this.Temperatures) {
-      this.Temperatures.SampledAt = Next.SampledAt;
-      return;
-    }
-    this.Temperatures = Next;
-    if (this._evaluateSystemChecks()) this._refreshClientHealthState();
-    BroadcastManager.emit('ClientUpdated', this);
+    ApplyTemperatures(this, Snapshot);
   }
   SetIntegratedState(State: unknown, Message: unknown) {
     const Normalized = String(State || '')
