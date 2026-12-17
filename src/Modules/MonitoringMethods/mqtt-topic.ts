@@ -174,6 +174,24 @@ async function Run(Target: MonitoringTargetLike): Promise<MonitoringResult> {
   if (Password) Options.password = Password;
   if (Protocol === 'mqtts' && IgnoreTlsErrors) Options.rejectUnauthorized = false;
 
+  return WatchTopic(Options, Topic, ExpectedPayload, TimeoutMs);
+}
+
+// The result when no message arrived on the topic: the connection failed, the
+// subscribe was refused, or the window passed in silence.
+function NoMessage(Topic: string, Connected: boolean, Error: string): MonitoringResult {
+  return { Success: false, Connected, MessageReceived: false, Topic, Error };
+}
+
+// Connect, subscribe and wait for the first message on the topic. Settles once,
+// on whichever comes first: a message, an error, a close before CONNACK or the
+// deadline.
+function WatchTopic(
+  Options: IClientOptions,
+  Topic: string,
+  ExpectedPayload: string,
+  TimeoutMs: number
+): Promise<MonitoringResult> {
   return new Promise<MonitoringResult>((resolve) => {
     const Started = Date.now();
     let Settled = false;
@@ -201,36 +219,36 @@ async function Run(Target: MonitoringTargetLike): Promise<MonitoringResult> {
 
     Deadline = setTimeout(() => {
       if (Connected) {
-        Finish({
-          Success: false,
-          Connected: true,
-          MessageReceived: false,
-          Topic,
-          Error: `Connected but received no message on "${Topic}" within ${TimeoutMs}ms`,
-        });
+        Finish(
+          NoMessage(
+            Topic,
+            true,
+            `Connected but received no message on "${Topic}" within ${TimeoutMs}ms`
+          )
+        );
       } else {
-        Finish({
-          Success: false,
-          Connected: false,
-          MessageReceived: false,
-          Topic,
-          Error: LastError
-            ? `Failed to connect to broker: ${LastError}`
-            : `Failed to connect to broker within ${TimeoutMs}ms`,
-        });
+        Finish(
+          NoMessage(
+            Topic,
+            false,
+            LastError
+              ? `Failed to connect to broker: ${LastError}`
+              : `Failed to connect to broker within ${TimeoutMs}ms`
+          )
+        );
       }
     }, TimeoutMs);
 
     try {
       Client = Mqtt().connect(Options);
     } catch (Err) {
-      Finish({
-        Success: false,
-        Connected: false,
-        MessageReceived: false,
-        Topic,
-        Error: `Failed to connect to broker: ${Err && (Err as Error).message ? (Err as Error).message : String(Err)}`,
-      });
+      Finish(
+        NoMessage(
+          Topic,
+          false,
+          `Failed to connect to broker: ${Err && (Err as Error).message ? (Err as Error).message : String(Err)}`
+        )
+      );
       return;
     }
 
@@ -238,13 +256,9 @@ async function Run(Target: MonitoringTargetLike): Promise<MonitoringResult> {
       Connected = true;
       Client!.subscribe(Topic, (Err) => {
         if (Err) {
-          Finish({
-            Success: false,
-            Connected: true,
-            MessageReceived: false,
-            Topic,
-            Error: `Subscribe to "${Topic}" failed: ${Err.message || String(Err)}`,
-          });
+          Finish(
+            NoMessage(Topic, true, `Subscribe to "${Topic}" failed: ${Err.message || String(Err)}`)
+          );
         }
       });
     });
@@ -272,30 +286,28 @@ async function Run(Target: MonitoringTargetLike): Promise<MonitoringResult> {
       LastError = Err && Err.message ? Err.message : String(Err);
       // Before CONNACK an error means we could not establish the session
       // (refused, unreachable, TLS failure). After CONNACK, surface it too.
-      Finish({
-        Success: false,
-        Connected,
-        MessageReceived: false,
-        Topic,
-        Error: Connected
-          ? `Broker error: ${LastError}`
-          : `Failed to connect to broker: ${LastError}`,
-      });
+      Finish(
+        NoMessage(
+          Topic,
+          Connected,
+          Connected ? `Broker error: ${LastError}` : `Failed to connect to broker: ${LastError}`
+        )
+      );
     });
 
     Client.on('close', () => {
       // With reconnectPeriod 0, a close before we ever connected means the
       // connection attempt failed; let the deadline report timeouts otherwise.
       if (Settled || Connected) return;
-      Finish({
-        Success: false,
-        Connected: false,
-        MessageReceived: false,
-        Topic,
-        Error: LastError
-          ? `Failed to connect to broker: ${LastError}`
-          : 'Connection closed before CONNACK',
-      });
+      Finish(
+        NoMessage(
+          Topic,
+          false,
+          LastError
+            ? `Failed to connect to broker: ${LastError}`
+            : 'Connection closed before CONNACK'
+        )
+      );
     });
   });
 }
