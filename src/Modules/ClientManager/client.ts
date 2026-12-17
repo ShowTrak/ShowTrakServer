@@ -21,7 +21,6 @@ import type {
 } from '../SocketValidation';
 import { CreateLogger } from '../Logger';
 import { Manager as BroadcastManager } from '../Broadcast';
-import { AsRecord } from './normalizers';
 import type {
   USBDevice,
   IntegratedAction,
@@ -62,7 +61,7 @@ import {
   WithoutCriticalEntry,
 } from './critical-kind';
 import { USB_NAME_KIND, USB_SERIAL_KIND, type USBDeviceViewEntry } from './usb';
-import { EmptyNetworkStatusView, buildNetworkView, NETWORK_KIND } from './network';
+import { EmptyNetworkStatusView, NETWORK_KIND } from './network';
 import {
   EmptyObservedStorage,
   EmptyStorageView,
@@ -71,9 +70,8 @@ import {
   STORAGE_KIND,
   type ObservedStorage,
 } from './storage';
-import { diffNetworkInterfaces, type ClientHealthEvent } from './health';
+import type { ClientHealthEvent } from './health';
 import { EmptySystemChecks, SystemCheckField, type SystemCheck } from './system-checks';
-import { TRIGGERS } from '../AlertsManager/triggers';
 import {
   AnnounceGroupChange,
   AnnounceVersionChange,
@@ -123,6 +121,12 @@ import {
   type CriticalDisplayMatch,
 } from './client-displays';
 import { ApplyAudioDevices, AudioLevelsOutOfRange, RebuildAudioView } from './client-audio';
+import {
+  ApplyNetworkInterfaces,
+  EmitNetworkTransitions,
+  MergeNetworkInterfaceDelta,
+  RebuildNetworkView,
+} from './client-network';
 import { ReportSignatures } from './client-working-state';
 import type {
   ClientConstructorInput,
@@ -137,39 +141,6 @@ const Logger = CreateLogger('ClientManager');
 
 // One MAC a client is known by, as carried in RAM and serialized to the UI, is
 // the protocol's ClientMacAddressView.
-
-// Normalize a reported interface list into the shape carried in RAM. Shared by
-// the full-list setter and the delta applier so both paths store identical
-// records; a delta that normalized differently would make an interface look
-// changed on the next full list and flap forever.
-function normalizeNetworkInterfaces(Interfaces: unknown): NormalizedNetworkInterface[] {
-  const List: unknown[] = Array.isArray(Interfaces) ? Interfaces : [];
-  return List.map((rawIface) => {
-    const iface = AsRecord(rawIface);
-    return {
-      name: iface.name ? String(iface.name) : 'unknown',
-      addresses: Array.isArray(iface.addresses)
-        ? iface.addresses.map((rawAddr: unknown) => {
-            const a = AsRecord(rawAddr);
-            return {
-              family: a.family,
-              address: a.address,
-              netmask: a.netmask,
-              cidr: a.cidr || null,
-              mac: a.mac,
-              internal: !!a.internal,
-              scopeid: typeof a.scopeid !== 'undefined' ? a.scopeid : null,
-            };
-          })
-        : [],
-      // Absent stays absent: it means the client cannot say, which is not the
-      // same as null (no router), and the critical router check depends on it.
-      ...(iface.gateway !== undefined
-        ? { gateway: typeof iface.gateway === 'string' && iface.gateway ? iface.gateway : null }
-        : {}),
-    };
-  });
-}
 
 // A cheap fingerprint of a telemetry report, ignoring when it was sampled. The
 // client re-sends every list on a fixed resync interval (and the power and
@@ -857,125 +828,17 @@ class Client {
     return true;
   }
   _rebuildNetworkView(Refresh = true) {
-    const Result = buildNetworkView(
-      this.NetworkInterfaces,
-      this.CriticalNetworkInterfaces,
-      this.HasNetworkTelemetry,
-      this.NetworkSampledAt
-    );
-    this.NetworkStatus = Result.View;
-    this.MissingCriticalNetworkInterfaces = Result.Missing;
-    this.NetworkWarnings = Result.Warnings;
-    if (Refresh) this._refreshClientHealthState();
+    RebuildNetworkView(this, Refresh);
   }
   SetNetworkInterfaces(Interfaces: ValidatedNetworkInterface[]) {
-    try {
-      const normalized = normalizeNetworkInterfaces(Interfaces);
-      const Previous = this.NetworkInterfaces;
-      const BaselineTrusted = this.HasNetworkTelemetry;
-      if (this._isRepeatReport('network', normalized) && BaselineTrusted) {
-        this.NetworkSampledAt = Date.now();
-        this.NetworkStatus.SampledAt = this.NetworkSampledAt;
-        return;
-      }
-      this.NetworkInterfaces = normalized;
-      // The full list is the authority, so it is what makes the critical checks
-      // trustworthy on this connection; a delta only amends it.
-      this.HasNetworkTelemetry = true;
-      this.NetworkSampledAt = Date.now();
-      this._rebuildNetworkView();
-      if (BaselineTrusted) this._emitNetworkTransitions(Previous);
-      Logger.debug(`Client ${this.UUID} Network Interfaces updated (${normalized.length})`);
-      BroadcastManager.emit('ClientUpdated', this);
-    } catch (e) {
-      Logger.error('Failed to set network interfaces for', this.UUID, e);
-    }
+    ApplyNetworkInterfaces(this, Interfaces);
   }
 
-  /**
-   * Merge an incremental interface change into the stored list.
-   *
-   * The full list stays the authority (it arrives on connect and on the
-   * periodic resync and REPLACES this state), so a delta only has to describe
-   * the step between two samples. Anything it gets wrong is corrected within a
-   * resync interval rather than persisting.
-   */
   ApplyNetworkInterfaceDelta(Delta: ValidatedNetworkInterfaceDelta) {
-    try {
-      const D = AsRecord(Delta);
-      const byName = new Map<string, NormalizedNetworkInterface>(
-        (Array.isArray(this.NetworkInterfaces) ? this.NetworkInterfaces : []).map((iface) => [
-          iface.name,
-          iface,
-        ])
-      );
-
-      for (const name of Array.isArray(D.Removed) ? D.Removed : []) {
-        if (typeof name === 'string') byName.delete(name);
-      }
-      // Added and Changed are applied identically: both mean "this is the
-      // current state of this interface". Distinguishing them would only matter
-      // if we rejected an add for something already present, and re-announcing
-      // an interface is not an error worth dropping telemetry over.
-      for (const key of ['Added', 'Changed'] as const) {
-        for (const iface of normalizeNetworkInterfaces(D[key])) {
-          byName.set(iface.name, iface);
-        }
-      }
-
-      const Previous = this.NetworkInterfaces;
-      this.NetworkInterfaces = Array.from(byName.values());
-      this._forgetReport('network');
-      if (this.HasNetworkTelemetry) this.NetworkSampledAt = Date.now();
-      this._rebuildNetworkView();
-      if (this.HasNetworkTelemetry) this._emitNetworkTransitions(Previous);
-      Logger.debug(
-        `Client ${this.UUID} Network Interfaces delta applied (${this.NetworkInterfaces.length} interfaces)`
-      );
-      BroadcastManager.emit('ClientUpdated', this);
-    } catch (e) {
-      Logger.error('Failed to apply network interface delta for', this.UUID, e);
-    }
+    MergeNetworkInterfaceDelta(this, Delta);
   }
-  // Interfaces that came up, went down, or changed address or router between
-  // two trusted lists (see diffNetworkInterfaces for what counts).
   _emitNetworkTransitions(Previous: NormalizedNetworkInterface[]) {
-    const Transitions = diffNetworkInterfaces(
-      Previous as Parameters<typeof diffNetworkInterfaces>[0],
-      this.NetworkInterfaces as Parameters<typeof diffNetworkInterfaces>[1]
-    );
-    const Critical = (Name: string) => this.IsNetworkInterfaceCritical(Name);
-    for (const Iface of Transitions.Up) {
-      this._emitHealthEvent({
-        TriggerTypes: [TRIGGERS.NETWORK_INTERFACE_UP],
-        Severity: 'info',
-        Details: { Interface: Iface, IsCritical: Critical(Iface.Name) },
-      });
-    }
-    for (const Iface of Transitions.Down) {
-      const IsCritical = Critical(Iface.Name);
-      this._emitHealthEvent({
-        TriggerTypes: IsCritical
-          ? [TRIGGERS.NETWORK_INTERFACE_DOWN, TRIGGERS.CRITICAL_NETWORK_INTERFACE_DOWN]
-          : [TRIGGERS.NETWORK_INTERFACE_DOWN],
-        Severity: 'warning',
-        Details: { Interface: Iface, IsCritical },
-      });
-    }
-    for (const Change of Transitions.AddressChanged) {
-      this._emitHealthEvent({
-        TriggerTypes: [TRIGGERS.NETWORK_ADDRESS_CHANGED],
-        Severity: 'warning',
-        Details: { Interface: Change, IsCritical: Critical(Change.Name) },
-      });
-    }
-    for (const Change of Transitions.GatewayChanged) {
-      this._emitHealthEvent({
-        TriggerTypes: [TRIGGERS.NETWORK_GATEWAY_CHANGED],
-        Severity: 'warning',
-        Details: { Interface: Change, IsCritical: Critical(Change.Name) },
-      });
-    }
+    EmitNetworkTransitions(this, Previous);
   }
   /** Store a storage report and judge the monitored volumes against it. */
   SetStorageVolumes(Snapshot: ValidatedStorageVolumes) {
