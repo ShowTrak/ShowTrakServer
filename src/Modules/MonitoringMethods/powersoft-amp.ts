@@ -60,63 +60,36 @@
 //   - Answers are matched by cookie and answer cmd, never by arrival order.
 //   - INFO is the fingerprint: a well-formed INFO answer means a Powersoft
 //     protocol endpoint answered.
-import dgram from 'dgram';
-import net from 'net';
-import { ErrorMessage } from './_tcp-session';
 import { Card, Esc, FormatLatency, Note, Pill, Row, Rows, TextRow, HealthPill } from './debug';
 import { DEFAULT_MONITORING_INTERVAL_MS } from '../Config/constants';
-import type {
-  MonitoringActionDef,
-  MonitoringActionOptions,
-  MonitoringActionResult,
-  MonitoringResult,
-  MonitoringSettingField,
-  MonitoringTargetLike,
-} from './types';
+import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
 import { AddressPortError } from './_target-checks';
+import {
+  BuildFrame,
+  ChannelFaultNames,
+  Crc16,
+  DEFAULT_POWERSOFT_PORT,
+  DEFAULT_TIMEOUT_MS,
+  GlobalAlarmNames,
+  ParseAlarms2,
+  ParseConfig,
+  ParseFrame,
+  ParseInfo,
+  ParseReadGm,
+  ParseStandby,
+  QueryPowersoft,
+  type PowersoftChannel,
+  type PowersoftSnapshot,
+} from './_powersoft-amp-protocol';
+import {
+  Actions,
+  DescribeAction,
+  GetActionOptions,
+  ParseChannelParam,
+  RunAction,
+} from './_powersoft-amp-actions';
 
 const ID = 'powersoft-amp';
-
-export const DEFAULT_POWERSOFT_PORT = 1234;
-const DEFAULT_TIMEOUT_MS = 3000;
-const MIN_RESEND_MS = 250;
-// The protocol carries eight channel slots in READGM and READALLALARMS2.
-const MAX_CHANNELS = 8;
-
-const STX = 0x02;
-const ETX = 0x03;
-export const CMD = {
-  READGM: 1,
-  WRITEOUTMUTE: 3,
-  INFO: 11,
-  STANDBY: 14,
-  READALLALARMS2: 25,
-} as const;
-
-// READALLALARMS2 global_alarms bits, as named in the PDF.
-const GLOBAL_ALARM_BITS: Array<[number, string]> = [
-  [0, 'Mains phase error'],
-  [1, 'AD converter configuration fault'],
-  [2, 'DA converter configuration fault'],
-  [3, 'AUX voltage fault'],
-  [4, 'Digital board over-temperature'],
-  [5, 'Power supply over-temperature'],
-  [6, 'Fan fault'],
-  [7, 'Moderate over-temperature'],
-  [8, 'High over-temperature'],
-];
-
-// READALLALARMS2 channel alarm bits. Bit 0 (input clip) is kept apart: it is a
-// signal condition, not a fault, and has its own toggle.
-const CLIP_BIT = 0;
-const CHANNEL_FAULT_BITS: Array<[number, string]> = [
-  [1, 'thermal SOA active'],
-  [3, 'over-temperature'],
-  [4, 'rail voltage fault'],
-  [5, 'AUX current fault'],
-  [6, 'other fault'],
-  [7, 'low load protection'],
-];
 
 const Settings: MonitoringSettingField[] = [
   {
@@ -199,24 +172,7 @@ const Settings: MonitoringSettingField[] = [
   },
 ];
 
-// --- Config -----------------------------------------------------------------
-
-export interface PowersoftConfig {
-  Address: string;
-  Port: number;
-  TimeoutMs: number;
-}
-
-function ParseConfig(Target: MonitoringTargetLike): PowersoftConfig {
-  const Cfg = (Target && Target.Settings) || {};
-  const Port = Number(Cfg.Port);
-  const Timeout = Number(Cfg.Timeout);
-  return {
-    Address: String((Target && Target.Address) || '').trim(),
-    Port: Number.isFinite(Port) && Port > 0 ? Math.floor(Port) : DEFAULT_POWERSOFT_PORT,
-    TimeoutMs: Number.isFinite(Timeout) && Timeout > 0 ? Math.floor(Timeout) : DEFAULT_TIMEOUT_MS,
-  };
-}
+// --- Options ----------------------------------------------------------------
 
 interface HealthOptions {
   CheckStandby: boolean;
@@ -260,338 +216,6 @@ function ParseHealthOptions(Target: MonitoringTargetLike): HealthOptions {
     CheckSerial: !!Cfg.CheckSerial,
     ExpectedSerial: String(Cfg.ExpectedSerial || '').trim(),
   };
-}
-
-// --- Framing ----------------------------------------------------------------
-
-// CRC-16/ARC: reflected polynomial 0xA001 (x^16+x^15+x^2+1), init 0. Matches the
-// PDF's check value CRC("123456789") = 0xBB3D, and is 0 for empty data.
-function Crc16(Data: Buffer): number {
-  let Crc = 0;
-  for (const Byte of Data) {
-    Crc ^= Byte;
-    for (let Bit = 0; Bit < 8; Bit++) {
-      Crc = Crc & 1 ? (Crc >>> 1) ^ 0xa001 : Crc >>> 1;
-    }
-  }
-  return Crc & 0xffff;
-}
-
-function BuildFrame(Cmd: number, Cookie: number, AnswerPort: number, Data: Buffer): Buffer {
-  const Out = Buffer.alloc(12 + Data.length);
-  Out[0] = STX;
-  Out[1] = Cmd & 0xff;
-  Out.writeUInt16LE(Cookie & 0xffff, 2);
-  Out.writeUInt16LE(Data.length, 4);
-  Out.writeUInt16LE(AnswerPort & 0xffff, 6);
-  Data.copy(Out, 8);
-  Out.writeUInt16LE(Crc16(Data), 8 + Data.length);
-  Out[10 + Data.length] = ~Cmd & 0xff;
-  Out[11 + Data.length] = ETX;
-  return Out;
-}
-
-export interface PowersoftFrame {
-  Cmd: number;
-  Cookie: number;
-  Data: Buffer;
-}
-
-// Decode one datagram. Null unless it is exactly one well-formed frame.
-function ParseFrame(Buf: Buffer): PowersoftFrame | null {
-  if (!Buf || Buf.length < 12 || Buf[0] !== STX || Buf[Buf.length - 1] !== ETX) return null;
-  const Count = Buf.readUInt16LE(4);
-  if (Buf.length !== 12 + Count) return null;
-  const Cmd = Buf.readUInt8(1);
-  if (Buf[10 + Count] !== (~Cmd & 0xff)) return null;
-  return { Cmd, Cookie: Buf.readUInt16LE(2), Data: Buf.subarray(8, 8 + Count) };
-}
-
-// --- Answer decoders ----------------------------------------------------------
-
-function CString(Data: Buffer, Offset: number, Size: number): string {
-  const Slice = Data.subarray(Offset, Offset + Size);
-  const End = Slice.indexOf(0);
-  return Slice.subarray(0, End < 0 ? Slice.length : End)
-    .toString('latin1')
-    .trim();
-}
-
-export interface PowersoftInfo {
-  Manufacturer: string;
-  Family: string;
-  Model: string;
-  Serial: string;
-}
-
-function ParseInfo(Data: Buffer): PowersoftInfo | null {
-  if (Data.length < 128) return null;
-  return {
-    Manufacturer: CString(Data, 0, 32),
-    Family: CString(Data, 32, 32),
-    Model: CString(Data, 64, 32),
-    Serial: CString(Data, 96, 32),
-  };
-}
-
-// STANDBY answer -> true = in standby, false = operative, null = invalid.
-function ParseStandby(Data: Buffer): boolean | null {
-  if (Data.length < 2 || Data[0] !== 1) return null;
-  if (Data[1] === 1) return true;
-  if (Data[1] === 2) return false;
-  return null;
-}
-
-export interface PowersoftGainsMutes {
-  NumChannels: number;
-  OutGainDb: number[];
-  OutMuted: boolean[];
-}
-
-function ParseReadGm(Data: Buffer): PowersoftGainsMutes | null {
-  if (Data.length < 52 || Data[0] !== 1) return null;
-  const NumChannels = Math.min(Data.readUInt8(1), MAX_CHANNELS);
-  const OutGainDb: number[] = [];
-  const OutMuted: boolean[] = [];
-  for (let I = 0; I < NumChannels; I++) {
-    OutGainDb.push(Data.readInt16LE(20 + I * 2) / 100);
-    OutMuted.push(Data[44 + I] !== 0);
-  }
-  return { NumChannels, OutGainDb, OutMuted };
-}
-
-export interface PowersoftAlarms {
-  Gpio: number;
-  Global: number;
-  ChannelWords: number[];
-}
-
-function ParseAlarms2(Data: Buffer): PowersoftAlarms | null {
-  if (Data.length < 8 || Data[0] !== 1) return null;
-  const ChannelWords: number[] = [];
-  for (let I = 0; I < MAX_CHANNELS && 8 + I * 4 + 4 <= Data.length; I++) {
-    ChannelWords.push(Data.readUInt32LE(8 + I * 4));
-  }
-  return { Gpio: Data.readUInt8(1), Global: Data.readUInt32LE(4), ChannelWords };
-}
-
-function GlobalAlarmNames(Word: number): string[] {
-  return GLOBAL_ALARM_BITS.filter(([Bit]) => (Word >>> Bit) & 1).map(([, Label]) => Label);
-}
-
-function ChannelFaultNames(Word: number): string[] {
-  return CHANNEL_FAULT_BITS.filter(([Bit]) => (Word >>> Bit) & 1).map(([, Label]) => Label);
-}
-
-// --- Probe ------------------------------------------------------------------
-
-export interface PowersoftChannel {
-  Channel: number;
-  Muted: boolean | null;
-  GainDb: number | null;
-  Clip: boolean | null;
-  Faults: string[];
-}
-
-export interface PowersoftSnapshot {
-  LatencyMs: number;
-  // INFO answered with the 128-byte identity block.
-  IsAmplifier: boolean;
-  Manufacturer: string | null;
-  Family: string | null;
-  Model: string | null;
-  Serial: string | null;
-  // true = standby (not operative), false = operative, null = not read.
-  Standby: boolean | null;
-  NumChannels: number | null;
-  AlarmsRead: boolean;
-  GlobalAlarms: string[];
-  GpioAlarms: number | null;
-  Channels: PowersoftChannel[];
-}
-
-export type PowersoftProbeOutcome =
-  | { Reachable: true; Snapshot: PowersoftSnapshot }
-  | { Reachable: false; Error: string; Refused: boolean };
-
-export interface PowersoftProbeWants {
-  Alarms: boolean;
-}
-
-export function QueryPowersoft(
-  Config: PowersoftConfig,
-  Wants: PowersoftProbeWants
-): Promise<PowersoftProbeOutcome> {
-  const BudgetMs = Math.max(500, Config.TimeoutMs | 0);
-  const ResendMs = Math.max(MIN_RESEND_MS, Math.floor(BudgetMs / 4));
-
-  return new Promise<PowersoftProbeOutcome>((Resolve) => {
-    let Settled = false;
-    let StartedAt = Date.now();
-    let InfoAt: number | null = null;
-    let AnyReply = false;
-    let Gm: PowersoftGainsMutes | null = null;
-    let Alarms: PowersoftAlarms | null = null;
-    const Snap: PowersoftSnapshot = {
-      LatencyMs: 0,
-      IsAmplifier: false,
-      Manufacturer: null,
-      Family: null,
-      Model: null,
-      Serial: null,
-      Standby: null,
-      NumChannels: null,
-      AlarmsRead: false,
-      GlobalAlarms: [],
-      GpioAlarms: null,
-      Channels: [],
-    };
-    // Outstanding requests keyed by cookie; each is re-sent until answered.
-    const Pending = new Map<number, { Cmd: number; Frame: Buffer }>();
-    let Socket: dgram.Socket | null = null;
-    let ResendTimer: ReturnType<typeof setInterval> | null = null;
-    let DeadlineTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const BuildChannels = (): void => {
-      const Count = Gm ? Gm.NumChannels : Alarms ? Alarms.ChannelWords.length : 0;
-      Snap.NumChannels = Gm ? Gm.NumChannels : null;
-      Snap.Channels = [];
-      for (let I = 0; I < Count; I++) {
-        const Word = Alarms && I < Alarms.ChannelWords.length ? Alarms.ChannelWords[I] : null;
-        Snap.Channels.push({
-          Channel: I + 1,
-          Muted: Gm ? (Gm.OutMuted[I] ?? null) : null,
-          GainDb: Gm ? (Gm.OutGainDb[I] ?? null) : null,
-          Clip: Word == null ? null : ((Word >>> CLIP_BIT) & 1) === 1,
-          Faults: Word == null ? [] : ChannelFaultNames(Word),
-        });
-      }
-      if (Alarms) {
-        Snap.AlarmsRead = true;
-        Snap.GlobalAlarms = GlobalAlarmNames(Alarms.Global);
-        Snap.GpioAlarms = Alarms.Gpio;
-      }
-    };
-
-    const Finish = (Outcome: PowersoftProbeOutcome): void => {
-      if (Settled) return;
-      Settled = true;
-      if (ResendTimer) clearInterval(ResendTimer);
-      if (DeadlineTimer) clearTimeout(DeadlineTimer);
-      try {
-        Socket?.close();
-      } catch {
-        // already closed
-      }
-      Resolve(Outcome);
-    };
-
-    const Reached = (): PowersoftProbeOutcome => {
-      BuildChannels();
-      Snap.LatencyMs = (InfoAt ?? Date.now()) - StartedAt;
-      return { Reachable: true, Snapshot: Snap };
-    };
-
-    const Send = (Frame: Buffer): void => {
-      if (!Socket || Settled) return;
-      try {
-        Socket.send(Frame);
-      } catch {
-        // A send on a socket that errored is reported by the 'error' handler.
-      }
-    };
-
-    const OnFrame = (Frame: PowersoftFrame): void => {
-      const Request = Pending.get(Frame.Cookie);
-      if (!Request || Frame.Cmd !== (~Request.Cmd & 0xff)) return; // stale or unsolicited
-      // A request the amplifier answered with answer_ok != 1 is still answered:
-      // waiting for a better reply would only burn the budget.
-      Pending.delete(Frame.Cookie);
-      if (Request.Cmd === CMD.INFO) {
-        const Info = ParseInfo(Frame.Data);
-        if (Info) {
-          InfoAt = Date.now();
-          Snap.IsAmplifier = true;
-          Snap.Manufacturer = Info.Manufacturer || null;
-          Snap.Family = Info.Family || null;
-          Snap.Model = Info.Model || null;
-          Snap.Serial = Info.Serial || null;
-        }
-      } else if (Request.Cmd === CMD.STANDBY) {
-        Snap.Standby = ParseStandby(Frame.Data);
-      } else if (Request.Cmd === CMD.READGM) {
-        Gm = ParseReadGm(Frame.Data);
-      } else if (Request.Cmd === CMD.READALLALARMS2) {
-        Alarms = ParseAlarms2(Frame.Data);
-      }
-    };
-
-    try {
-      Socket = dgram.createSocket(net.isIPv6(Config.Address) ? 'udp6' : 'udp4');
-    } catch (Err) {
-      Finish({ Reachable: false, Error: ErrorMessage(Err), Refused: false });
-      return;
-    }
-
-    Socket.on('error', (Err: NodeJS.ErrnoException) => {
-      // ICMP port-unreachable surfaces as ECONNREFUSED on a connected UDP socket:
-      // the host is up, nothing is listening. Once the fingerprint is in, a late
-      // error cannot unmake it.
-      if (InfoAt != null) {
-        Finish(Reached());
-        return;
-      }
-      Finish({
-        Reachable: false,
-        Error: ErrorMessage(Err),
-        Refused: (Err && Err.code) === 'ECONNREFUSED',
-      });
-    });
-
-    Socket.on('message', (Buf: Buffer) => {
-      if (Settled) return;
-      AnyReply = true;
-      const Frame = ParseFrame(Buf);
-      if (Frame) OnFrame(Frame);
-      if (!Pending.size) Finish(Reached());
-    });
-
-    DeadlineTimer = setTimeout(() => {
-      // Something answered: report what was read. Without a valid INFO answer
-      // the responder is not a Powersoft amplifier, which EvaluateHealth says.
-      if (InfoAt != null || AnyReply) {
-        Finish(Reached());
-        return;
-      }
-      Finish({ Reachable: false, Error: `No reply within ${BudgetMs}ms`, Refused: false });
-    }, BudgetMs);
-
-    try {
-      // Connecting fixes the peer, so stray datagrams from other hosts are
-      // dropped by the kernel and an ICMP unreachable is reported.
-      Socket.connect(Config.Port, Config.Address, () => {
-        if (!Socket || Settled) return;
-        StartedAt = Date.now();
-        const AnswerPort = Socket.address().port;
-        let Cookie = Math.floor(Math.random() * 0x10000);
-        const Queue = (Cmd: number, Data: Buffer): void => {
-          Cookie = (Cookie + 1) & 0xffff;
-          Pending.set(Cookie, { Cmd, Frame: BuildFrame(Cmd, Cookie, AnswerPort, Data) });
-        };
-        Queue(CMD.INFO, Buffer.alloc(0));
-        // ON_OFF_READ = 0: read the standby state WITHOUT changing it.
-        Queue(CMD.STANDBY, Buffer.from([0, 0, 0, 0]));
-        Queue(CMD.READGM, Buffer.alloc(0));
-        if (Wants.Alarms) Queue(CMD.READALLALARMS2, Buffer.alloc(0));
-        for (const Request of Pending.values()) Send(Request.Frame);
-        ResendTimer = setInterval(() => {
-          for (const Request of Pending.values()) Send(Request.Frame);
-        }, ResendMs);
-      });
-    } catch (Err) {
-      Finish({ Reachable: false, Error: ErrorMessage(Err), Refused: false });
-    }
-  });
 }
 
 // --- Evaluation -------------------------------------------------------------
@@ -645,302 +269,6 @@ function EvaluateHealth(Snapshot: PowersoftSnapshot, Options: HealthOptions): st
   }
 
   return Reasons;
-}
-
-// --- Actions ----------------------------------------------------------------
-//
-// Each press opens its own socket and sends its requests with the same resend
-// rule as the probe: every unanswered request is re-sent with the same cookie
-// until answered or the Timeout passes. Each write sets an absolute state, so a
-// resend the amplifier already acted on changes nothing. Nothing is cached, so
-// there is no InvalidateCaches.
-
-export interface PowersoftRequest {
-  Cmd: number;
-  Data: Buffer;
-}
-
-export type PowersoftExchange =
-  { Ok: true; Answers: Array<Buffer | null> } | { Ok: false; Error: string };
-
-// Send every request at once and collect each answer's data (null when that
-// one was never answered). Resolves when all are answered or the budget ends.
-export function ExchangePowersoft(
-  Config: PowersoftConfig,
-  Requests: PowersoftRequest[],
-  BudgetMs: number
-): Promise<PowersoftExchange> {
-  const Budget = Math.max(200, BudgetMs | 0);
-  const ResendMs = Math.max(MIN_RESEND_MS, Math.floor(Budget / 4));
-  return new Promise<PowersoftExchange>((Resolve) => {
-    let Settled = false;
-    let Socket: dgram.Socket | null = null;
-    let ResendTimer: ReturnType<typeof setInterval> | null = null;
-    let DeadlineTimer: ReturnType<typeof setTimeout> | null = null;
-    const Answers: Array<Buffer | null> = Requests.map(() => null);
-    // Outstanding requests keyed by cookie: its index in Requests and its frame.
-    const Pending = new Map<number, { Index: number; Cmd: number; Frame: Buffer }>();
-
-    const Finish = (Outcome: PowersoftExchange): void => {
-      if (Settled) return;
-      Settled = true;
-      if (ResendTimer) clearInterval(ResendTimer);
-      if (DeadlineTimer) clearTimeout(DeadlineTimer);
-      try {
-        Socket?.close();
-      } catch {
-        // already closed
-      }
-      Resolve(Outcome);
-    };
-    const SendAll = (): void => {
-      if (!Socket || Settled) return;
-      for (const Request of Pending.values()) {
-        try {
-          Socket.send(Request.Frame);
-        } catch {
-          // Reported by the 'error' handler.
-        }
-      }
-    };
-
-    try {
-      Socket = dgram.createSocket(net.isIPv6(Config.Address) ? 'udp6' : 'udp4');
-    } catch (Err) {
-      Finish({ Ok: false, Error: ErrorMessage(Err) });
-      return;
-    }
-    Socket.on('error', (Err: NodeJS.ErrnoException) => {
-      Finish({
-        Ok: false,
-        Error:
-          (Err && Err.code) === 'ECONNREFUSED'
-            ? `Nothing is listening on UDP ${Config.Port}`
-            : ErrorMessage(Err),
-      });
-    });
-    Socket.on('message', (Buf: Buffer) => {
-      if (Settled) return;
-      const Frame = ParseFrame(Buf);
-      if (!Frame) return;
-      const Request = Pending.get(Frame.Cookie);
-      if (!Request || Frame.Cmd !== (~Request.Cmd & 0xff)) return;
-      Pending.delete(Frame.Cookie);
-      Answers[Request.Index] = Frame.Data;
-      if (!Pending.size) Finish({ Ok: true, Answers });
-    });
-    DeadlineTimer = setTimeout(() => {
-      if (Answers.some((Answer) => Answer != null)) Finish({ Ok: true, Answers });
-      else Finish({ Ok: false, Error: `No reply within ${Budget}ms` });
-    }, Budget);
-
-    try {
-      Socket.connect(Config.Port, Config.Address, () => {
-        if (!Socket || Settled) return;
-        const AnswerPort = Socket.address().port;
-        let Cookie = Math.floor(Math.random() * 0x10000);
-        Requests.forEach((Request, Index) => {
-          Cookie = (Cookie + 1) & 0xffff;
-          Pending.set(Cookie, {
-            Index,
-            Cmd: Request.Cmd,
-            Frame: BuildFrame(Request.Cmd, Cookie, AnswerPort, Request.Data),
-          });
-        });
-        if (!Pending.size) {
-          Finish({ Ok: true, Answers });
-          return;
-        }
-        SendAll();
-        ResendTimer = setInterval(SendAll, ResendMs);
-      });
-    } catch (Err) {
-      Finish({ Ok: false, Error: ErrorMessage(Err) });
-    }
-  });
-}
-
-// STANDBY's ON-OFF-READ values for a write.
-const STANDBY_SET_OPERATIVE = 1;
-const STANDBY_SET_STANDBY = 2;
-
-const CHANNEL_PARAM: MonitoringSettingField = {
-  Key: 'Channel',
-  Label: 'Output channel',
-  // Free text with suggested choices, not a select: a select silently falls back
-  // to its default for an unknown value, which would turn a mistyped OSC
-  // channel into "All". RunAction validates instead.
-  Type: 'string',
-  Required: true,
-  Options: [
-    { value: 'all', label: 'All channels' },
-    ...Array.from({ length: MAX_CHANNELS }, (_, I) => ({
-      value: String(I + 1),
-      label: `Channel ${I + 1}`,
-    })),
-  ],
-  Note: 'An output channel number starting at 1, or All for every channel on the amplifier.',
-};
-
-const Actions: MonitoringActionDef[] = [
-  {
-    ID: 'power.on',
-    Label: 'Power On',
-    Icon: 'power',
-    Group: 'Power',
-    Note: 'Takes the amplifier out of standby.',
-  },
-  {
-    ID: 'power.standby',
-    Label: 'Standby',
-    Icon: 'power',
-    Group: 'Power',
-    Destructive: true,
-    Note: 'Puts the amplifier into standby. Every output goes silent until it is powered on again.',
-  },
-  {
-    ID: 'mute.on',
-    Label: 'Mute Output',
-    Icon: 'volume-mute',
-    Group: 'Mute',
-    Destructive: true,
-    Params: [CHANNEL_PARAM],
-    Note: 'Mutes one output channel, or all of them (the output mute, "Way EQ" in Armonía).',
-  },
-  {
-    ID: 'mute.off',
-    Label: 'Unmute Output',
-    Icon: 'volume-up',
-    Group: 'Mute',
-    Params: [CHANNEL_PARAM],
-  },
-];
-
-// 'all', or a channel number 1–8; null for anything else.
-function ParseChannelParam(Value: unknown): 'all' | number | null {
-  const Text = String(Value == null ? '' : Value)
-    .trim()
-    .toLowerCase();
-  if (Text === 'all') return 'all';
-  if (!/^[0-9]+$/.test(Text)) return null;
-  const N = Number(Text);
-  return N >= 1 && N <= MAX_CHANNELS ? N : null;
-}
-
-function ChannelsLabel(Channels: number[]): string {
-  return Channels.length === 1 ? `Channel ${Channels[0]}` : `Channels ${Channels.join(', ')}`;
-}
-
-async function RunAction(
-  Target: MonitoringTargetLike,
-  ActionID: string,
-  Params: Record<string, unknown>
-): Promise<MonitoringActionResult> {
-  const Config = ParseConfig(Target);
-  const AddressError = AddressPortError(Config);
-  if (AddressError) return { Success: false, Error: AddressError };
-  const BudgetMs = Math.max(500, Config.TimeoutMs | 0);
-  const Deadline = Date.now() + BudgetMs;
-
-  if (ActionID === 'power.on' || ActionID === 'power.standby') {
-    const On = ActionID === 'power.on';
-    const Data = Buffer.from([On ? STANDBY_SET_OPERATIVE : STANDBY_SET_STANDBY, 0, 0, 0]);
-    const Outcome = await ExchangePowersoft(
-      Config,
-      [{ Cmd: CMD.STANDBY, Data }],
-      // The first exchange gets the whole budget, so a timeout names the
-      // configured value rather than whatever was left a millisecond later.
-      BudgetMs
-    );
-    if (!Outcome.Ok) return { Success: false, Error: Outcome.Error };
-    const Answer = Outcome.Answers[0];
-    if (!Answer || Answer[0] !== 1) {
-      return { Success: false, Error: 'The amplifier did not accept the standby command' };
-    }
-    return {
-      Success: true,
-      Detail: On ? 'Amplifier taken out of standby' : 'Amplifier put into standby',
-    };
-  }
-
-  if (ActionID !== 'mute.on' && ActionID !== 'mute.off') {
-    return { Success: false, Error: `Unknown Powersoft amplifier action "${ActionID}"` };
-  }
-  const Wanted = ParseChannelParam(Params && Params.Channel);
-  if (Wanted == null) {
-    return { Success: false, Error: `Choose an output channel from 1 to ${MAX_CHANNELS}, or All` };
-  }
-
-  // Read the channel count first (READGM, read-only), so "All" covers exactly
-  // the amplifier's outputs and a channel it does not have is named as such.
-  const Read = await ExchangePowersoft(
-    Config,
-    [{ Cmd: CMD.READGM, Data: Buffer.alloc(0) }],
-    BudgetMs
-  );
-  if (!Read.Ok) return { Success: false, Error: Read.Error };
-  const Gm = Read.Answers[0] ? ParseReadGm(Read.Answers[0]) : null;
-  if (!Gm) return { Success: false, Error: 'The amplifier did not report its channels' };
-  if (Wanted !== 'all' && Wanted > Gm.NumChannels) {
-    return {
-      Success: false,
-      Error: `This amplifier has ${Gm.NumChannels} output channels, so there is no channel ${Wanted}`,
-    };
-  }
-  const Channels =
-    Wanted === 'all' ? Array.from({ length: Gm.NumChannels }, (_, I) => I + 1) : [Wanted];
-  if (!Channels.length) return { Success: false, Error: 'The amplifier reported no channels' };
-
-  const Mute = ActionID === 'mute.on' ? 1 : 0;
-  const Remaining = Deadline - Date.now();
-  if (Remaining <= 0) return { Success: false, Error: 'Ran out of time before sending the mute' };
-  const Write = await ExchangePowersoft(
-    Config,
-    Channels.map((Ch) => ({ Cmd: CMD.WRITEOUTMUTE, Data: Buffer.from([Ch - 1, Mute, 0, 0]) })),
-    Remaining
-  );
-  if (!Write.Ok) return { Success: false, Error: Write.Error };
-  const Done: number[] = [];
-  const Failed: number[] = [];
-  Channels.forEach((Ch, I) => {
-    const Answer = Write.Answers[I];
-    if (Answer && Answer[0] === 1) Done.push(Ch);
-    else Failed.push(Ch);
-  });
-  const Verb = Mute ? 'muted' : 'unmuted';
-  const Everything = Wanted === 'all';
-  if (!Failed.length) {
-    return { Success: true, Detail: `${Everything ? 'All outputs' : ChannelsLabel(Done)} ${Verb}` };
-  }
-  return {
-    Success: false,
-    Error: Done.length
-      ? `${ChannelsLabel(Done)} ${Verb}, but the amplifier did not confirm ${ChannelsLabel(Failed).toLowerCase()}`
-      : `The amplifier did not confirm the ${Mute ? 'mute' : 'unmute'}`,
-  };
-}
-
-// Offer only the output channels the amplifier reported.
-function GetActionOptions(Result: MonitoringResult): MonitoringActionOptions {
-  const Count = Number(Result && Result.NumChannels);
-  if (!Number.isInteger(Count) || Count < 1) return {};
-  return {
-    Channel: [
-      { value: 'all', label: 'All channels' },
-      ...Array.from({ length: Math.min(Count, MAX_CHANNELS) }, (_, I) => ({
-        value: String(I + 1),
-        label: `Channel ${I + 1}`,
-      })),
-    ],
-  };
-}
-
-function DescribeAction(ActionID: string, Params: Record<string, unknown>): string | null {
-  if (ActionID !== 'mute.on' && ActionID !== 'mute.off') return null;
-  const Wanted = ParseChannelParam(Params && Params.Channel);
-  if (Wanted == null) return null;
-  const Verb = ActionID === 'mute.on' ? 'Mute' : 'Unmute';
-  return Wanted === 'all' ? `${Verb} All Outputs` : `${Verb} Output ${Wanted}`;
 }
 
 // --- Run / Debug ------------------------------------------------------------
@@ -1068,3 +396,20 @@ export const _internal = {
   ParseChannelParam,
 };
 export { ID, Settings, Actions, Run, RunAction, GetActionOptions, DescribeAction, Debug };
+export {
+  CMD,
+  DEFAULT_POWERSOFT_PORT,
+  ExchangePowersoft,
+  QueryPowersoft,
+  type PowersoftAlarms,
+  type PowersoftChannel,
+  type PowersoftConfig,
+  type PowersoftExchange,
+  type PowersoftFrame,
+  type PowersoftGainsMutes,
+  type PowersoftInfo,
+  type PowersoftProbeOutcome,
+  type PowersoftProbeWants,
+  type PowersoftRequest,
+  type PowersoftSnapshot,
+} from './_powersoft-amp-protocol';
