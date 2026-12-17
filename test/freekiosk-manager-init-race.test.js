@@ -13,31 +13,10 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 
 const { loadWithMocks } = require('../test-support/load-with-mocks');
+const { withFakeTimers } = require('../test-support/fake-timers');
 const { STATUS_HEALTHY } = require('./helpers/freekiosk-device');
 
 const modulePath = path.join(__dirname, '..', 'dist', 'Modules', 'FreeKioskManager', 'index.js');
-
-function withFakeTimers(fn) {
-  const originalSetTimeout = global.setTimeout;
-  const originalClearTimeout = global.clearTimeout;
-  const timers = [];
-
-  global.setTimeout = (cb, ms) => {
-    const handle = { cb, ms, cleared: false };
-    timers.push(handle);
-    return handle;
-  };
-  global.clearTimeout = (handle) => {
-    if (handle) handle.cleared = true;
-  };
-
-  return Promise.resolve()
-    .then(() => fn(timers))
-    .finally(() => {
-      global.setTimeout = originalSetTimeout;
-      global.clearTimeout = originalClearTimeout;
-    });
-}
 
 // The show file as it stood before the edit: alarming while the tablet is on
 // a wall charger, which the healthy fixture (plugged: 'ac') is.

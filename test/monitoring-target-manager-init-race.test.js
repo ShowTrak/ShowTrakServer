@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 
 const { loadWithMocks } = require('../test-support/load-with-mocks');
+const { withFakeTimers } = require('../test-support/fake-timers');
 
 const modulePath = path.join(
   __dirname,
@@ -12,28 +13,6 @@ const modulePath = path.join(
   'MonitoringTargetManager',
   'index.js'
 );
-
-function withFakeTimers(fn) {
-  const originalSetTimeout = global.setTimeout;
-  const originalClearTimeout = global.clearTimeout;
-  const timers = [];
-
-  global.setTimeout = (cb, ms) => {
-    const handle = { cb, ms, cleared: false };
-    timers.push(handle);
-    return handle;
-  };
-  global.clearTimeout = (handle) => {
-    if (handle) handle.cleared = true;
-  };
-
-  return Promise.resolve()
-    .then(() => fn(timers))
-    .finally(() => {
-      global.setTimeout = originalSetTimeout;
-      global.clearTimeout = originalClearTimeout;
-    });
-}
 
 // Boot fires MonitoringTargetManager.Init() without awaiting it, and both
 // BackfillSlugs() and GetAll() then run `if (!Initialized) await Init()` while
