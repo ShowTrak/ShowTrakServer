@@ -1,0 +1,279 @@
+/* Alerts tray */
+#ALERTS_TRAY.alerts-tray {
+  position: fixed;
+  right: 10px;
+  bottom: calc(var(--bottom-bar-height) + 12px); /* above bottom bar */
+  width: min(390px, calc(100vw - 20px));
+  max-height: min(62vh, 560px);
+  overflow: hidden;
+  z-index: var(--z-toast);
+  background: rgb(var(--surface-2-rgb) / 0.98);
+  border: 0;
+  /* A panel: its list's cards (--inner-r) sit --panel-pad inside it. */
+  border-radius: var(--panel-r);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.48);
+  /* No backdrop blur: at 98% opacity it was invisible, yet it re-blurred
+     whatever changed underneath (the live tiles) on every frame. */
+  color: #fff;
+}
+#ALERTS_TRAY .alerts-header {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px var(--panel-pad);
+  /* A shaded band, not a divider line, like a ShowTrak Portal modal header. */
+  background: rgba(255, 255, 255, 0.04);
+}
+#ALERTS_TRAY .alerts-list {
+  padding: var(--panel-pad);
+  display: grid;
+  /* As wide as the tray, however long a device name in an alert is. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  max-height: calc(min(62vh, 560px) - 58px);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.alert-item {
+  --alert-accent: rgb(var(--warning-soft-rgb) / 0.9);
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  background:
+    linear-gradient(165deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.03)),
+    rgb(var(--surface-0-rgb) / 0.68);
+  border: 1px solid var(--border-default);
+  border-radius: var(--inner-r);
+  padding: var(--inner-pad);
+  box-shadow:
+    0 7px 18px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition:
+    transform 140ms ease,
+    border-color 140ms ease,
+    background-color 140ms ease,
+    box-shadow 140ms ease;
+}
+.alert-item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--alert-accent);
+  opacity: 0.95;
+}
+.alert-item:hover {
+  transform: translateY(-1px);
+  border-color: rgba(255, 255, 255, 0.2);
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+.alert-item .alert-icon {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  /* The item's padding plus its 1px border sit between this and the item's
+     corner. */
+  border-radius: calc(var(--inner-r) - var(--inner-pad) - 1px);
+  background: color-mix(in srgb, var(--alert-accent) 24%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--alert-accent) 32%, transparent);
+}
+.alert-item .alert-icon i {
+  font-size: var(--fs-xl);
+  color: color-mix(in srgb, var(--alert-accent) 86%, #fff);
+}
+.alert-item .alert-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  min-height: 26px;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-sm);
+  line-height: 1.3;
+  color: var(--text-strong);
+}
+
+.alert-item .alert-content > div:first-child {
+  display: flex;
+  align-items: center;
+  min-height: 16px;
+}
+.alert-item .alert-content strong {
+  color: #fff;
+  font-size: var(--fs-md);
+  letter-spacing: 0.01em;
+}
+.alert-item .alert-meta {
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+  opacity: 1;
+}
+.alert-item.single-line .alert-content {
+  min-height: 30px;
+}
+.alert-item .alert-dismiss {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.alert-item .btn-dismiss {
+  border: 0;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-strong);
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  line-height: 1;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+.alert-item .btn-dismiss:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.alert-item[data-severity='success'] {
+  --alert-accent: rgb(var(--success-text-rgb) / 0.92);
+}
+
+.alert-item[data-severity='warning'] {
+  --alert-accent: rgb(var(--warning-soft-rgb) / 0.96);
+}
+
+.alert-item[data-severity='error'] {
+  --alert-accent: rgb(var(--danger-text-rgb) / 0.96);
+}
+
+.alert-item[data-severity='info'] {
+  --alert-accent: rgb(var(--info-rgb) / 0.96);
+}
+
+.alert-rule-open {
+  position: relative;
+  width: 100%;
+  padding-right: 2rem !important;
+  background-color: var(--surface-ghost);
+  color: #fff;
+  cursor: pointer;
+}
+
+.alert-rule-open:hover {
+  background-color: var(--surface-ghost-hover);
+}
+
+.alert-rule-chevron {
+  position: absolute;
+  right: 0.65rem;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: var(--fs-xl);
+  line-height: 1;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.alert-action-open {
+  position: relative;
+  cursor: pointer;
+  padding-right: 2rem !important;
+}
+
+.alert-action-open:hover {
+  background-color: var(--surface-ghost-hover);
+}
+
+.alert-action-chevron {
+  position: absolute;
+  right: 0.65rem;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: var(--fs-xl);
+  line-height: 1;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+/* Compact Audio Asset rows */
+.audio-asset-row {
+  display: grid;
+  grid-template-columns: minmax(160px, 1.1fr) minmax(120px, 1fr) minmax(170px, 1fr) auto;
+  gap: 0.55rem;
+  align-items: center;
+}
+
+.audio-asset-row .audio-asset-label-inline {
+  height: 30px;
+  padding: 0.35rem 0.55rem;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  color: #fff;
+}
+
+.audio-asset-row .audio-asset-label-inline:focus {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.28);
+  box-shadow: none;
+}
+
+.audio-asset-row .audio-asset-meta {
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.audio-asset-row .audio-asset-meta .badge {
+  vertical-align: baseline;
+}
+
+.audio-asset-row .audio-asset-volume-wrap {
+  min-width: 0;
+}
+
+.audio-asset-row [data-audio-volume-label] {
+  min-width: 3.2em;
+  text-align: right;
+}
+
+.audio-asset-row .audio-asset-actions .btn {
+  height: 30px;
+  min-width: 30px;
+  padding: 0.2rem 0.45rem;
+}
+
+@media (max-width: 991px) {
+  .audio-asset-row {
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      'label actions'
+      'meta actions'
+      'volume actions';
+    row-gap: 0.4rem;
+  }
+
+  .audio-asset-row .audio-asset-label-inline {
+    grid-area: label;
+  }
+
+  .audio-asset-row .audio-asset-meta {
+    grid-area: meta;
+  }
+
+  .audio-asset-row .audio-asset-volume-wrap {
+    grid-area: volume;
+  }
+
+  .audio-asset-row .audio-asset-actions {
+    grid-area: actions;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+  }
+}

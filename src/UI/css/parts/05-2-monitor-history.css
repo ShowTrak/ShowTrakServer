@@ -1,0 +1,498 @@
+/* --- Monitoring target tiles --- */
+/* Status text uses a slightly smaller font so values like "1234 ms" don't
+ * get truncated by the fixed tile width. */
+.SHOWTRAK_PC.MONITOR .SHOWTRAK_PC_STATUS[data-type='MONITOR_STATUS'] {
+  font-size: var(--fs-xs) !important;
+}
+
+/* Keep the expanded offline indicator on the shared client typography. */
+.SHOWTRAK_PC.MONITOR .SHOWTRAK_PC_STATUS[data-type='INDICATOR_OFFLINE'] {
+  font-size: inherit;
+}
+
+/* The monitoring method label should always read clearly in white,
+ * regardless of online/offline state. */
+.SHOWTRAK_PC.MONITOR > [data-type='Method'] {
+  color: #fff !important;
+  text-transform: uppercase;
+  letter-spacing: 0.04rem;
+}
+
+/* Inline latency badge used only in compact mode; hidden by default. */
+.SHOWTRAK_PC.MONITOR > .MONITOR_COMPACT_LATENCY {
+  display: none;
+}
+
+body.compact-mode .SHOWTRAK_PC.MONITOR {
+  justify-content: space-between;
+}
+
+/* Hide the verbose monitor fields in compact mode; show just Name + latency. */
+body.compact-mode .SHOWTRAK_PC.MONITOR > [data-type='Method'],
+body.compact-mode .SHOWTRAK_PC.MONITOR > [data-type='Address'],
+body.compact-mode .SHOWTRAK_PC.MONITOR > .SHOWTRAK_PC_STATUS {
+  display: none !important;
+}
+
+body.compact-mode .SHOWTRAK_PC.MONITOR > [data-type='Nickname'],
+body.compact-mode .SHOWTRAK_PC.MONITOR > [data-type='Name'] {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  text-align: left;
+  font-size: 1rem;
+  line-height: 1.2;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body.compact-mode .SHOWTRAK_PC.MONITOR > .MONITOR_COMPACT_LATENCY {
+  display: inline-block;
+  flex: 0 0 auto;
+  margin-left: 0.5rem;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* --- Dummy client tiles --- */
+/* In compact mode only the name + a short status badge should remain; hide the
+ * "Dummy" / "Kiosk" type label (the IP line and status indicator rows are already hidden
+ * by the shared compact rules above, and the offline timer is re-shown). */
+body.compact-mode .SHOWTRAK_PC.DUMMY > [data-type='DummyLabel'],
+body.compact-mode .SHOWTRAK_PC.FREEKIOSK > [data-type='FreeKioskLabel'] {
+  display: none !important;
+}
+
+/* Ensure dummy names stay left aligned in compact mode. */
+body.compact-mode .SHOWTRAK_PC.DUMMY > [data-type='Name'] {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  text-align: left !important;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#CLIENT_INFO_HISTORY_SECTION {
+  text-align: left;
+}
+
+/* Window label + legend share one row above the timelines. */
+.monitor-history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.monitor-history-window-label {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+/* --- Status timelines (blocks over the past hour) ----------------------- */
+.monitor-history-timelines {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* View modal panes for entities split across several tabs (monitoring targets,
+   FreeKiosk terminals). The timelines container is then not itself a pane, so
+   its top margin would sit above every tab; only the Status pane needs the gap
+   under the legend header. */
+#MONITOR_HISTORY_TIMELINES:not([data-client-info-tab]) {
+  margin-top: 0 !important;
+}
+
+#MONITOR_HISTORY_TIMELINES:not([data-client-info-tab]) > [data-client-info-tab='status'] {
+  margin-top: 0.5rem;
+}
+
+.monitor-tab-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* A monitoring target's Actions tab: one panel per check type, its actions in
+   their declared groups. Drawn to match the FreeKiosk Controls tab. */
+.monitor-group-actions {
+  --ctl-r: var(--item-r);
+  padding: 0.75rem;
+  border-radius: var(--inner-r);
+  background: var(--surface-ghost);
+  text-align: left;
+}
+
+.monitor-group-actions-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.6rem;
+  margin-bottom: 0.6rem;
+}
+
+.monitor-group-actions-title {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  color: #fff;
+}
+
+.monitor-group-actions-scope {
+  font-size: var(--fs-sm);
+  color: var(--text-subtle);
+}
+
+.monitor-group-actions-group {
+  margin-bottom: 0.6rem;
+}
+
+.monitor-group-actions-group:last-child {
+  margin-bottom: 0;
+}
+
+.monitor-group-actions-group-title {
+  display: block;
+  margin-bottom: 0.3rem;
+  font-size: var(--fs-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-subtle);
+}
+
+.monitor-group-actions-group-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+/* Bootstrap's bare button colours are near-invisible on this theme, so the
+   buttons carry their own tint, as the FreeKiosk ones do. */
+.monitor-group-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.6rem;
+  border: none;
+  border-radius: var(--ctl-r);
+  font-size: var(--fs-sm);
+  color: var(--text-strong);
+  background: rgba(255, 255, 255, 0.1);
+  cursor: pointer;
+}
+
+.monitor-group-action-btn:hover:not(:disabled),
+.monitor-group-action-btn:focus-visible {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.monitor-group-action-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.monitor-group-action-btn.is-destructive {
+  color: var(--status-graph-degraded);
+  background: rgb(var(--status-graph-degraded-rgb) / 0.14);
+}
+
+.monitor-group-action-with-params {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.monitor-group-action-label {
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.monitor-group-action-param {
+  width: auto;
+  min-width: 8rem;
+  max-width: 14rem;
+}
+
+.monitor-group-actions-note,
+.monitor-group-actions-empty {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--text-muted);
+  text-align: left;
+}
+
+.monitor-group-actions-note {
+  margin-bottom: 0.6rem;
+}
+
+.monitor-group-actions-empty {
+  font-size: var(--fs-lg);
+  padding: 0.75rem;
+}
+
+.monitor-history-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.status-timeline {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  height: 28px;
+  --status-timeline-pad: 2px;
+  border-radius: var(--item-r);
+  padding: var(--status-timeline-pad);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.status-timeline-block {
+  flex: 1 1 0;
+  min-width: 0;
+  /* The end blocks sit in the strip's corners. */
+  border-radius: calc(var(--item-r) - var(--status-timeline-pad));
+  background-color: var(--status-graph-idle);
+  transition: filter 90ms ease;
+}
+
+.status-timeline-block:hover {
+  filter: brightness(1.25);
+}
+
+.status-timeline-block.state-ONLINE {
+  background-color: var(--status-graph-online);
+}
+.status-timeline-block.state-DEGRADED {
+  background-color: var(--status-graph-degraded);
+}
+.status-timeline-block.state-OFFLINE {
+  background-color: var(--status-graph-offline);
+}
+.status-timeline-block.state-IDLE {
+  background-color: var(--status-graph-idle);
+}
+.status-timeline-block.state-UNAVAILABLE {
+  background-color: var(--status-graph-idle);
+}
+
+.status-timeline-empty {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  text-align: center;
+  padding: 0.5rem 0;
+}
+
+/* --- Hover tooltip for timeline blocks ---------------------------------- */
+.monitor-history-tooltip {
+  position: fixed;
+  z-index: var(--z-dropdown);
+  min-width: 150px;
+  border-radius: var(--menu-item-r);
+  border: 0;
+  background: rgb(var(--surface-0-rgb) / 0.96);
+  color: var(--text-strong);
+  padding: 0.45rem 0.55rem;
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+  text-align: left;
+  pointer-events: none;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.42);
+}
+
+.status-tt-time {
+  font-weight: 700;
+  margin-bottom: 0.3rem;
+}
+
+.status-tt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.status-tt-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.status-tt-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.status-tt-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: var(--radius-pill);
+  background: var(--status-graph-idle);
+}
+.status-tt-dot.state-ONLINE {
+  background: var(--status-graph-online);
+}
+.status-tt-dot.state-DEGRADED {
+  background: var(--status-graph-degraded);
+}
+.status-tt-dot.state-OFFLINE {
+  background: var(--status-graph-offline);
+}
+
+/* --- Current status cards (mirrors how each check is listed) ------------- */
+.monitor-status-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 0.7rem 0.55rem 0.85rem;
+  border-radius: var(--inner-r);
+  background:
+    linear-gradient(165deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02)),
+    rgb(var(--surface-0-rgb) / 0.55);
+  overflow: visible;
+}
+
+/* Notification-style accent bar carrying the status colour. */
+.monitor-status-card::before {
+  content: '';
+  position: absolute;
+  left: -3px;
+  /* Spans the card's straight left edge, between the curves of its corners;
+     a one-line card is nearly all corner, so it keeps a 12px minimum. */
+  top: 50%;
+  transform: translateY(-50%);
+  height: max(calc(100% - 2 * var(--inner-r)), 12px);
+  width: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--status-graph-idle);
+}
+.monitor-status-card.state-ONLINE::before {
+  background: var(--status-graph-online);
+}
+.monitor-status-card.state-DEGRADED::before {
+  background: var(--status-graph-degraded);
+}
+.monitor-status-card.state-OFFLINE::before {
+  background: var(--status-graph-offline);
+}
+.monitor-status-card.state-IDLE::before {
+  background: var(--status-graph-idle);
+}
+.monitor-status-card.state-UNAVAILABLE::before {
+  background: var(--status-graph-idle);
+}
+
+.monitor-status-card-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+
+.monitor-status-card-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.monitor-status-card-sub {
+  display: inline-block;
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.monitor-status-card-meta {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+  text-align: right;
+}
+
+.monitor-status-card-badge {
+  background: rgba(255, 255, 255, 0.2);
+  color: var(--text-strong);
+  font-size: var(--fs-2xs);
+}
+
+.monitor-status-card-state {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-strong);
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.monitor-history-legend {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.9rem;
+  font-size: var(--fs-sm);
+  color: var(--text-soft);
+}
+
+.monitor-history-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.status-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: var(--radius-pill);
+}
+
+.status-dot-online {
+  background: var(--status-graph-online);
+}
+
+.status-dot-degraded {
+  background: var(--status-graph-degraded);
+}
+
+.status-dot-offline {
+  background: var(--status-graph-offline);
+}
+
+.status-dot-idle {
+  background: var(--status-graph-idle);
+}

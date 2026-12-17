@@ -1,0 +1,585 @@
+/* Shared modal titlebar: back button + centred title + close button. The row
+   stretches its children, so the back/close buttons automatically match the
+   height of the (taller) title box without any per-panel sizing. */
+.st-modal-header-btn {
+  flex: 0 0 auto;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* A title that is a name (a client, a monitor, a check) can be any length: it
+   is cut off with an ellipsis so the close button stays inside the dialog. */
+.st-modal-header-title {
+  min-width: 0;
+}
+
+.st-modal-header-title h6 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Light ghost background, used for modal section headings */
+.bg-ghost-light {
+  background-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+/* Reusable segmented toggle: a pill container with an inset dark track and a
+   raised, brighter "active" segment. Used by the OSC/HTTP reference switch and
+   the bottom-bar SHOW/EDIT switch. Mark the selected button with `.is-active`. */
+.st-segmented-toggle {
+  --st-seg-pad: 0.15rem;
+  display: inline-flex;
+  padding: var(--st-seg-pad);
+  /* The tray is a control (--ctl-r); its segments sit concentric in it, as
+     in ShowTrak Portal. */
+  border-radius: var(--ctl-r);
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.st-segmented-toggle-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.25rem 0.85rem;
+  border-radius: calc(var(--ctl-r) - var(--st-seg-pad));
+  cursor: pointer;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+
+.st-segmented-toggle-btn:hover:not(:disabled) {
+  color: var(--text-strong);
+}
+
+.st-segmented-toggle-btn.is-active {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.st-segmented-toggle-btn:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+
+/* Full-width variant: segments share the row equally instead of sizing to their
+   own text, so a four-option switch (the tag display mode) still lines up
+   inside a modal field. Padding is tightened and the labels forced onto one
+   line; the longest ("Icon + Name") would otherwise wrap and make its segment
+   taller than the other three. */
+.st-segmented-toggle.st-segmented-toggle-fill {
+  display: flex;
+  width: 100%;
+}
+
+.st-segmented-toggle.st-segmented-toggle-fill > .st-segmented-toggle-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-left: 0.35rem;
+  padding-right: 0.35rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Settings modal: two-pane layout with a tab rail on the left and the active
+   category's settings on the right, one category shown at a time as in the
+   Client Info modal. The header stays pinned at the top; the rail and content
+   each scroll independently, and a fixed height stops the dialog resizing as
+   tabs are switched. */
+#SHOWTRAK_MODAL_SETTINGS .modal-body {
+  display: flex;
+  flex-direction: column;
+  max-height: 85vh;
+  overflow: hidden;
+}
+
+#SHOWTRAK_MODAL_SETTINGS .modal-body.is-tabbed {
+  height: min(85vh, 46rem);
+}
+
+.settings-layout {
+  display: flex;
+  gap: 0.75rem;
+  flex: 1 1 auto;
+  min-height: 0;
+  text-align: left;
+}
+
+.settings-nav {
+  flex: 0 0 12rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  overflow-y: auto;
+  padding-right: 0.15rem;
+}
+
+.settings-nav-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  /* Sits straight in the modal's padding. */
+  border-radius: var(--inner-r);
+  padding: 0.5rem 0.7rem;
+  font-size: var(--fs-lg);
+  color: var(--text-muted);
+  background-color: var(--surface-ghost);
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+/* The view modal's rail marks a tab with an active alarm. */
+#CLIENT_INFO_NAV .settings-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.settings-nav-item-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.settings-nav-item-alarm {
+  flex: 0 0 auto;
+  color: var(--warning);
+}
+
+.settings-nav-item:hover {
+  background-color: var(--surface-ghost-hover);
+  color: var(--text-strong);
+}
+
+.settings-nav-item.active {
+  background-color: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.settings-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 0.25rem;
+}
+
+/* The sections are .d-grid, whose display is !important. */
+.settings-content .settings-section.is-inactive-tab {
+  display: none !important;
+}
+
+/* Client Info modal: the header (device name + close) and the Close button stay
+   pinned while the pane between them scrolls. Every entity gets the
+   settings-style tab rail on the left (one pane shown at a time) and a fixed
+   height so switching tabs does not resize the dialog. */
+#SHOWTRAK_CLIENT_INFO .modal-body {
+  display: flex;
+  flex-direction: column;
+  max-height: 85vh;
+  overflow: hidden;
+}
+
+#SHOWTRAK_CLIENT_INFO .modal-body.is-tabbed {
+  height: min(85vh, 46rem);
+}
+
+.client-info-layout {
+  display: flex;
+  gap: 0.75rem;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.client-info-nav {
+  flex-basis: 10rem;
+}
+
+/* The pane scrolls down only, never sideways. A value with nowhere to break (a
+   serial number, a mount point, a device name) wraps wherever it has to, and
+   anything that still cannot fit is cut off. */
+.client-info-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding-right: 0.25rem;
+}
+
+.client-info-content [data-client-info-tab].is-inactive-tab {
+  display: none !important;
+}
+
+/* Two machines connected as this one client. Shaped like the read-only fields
+   around it (borderless, the same corners and padding, a small label over
+   the value), tinted with the warning colour. Said in full and
+   wrapped: an address is one long word, and must not widen the pane. */
+#SHOWTRAK_CLIENT_INFO .ci-duplicate-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--ctl-r);
+  background-color: rgb(var(--warning-rgb) / 0.12);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+#SHOWTRAK_CLIENT_INFO .ci-duplicate-identity.d-none {
+  display: none !important;
+}
+/* The same size as a floated field label, and a field's value. */
+#SHOWTRAK_CLIENT_INFO .ci-duplicate-identity-label {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+#SHOWTRAK_CLIENT_INFO .ci-duplicate-identity-text {
+  font-size: 1rem;
+  line-height: 1.4;
+  color: var(--warning-text);
+}
+
+/* One modal for viewing and editing a client (client-info-edit.ts). While the
+   modal is editable it carries .is-editing, and each read-only element
+   gives way to its editable twin. Both rules beat .d-grid's !important by
+   specificity. */
+#SHOWTRAK_CLIENT_INFO:not(.is-editing) .ci-edit-only,
+#SHOWTRAK_CLIENT_INFO.is-editing .ci-view-only {
+  display: none !important;
+}
+
+/* A disabled dropdown in the view modal is a read-only value (a FreeKiosk
+   terminal's form in Show mode), so it drops the arrow that offers a choice. */
+#SHOWTRAK_CLIENT_INFO .form-select:disabled {
+  background-image: none !important;
+}
+
+/* The Add FreeKiosk Terminal modal holds the terminal form when no terminal's
+   Settings tab has it: there it is always editable, and the parts that need an
+   existing terminal (slug, tags, Test Connection, Delete) do not apply. */
+#SHOWTRAK_MODAL_FREEKIOSK_TERMINAL .ci-view-only,
+#SHOWTRAK_MODAL_FREEKIOSK_TERMINAL .fk-existing-only,
+#SHOWTRAK_CLIENT_INFO .fk-add-only {
+  display: none !important;
+}
+
+.client-info-actions-hint {
+  padding: 8px 12px;
+  border-radius: var(--inner-r);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-subtle);
+  font-size: var(--fs-sm);
+}
+
+.client-info-action-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+/* Same surface as a .mac-address-item row: an inline list entry. */
+.client-info-action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: var(--inner-r);
+  background: rgba(255, 255, 255, 0.05);
+  border: none;
+  color: var(--text-soft);
+  font-size: var(--fs-md);
+  text-align: left;
+  transition: background-color 140ms ease;
+}
+.client-info-action i {
+  flex: 0 0 auto;
+  width: 1.1em;
+  text-align: center;
+}
+.client-info-action span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.client-info-action:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+}
+.client-info-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.client-info-action-divider {
+  height: 1px;
+  margin: 2px 4px;
+  background: var(--border-subtle);
+}
+
+/* A monitor's checks on its Settings tab. In Edit mode each row opens the
+   check's edit view and can be dragged into a new order by its grip. */
+.monitor-settings-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--inner-r);
+  background: rgba(255, 255, 255, 0.05);
+}
+.monitor-settings-check-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The name is a block of its own, so it needs its own ellipsis. */
+.monitor-settings-check-body > div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.monitor-settings-check.is-editable {
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+.monitor-settings-check.is-editable:hover,
+.monitor-settings-check.is-editable:focus-visible {
+  background: rgba(255, 255, 255, 0.1);
+  outline: none;
+}
+.monitor-settings-check-grip {
+  color: var(--text-subtle);
+  cursor: grab;
+}
+.monitor-settings-check.is-dragging {
+  opacity: 0.4;
+}
+
+.client-info-variable {
+  display: grid;
+  gap: 2px;
+}
+/* Keep a long value clear of the floated reset button. */
+.client-info-variable .form-floating.has-copy > .form-control {
+  padding-right: 2.5rem;
+}
+.client-info-variable-note {
+  padding-left: 2px;
+  font-size: var(--fs-xs);
+  color: var(--text-subtle);
+  text-align: left;
+}
+
+/* The Script Editor's list of variables. The click-to-copy name keeps its full
+   width and the description beside it is what gets cut off; a name wider than
+   the row itself wraps inside its button. A grid rather than the row's own
+   flex, where a name that may not shrink would push the row wider instead. */
+#SCRIPT_MANAGER_VARIABLE_LIST > div {
+  display: grid !important;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+#SCRIPT_MANAGER_VARIABLE_LIST .st-variable-copy code {
+  overflow-wrap: anywhere;
+}
+
+.GROUP_TITLE {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-weight: 700;
+  letter-spacing: 0.1rem;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: uppercase;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  text-align: center;
+}
+
+/* A client's Wake on LAN tab: MAC address list. Follows the .fog-task-item
+   surface treatment so the rows read as the same family of inline list entries. */
+/* --- Tag picker ---
+ * Assigning tags from an entity's editor, and the read-only mirror of the same
+ * chips in the Client Info panel. Deliberately shares the shape of
+ * an inline list's head and hint: both are "a list you manage inline" inside the same modal.
+ *
+ * A chip is a button in the editor and a span in Client Info; the styling is
+ * driven by class, not element, so the two read identically. --tag-colour is set
+ * per chip from the shared palette. */
+.tag-picker {
+  display: grid;
+  gap: 8px;
+}
+.tag-picker-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.tag-picker-title {
+  font-weight: 700;
+  font-size: var(--fs-md);
+  color: var(--text-soft);
+}
+.tag-picker-hint {
+  font-size: var(--fs-xs);
+  color: var(--text-subtle);
+}
+.tag-picker-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tag-picker-empty {
+  font-size: var(--fs-sm);
+  color: var(--text-subtle);
+}
+.tag-picker-chip {
+  --tag-colour: #7f8c8d;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 10px;
+  /* The tile badge's --radius-xs, scaled up with the chip: same proportion
+     of corner to height, so the two read as one tag. */
+  border-radius: var(--radius-sm);
+  border: none;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.4;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+.tag-picker-chip i {
+  font-size: var(--fs-sm);
+  line-height: 1;
+  color: var(--tag-colour);
+}
+.tag-picker-chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* No borders: an applied tag is filled with its own colour, and hover tints
+ * toward it, so state reads from the fill alone. */
+.tag-picker-chip.is-on {
+  background: color-mix(in srgb, var(--tag-colour) 26%, transparent);
+  color: var(--text-strong);
+}
+.tag-picker-chip:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--tag-colour) 14%, rgba(255, 255, 255, 0.05));
+  color: var(--text-strong);
+}
+.tag-picker-chip.is-on:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--tag-colour) 34%, transparent);
+}
+/* Inherited from a group or from "all clients": on, but not this client's to
+ * turn off. Not greyed out (it IS applied), just not interactive. */
+.tag-picker-chip.is-locked,
+.tag-picker-chip:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+.tag-picker-chip-via {
+  padding: 0 5px;
+  border-radius: var(--radius-xs);
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--text-muted);
+  font-size: var(--fs-3xs);
+  letter-spacing: 0.06em;
+}
+/* Client Info renders the same chips with no interaction at all. */
+.tag-picker-list.is-readonly .tag-picker-chip {
+  cursor: default;
+}
+
+.mac-address-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.mac-address-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px 7px 10px;
+  border-radius: var(--inner-r);
+  background: rgba(255, 255, 255, 0.05);
+}
+.mac-address-item .mac-address-value {
+  font-family: var(--bs-font-monospace, monospace);
+  font-size: var(--fs-md);
+  letter-spacing: 0.02em;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The interface name gives way before the address does. */
+.mac-address-item .mac-address-iface {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-subtle);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mac-address-item .mac-address-tag {
+  font-size: var(--fs-xs);
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-soft);
+  white-space: nowrap;
+}
+/* The address currently serving the client's active connection. */
+.mac-address-item .mac-address-tag.is-active {
+  background: rgb(var(--success-text-rgb) / 0.2);
+  color: var(--success-text-soft);
+}
+.mac-address-item .mac-address-remove {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: var(--text-subtle);
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  line-height: 1;
+}
+.mac-address-item .mac-address-remove:hover {
+  background: rgb(var(--danger-text-rgb) / 0.18);
+  color: var(--danger-text-hover);
+}
+.mac-address-empty {
+  font-size: var(--fs-sm);
+  color: var(--text-subtle);
+  padding: 6px 2px;
+}

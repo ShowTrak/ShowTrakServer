@@ -1,0 +1,111 @@
+<div
+  class="modal fade"
+  id="SHOWTRAK_MODAL_ALERT_MANAGER"
+  tabindex="-1"
+  aria-labelledby="SHOWTRAK_MODAL_ALERT_MANAGER_Label"
+  aria-hidden="true"
+>
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-body text-center">
+        <div id="ALERT_MANAGER_LIST_PANEL" class="d-grid gap-2 text-start mt-1">
+          <div id="ALERT_MANAGER_LIST_HEADER"></div>
+          <div class="d-flex justify-content-end gap-2 st-action-row">
+            <button type="button" class="btn btn-sm btn-light" id="AUDIO_ASSETS_OPEN_BUTTON">
+              Audio Assets
+            </button>
+            <button type="button" class="btn btn-sm btn-success" id="ALERT_RULE_CREATE_BUTTON">
+              New Alert
+            </button>
+          </div>
+          <div id="ALERT_RULE_MANAGER_LIST" class="d-grid gap-2"></div>
+        </div>
+
+        <div id="ALERT_MANAGER_EDITOR_PANEL" class="d-none d-grid gap-2 text-start mt-1">
+          <div id="ALERT_RULE_EDITOR_BODY" class="d-grid gap-2">
+            <div id="ALERT_RULE_EDITOR_HEADER"></div>
+
+            <div class="form-floating">
+              <input
+                type="text"
+                class="form-control"
+                id="ALERT_RULE_TITLE"
+                placeholder="Rule Title"
+              />
+              <label for="ALERT_RULE_TITLE">Rule Title</label>
+            </div>
+
+            <div>
+              <div class="alert-multiselect">
+                <button
+                  type="button"
+                  class="btn alert-multiselect-toggle w-100 text-start d-flex justify-content-between align-items-center"
+                  id="ALERT_SCOPE_TOGGLE"
+                >
+                  <span>Select targets</span>
+                  <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+                </button>
+                <label class="alert-multiselect-label" for="ALERT_SCOPE_TOGGLE">Targets</label>
+              </div>
+            </div>
+
+            <div>
+              <div class="alert-multiselect" id="ALERT_RULE_TRIGGER_DROPDOWN">
+                <button
+                  type="button"
+                  class="btn alert-multiselect-toggle w-100 text-start d-flex justify-content-between align-items-center"
+                  id="ALERT_RULE_TRIGGER_TOGGLE"
+                >
+                  <span>Select triggers</span>
+                  <i class="bi bi-chevron-down ms-2" aria-hidden="true"></i>
+                </button>
+                <label class="alert-multiselect-label" for="ALERT_RULE_TRIGGER_TOGGLE"
+                  >Triggers</label
+                >
+                <div class="alert-multiselect-menu d-none" id="ALERT_RULE_TRIGGER_MENU"></div>
+              </div>
+            </div>
+
+            <div id="ALERT_RULE_MAIN_CONTENT" class="d-grid gap-2">
+              <div
+                id="ALERT_RULE_TRIGGER_CONFIG"
+                class="d-none d-grid gap-2 bg-ghost rounded p-2"
+              ></div>
+
+              <div class="d-flex justify-content-between align-items-center">
+                <strong>Actions</strong>
+                <button type="button" class="btn btn-sm btn-light" id="ALERT_RULE_ADD_ACTION">
+                  Add Action
+                </button>
+              </div>
+              <div id="ALERT_RULE_ACTIONS_LIST" class="d-grid gap-2"></div>
+
+              <div class="d-grid gap-2 mt-1" id="ALERT_RULE_EDITOR_ACTIONS">
+                <button type="button" class="btn btn-delete d-none" id="ALERT_RULE_DELETE">
+                  Delete
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div id="ALERT_ACTION_EDITOR_PANEL" class="d-none d-grid gap-2">
+            <div id="ALERT_ACTION_EDITOR_HEADER"></div>
+
+            <div class="form-floating">
+              <select class="form-select" id="ALERT_ACTION_EDITOR_TYPE"></select>
+              <label for="ALERT_ACTION_EDITOR_TYPE">Action Type</label>
+            </div>
+
+            <div id="ALERT_ACTION_EDITOR_SETTINGS" class="d-grid gap-2"></div>
+
+            <div class="d-grid">
+              <button type="button" class="btn btn-delete" id="ALERT_ACTION_EDITOR_DELETE">
+                Delete Action
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

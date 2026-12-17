@@ -1,0 +1,232 @@
+#ALERTS_TOAST_HOST {
+  position: fixed;
+  top: 56px; /* below dragbar */
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--z-banner);
+  display: grid;
+  gap: 10px;
+  width: min(680px, calc(100vw - 20px));
+  pointer-events: none;
+}
+.alert-toast {
+  pointer-events: auto;
+  background: var(--surface-3);
+  border: 0;
+  /* Its icon (--item-r) sits 10px in. */
+  border-radius: calc(var(--item-r) + 10px);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
+  padding: 10px;
+  animation: alert-toast-enter 220ms ease-out;
+}
+.alert-toast:hover {
+  border-color: transparent;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.36);
+}
+
+/* Upsize icon and text specifically for toasts */
+.alert-toast .alert-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--item-r);
+}
+.alert-toast .alert-icon i {
+  font-size: 17px;
+}
+.alert-toast .alert-content {
+  min-height: 30px;
+  font-size: var(--fs-lg);
+  line-height: 1.35;
+}
+.alert-toast .alert-content strong {
+  font-size: var(--fs-lg);
+  line-height: 1.3;
+}
+.alert-toast .btn-dismiss {
+  padding: 3px 8px;
+}
+
+/* Single-line (title only) toast polish */
+.alert-toast.single-line .alert-content {
+  display: grid;
+  align-content: center;
+  min-height: 30px;
+}
+.alert-toast.single-line .alert-content > div:first-child strong {
+  font-size: 16px;
+  line-height: 1.2;
+}
+.alert-toast.single-line {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+@keyframes alert-toast-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 768px) {
+  #ALERTS_TRAY.alerts-tray {
+    right: 8px;
+    bottom: calc(var(--bottom-bar-height) + 8px);
+    width: calc(100vw - 16px);
+    max-height: min(68vh, 560px);
+  }
+
+  #ALERTS_TRAY .alerts-list {
+    max-height: calc(min(68vh, 560px) - 58px);
+  }
+
+  #FOG_TRAY.fog-tray {
+    right: 8px;
+    bottom: calc(var(--bottom-bar-height) + 8px);
+    width: calc(100vw - 16px);
+    max-height: min(68vh, 560px);
+  }
+
+  #FOG_TRAY .fog-list {
+    max-height: calc(min(68vh, 560px) - 58px);
+  }
+
+  #SHOWTRAK_CONFIRM_TOAST.confirm-toast {
+    width: calc(100vw - 16px);
+    bottom: calc(var(--bottom-bar-height) + 8px);
+  }
+
+  #SHOWTRAK_CONFIRM_TOAST .confirm-toast-body {
+    grid-template-columns: 1fr;
+  }
+
+  #SHOWTRAK_CONFIRM_TOAST .confirm-toast-actions {
+    justify-content: flex-end;
+  }
+
+  #SHOWTRAK_CRITICAL_CONFIRM .critical-confirm-panel {
+    padding: 22px 18px 14px;
+  }
+
+  #SHOWTRAK_CRITICAL_CONFIRM .critical-confirm-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alert-item,
+  .alert-item .btn-dismiss,
+  .alert-toast,
+  #SHOWTRAK_CRITICAL_CONFIRM.critical-confirm,
+  #SHOWTRAK_CRITICAL_CONFIRM .critical-confirm-panel {
+    transition: none;
+    animation: none;
+  }
+}
+
+.SHOWTRAK_PC {
+  width: var(--tile-expanded-width);
+  height: var(--tile-expanded-height);
+  min-height: var(--tile-expanded-height);
+  box-sizing: border-box;
+  display: grid;
+  align-content: center;
+  gap: 0.1rem;
+  padding: 0.5rem;
+  border-radius: var(--tile-r);
+  border: transparent 2px solid;
+  transition:
+    width 180ms ease,
+    padding 180ms ease,
+    border-color 180ms ease,
+    background-color 180ms ease,
+    gap 180ms ease;
+  background-color: var(--status-offline);
+  cursor: pointer !important;
+  position: relative; /* allow overlay positioning */
+}
+
+.SHOWTRAK_PC > [data-type='Hostname'],
+.SHOWTRAK_PC > [data-type='IP'],
+.SHOWTRAK_PC > .SHOWTRAK_PC_STATUS {
+  overflow: hidden;
+  max-height: 64px;
+  opacity: 1;
+  transition:
+    max-height 180ms ease,
+    opacity 140ms ease,
+    margin 180ms ease;
+}
+
+/* The CPU/RAM bars. Every client heartbeats each second, and animating
+   Bootstrap's progress width meant a layout pass every frame for as long as any
+   tile was moving, which with dozens of clients was always. The fill is full
+   width and scaled instead, which the compositor animates without layout. */
+.SHOWTRAK_PC .progress-bar[data-type='CPU'],
+.SHOWTRAK_PC .progress-bar[data-type='RAM'] {
+  width: 100%;
+  transform-origin: left center;
+  transition: transform 0.6s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .SHOWTRAK_PC .progress-bar[data-type='CPU'],
+  .SHOWTRAK_PC .progress-bar[data-type='RAM'] {
+    transition: none;
+  }
+}
+
+/* Large rigs: the bars jump to each new reading instead of sliding. Hundreds of
+   bars animating at once keep the compositor re-layering the whole page every
+   frame (see ANIMATED_BAR_TILE_LIMIT in js/app/client-list.ts). */
+body.st-static-bars .SHOWTRAK_PC .progress-bar[data-type='CPU'],
+body.st-static-bars .SHOWTRAK_PC .progress-bar[data-type='RAM'] {
+  transition: none;
+}
+
+.SHOWTRAK_PC > [data-type='Nickname'] {
+  transition:
+    font-size 180ms ease,
+    line-height 180ms ease;
+}
+
+.SHOWTRAK_PC > [data-type='Nickname'],
+.SHOWTRAK_PC > [data-type='Name'] {
+  font-size: var(--tile-name-font-size);
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.SHOWTRAK_PC > [data-type='Hostname'],
+.SHOWTRAK_PC.PENDING > [data-type='PENDING_HOSTNAME'] {
+  font-size: var(--tile-hostname-font-size);
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.SHOWTRAK_PC:hover {
+  border-color: rgba(255, 255, 255, 0.4) !important;
+}
+
+.SHOWTRAK_PC.SELECTED {
+  /* background-color: rgba(255, 22, 22, 0.1) !important; */
+  border-color: rgba(255, 255, 255, 1) !important;
+}
+
+.SHOWTRAK_PC.ONLINE {
+  background-color: var(--status-online) !important;
+}
+
+.SHOWTRAK_PC.IDLE {
+  background-color: var(--status-idle) !important;
+}

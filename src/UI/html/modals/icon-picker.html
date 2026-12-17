@@ -1,0 +1,30 @@
+<!-- Reusable Bootstrap Icons picker (see 18-icon-picker.ts) -->
+<div
+  class="modal fade"
+  id="SHOWTRAK_MODAL_ICONPICKER"
+  tabindex="-1"
+  aria-labelledby="SHOWTRAK_MODAL_ICONPICKER_Label"
+  aria-hidden="true"
+>
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-body text-start d-grid gap-2">
+        <div id="ICON_PICKER_HEADER"></div>
+
+        <div class="form-floating">
+          <input
+            type="text"
+            id="ICON_PICKER_SEARCH"
+            class="form-control bg-transparent text-light border-0"
+            placeholder="Search icons"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <label for="ICON_PICKER_SEARCH">Search icons</label>
+        </div>
+
+        <div id="ICON_PICKER_GRID" class="icon-picker-grid"></div>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,35 @@
+<!-- Show File Upgrade Prompt Modal -->
+<div
+  class="modal fade"
+  id="SHOWTRAK_MODAL_UPGRADE_SHOW"
+  tabindex="-1"
+  data-bs-backdrop="static"
+  data-bs-keyboard="false"
+  aria-labelledby="SHOWTRAK_MODAL_UPGRADE_SHOW_Label"
+  aria-hidden="true"
+>
+  <div class="modal-dialog modal-md modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-body text-center">
+        <strong class="mb-0" id="SHOWTRAK_MODAL_UPGRADE_SHOW_Label">
+          Upgrade Show File?
+        </strong>
+        <p class="text-muted text-sm mb-2 text-break" id="UPGRADE_SHOW_MESSAGE"></p>
+        <p class="text-muted text-sm mb-2">
+          A backup of the original file is saved to the Backups folder before anything changes.
+          Open it any time from Open Backups Folder in the settings menu.
+        </p>
+
+        <div class="d-grid gap-2">
+          <button type="button" class="btn btn-success" id="UPGRADE_SHOW_ACCEPT">
+            Back Up and Upgrade
+          </button>
+          <button type="button" class="btn btn-light" id="UPGRADE_SHOW_DECLINE">
+            Create a New Show File Instead
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<!-- End Show File Upgrade Prompt Modal -->

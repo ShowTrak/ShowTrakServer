@@ -1,0 +1,588 @@
+/* Sliders, app-wide: the monitoring volume bar. A macOS-style level pill
+   whose filled part IS the control, no visible knob. The thumb is a
+   fill-coloured circle the height of the track, so the fill ends in a rounded
+   cap; its shadow paints the fill to its left, and the input clips that
+   shadow to the pill. Firefox paints the fill with ::-moz-range-progress. */
+input[type='range'],
+.form-range {
+  --st-level-height: 0.6rem;
+  /* Opaque: a translucent fill would show where the cap overlaps it. */
+  --st-level-fill: #e2e2ea;
+  -webkit-appearance: none;
+  appearance: none;
+  height: var(--st-level-height);
+  padding: 0;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.12);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+input[type='range']:hover,
+input[type='range']:focus-visible,
+.form-range:hover,
+.form-range:focus-visible {
+  --st-level-fill: #ffffff;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+input[type='range']:focus,
+.form-range:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+input[type='range']:focus-visible,
+.form-range:focus-visible {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25);
+}
+
+input[type='range']:disabled,
+.form-range:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+input[type='range']::-webkit-slider-runnable-track,
+.form-range::-webkit-slider-runnable-track {
+  height: var(--st-level-height);
+  border-radius: var(--radius-pill);
+  background: transparent;
+}
+
+input[type='range']::-webkit-slider-thumb,
+.form-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: var(--st-level-height);
+  height: var(--st-level-height);
+  margin-top: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--st-level-fill);
+  box-shadow: calc(-100vw - var(--st-level-height) / 2) 0 0 100vw var(--st-level-fill);
+}
+
+input[type='range']::-moz-range-track,
+.form-range::-moz-range-track {
+  height: var(--st-level-height);
+  border: none;
+  background: transparent;
+}
+
+input[type='range']::-moz-range-progress,
+.form-range::-moz-range-progress {
+  height: var(--st-level-height);
+  border-radius: var(--radius-pill);
+  background: var(--st-level-fill);
+}
+
+input[type='range']::-moz-range-thumb,
+.form-range::-moz-range-thumb {
+  width: var(--st-level-height);
+  height: var(--st-level-height);
+  border: none;
+  border-radius: 50%;
+  background: var(--st-level-fill);
+  box-shadow: none;
+}
+
+/* Toggles, checkboxes and radios, matching ShowTrak Portal: flat, borderless
+   squares on the ghost fill, purple once on. Bare .form-check-input boxes in
+   tables and the picker menus' plain checkboxes get the same look. */
+:root {
+  --st-check-fill: rgba(255, 255, 255, 0.04);
+  --st-check-on-fill: rgba(147, 51, 234, 0.35);
+  --st-check-on: #a855f7;
+  --st-check-off: #6b7280;
+  --st-check-focus: 0 0 0 2px rgba(147, 51, 234, 0.18);
+}
+
+.form-check-input[type='checkbox'],
+.form-check-input[type='radio'],
+.alert-multiselect-option input[type='checkbox'] {
+  width: 1.125rem;
+  height: 1.125rem;
+  background-color: var(--st-check-fill);
+  background-image: none;
+  background-size: 0.75rem;
+  background-repeat: no-repeat;
+  background-position: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  -webkit-appearance: none;
+  appearance: none;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.form-check-input[type='radio'] {
+  border-radius: 50%;
+}
+.form-check-input[type='checkbox']:focus,
+.form-check-input[type='radio']:focus,
+.alert-multiselect-option input[type='checkbox']:focus {
+  border-color: transparent;
+  box-shadow: var(--st-check-focus);
+  outline: none;
+}
+.form-check-input[type='checkbox']:checked,
+.alert-multiselect-option input[type='checkbox']:checked {
+  background-color: var(--st-check-on-fill);
+  border-color: transparent;
+  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3e%3cpath fill='none' stroke='%23a855f7' stroke-linecap='round' stroke-linejoin='round' stroke-width='3' d='m6 10 3 3 6-6'/%3e%3c/svg%3e");
+}
+.form-check-input[type='checkbox']:indeterminate,
+.alert-multiselect-option input[type='checkbox']:indeterminate {
+  background-color: var(--st-check-on-fill);
+  border-color: transparent;
+  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3e%3cpath fill='none' stroke='%23a855f7' stroke-linecap='round' stroke-width='3' d='M6 10h8'/%3e%3c/svg%3e");
+}
+.form-check-input[type='radio']:checked {
+  background-color: var(--st-check-on-fill);
+  border-color: transparent;
+  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='2' fill='%23a855f7'/%3e%3c/svg%3e");
+  background-size: 0.625rem;
+}
+.form-check-input:disabled,
+.alert-multiselect-option input[type='checkbox']:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.form-check-label {
+  cursor: pointer;
+}
+
+/* Toggle: a rounded-square track as tall as a .form-control-sm, with a square
+   knob drawn by ::before. Overrides Bootstrap's pill switch. */
+.form-switch {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 0;
+  margin: 0;
+  min-height: 0;
+  vertical-align: middle;
+}
+.form-switch .form-text {
+  flex-basis: 100%;
+  margin-top: 0.25rem;
+}
+.form-switch .form-check-input {
+  /* height = knob + 2 x gap + 2 x border: 1.225 + 0.5 + 0.125 = 1.85rem */
+  --st-toggle-h: 1.85rem;
+  --st-toggle-w: 3.25rem;
+  --st-toggle-knob: 1.225rem;
+  --st-toggle-gap: 0.25rem;
+  --st-toggle-knob-r: var(--radius-xs);
+
+  position: relative;
+  float: none;
+  width: var(--st-toggle-w);
+  height: var(--st-toggle-h);
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  /* knob radius + gap + 1px border, so the knob's corners sit concentric */
+  border-radius: calc(var(--st-toggle-knob-r) + var(--st-toggle-gap) + 1px);
+  background-image: none;
+  transition: background-color 0.15s ease;
+}
+.form-switch .form-check-input::before {
+  content: '';
+  position: absolute;
+  top: var(--st-toggle-gap);
+  left: var(--st-toggle-gap);
+  width: var(--st-toggle-knob);
+  height: var(--st-toggle-knob);
+  border-radius: var(--st-toggle-knob-r);
+  background: var(--st-check-off);
+  transition:
+    transform 0.15s ease,
+    background 0.15s ease;
+}
+.form-switch .form-check-input:checked,
+.form-switch .form-check-input:focus {
+  background-image: none;
+}
+.form-switch .form-check-input:checked::before {
+  transform: translateX(
+    calc(var(--st-toggle-w) - var(--st-toggle-knob) - var(--st-toggle-gap) * 2 - 2px)
+  );
+  background: var(--st-check-on);
+}
+/* Long labels shrink beside the toggle rather than wrapping under it. */
+.form-switch .form-check-label {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-left: 0.5rem;
+}
+
+/* Number inputs: the native spin buttons are hidden everywhere; a plain
+   chevron pair (number-steppers.ts) sits on the right edge instead. */
+input[type='number'] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+input[type='number']::-webkit-outer-spin-button,
+input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.st-number {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.st-number > .st-number-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.st-number-input {
+  padding-right: 1.5rem !important;
+}
+.st-number-steps {
+  position: absolute;
+  top: 0;
+  right: 0.3rem;
+  bottom: 0;
+  z-index: var(--z-float);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.st-number-step {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 0.75rem;
+  font-size: 0.7rem;
+  line-height: 1;
+  color: var(--text-subtle);
+  cursor: pointer;
+  user-select: none;
+  transition: color 120ms ease;
+}
+.st-number-step:hover {
+  color: var(--text-strong);
+}
+.st-number-input:disabled + .st-number-steps,
+.st-number-input[readonly] + .st-number-steps {
+  display: none;
+}
+.st-number-input:disabled,
+.st-number-input[readonly] {
+  padding-right: 0.75rem !important;
+}
+
+/* Preferences: a short value (a number, a 4-digit PIN, a select of short
+   options) sits right of its label, right-aligned, and drops beneath it when
+   the two no longer fit on one line. */
+.setting-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+.setting-inline-label {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.setting-inline-control {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+.setting-inline-control .st-number,
+.setting-inline-control > .form-control {
+  width: 8.5rem;
+}
+.setting-inline-control .form-control {
+  text-align: right;
+}
+.setting-inline-control .form-select {
+  width: auto;
+  min-width: 8.5rem;
+}
+.setting-inline > .invalid-feedback {
+  flex-basis: 100%;
+  margin-top: 0;
+  text-align: right;
+}
+
+.alert-multiselect {
+  position: relative;
+}
+
+/* Toggle styled to match the .form-control/.form-select fields (same dark fill,
+   no border) and sized for a permanently-floated label like form-floating. */
+.alert-multiselect-toggle {
+  position: relative;
+  min-height: calc(3.5rem + 2px);
+  padding: 1.625rem 2rem 0.5rem 0.75rem !important;
+  background-color: var(--field-bg) !important;
+  color: #fff !important;
+  border: none !important;
+  border-radius: var(--ctl-r) !important;
+}
+
+/* Center the chevron on the full toggle height (the label/value use asymmetric
+   padding, so flex alignment alone would leave it sitting low). The scope
+   targets button opens a screen rather than a dropdown, so it points right. */
+.alert-multiselect-toggle .bi-chevron-down,
+.alert-multiselect-toggle .bi-chevron-right {
+  position: absolute;
+  top: 50%;
+  right: 0.75rem;
+  margin: 0;
+  transform: translateY(-50%);
+}
+
+.alert-multiselect-toggle:hover {
+  background-color: var(--field-bg-hover) !important;
+  color: #fff !important;
+}
+
+.alert-multiselect-toggle:focus {
+  background-color: var(--field-bg-focus) !important;
+  color: #fff !important;
+}
+
+/* Permanently-floated label, mirroring Bootstrap's floated form-floating label
+   (these controls always show a value/placeholder, like a select). */
+.alert-multiselect-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 1rem 0.75rem;
+  color: var(--text-muted);
+  pointer-events: none;
+  transform-origin: 0 0;
+  transform: scale(0.85) translateY(-0.5rem) translateX(0.15rem);
+  white-space: nowrap;
+  z-index: var(--z-float);
+}
+
+/* Category heading inside the trigger picker. */
+.alert-multiselect-heading {
+  padding: 0.5rem 0.75rem 0.25rem;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-subtle);
+}
+
+.alert-multiselect-heading:not(:first-child) {
+  margin-top: 0.25rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.alert-multiselect-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 360px;
+  overflow: auto;
+  background: var(--menu-bg);
+  border: 0;
+  border-radius: var(--menu-r);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  z-index: var(--z-dropdown);
+  padding: var(--menu-pad);
+  display: grid;
+  gap: 2px;
+}
+
+.alert-multiselect-option {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 6px;
+  border-radius: var(--menu-item-r);
+  cursor: pointer;
+  font-size: var(--fs-xl);
+}
+
+.alert-multiselect-option:hover {
+  background: var(--surface-ghost-hover);
+}
+
+.alert-multiselect-option input[type='checkbox'] {
+  margin: 0;
+}
+
+.alert-scope-tree,
+.alert-scope-branch,
+.alert-scope-children {
+  --alert-scope-tree-line-color: #6c6f8d;
+  display: grid;
+  gap: 2px;
+}
+
+/* Tree lines are drawn from the row geometry: a row's checkbox is inset by the
+   option's 6px padding and is vertically centred, so the parent's checkbox
+   centre sits at margin-left below, and every row is the same height as its
+   parent's. Each child draws its own curve (from the bottom of the parent's
+   checkbox, or the previous sibling, into its own checkbox); a child with
+   siblings after it also carries the rail on down past its own subtree, so
+   the last child ends in the curve alone. */
+.alert-scope-children {
+  --scope-check-size: 1.125rem;
+  --scope-row-pad: 6px;
+  --scope-row-gap: 2px;
+  --scope-indent: 0.9rem;
+  position: relative;
+  margin-left: calc(var(--scope-row-pad) + var(--scope-check-size) / 2 - 0.5px);
+  padding-left: var(--scope-indent);
+}
+
+.alert-scope-children > .alert-scope-branch {
+  position: relative;
+}
+
+.alert-scope-children > .alert-scope-node::before,
+.alert-scope-children > .alert-scope-branch > .alert-scope-node:first-child::before {
+  content: '';
+  position: absolute;
+  left: calc(-1 * var(--scope-indent));
+  top: calc(-1 * var(--scope-row-gap) - (100% - var(--scope-check-size)) / 2);
+  bottom: 50%;
+  width: calc(var(--scope-indent) + var(--scope-row-pad) - 3px);
+  height: auto;
+  border-left: 1px solid var(--alert-scope-tree-line-color);
+  border-bottom: 1px solid var(--alert-scope-tree-line-color);
+  border-bottom-left-radius: 8px;
+}
+
+.alert-scope-children > :not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: calc(-1 * var(--scope-indent));
+  top: 0;
+  bottom: calc(-1 * var(--scope-row-gap));
+  border-left: 1px solid var(--alert-scope-tree-line-color);
+}
+
+.alert-scope-node {
+  grid-template-columns: auto auto 1fr;
+  position: relative;
+}
+
+.alert-scope-node-root {
+  font-weight: 600;
+}
+
+.alert-scope-node-group {
+  font-weight: 500;
+}
+
+.alert-scope-node-group::before,
+.alert-scope-node-client::before {
+  content: '';
+  position: absolute;
+  top: calc(50% - 0.55rem);
+  left: -0.7rem;
+  width: 0.7rem;
+  height: 0.55rem;
+  border-bottom: 1px solid var(--alert-scope-tree-line-color);
+  border-left: 1px solid var(--alert-scope-tree-line-color);
+  border-bottom-left-radius: 10px;
+}
+
+.alert-scope-prefix {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0.2rem;
+  width: 0.2rem;
+}
+
+/* The Alert Manager used to force `overflow: visible` on its dialog so the old
+   inline scope dropdown could escape the modal box. The scope picker is its own
+   screen now, so the override is gone and the modal scrolls normally again. */
+
+.alert-scope-label-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.alert-scope-entity-icon {
+  flex: 0 0 auto;
+  color: var(--text-secondary);
+  font-size: var(--fs-xl);
+  line-height: 1;
+}
+
+/* --- Scope picker ---------------------------------------------------------
+   The full-screen replacement for the old inline scope dropdown. The list is
+   the scrolling region (the modal itself must not grow with the client count,
+   which is what made the dropdown unusable on a large show), so it carries its
+   own max-height and the search box above it stays put. */
+.scope-picker-list {
+  max-height: min(60vh, 30rem);
+  overflow-y: auto;
+  padding-right: 0.25rem;
+}
+
+.scope-picker-section {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.scope-picker-section-title {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-subtle);
+  padding: 0.35rem 0.25rem 0;
+}
+
+/* A tag row wears its own colour so it reads as the same object as the badge
+   on a client tile. */
+.scope-picker-tag .scope-picker-tag-icon {
+  flex: 0 0 auto;
+  color: var(--scope-tag-colour, var(--text-secondary));
+  font-size: var(--fs-xl);
+  line-height: 1;
+}
+
+/* A machine pulled in by a selected tag: shown so the operator can see the real
+   reach of the selection, but not tickable; the only way to exclude it is to
+   edit the tag, which would change every other scope using that tag. */
+.scope-picker-implied {
+  opacity: 0.72;
+  cursor: default;
+}
+
+.scope-picker-via {
+  flex: 0 0 auto;
+  margin-left: 0.35rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.09);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 10rem;
+}
+
+.bg-ghost {
+  background-color: var(--surface-ghost) !important;
+}

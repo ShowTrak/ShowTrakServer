@@ -1,0 +1,127 @@
+<div
+  class="modal fade"
+  id="SHOWTRAK_MODAL_ABOUT"
+  tabindex="-1"
+  aria-labelledby="SHOWTRAK_MODAL_ABOUT_Label"
+  aria-hidden="true"
+>
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content SHOWTRAK_ABOUT_MODAL_CONTENT">
+      <div class="modal-body text-center SHOWTRAK_ABOUT_MODAL_BODY">
+        <div id="ABOUT_HEADER"></div>
+        <div class="d-flex justify-content-center my-5">
+          <!-- Lazy: the About modal is hidden until opened, so the browser
+               leaves this alone until then. -->
+          <img
+            class="SHOWTRAK_MODEL_CORE_LOGO"
+            src="./img/ShowTrakServer-Filled.png"
+            alt="ShowTrak Logo"
+            loading="lazy"
+            decoding="async"
+          />
+        </div>
+
+        <strong class="mb-0 SHOWTRAK_ABOUT_TITLE"> ShowTrak Server </strong>
+        <div id="SHOWTRAK_ABOUT_VERSION" class="SHOWTRAK_ABOUT_VERSION mb-2"></div>
+
+        <div class="card bg-ghost-light border-0 rounded SHOWTRAK_ABOUT_CARD">
+          <div class="card-body p-2">
+            ShowTrak is an open-source project founded by
+            <span class="text-info">Tom Kirkman-Wood</span>.
+          </div>
+        </div>
+
+        <div class="d-grid gap-2 mt-2">
+          <div class="d-flex gap-2">
+            <a
+              class="btn btn-light SHOWTRAK_ABOUT_WEBSITE_BTN"
+              id="SHOWTRAK_ABOUT_WEBSITE"
+              style="width: 50%"
+            >
+              Visit ShowTrak Website
+            </a>
+            <a
+              class="btn btn-light SHOWTRAK_ABOUT_WEBSITE_BTN"
+              id="SHOWTRAK_ABOUT_GITHUB"
+              style="width: 50%"
+            >
+              View on GitHub
+            </a>
+          </div>
+          <button
+            type="button"
+            class="btn btn-light SHOWTRAK_ABOUT_WEBSITE_BTN"
+            id="SHOWTRAK_MODEL_CORE_SUPPORTDISCORD"
+          >
+            Open Support Discord
+          </button>
+        </div>
+
+        <div class="card border-0 rounded mt-2 SHOWTRAK_ABOUT_CARD">
+          <div class="card-body p-2 text-start SHOWTRAK_ABOUT_UPDATE_BODY">
+            <strong>Open Source and Contributions</strong>
+            <div class="text-muted mt-2">
+              Open source projects are built and improved by people sharing code, feedback, bug
+              reports, documentation, and time. If ShowTrak helps your setup, you can contribute
+              by reporting issues, proposing improvements, opening pull requests, or helping
+              other users in the community.
+            </div>
+            <div class="text-muted mt-2">
+              Huge thanks to the maintainers and contributors of the open source packages listed
+              below. Their work makes ShowTrak possible.
+            </div>
+          </div>
+        </div>
+
+        <div class="d-grid gap-2 mt-2">
+          <button
+            type="button"
+            class="btn btn-light SHOWTRAK_ABOUT_WEBSITE_BTN"
+            id="SHOWTRAK_ABOUT_CHECK_UPDATES"
+          >
+            <i class="bi bi-arrow-repeat me-1"></i> Check for Updates
+          </button>
+        </div>
+
+        <div class="card border-0 rounded mt-2 SHOWTRAK_ABOUT_CARD">
+          <div class="card-body p-2 text-start SHOWTRAK_ABOUT_UPDATE_BODY">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <strong>Dependencies</strong>
+              <span id="SHOWTRAK_ABOUT_DEPENDENCY_COUNT" class="text-muted small"></span>
+            </div>
+            <div
+              id="SHOWTRAK_ABOUT_DEPENDENCIES"
+              class="SHOWTRAK_ABOUT_DEPENDENCIES_LIST text-muted"
+            >
+              Loading dependencies...
+            </div>
+          </div>
+        </div>
+
+        <div class="card border-0 rounded mt-2 SHOWTRAK_ABOUT_CARD">
+          <div class="card-body p-2 text-start SHOWTRAK_ABOUT_UPDATE_BODY">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <strong>Licence</strong>
+              <button
+                type="button"
+                class="btn btn-sm btn-light"
+                id="SHOWTRAK_ABOUT_LICENSE_TOGGLE"
+              >
+                Show full licence
+              </button>
+            </div>
+            <div class="text-muted small mb-2">
+              ShowTrak Server is released under the GNU Affero General Public License v3.0.
+            </div>
+            <pre
+              id="SHOWTRAK_ABOUT_LICENSE"
+              class="SHOWTRAK_ABOUT_LICENSE_TEXT rounded bg-ghost-light p-2 small d-none mb-0"
+              style="max-height: 260px; overflow: auto; white-space: pre-wrap"
+            >
+Loading licence...</pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,7 +1,7 @@
 /* FreeKiosk terminals: tiles, metric charts, the view modal and the editor's
    alarm section.
 
-   Appended after 05-monitoring.css by the build (scripts/build-css.js globs
+   Appended after the 05-*.css monitoring parts by the build (scripts/build-css.js globs
    parts/*.css in filename order), so it can lean on the monitoring timeline
    styles it sits beside: the metric chart deliberately reuses the same
    --status-graph-* palette so a chart and a timeline in one modal read as one
@@ -10,7 +10,7 @@
 /* ---- Tile ---------------------------------------------------------------- */
 
 /* The battery and brightness bars are plain `.progress` elements, styled by
-   03-layout.css exactly as a client's CPU/RAM pair, and nothing is added here.
+   03-groups-navbar-menu.css exactly as a client's CPU/RAM pair, and nothing is added here.
 
    Charging once animated the battery bar with a moving stripe. It was removed:
    a tile wall is scanned for the one thing that is wrong, and the only moving
@@ -130,7 +130,7 @@
 /* The Status pane is a list of status-card + chart sections, spaced as the
    client's Status tab spaces them (.monitor-history-timelines). The pane's top
    margin under the legend header is shared with monitoring targets and lives
-   in 05-monitoring.css. */
+   in 05-2-monitor-history.css. */
 .freekiosk-tab-pane[data-client-info-tab='status'] {
   gap: 1rem;
 }
@@ -172,7 +172,7 @@
 
 /* ---- Monitoring cards (section tabs) ------------------------------------ */
 /* A section's card reuses the client's monitored-item card, toggle and
-   conditions table (03-layout.css). Only what a FreeKiosk condition needs on top
+   conditions table (03-widgets.css). Only what a FreeKiosk condition needs on top
    lives here: a fourth column (the reading, then the condition it alerts on)
    and an inline operator + threshold. */
 .FREEKIOSK_CONDITIONS th {

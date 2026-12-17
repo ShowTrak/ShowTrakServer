@@ -1,0 +1,610 @@
+/* ---- Check actions -------------------------------------------------------- */
+
+/* A check whose method offers controls gets a ⋯ button on the end of its
+   timeline, the same height as the bar so the row stays one line. */
+.status-timeline-with-actions {
+  display: flex;
+  align-items: stretch;
+  gap: 0.35rem;
+}
+
+.status-timeline-with-actions > .status-timeline {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.monitor-actions-toggle {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--ctl-r);
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.monitor-actions-toggle:hover,
+.monitor-actions-toggle:focus-visible,
+.monitor-actions-toggle.is-open {
+  color: #fff;
+  background: rgb(var(--accent-rgb) / 0.24);
+}
+
+/* The menu itself mirrors the right-click menu (#SHOWTRAK_CONTEXT_MENU): same
+   surface, flat rows that only lift on hover. Fixed-positioned by
+   PositionOpenActionsMenu so the modal's scroll area can't clip it. */
+.monitor-actions-menu {
+  display: none;
+  position: fixed;
+  z-index: var(--z-context-menu);
+  width: max-content;
+  min-width: 170px;
+  max-width: min(320px, calc(100vw - 16px));
+  max-height: min(70vh, 460px);
+  overflow-y: auto;
+  padding: var(--menu-pad);
+  color: white;
+  background: var(--menu-bg);
+  border: 0;
+  border-radius: var(--menu-r);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  user-select: none;
+}
+
+.monitor-actions-menu.is-open {
+  display: block;
+}
+
+.monitor-actions-menu-group:not(:first-child) {
+  margin-top: 0.2rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  padding-top: 0.3rem;
+}
+
+.monitor-actions-menu-group {
+  padding: 0.2rem 0.45rem 0.05rem;
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-subtle);
+}
+
+.monitor-actions-menu-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  margin-bottom: 0.25rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: var(--menu-item-r);
+  font-size: var(--fs-sm);
+  color: rgb(var(--warning-soft-rgb));
+  background: rgb(var(--warning-soft-rgb) / 0.08);
+}
+
+/* One row: the action (or its label + picker + run button) and its star. */
+.monitor-action {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  border-radius: var(--menu-item-r);
+}
+
+.monitor-action:hover {
+  background-color: rgb(var(--accent-rgb) / 0.16);
+}
+
+.monitor-action-label {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.2rem 0.45rem;
+  border: 0;
+  border-radius: var(--menu-item-r);
+  font-size: var(--fs-sm);
+  text-align: left;
+  white-space: nowrap;
+  color: var(--text-soft);
+  background: transparent;
+}
+
+.monitor-action.has-params .monitor-action-label {
+  flex: 0 0 auto;
+}
+
+button.monitor-action-label:focus-visible {
+  outline: none;
+  background-color: rgb(var(--accent-rgb) / 0.24);
+}
+
+.monitor-action-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.monitor-action-btn.is-destructive:not(:disabled) {
+  color: var(--danger-text);
+}
+
+.monitor-action-param {
+  flex: 1 1 auto;
+  min-width: 6rem;
+  width: auto;
+  padding-top: 0.05rem;
+  padding-bottom: 0.05rem;
+  font-size: var(--fs-sm);
+}
+
+.monitor-action-go {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.1rem 0.3rem;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+  color: var(--text-strong);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.monitor-action-go:hover:not(:disabled),
+.monitor-action-go:focus-visible {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+/* The star sits at the row's end and stays dim until it is on, so a menu of
+   unstarred actions does not read as a column of decorations. */
+.monitor-action-star {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.15rem 0.4rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+  color: rgba(255, 255, 255, 0.25);
+  background: transparent;
+}
+
+.monitor-action-star:hover,
+.monitor-action-star:focus-visible {
+  color: var(--text-secondary);
+  background: var(--surface-ghost-hover);
+}
+
+.monitor-action-star.is-on {
+  color: #f1c40f;
+}
+
+.monitor-action-star.is-on:hover,
+.monitor-action-star.is-on:focus-visible {
+  color: #f5d547;
+  background: rgba(241, 196, 15, 0.14);
+}
+
+/* Live levels: input meters under a check's timeline while the view is open
+   (live-levels.ts). Bars run from -60 dBFS to 0; amber from -12, red from -3. */
+.monitor-live-levels-slot:empty {
+  display: none;
+}
+
+.live-levels-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: var(--inner-r);
+  background:
+    linear-gradient(165deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02)),
+    rgb(var(--surface-0-rgb) / 0.55);
+}
+
+.live-levels-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.live-levels-title {
+  font-weight: 700;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-levels-status {
+  flex: 0 0 auto;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.live-levels-status.is-live {
+  color: var(--status-graph-online);
+}
+
+.live-levels-status.is-problem {
+  flex: 0 1 auto;
+  color: var(--status-graph-degraded);
+  text-align: right;
+}
+
+.live-levels-card.is-problem .live-levels-rows,
+.live-levels-card.is-connecting .live-levels-rows {
+  opacity: 0.45;
+}
+
+.live-levels-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.live-levels-group {
+  margin-top: 0.25rem;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.live-levels-group:first-child {
+  margin-top: 0;
+}
+
+/* One strip per channel: a subtly tinted block of its own. */
+.live-levels-strips {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: 0.4rem;
+}
+
+.live-levels-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.45rem 0.55rem;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.live-levels-strip-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.live-levels-strip-head .live-levels-label {
+  flex: 1 1 auto;
+}
+
+.live-levels-strip-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.live-levels-number {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.live-levels-label {
+  font-size: var(--fs-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-levels-bar {
+  position: relative;
+  height: 0.6rem;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* Meters move ten times a second. The fill is full width and scaled, and the
+   peak line rides a full-width layer that is translated, so a frame is a
+   composited transform rather than a layout of the row (see the CPU/RAM bars).
+   live-levels.ts sets the scale and translation. */
+.live-levels-fill {
+  position: absolute;
+  inset: 0;
+  transform: scaleX(0);
+  transform-origin: left center;
+  background: var(--status-graph-online);
+  transition: transform 90ms linear;
+}
+
+.live-levels-fill[data-zone='hot'] {
+  background: var(--status-graph-degraded);
+}
+
+.live-levels-fill[data-zone='clip'],
+.live-levels-peak[data-zone='clip']::after {
+  background: var(--status-graph-offline);
+}
+
+/* The layer is the bar's width, so translateX(n%) puts its left edge (and the
+   2px line ending there) n% along the bar. */
+.live-levels-peak {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.live-levels-peak::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  margin-left: -2px;
+  background: #e2e2ea;
+}
+
+.live-levels-value {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.live-levels-fader {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.live-levels-fader-value {
+  flex: 0 0 2.8rem;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--text-muted);
+}
+
+.live-levels-mute {
+  padding: 0.05rem 0.4rem;
+  line-height: 1;
+  color: var(--text-muted);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.live-levels-mute.is-muted {
+  color: #fff;
+  background: var(--status-graph-offline);
+  border-color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-levels-fill {
+    transition: none;
+  }
+}
+
+/* Monitor tile widgets (tile-widgets.ts): a check type's own footer, in the
+   status row in place of the latency line. In grid view a showing widget also
+   takes the address line's room (the tile is a fixed height). 'levels' draws a
+   named row per tile output: its name, then a thin bar with the white peak-hold
+   line the monitor view's meters have. Four or more outputs go two to a row. */
+body:not(.compact-mode):not(.list-mode)
+  .SHOWTRAK_PC.MONITOR.HAS_TILE_WIDGET
+  > [data-type='Address'] {
+  display: none !important;
+}
+
+body:not(.compact-mode):not(.list-mode)
+  .SHOWTRAK_PC.MONITOR.HAS_TILE_WIDGET
+  > .MONITOR_TILE_WIDGET {
+  height: 36px !important;
+}
+
+.MONITOR_TILE_WIDGET {
+  align-content: center;
+}
+
+.MONITOR_TILE_LEVELS {
+  display: grid;
+  /* Name column as wide as the longest name (capped), so every bar starts at
+     the same place right after it. */
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-content: center;
+  align-items: center;
+  gap: 2px 5px;
+  height: 100%;
+  min-width: 0;
+}
+
+.MONITOR_TILE_LEVELS[data-count='4'],
+.MONITOR_TILE_LEVELS[data-count='5'],
+.MONITOR_TILE_LEVELS[data-count='6'],
+.MONITOR_TILE_LEVELS[data-count='7'],
+.MONITOR_TILE_LEVELS[data-count='8'] {
+  grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr);
+  gap: 1px 5px;
+}
+
+/* A row is just its name and bar, laid out by the grid above. */
+.MONITOR_TILE_LEVEL_ROW {
+  display: contents;
+}
+
+.MONITOR_TILE_LEVEL_LABEL {
+  max-width: 7rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  line-height: 1;
+  font-weight: 600;
+  text-align: left;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.MONITOR_TILE_LEVELS[data-count='4'] .MONITOR_TILE_LEVEL_LABEL,
+.MONITOR_TILE_LEVELS[data-count='5'] .MONITOR_TILE_LEVEL_LABEL,
+.MONITOR_TILE_LEVELS[data-count='6'] .MONITOR_TILE_LEVEL_LABEL,
+.MONITOR_TILE_LEVELS[data-count='7'] .MONITOR_TILE_LEVEL_LABEL,
+.MONITOR_TILE_LEVELS[data-count='8'] .MONITOR_TILE_LEVEL_LABEL {
+  max-width: 3.5rem;
+}
+
+.MONITOR_TILE_LEVELS[data-count='7'] .MONITOR_TILE_LEVEL_LABEL,
+.MONITOR_TILE_LEVELS[data-count='8'] .MONITOR_TILE_LEVEL_LABEL {
+  font-size: 8px;
+}
+
+.MONITOR_TILE_LEVEL {
+  position: relative;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.25);
+}
+
+/* Scaled and translated like the view's meters (.live-levels-fill above):
+   every tile with meters moves ten times a second. */
+.MONITOR_TILE_LEVEL_FILL {
+  position: absolute;
+  inset: 0;
+  transform: scaleX(0);
+  transform-origin: left center;
+  /* White like client CPU/RAM bars (a green bar vanishes on a green tile),
+     soft enough that the solid peak line stands out from it. */
+  background: rgba(255, 255, 255, 0.55);
+  transition: transform 180ms linear;
+}
+
+.MONITOR_TILE_LEVEL_FILL[data-zone='hot'] {
+  background: var(--status-graph-degraded);
+}
+
+.MONITOR_TILE_LEVEL_FILL[data-zone='clip'],
+.MONITOR_TILE_LEVEL_PEAK[data-zone='clip']::after {
+  background: var(--status-graph-offline);
+}
+
+.MONITOR_TILE_LEVEL_PEAK {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.MONITOR_TILE_LEVEL_PEAK::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  margin-left: -2px;
+  background: #fff;
+}
+
+.MONITOR_TILE_WIDGET_TEXT {
+  font-size: var(--fs-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .MONITOR_TILE_LEVEL_FILL {
+    transition: none;
+  }
+}
+
+/* A 'names' setting: one name box per channel, two columns where there is room. */
+.monitoring-names-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.35rem 0.75rem;
+}
+
+.monitoring-names-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+}
+
+.monitoring-names-number {
+  flex: 0 0 1.4rem;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--text-muted);
+}
+
+.monitoring-names-input {
+  min-width: 0;
+}
+
+/* A 'channels' setting: a checkbox per channel, grouped, named after the
+   channel's 'names' field. */
+.monitoring-channels-group + .monitoring-channels-group {
+  margin-top: 0.5rem;
+}
+
+.monitoring-channels-group-label {
+  margin-bottom: 0.25rem;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.monitoring-channels-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: 0.25rem 0.75rem;
+}
+
+.monitoring-channels-item {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.monitoring-channels-box {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.monitoring-channels-number {
+  flex: 0 0 1rem;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--text-muted);
+}
+
+.monitoring-channels-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-sm);
+}

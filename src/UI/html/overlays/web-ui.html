@@ -1,0 +1,81 @@
+<!-- Web UI overlays. Inert on the desktop (hidden via `body:not(.is-web)`);
+     driven by the web bootstrap (web-main.ts) on the browser surface. The
+     splash overlays mirror the service worker's offline splash
+     (WebUI/offline-splash.ts). -->
+<div id="WEB_LOADING_OVERLAY" class="web-overlay web-splash">
+  <img src="./img/icon-filled.png" alt="ShowTrak" class="web-splash-logo" />
+  <div class="web-splash-body" role="status" aria-live="polite">
+    <div class="spinner-border text-light" aria-hidden="true"></div>
+    <div class="web-overlay-text">Connecting...</div>
+  </div>
+</div>
+<div id="WEB_LOGIN_OVERLAY" class="web-overlay d-none">
+  <div class="web-overlay-card web-login-card">
+    <img src="./img/icon-192.png" alt="ShowTrak" class="web-login-logo" />
+    <div class="web-overlay-title">ShowTrak</div>
+    <div class="web-overlay-text">Enter the passcode to continue.</div>
+    <div
+      id="WEB_LOGIN_DOTS"
+      class="web-pin-dots"
+      role="status"
+      aria-live="polite"
+      aria-label="Passcode digits entered"
+    ></div>
+    <input
+      id="WEB_LOGIN_INPUT"
+      type="password"
+      class="web-pin-hidden-input"
+      autocomplete="current-password"
+      inputmode="none"
+      tabindex="-1"
+      aria-hidden="true"
+    />
+    <div id="WEB_LOGIN_ERROR" class="web-login-error d-none"></div>
+    <div id="WEB_LOGIN_PAD" class="web-pin-pad">
+      <button type="button" class="web-pin-key" data-key="1">1</button>
+      <button type="button" class="web-pin-key" data-key="2">2</button>
+      <button type="button" class="web-pin-key" data-key="3">3</button>
+      <button type="button" class="web-pin-key" data-key="4">4</button>
+      <button type="button" class="web-pin-key" data-key="5">5</button>
+      <button type="button" class="web-pin-key" data-key="6">6</button>
+      <button type="button" class="web-pin-key" data-key="7">7</button>
+      <button type="button" class="web-pin-key" data-key="8">8</button>
+      <button type="button" class="web-pin-key" data-key="9">9</button>
+      <button
+        type="button"
+        class="web-pin-key web-pin-key-icon"
+        data-action="backspace"
+        aria-label="Delete last digit"
+      >
+        <i class="bi bi-backspace"></i>
+      </button>
+      <button type="button" class="web-pin-key" data-key="0">0</button>
+      <button
+        type="button"
+        id="WEB_LOGIN_BUTTON"
+        class="web-pin-key web-pin-key-enter"
+        data-action="submit"
+        aria-label="Unlock"
+      >
+        <i class="bi bi-arrow-right"></i>
+      </button>
+    </div>
+  </div>
+</div>
+<div id="WEB_DISABLED_NOTICE" class="web-overlay d-none">
+  <div class="web-overlay-card">
+    <div class="web-overlay-title">Web UI Disabled</div>
+    <div class="web-overlay-text">The ShowTrak Web UI is currently disabled.</div>
+  </div>
+</div>
+<!-- Last of the overlays so it paints above the login screen too: when the
+     connection drops mid-login the splash takes over, and the reconnect
+     flow (hello -> auto re-auth) decides what shows next. -->
+<div id="WEB_DISCONNECTED_OVERLAY" class="web-overlay web-splash d-none">
+  <img src="./img/icon-filled.png" alt="ShowTrak" class="web-splash-logo" />
+  <div class="web-splash-body" role="alert">
+    <div class="spinner-border text-light" aria-hidden="true"></div>
+    <div class="web-overlay-title">Connection Lost</div>
+    <div class="web-overlay-text">Reconnecting to ShowTrak Server...</div>
+  </div>
+</div>

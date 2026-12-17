@@ -1,0 +1,51 @@
+<!-- Every MAC the client is known by. Wake on LAN fires at all
+     of them, since which NIC the server can reach is unknowable
+     from here. Addresses the client reports arrive by
+     themselves; edits apply at once, not on Save. -->
+<div id="CLIENT_INFO_WOL_SECTION" class="d-grid gap-2" data-client-info-tab="wol">
+  <div class="rounded-3 p-2 bg-ghost-light">
+    <h6 class="mb-0">MAC Addresses</h6>
+  </div>
+  <div id="CLIENT_INFO_MAC_LIST" class="mac-address-list"></div>
+  <div class="d-flex gap-2 mac-address-add ci-edit-only">
+    <input
+      type="text"
+      class="form-control"
+      id="CLIENT_INFO_MAC_INPUT"
+      placeholder="AA:BB:CC:DD:EE:FF"
+      maxlength="17"
+      autocomplete="off"
+      spellcheck="false"
+    />
+    <button
+      class="btn btn-secondary"
+      type="button"
+      id="CLIENT_INFO_MAC_ADD"
+      title="Add MAC Address"
+    >
+      <i class="bi bi-plus-lg"></i>
+    </button>
+  </div>
+  <div class="d-grid gap-1 ci-edit-only">
+    <button
+      type="button"
+      class="btn btn-ghost text-light"
+      id="CLIENT_INFO_MAC_FROM_CLIENT"
+    >
+      Add Addresses from Client
+    </button>
+    <!-- Only while the FOG integration is enabled and
+         reachable. -->
+    <button
+      type="button"
+      class="btn btn-ghost text-info d-none"
+      id="CLIENT_INFO_MAC_FROM_FOG"
+    >
+      Fetch Addresses from FOG
+    </button>
+    <span
+      class="text-sm text-secondary d-none"
+      id="CLIENT_INFO_MAC_FOG_HINT"
+    ></span>
+  </div>
+</div>

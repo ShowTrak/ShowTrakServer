@@ -1,0 +1,450 @@
+/* Settings (cog) and show file buttons */
+#NAVBAR_CORE_BUTTON.settings-btn,
+#FILE_MENU_BUTTON.settings-btn,
+#ADD_MONITORING_TARGET_BTN.settings-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  border: 0;
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+  transition:
+    color 120ms ease,
+    transform 120ms ease;
+}
+#ADD_MONITORING_TARGET_DROPDOWN .dropdown-toggle::after,
+#SETTINGS_MENU_DROPDOWN .dropdown-toggle::after,
+#FILE_MENU_DROPDOWN .dropdown-toggle::after {
+  display: none;
+}
+/* Only show add-target controls while in edit mode, with 300ms fade. */
+#ADD_MONITORING_TARGET_DROPDOWN {
+  flex: 0 0 auto;
+  width: 0;
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    width 300ms ease,
+    opacity 300ms ease,
+    visibility 0s linear 300ms;
+}
+body.mode-edit #ADD_MONITORING_TARGET_DROPDOWN {
+  width: 28px;
+  overflow: visible;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    width 300ms ease,
+    opacity 300ms ease,
+    visibility 0s linear 0s;
+}
+#ADD_MONITORING_TARGET_MENU.dropdown-menu,
+#SETTINGS_MENU.dropdown-menu,
+#FILE_MENU.dropdown-menu {
+  --ctl-r: var(--menu-item-r);
+  min-width: 240px;
+  border: 0;
+  border-radius: var(--menu-r);
+  background: rgb(var(--surface-2-rgb) / 0.98);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  padding: var(--menu-pad);
+  /* These menus open from the bottom bar. Capped to the space above it so Popper
+     can always flip them upward; a menu taller than the window would otherwise
+     open downward, off-screen, and look like the button does nothing. */
+  max-height: calc(100vh - var(--bottom-bar-height) - 24px);
+  overflow-y: auto;
+}
+#ADD_MONITORING_TARGET_MENU .dropdown-item,
+#SETTINGS_MENU .dropdown-item,
+#FILE_MENU .dropdown-item {
+  color: var(--text-strong);
+  border-radius: var(--menu-item-r);
+  font-size: var(--fs-md);
+  padding: 0.45rem 0.6rem;
+}
+#SETTINGS_MENU .dropdown-item,
+#FILE_MENU .dropdown-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+#SETTINGS_MENU .dropdown-item .menu-shortcut,
+#FILE_MENU .dropdown-item .menu-shortcut {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+#ADD_MONITORING_TARGET_MENU .dropdown-item:hover,
+#ADD_MONITORING_TARGET_MENU .dropdown-item:focus,
+#SETTINGS_MENU .dropdown-item:hover,
+#SETTINGS_MENU .dropdown-item:focus,
+#FILE_MENU .dropdown-item:hover,
+#FILE_MENU .dropdown-item:focus {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+#SETTINGS_MENU .dropdown-header,
+#FILE_MENU .dropdown-header {
+  color: var(--text-subtle);
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0.35rem 0.6rem 0.15rem;
+}
+#ADD_MONITORING_TARGET_MENU .dropdown-divider,
+#SETTINGS_MENU .dropdown-divider,
+#FILE_MENU .dropdown-divider {
+  border-top-color: var(--border-default);
+  margin: 0.3rem 0.2rem;
+}
+#SETTINGS_MENU .dropdown-item.text-danger {
+  color: var(--danger-text) !important;
+}
+#SETTINGS_MENU .dropdown-item.text-danger:hover,
+#SETTINGS_MENU .dropdown-item.text-danger:focus {
+  background: rgb(var(--danger-text-rgb) / 0.15);
+  color: var(--danger-text-hover) !important;
+}
+#NAVBAR_CORE_BUTTON.settings-btn:hover,
+#FILE_MENU_BUTTON.settings-btn:hover,
+#ADD_MONITORING_TARGET_BTN.settings-btn:hover {
+  color: #fff;
+}
+#NAVBAR_CORE_BUTTON.settings-btn .bi,
+#FILE_MENU_BUTTON.settings-btn .bi,
+#ADD_MONITORING_TARGET_BTN.settings-btn .bi {
+  font-size: 16px;
+  line-height: 1;
+}
+
+/* Alerts button next to settings */
+#ALERTS_BUTTON.alerts-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-right: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary); /* grey by default */
+  cursor: pointer;
+}
+#ALERTS_BUTTON .bi {
+  font-size: 18px;
+  line-height: 1;
+}
+#ALERTS_BUTTON .alerts-count {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: var(--radius-pill);
+  background: var(--status-graph-degraded);
+  color: #111;
+  font-size: var(--fs-3xs);
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+}
+
+/* The pulse is a ring growing out from the icon to 8px and fading as it goes.
+   It runs for as long as any alert is undismissed, which is often the whole
+   show, so it is a pseudo-element animated by transform and opacity, which the
+   compositor runs on its own, rather than an animated box-shadow, which had the
+   page repainted every frame. The ring sits at its full reach (8px out) and is
+   scaled down to the icon's edge: the growth follows the old spread exactly
+   (same keyframes, same easing), and the fade is the old ring's thickness times
+   its alpha, sampled, so it reads as the same amount of colour at each moment. */
+@keyframes pulse-ring-grow {
+  0% {
+    transform: scale(0.53);
+  }
+  70%,
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes pulse-ring-fade {
+  0% {
+    opacity: 0;
+  }
+  6% {
+    opacity: 0.24;
+  }
+  14% {
+    opacity: 0.6;
+  }
+  22% {
+    opacity: 0.62;
+  }
+  30% {
+    opacity: 0.47;
+  }
+  39% {
+    opacity: 0.27;
+  }
+  47% {
+    opacity: 0.16;
+  }
+  55% {
+    opacity: 0.06;
+  }
+  70%,
+  100% {
+    opacity: 0;
+  }
+}
+
+#ALERTS_BUTTON.has-alerts .bi {
+  position: relative;
+  color: rgb(var(--warning-soft-rgb));
+}
+
+#ALERTS_BUTTON.has-alerts .bi::after,
+#FOG_BUTTON.has-tasks .bi::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+  border: 4px solid var(--pulse-ring-colour);
+  pointer-events: none;
+  opacity: 0;
+  animation:
+    pulse-ring-grow 1.8s infinite,
+    pulse-ring-fade 1.8s linear infinite;
+}
+
+#ALERTS_BUTTON.has-alerts .bi::after {
+  --pulse-ring-colour: rgb(var(--status-graph-degraded-rgb) / 0.55);
+}
+
+/* FOG tasks button: mirrors the alerts button, sits immediately left of it.
+   Hidden entirely (d-none) unless the FOG integration is enabled and reachable. */
+#FOG_BUTTON.fog-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-right: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+#FOG_BUTTON.fog-btn.d-none {
+  display: none !important;
+}
+#FOG_BUTTON .bi {
+  font-size: 17px;
+  line-height: 1;
+}
+/* Count badge shows the number of in-flight tasks, so it is blue (informational)
+   rather than the alerts amber. */
+#FOG_BUTTON .fog-count {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: var(--radius-pill);
+  background: var(--info);
+  color: #06121f;
+  font-size: var(--fs-3xs);
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+}
+
+/* The same ring as the alerts button's (pulse-ring above), in blue. */
+#FOG_BUTTON.has-tasks .bi {
+  position: relative;
+  color: var(--info-text);
+}
+
+#FOG_BUTTON.has-tasks .bi::after {
+  --pulse-ring-colour: rgb(var(--info-rgb) / 0.5);
+}
+
+/* FOG tasks tray */
+#FOG_TRAY.fog-tray {
+  position: fixed;
+  right: 10px;
+  /* Above the bottom bar, same anchor as the alerts tray. */
+  bottom: calc(var(--bottom-bar-height) + 12px);
+  width: min(390px, calc(100vw - 20px));
+  max-height: min(62vh, 560px);
+  overflow: hidden;
+  z-index: var(--z-toast);
+  background: rgb(var(--surface-2-rgb) / 0.98);
+  border: 0;
+  /* A panel: its list's cards (--inner-r) sit --panel-pad inside it. */
+  border-radius: var(--panel-r);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.48);
+  /* No backdrop blur: at 98% opacity it was invisible, yet it re-blurred
+     whatever changed underneath (the live tiles) on every frame. */
+  color: #fff;
+}
+#FOG_TRAY .fog-header {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px var(--panel-pad);
+  /* A shaded band, not a divider line, like a ShowTrak Portal modal header. */
+  background: rgba(255, 255, 255, 0.04);
+}
+#FOG_TRAY .fog-status {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+#FOG_TRAY .fog-status.is-offline {
+  color: #ff9b7a;
+}
+/* Neutral rather than the cancel button's red: this only discards local history,
+   it does not touch anything running in FOG. */
+#FOG_TRAY .fog-clear {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-soft);
+  font-size: var(--fs-xs);
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+#FOG_TRAY .fog-clear:hover {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.32);
+}
+#FOG_TRAY .fog-clear:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+#FOG_TRAY .fog-list {
+  padding: var(--panel-pad);
+  display: grid;
+  gap: 10px;
+  max-height: calc(min(62vh, 560px) - 58px);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.fog-task-item {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border-radius: var(--inner-r);
+  background: rgba(255, 255, 255, 0.05);
+}
+.fog-task-item .fog-task-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+}
+.fog-task-item .fog-task-name {
+  font-weight: 700;
+  font-size: var(--fs-md);
+}
+.fog-task-item .fog-task-state {
+  font-size: var(--fs-xs);
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-soft);
+  white-space: nowrap;
+}
+/* State colouring follows FOG's state IDs: 3 in-progress, 4 complete, 5 cancelled. */
+.fog-task-item[data-state='3'] .fog-task-state {
+  background: rgb(var(--info-rgb) / 0.22);
+  color: var(--info-text);
+}
+.fog-task-item[data-state='4'] .fog-task-state {
+  background: rgb(var(--success-text-rgb) / 0.2);
+  color: var(--success-text-soft);
+}
+.fog-task-item[data-state='5'] .fog-task-state {
+  background: rgb(var(--danger-text-rgb) / 0.18);
+  color: var(--danger-text-soft);
+}
+.fog-task-item .fog-task-client {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+.fog-task-item .fog-task-bar {
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.fog-task-item .fog-task-bar span {
+  display: block;
+  height: 100%;
+  background: var(--info);
+  transition: width 0.4s ease;
+}
+/* Running but no percentage yet: a segment slides across so it reads as "working"
+   rather than parked at 0%. */
+.fog-task-item .fog-task-bar.is-indeterminate span {
+  width: 40%;
+  transition: none;
+  animation: fog-task-indeterminate 1.2s ease-in-out infinite;
+}
+@keyframes fog-task-indeterminate {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(310%);
+  }
+}
+.fog-task-item .fog-task-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.fog-task-item .fog-task-cancel {
+  appearance: none;
+  border: 1px solid rgb(var(--danger-text-rgb) / 0.35);
+  background: rgb(var(--danger-text-rgb) / 0.12);
+  color: var(--danger-text-soft);
+  font-size: var(--fs-xs);
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+.fog-task-item .fog-task-cancel:hover {
+  background: rgb(var(--danger-text-rgb) / 0.22);
+  border-color: rgb(var(--danger-text-rgb) / 0.55);
+}
+.fog-task-item .fog-task-cancel:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.fog-empty {
+  padding: 18px 10px;
+  text-align: center;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}

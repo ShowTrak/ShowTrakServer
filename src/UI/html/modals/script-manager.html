@@ -1,0 +1,293 @@
+<div
+  class="modal fade"
+  id="SHOWTRAK_MODAL_SCRIPTMANAGER"
+  tabindex="-1"
+  aria-labelledby="SHOWTRAK_MODAL_SCRIPTMANAGER_Label"
+  aria-hidden="true"
+>
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-body text-start">
+        <!-- List view -->
+        <div id="SCRIPT_MANAGER_LIST_VIEW">
+          <div id="SCRIPT_MANAGER_LIST_HEADER" class="mb-2"></div>
+          <div class="d-flex justify-content-end gap-2 mb-2 st-action-row">
+            <button
+              type="button"
+              id="SCRIPT_MANAGER_CREATE_TEMPLATE"
+              class="btn btn-sm script-manager-template-btn"
+              title="Browse the ShowTrak sample scripts and use one as a template"
+            >
+              <i class="bi bi-collection"></i> New from template
+            </button>
+            <button
+              type="button"
+              id="SCRIPT_MANAGER_CREATE"
+              class="btn btn-sm script-manager-create-btn"
+              title="Create a new blank script"
+            >
+              <i class="bi bi-plus-lg"></i> New
+            </button>
+          </div>
+          <div id="SCRIPT_MANAGER_LIST" class="d-grid gap-2"></div>
+        </div>
+
+        <!-- Templates (sample scripts) view -->
+        <div id="SCRIPT_MANAGER_TEMPLATES_VIEW" class="d-none">
+          <div id="SCRIPT_MANAGER_TEMPLATES_HEADER" class="mb-2"></div>
+          <div class="d-flex justify-content-end mb-2 st-action-row">
+            <button
+              type="button"
+              id="SCRIPT_MANAGER_TEMPLATES_REFRESH"
+              class="btn btn-sm script-manager-folder-btn"
+              title="Check for updated sample scripts"
+            >
+              <i class="bi bi-arrow-clockwise"></i> Refresh
+            </button>
+          </div>
+          <span class="text-sm text-muted d-block mb-2"
+            >Pick an approved ShowTrak sample script to use as a starting point.</span
+          >
+          <div id="SCRIPT_MANAGER_TEMPLATES_LIST" class="d-grid gap-2"></div>
+        </div>
+
+        <!-- Editor view -->
+        <div id="SCRIPT_MANAGER_EDITOR_VIEW" class="d-none">
+          <div id="SCRIPT_MANAGER_EDITOR_HEADER" class="mb-2"></div>
+          <div class="d-flex justify-content-end gap-2 mb-2 st-action-row">
+            <button
+              type="button"
+              id="SCRIPT_MANAGER_OPEN_FOLDER"
+              class="btn btn-sm script-manager-folder-btn"
+              title="Open script folder"
+            >
+              <i class="bi bi-folder2-open"></i> Open Folder
+            </button>
+            <button
+              type="button"
+              id="SCRIPT_MANAGER_DELETE"
+              class="btn btn-sm btn-delete"
+              title="Delete script"
+            >
+              <i class="bi bi-trash"></i> Delete
+            </button>
+          </div>
+
+          <div id="SCRIPT_MANAGER_ISSUES" class="script-manager-issues d-none mb-2"></div>
+
+          <div class="d-grid gap-2">
+            <div class="form-floating">
+              <input
+                type="text"
+                id="SCRIPT_MANAGER_FIELD_ID"
+                class="form-control bg-transparent text-light border-0"
+                placeholder="ID"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <label for="SCRIPT_MANAGER_FIELD_ID">ID</label>
+            </div>
+
+            <div class="form-floating">
+              <input
+                type="text"
+                id="SCRIPT_MANAGER_FIELD_NAME"
+                class="form-control bg-transparent text-light border-0"
+                placeholder="Name"
+                autocomplete="off"
+              />
+              <label for="SCRIPT_MANAGER_FIELD_NAME">Name</label>
+            </div>
+
+            <div class="form-floating script-manager-textarea-float">
+              <textarea
+                id="SCRIPT_MANAGER_FIELD_DESCRIPTION"
+                class="form-control bg-transparent text-light border-0"
+                placeholder="Description"
+                rows="3"
+              ></textarea>
+              <label for="SCRIPT_MANAGER_FIELD_DESCRIPTION">Description</label>
+            </div>
+
+            <div class="bg-ghost p-2 rounded d-grid gap-2">
+              <span class="text-sm">Colour / Icon</span>
+              <div class="d-flex align-items-center justify-content-between gap-2">
+                <div id="SCRIPT_MANAGER_COLOUR_SWATCHES" class="d-flex gap-2 flex-wrap"></div>
+                <button
+                  type="button"
+                  id="SCRIPT_MANAGER_ICON_PREVIEW"
+                  class="script-manager-icon-preview d-flex align-items-center justify-content-center"
+                  title="Click to choose an icon"
+                >
+                  <i class="bi bi-terminal"></i>
+                </button>
+              </div>
+            </div>
+
+            <div
+              class="bg-ghost p-2 rounded d-flex justify-content-between align-items-center gap-2"
+            >
+              <div class="d-grid">
+                <span>Before Running</span>
+                <span class="text-sm text-muted mb-0"
+                  >How hard to ask before this script runs from the context menu.</span
+                >
+              </div>
+              <select
+                id="SCRIPT_MANAGER_FIELD_CONFIRM"
+                class="form-select form-select-sm bg-ghost-light text-light border-0"
+                style="max-width: 13rem"
+              >
+                <option value="None">No confirmation</option>
+                <option value="Standard">Confirmation</option>
+                <option value="Critical">Critical warning</option>
+              </select>
+            </div>
+
+            <div class="bg-ghost p-2 rounded d-flex justify-content-between align-items-center">
+              <div class="d-grid">
+                <span>Enabled</span>
+                <span class="text-sm text-muted mb-0">Make this script available to run.</span>
+              </div>
+              <div class="form-check form-switch">
+                <input
+                  class="form-check-input"
+                  type="checkbox"
+                  id="SCRIPT_MANAGER_FIELD_ENABLED"
+                />
+              </div>
+            </div>
+
+            <div
+              class="bg-ghost p-2 rounded d-flex justify-content-between align-items-center gap-2"
+            >
+              <div class="d-grid">
+                <span>Run as Administrator</span>
+                <span class="text-sm text-muted mb-0"
+                  >Run with administrator rights on clients: root on macOS and Linux, elevated
+                  on Windows. Each client needs its administrator helper installed (from the
+                  ShowTrak Client window) and an encrypted connection. A client that cannot is
+                  not sent the script.</span
+                >
+              </div>
+              <div class="form-check form-switch">
+                <input
+                  class="form-check-input"
+                  type="checkbox"
+                  id="SCRIPT_MANAGER_FIELD_ELEVATED"
+                />
+              </div>
+            </div>
+
+            <div class="bg-ghost p-2 rounded d-grid gap-1">
+              <label for="SCRIPT_MANAGER_FIELD_TIMEOUT_SECONDS" class="text-sm mb-0"
+                >Timeout (seconds)</label
+              >
+              <input
+                type="number"
+                id="SCRIPT_MANAGER_FIELD_TIMEOUT_SECONDS"
+                class="form-control form-control-sm bg-ghost-light text-light border-0"
+                min="5"
+                step="1"
+                inputmode="numeric"
+                placeholder="15"
+              />
+              <span class="text-sm text-muted mb-0"
+                >Execution timeout per script. Stored in Script.json as milliseconds.</span
+              >
+            </div>
+
+            <div class="bg-ghost p-2 rounded d-grid gap-2">
+              <span class="text-sm">Console Filter</span>
+              <span class="text-sm text-muted mb-0"
+                >Only surface console lines that match. Parsed on the client as the script
+                runs.</span
+              >
+              <div class="d-flex gap-2">
+                <select
+                  id="SCRIPT_MANAGER_FIELD_CONSOLE_FILTER_MODE"
+                  class="form-select form-select-sm bg-ghost-light text-light border-0"
+                  style="max-width: 10rem"
+                >
+                  <option value="none">None</option>
+                  <option value="startsWith">Starts with</option>
+                  <option value="includes">Includes</option>
+                  <option value="regex">Regex</option>
+                </select>
+                <input
+                  type="text"
+                  id="SCRIPT_MANAGER_FIELD_CONSOLE_FILTER_PATTERN"
+                  class="form-control form-control-sm bg-ghost-light text-light border-0"
+                  placeholder="Pattern"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+              </div>
+              <div class="form-check">
+                <input
+                  class="form-check-input"
+                  type="checkbox"
+                  id="SCRIPT_MANAGER_FIELD_CONSOLE_FILTER_STRIP"
+                />
+                <label
+                  class="form-check-label text-sm text-muted mb-0"
+                  for="SCRIPT_MANAGER_FIELD_CONSOLE_FILTER_STRIP"
+                  >Remove the matched text from the surfaced line.</label
+                >
+              </div>
+            </div>
+
+            <div class="bg-ghost p-2 rounded d-grid gap-2">
+              <span class="text-sm">Platforms</span>
+              <span class="text-sm text-muted mb-0"
+                >Choose the file and optional arguments for each operating system.</span
+              >
+              <div class="d-grid gap-2" id="SCRIPT_MANAGER_PLATFORMS"></div>
+            </div>
+
+            <div class="bg-ghost p-2 rounded d-grid gap-2">
+              <span class="text-sm">Files in this script</span>
+              <div id="SCRIPT_MANAGER_FILE_LIST" class="d-grid gap-1"></div>
+            </div>
+
+            <div class="bg-ghost p-2 rounded d-grid gap-2">
+              <span class="text-sm">Available variables</span>
+              <span class="text-sm text-muted mb-0"
+                >Show variables are set in the environment before this script runs. Click a name
+                to copy it. Values are per-client; set them in each client's editor, or change
+                the default in the Variable Manager.</span
+              >
+              <div id="SCRIPT_MANAGER_VARIABLE_LIST" class="d-grid gap-1"></div>
+            </div>
+
+            <div class="bg-ghost p-2 rounded d-grid gap-2">
+              <span class="text-sm">Whitelist</span>
+              <span class="text-sm text-muted mb-0"
+                >Choose which clients, groups and tags may run this script. All clients can run
+                it by default; new clients are added automatically unless you restrict it here.
+                Stored in the show file.</span
+              >
+              <button
+                type="button"
+                class="btn btn-light w-100 text-start d-flex justify-content-between align-items-center"
+                id="SCRIPT_WHITELIST_TOGGLE"
+              >
+                <span>All Clients</span>
+                <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+              </button>
+            </div>
+          </div>
+
+          <div class="d-flex justify-content-end gap-2 mt-2 st-action-row">
+            <button type="button" id="SCRIPT_MANAGER_REVERT" class="btn btn-sm btn-light">
+              <i class="bi bi-arrow-clockwise"></i> Revert
+            </button>
+            <button type="button" id="SCRIPT_MANAGER_SAVE" class="btn btn-sm btn-success">
+              <i class="bi bi-save"></i> Save
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

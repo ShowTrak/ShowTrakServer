@@ -1,0 +1,178 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!--
+      Local-only renderer CSP. Scripts are locked to same-origin bundles (no inline
+      JS, no eval, no remote) which is the XSS-relevant guard. style-src allows
+      'unsafe-inline' because jQuery/Bootstrap set inline style attributes;
+      img/media allow data: for CSS SVG backgrounds and data-URL alert audio.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'"
+    />
+    <link rel="stylesheet" href="./vendors/bootstrap/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="./vendors/bootstrap-icons/font/bootstrap-icons.min.css" />
+    <link rel="stylesheet" href="./css/main.css" />
+
+    <title>ShowTrak Server</title>
+  </head>
+  <body>
+    <!-- @include bars/title-bar.html -->
+    <div id="APPLICATION_CONTAINER" class="h-100">
+      <div id="APPLICATION" class="container-fluid text-center text-light p-0 d-grid">
+        <div id="APPLICATION_CONTENT" class="pb-3"></div>
+      </div>
+    </div>
+    <!-- Hover tooltip for the list view's history column. Outside the view modal
+         (whose own tooltip host is hidden along with it). -->
+    <div id="LIST_HISTORY_TOOLTIP" class="monitor-history-tooltip d-none" role="status"></div>
+    <!-- The list view's search (Ctrl/Cmd+F), floating over the list's top right.
+         Wired by list-filter.ts. -->
+    <div id="LIST_SEARCH" class="d-none" role="search">
+      <i class="bi bi-search" aria-hidden="true"></i>
+      <input
+        id="LIST_SEARCH_INPUT"
+        type="text"
+        placeholder="Name, tag, IP or group..."
+        aria-label="Filter the list"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <span id="LIST_SEARCH_COUNT" aria-live="polite"></span>
+      <button
+        type="button"
+        id="LIST_SEARCH_CLEAR"
+        title="Clear Filter (Esc)"
+        aria-label="Clear Filter"
+      >
+        <i class="bi bi-x-lg"></i>
+      </button>
+    </div>
+    <div id="IDENTIFY_STATUS_BANNER" class="d-none" role="status" aria-live="polite">
+      <div class="identify-status-content">
+        <span id="IDENTIFY_STATUS_TEXT">You are currently identifying 0 clients</span>
+        <button type="button" id="IDENTIFY_STOP_ALL_BUTTON" class="btn btn-sm btn-light">
+          Stop Identifying
+        </button>
+      </div>
+    </div>
+    <!-- Floating Software Update progress (wire-app-updates.ts) -->
+    <button
+      type="button"
+      id="APP_UPDATE_FLOAT"
+      class="d-none"
+      role="status"
+      aria-live="polite"
+      title="Open Software Update"
+    >
+      <span class="app-update-float-head">
+        <span class="app-update-float-title">
+          <i class="bi bi-cloud-arrow-down" aria-hidden="true"></i>
+          Software Update
+        </span>
+        <span id="APP_UPDATE_FLOAT_VERSION" class="app-update-float-version"></span>
+      </span>
+      <span
+        id="APP_UPDATE_FLOAT_TRACK"
+        class="app-update-float-track"
+        role="progressbar"
+        aria-label="Software update download progress"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow="0"
+      >
+        <span id="APP_UPDATE_FLOAT_BAR" class="app-update-float-bar"></span>
+      </span>
+      <span id="APP_UPDATE_FLOAT_DETAIL" class="app-update-float-detail"></span>
+    </button>
+    <!-- @include bars/bottom-bar.html -->
+
+    <!-- @include trays/alerts.html -->
+
+    <!-- @include trays/fog-tasks.html -->
+
+    <!-- Context Menu -->
+    <div id="SHOWTRAK_CONTEXT_MENU"></div>
+    <!-- End Context Menu -->
+
+    <!-- @include modals/shortcuts.html -->
+
+    <!-- @include modals/no-show.html -->
+
+    <!-- @include modals/upgrade-show.html -->
+
+    <!-- @include modals/migrate.html -->
+
+    <!-- @include modals/about.html -->
+
+    <!-- @include modals/app-update.html -->
+
+    <!-- @include modals/group-manager.html -->
+
+    <!-- @include modals/group-editor.html -->
+
+    <!-- @include modals/update-manager.html -->
+
+    <!-- @include modals/osc-route-list.html -->
+
+    <!-- @include modals/osc-http-debug.html -->
+
+    <!-- @include modals/audit-log.html -->
+
+    <!-- @include modals/log-console.html -->
+
+    <!-- @include modals/script-manager.html -->
+
+    <!-- @include modals/tag-manager.html -->
+
+    <!-- @include modals/variable-manager.html -->
+
+    <!-- @include modals/icon-picker.html -->
+
+    <!-- @include modals/scope-picker.html -->
+
+    <!-- @include modals/settings.html -->
+
+    <!-- @include modals/execution-queue.html -->
+
+    <!-- @include modals/fog-task.html -->
+
+    <!-- @include modals/client-replace.html -->
+
+    <!-- @include modals/unassigned-client-creation.html -->
+
+    <!-- @include modals/group-creation.html -->
+
+    <!-- @include modals/monitoring-target.html -->
+
+    <!-- @include modals/monitoring-check-move.html -->
+
+    <!-- @include modals/freekiosk-terminal.html -->
+
+    <!-- @include modals/server-identity.html -->
+
+    <!-- @include modals/dummy-client.html -->
+
+    <!-- @include modals/alert-manager.html -->
+
+    <!-- @include modals/audio-assets.html -->
+
+    <!-- @include modals/network-discovery.html -->
+
+    <!-- @include modals/client-info.html -->
+
+    <!-- @include overlays/web-ui.html -->
+    <!-- Vendor globals, then the app. All deferred, so they run in this order
+         once the document is parsed. -->
+    <script src="./vendors/jquery/index.js" defer></script>
+    <script src="./vendors/bootstrap/js/bootstrap.bundle.min.js" defer></script>
+    <script src="./vendors/howler/index.min.js" defer></script>
+    <!-- The renderer is authored as TypeScript ES modules under js/app and
+         bundled by esbuild (scripts/build-renderer.js) into a single classic
+         script. Entry point: js/app/main.ts (imports modules in load order). -->
+    <script src="./js/app/bundle.js" defer></script>
+  </body>
+</html>

@@ -1,0 +1,495 @@
+/* Centered script execution panel */
+#EXECUTION_TOAST.exec-toast {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) scale(0.98);
+  width: min(600px, calc(100vw - 40px));
+  max-height: min(78vh, calc(100vh - 96px));
+  overflow: auto;
+  z-index: var(--z-toast);
+  background: rgb(var(--surface-2-rgb) / 0.98);
+  border: 0;
+  /* A panel, like a modal: its cards (--inner-r) sit --panel-pad inside. */
+  border-radius: var(--panel-r);
+  /* The huge spread ring acts as a click-through dim backdrop so the panel
+     reads as a centered modal without a separate backdrop element. */
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.5),
+    0 0 0 100vmax rgba(0, 0, 0, 0.45);
+  color: #fff;
+  opacity: 0;
+  transition:
+    opacity 0.14s ease,
+    transform 0.14s ease;
+}
+#EXECUTION_TOAST.exec-toast.show {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+#EXECUTION_TOAST .exec-toast-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+#EXECUTION_TOAST .exec-toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+/* "Retry N failed": shown in the header when several failures can be retried. */
+#EXECUTION_TOAST .exec-retry-all {
+  line-height: 1.2;
+  padding: 2px 8px;
+  color: #fff;
+  background: rgb(var(--danger-rgb) / 0.25);
+  border: 1px solid rgb(var(--danger-rgb) / 0.5);
+}
+#EXECUTION_TOAST .exec-retry-all:hover {
+  background: rgb(var(--danger-rgb) / 0.4);
+}
+#EXECUTION_TOAST .exec-retry-all:disabled {
+  opacity: 0.6;
+}
+#EXECUTION_TOAST .exec-toast-header .exec-toast-close {
+  line-height: 1;
+  padding: 0 6px;
+  font-weight: 700;
+}
+#EXECUTION_TOAST .exec-toast-body {
+  padding: var(--panel-pad);
+  display: grid;
+  gap: 8px;
+}
+
+.exec-deploy-summary {
+  background: rgb(var(--success-rgb) / 0.12);
+  border: 1px solid rgb(var(--success-rgb) / 0.35);
+  border-radius: var(--inner-r);
+  padding: 8px;
+  display: grid;
+  gap: 8px;
+}
+.exec-deploy-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.exec-deploy-progress {
+  height: 9px;
+  margin: 0;
+  background: rgba(255, 255, 255, 0.1);
+}
+.exec-deploy-meta {
+  font-size: var(--fs-xs);
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-strong);
+}
+.exec-deploy-failures {
+  border-top: 1px solid var(--border-default);
+  padding-top: 8px;
+}
+.exec-deploy-failures-title {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+.exec-deploy-failures ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.exec-deploy-failures li {
+  display: grid;
+  gap: 4px;
+}
+.exec-deploy-fail-reason {
+  font-size: var(--fs-2xs);
+  color: var(--text-soft);
+  background: rgb(var(--danger-rgb) / 0.14);
+  border-radius: var(--radius-sm);
+  padding: 4px 6px;
+  word-break: break-word;
+}
+
+/* Console view: one execution's history / live output, shown in place of the
+   list (a drill-in inside the panel). The panel widens while it is open. */
+#EXECUTION_TOAST.console-open {
+  width: min(920px, calc(100vw - 40px));
+}
+#EXECUTION_TOAST.console-open #SHOWTRAK_EXECUTION_LIST,
+#EXECUTION_TOAST.console-open .exec-retry-all {
+  display: none !important;
+}
+.exec-console {
+  display: grid;
+  gap: 8px;
+  padding: var(--panel-pad);
+}
+.exec-console-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.exec-console-back {
+  flex: 0 0 auto;
+  color: var(--text-strong);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
+}
+.exec-console-back:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.exec-console-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.exec-console-status {
+  flex: 0 0 auto;
+  background: rgba(255, 255, 255, 0.1);
+}
+.exec-console-status[data-status='Pending'] {
+  background: rgba(90, 140, 235, 0.45);
+}
+.exec-console-status[data-status='Completed'] {
+  background: rgb(var(--success-rgb) / 0.45);
+}
+.exec-console-status[data-status='Failed'],
+.exec-console-status[data-status='Unavailable'] {
+  background: rgb(var(--danger-rgb) / 0.45);
+}
+.exec-console-notes {
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: var(--inner-r);
+  padding: 6px 8px;
+}
+.exec-console-output {
+  margin: 0;
+  min-height: 240px;
+  max-height: min(60vh, calc(100vh - 220px));
+  overflow: auto;
+  padding: 10px 12px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--inner-r);
+  font-family:
+    ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  color: #e6e9f2;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.exec-console-output:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.35);
+  outline-offset: 1px;
+}
+.exec-console-stage {
+  color: var(--text-muted);
+}
+.exec-console-stderr {
+  color: var(--danger-text-soft);
+}
+.exec-console-ok {
+  color: var(--success);
+}
+.exec-console-error {
+  color: var(--danger-text);
+}
+/* Console icon on each execution row. */
+.exec-btn-icon.exec-console-btn {
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
+}
+.exec-btn-icon.exec-console-btn:hover {
+  color: var(--text-strong);
+  background: rgba(255, 255, 255, 0.12);
+}
+.exec-btn-icon.exec-console-btn:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 1px;
+}
+.exec-btn-icon.exec-console-btn i {
+  font-size: var(--fs-md);
+}
+
+/* Collapsed section pinned to the top of the list: every completed execution
+   moves in here, so the list below only shows queued, running and failed rows.
+   Expanding it lists the completed rows, in the order they finished. */
+.exec-completed {
+  background: rgb(var(--success-rgb) / 0.1);
+  border: 1px solid rgb(var(--success-rgb) / 0.3);
+  border-radius: var(--inner-r);
+}
+.exec-completed-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 2.2rem;
+  padding: 6px 8px;
+  border: none;
+  background: transparent;
+  color: var(--text-strong);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.exec-completed-toggle:hover {
+  background: rgba(255, 255, 255, 0.04);
+  /* fills its card, inside the card's 1px border */
+  border-radius: calc(var(--inner-r) - 1px);
+}
+.exec-completed-toggle:focus-visible {
+  outline: 2px solid rgb(var(--success-rgb) / 0.7);
+  outline-offset: -2px;
+  border-radius: calc(var(--inner-r) - 1px);
+}
+.exec-completed-chevron {
+  color: var(--text-secondary);
+  transition: transform 0.15s ease;
+}
+.exec-completed.open .exec-completed-chevron {
+  transform: rotate(90deg);
+}
+.exec-completed-icon {
+  color: var(--success);
+}
+.exec-completed-list {
+  display: grid;
+  gap: 6px;
+  padding: 0 6px 6px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .exec-completed-chevron {
+    transition: none;
+  }
+}
+
+.exec-item {
+  position: relative;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: var(--inner-r);
+}
+/* Completed rows sit 6px inside the Completed card. */
+.exec-completed-list .exec-item {
+  border-radius: calc(var(--inner-r) - 1px - 6px);
+}
+/* The per-client progress bar IS the row background. It spans the row and is
+   scaled to the reported stage (--exec-progress-scale, 0..1); colour is driven
+   by the state-* class. Scale and the shimmer's slide are both transforms, so
+   neither relayouts or repaints the row on every frame. */
+.exec-fill {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transform-origin: left center;
+  transform: scaleX(var(--exec-progress-scale, 0));
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  background: rgba(90, 140, 235, 0.28);
+}
+.exec-item.state-pending .exec-fill {
+  background: rgba(150, 160, 190, 0.22);
+}
+.exec-item.state-running .exec-fill {
+  background: rgba(90, 140, 235, 0.32);
+}
+.exec-item.state-running .exec-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(120, 165, 245, 0),
+    rgba(120, 165, 245, 0.32),
+    rgba(120, 165, 245, 0)
+  );
+  transform: translateX(-100%);
+  animation: exec-fill-shimmer 1.3s linear infinite;
+}
+.exec-item.state-completed .exec-fill {
+  background: rgb(var(--success-rgb) / 0.32);
+}
+.exec-item.state-failed .exec-fill {
+  background: rgb(var(--danger-rgb) / 0.3);
+}
+@keyframes exec-fill-shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .exec-item.state-running .exec-fill::after {
+    animation: none;
+  }
+}
+.exec-row {
+  position: relative;
+  z-index: var(--z-base);
+  display: flex;
+  align-items: center;
+  min-height: 2.2rem;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+}
+/* Inline status / error text: stays on the row, never a block below it. */
+.exec-inline {
+  font-size: var(--fs-xs);
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.exec-inline-stage {
+  color: var(--text-secondary);
+}
+/* Live tail of the script's console output while it runs. Pushed to the right
+   edge of the row and vertically centred so it reads as a status trailer. */
+.exec-inline-console {
+  font-family:
+    ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  font-size: var(--fs-xs);
+  color: rgba(205, 216, 255, 0.85);
+  flex: 1 1 auto;
+  text-align: right;
+  align-self: center;
+}
+/* Failure reason: same trailer treatment as the console tail above so it hugs
+   the right edge and sits centred against the taller client/script chips. */
+.exec-inline-error {
+  color: var(--danger-text-soft);
+  flex: 1 1 auto;
+  text-align: right;
+  align-self: center;
+}
+/* Running spinner shown in place of the status icon. */
+.exec-spinner {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #cdd8ff;
+  animation: exec-spin 0.7s linear infinite;
+  display: inline-block;
+}
+@keyframes exec-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.exec-btn-icon.exec-fail {
+  color: var(--danger-text);
+}
+.exec-btn-icon.exec-queued {
+  color: var(--text-muted);
+}
+.exec-left {
+  display: flex;
+  gap: 6px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.exec-right {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex: 0 0 auto;
+}
+.exec-left .badge.exec-chip {
+  display: inline-block;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.exec-actions {
+  min-width: 22px;
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+}
+/* Retry on a failed row: sits before the failure icon. */
+.exec-btn-icon.exec-retry {
+  color: var(--text-strong);
+  border-radius: var(--radius-sm);
+}
+.exec-btn-icon.exec-retry:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.exec-btn-icon.exec-retry:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 1px;
+}
+.exec-btn-icon.exec-retry:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.exec-btn-icon {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: #ffd86b;
+  padding: 0;
+  cursor: pointer;
+}
+.exec-btn-icon i {
+  font-size: var(--fs-lg);
+  line-height: 1;
+}
+.exec-btn-icon:hover {
+  background: transparent;
+}
+/* success check icon */
+.exec-success {
+  color: var(--success);
+}
+/* removed exec-info popover styling; modal used instead */
+
+/* Small badge sizing harmony */
+#EXECUTION_TOAST .badge {
+  font-size: var(--fs-xs);
+}
+
+/* tiny duration text next to icons */
+.exec-duration {
+  opacity: 0.9;
+  color: #fff;
+}
+/* The duration span is an inline box in a flex row, so its line box (not its
+   glyphs) is what gets centred; make it a flex item in its own right so the
+   text lines up with the 22px status indicator beside it. */
+.exec-time {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  line-height: 1;
+}

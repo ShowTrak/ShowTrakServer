@@ -1,0 +1,110 @@
+<!-- A monitor's Settings: read-only in Show mode, editable in Edit
+     mode (monitor-info-edit.ts), and autosaved like the monitor
+     editor always was. Outside the history section, which is
+     rebuilt on every live push and would eat half-typed values. -->
+<div
+  id="MONITOR_INFO_SETTINGS_SECTION"
+  class="d-grid gap-2 d-none"
+  data-client-info-tab="settings"
+>
+  <div class="form-floating has-copy">
+    <input
+      type="text"
+      class="form-control mi-draft"
+      id="MONITOR_INFO_SLUG"
+      placeholder="Slug"
+      autocomplete="off"
+      spellcheck="false"
+      disabled
+    />
+    <label for="MONITOR_INFO_SLUG">Slug (API / OSC address)</label>
+    <button
+      type="button"
+      class="copy-field-btn"
+      data-target="#MONITOR_INFO_SLUG"
+      title="Copy Slug"
+      aria-label="Copy Slug"
+    >
+      <i class="bi bi-clipboard"></i>
+    </button>
+  </div>
+  <div class="form-floating">
+    <input
+      type="text"
+      class="form-control mi-draft"
+      id="MONITOR_INFO_NICKNAME"
+      placeholder="Name"
+      disabled
+    />
+    <label for="MONITOR_INFO_NICKNAME">Name</label>
+  </div>
+  <div class="form-floating ci-view-only">
+    <input
+      type="text"
+      class="form-control disabled"
+      id="MONITOR_INFO_INTERVAL_VIEW"
+      disabled
+    />
+    <label for="MONITOR_INFO_INTERVAL_VIEW">Check Interval</label>
+  </div>
+  <div class="field-box px-3 py-2 text-start ci-edit-only">
+    <label
+      for="MONITOR_INFO_INTERVAL"
+      class="form-label mb-1 d-flex justify-content-between align-items-center w-100"
+    >
+      <span>Check Interval</span>
+      <span id="MONITOR_INFO_INTERVAL_LABEL" class="badge bg-ghost-light text-light"
+        >30s</span
+      >
+    </label>
+    <input
+      type="range"
+      class="form-range mi-draft"
+      id="MONITOR_INFO_INTERVAL"
+      min="3000"
+      max="300000"
+      step="1000"
+      value="30000"
+    />
+  </div>
+  <div class="form-floating ci-view-only">
+    <input
+      type="text"
+      class="form-control disabled"
+      id="MONITOR_INFO_FAILURE_THRESHOLD_VIEW"
+      disabled
+    />
+    <label for="MONITOR_INFO_FAILURE_THRESHOLD_VIEW">Failures Before Offline</label>
+  </div>
+  <div class="form-floating ci-edit-only">
+    <select
+      class="form-select mi-draft"
+      id="MONITOR_INFO_FAILURE_THRESHOLD"
+    ></select>
+    <label for="MONITOR_INFO_FAILURE_THRESHOLD">Failures Before Offline</label>
+  </div>
+  <div id="MONITOR_INFO_TAGS_SECTION" class="d-grid gap-2 d-none ci-view-only">
+    <div class="rounded-3 p-2 bg-ghost-light">
+      <h6 class="mb-0">Tags</h6>
+    </div>
+    <div id="MONITOR_INFO_TAGS" class="tag-picker-list is-readonly"></div>
+  </div>
+  <div class="ci-edit-only">
+    <div class="tag-picker d-none" id="MONITOR_INFO_TAG_PICKER_WRAPPER">
+      <div class="tag-picker-head">
+        <span class="tag-picker-title">Tags</span>
+        <span class="tag-picker-hint"
+          >Create and colour tags in the Tag Manager</span
+        >
+      </div>
+      <div id="MONITOR_INFO_TAG_PICKER" class="tag-picker-list"></div>
+    </div>
+  </div>
+  <button
+    type="button"
+    class="btn btn-delete w-100 ci-edit-only"
+    id="MONITOR_INFO_DELETE"
+  >
+    Delete Monitor
+  </button>
+</div>

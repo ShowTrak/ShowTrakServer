@@ -1,0 +1,253 @@
+/* =========================================================================
+   List view (body.list-mode)
+   -------------------------------------------------------------------------
+   The list is the same tiles, laid out as table rows. Every tile already
+   carries the list-only cells (checkbox, status word, history graph; see
+   list-view.ts); they are hidden in Grid and Compact and placed here.
+
+   The rows and the one sticky heading row share a single column template, so
+   the columns line up down the whole page:
+
+     check | state | expand | name | type | address | detail | cog | history
+
+   A monitoring target can be expanded (the chevron in the expand column) into
+   one indented row per check, each selectable and with its own history. A
+   ShowTrak client or FreeKiosk terminal expands the same way into one
+   read-only row per monitored item (.CLIENT_ITEM): no checkbox, but its own
+   history.
+
+   Rows are neutral unless something is wrong: only a degraded or offline row
+   takes its status colour, so the problems are what stand out in a long list.
+   ========================================================================= */
+
+/* List-only cells stay out of the tile layouts. */
+.LIST_CHECK,
+.LIST_STATE,
+.LIST_HISTORY,
+.LIST_EXPAND,
+.LIST_TABLE_HEADER {
+  display: none;
+}
+
+/* Check rows exist only in the list, and only while their target is expanded.
+   They are also hidden mid-drag: they move with their target, and leaving them
+   behind while it is in the air would read as the checks being dropped. */
+body:not(.list-mode) .SHOWTRAK_PC:is(.MONITOR_CHECK, .CLIENT_ITEM),
+.SHOWTRAK_PC:is(.MONITOR_CHECK, .CLIENT_ITEM).is-collapsed,
+body:has(.SHOWTRAK_PC.dragging) .SHOWTRAK_PC:is(.MONITOR_CHECK, .CLIENT_ITEM) {
+  display: none !important;
+}
+
+body.list-mode {
+  --list-row-height: 30px;
+  --list-column-gap: 10px;
+  --list-row-padding: 8px;
+  --list-cols: 16px 92px 14px minmax(150px, 1.6fr) minmax(110px, 1fr) minmax(100px, 0.8fr)
+    minmax(110px, 1.1fr) 22px clamp(150px, 20vw, 280px);
+  --list-areas: 'check state expand name type address detail cog history';
+  /* Where the heading row pins: just under the window's drag bar. */
+  --list-sticky-top: 2rem;
+  --list-gutter: 0.75rem;
+  /* A healthy row: a faint surface, so the coloured ones are the exceptions. */
+  --list-row-neutral: rgba(255, 255, 255, 0.05);
+}
+
+/* No drag bar on the web surface or in native full screen. */
+body.list-mode.is-web,
+body.list-mode.macos-native-fullscreen {
+  --list-sticky-top: 0px;
+}
+
+/* --- The fade between the tile layouts and the table --------------------- */
+#APPLICATION_CONTENT {
+  transition: opacity 200ms ease;
+}
+
+#APPLICATION_CONTENT.view-fade-out {
+  opacity: 0;
+  transition-duration: 140ms;
+}
+
+/* The layout swap happens while the content is invisible; without this, every
+   tile would visibly stretch into a row as the table faded back in. */
+body.view-switching #APPLICATION_CONTENT *,
+body.view-switching #APPLICATION_CONTENT *::before,
+body.view-switching #APPLICATION_CONTENT *::after {
+  transition: none !important;
+}
+
+/* --- Groups: one full-width column, a header bar above each ------------- */
+body.list-mode .group-column-grid {
+  grid-template-columns: minmax(0, 1fr) !important;
+  column-gap: 0;
+  padding-inline: var(--list-gutter);
+}
+
+body.list-mode .group-column-item {
+  grid-column: 1 / -1 !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+}
+
+body.list-mode #PENDING_ADOPTION_SECTION {
+  flex-direction: column !important;
+  align-items: stretch !important;
+  padding-inline: var(--list-gutter);
+}
+
+/* --- The heading row: one for the whole list, pinned while it scrolls ---- */
+body.list-mode .LIST_TABLE_HEADER {
+  position: sticky;
+  top: var(--list-sticky-top);
+  z-index: var(--z-sticky);
+  display: grid;
+  grid-template-columns: var(--list-cols);
+  grid-template-areas: var(--list-areas);
+  column-gap: var(--list-column-gap);
+  align-items: center;
+  height: 30px;
+  margin: 0.5rem var(--list-gutter) 0;
+  /* Spans the group boxes' full width so rows never show past its ends as
+     they scroll under it; padded to put its labels over the row columns
+     (box padding + row border + row padding). */
+  padding: 0 calc(4px + 2px + var(--list-row-padding));
+  border-bottom: 1px solid var(--border-subtle);
+  /* Near-opaque instead of 94% plus a backdrop blur: the blur re-ran over the
+     rows scrolling and updating underneath on every frame, for a 6% show-through
+     nobody could read anyway. */
+  background: rgb(var(--surface-0-rgb) / 0.97);
+  text-align: left;
+}
+
+/* The group's vertical rail becomes a header bar on the row columns: its
+   checkbox over the rows' checkboxes, its name running from the Status
+   column on. */
+body.list-mode .GROUP_TITLE_CLICKABLE {
+  display: grid;
+  grid-template-columns: var(--list-cols);
+  grid-template-areas: var(--list-areas);
+  column-gap: var(--list-column-gap);
+  align-items: center;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  flex: 0 0 auto;
+  height: 26px;
+  /* Inset by the drop zone's padding, and padded by a row's padding plus its
+     2px border, so the header's columns sit exactly over the rows'. */
+  margin: 0.85rem 4px 0 4px !important;
+  padding: 0 calc(var(--list-row-padding) + 2px);
+  background-color: transparent !important;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  text-align: left;
+}
+
+body.list-mode .GROUP_TITLE_CLICKABLE:hover {
+  background-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+/* Flatten the wrapper so its children sit directly on the header's grid. */
+body.list-mode .GROUP_TITLE_CLICKABLE > div {
+  display: contents !important;
+}
+
+body.list-mode .GROUP_TITLE {
+  grid-row: 1;
+  grid-column: state-start / -1;
+  writing-mode: horizontal-tb;
+  transform: none;
+  width: auto;
+  height: auto;
+  inline-size: auto;
+  max-inline-size: 100%;
+  padding: 0 !important;
+  font-size: var(--fs-sm);
+  letter-spacing: 0.08rem;
+  color: var(--text-soft);
+  text-align: left;
+}
+
+body.list-mode .LIST_COLUMN_LABEL {
+  grid-row: 1;
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  text-align: left;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-subtle);
+}
+
+body.list-mode .LIST_COLUMN_LABEL[data-list-column='state'] {
+  grid-area: state;
+}
+body.list-mode .LIST_COLUMN_LABEL[data-list-column='name'] {
+  grid-area: name;
+}
+body.list-mode .LIST_COLUMN_LABEL[data-list-column='type'] {
+  grid-area: type;
+}
+body.list-mode .LIST_COLUMN_LABEL[data-list-column='address'] {
+  grid-area: address;
+}
+body.list-mode .LIST_COLUMN_LABEL[data-list-column='detail'] {
+  grid-area: detail;
+}
+body.list-mode .LIST_COLUMN_LABEL[data-list-column='history'] {
+  grid-area: history;
+}
+
+/* The rows of a group: a tight stack instead of a wrapping tile grid. */
+body.list-mode .group-drop-zone {
+  flex-direction: column !important;
+  flex-wrap: nowrap !important;
+  align-items: stretch !important;
+  justify-content: flex-start !important;
+  gap: 3px !important;
+  padding: 4px !important;
+  margin: 4px 0 0 0 !important;
+  /* a row's corners plus the 4px the rows sit in */
+  border-radius: calc(var(--tile-r) + 4px) !important;
+}
+
+/* A group's colour tint is a Grid/Compact thing: in the list it would fight
+   the degraded/offline rows, which are the colour that matters here. */
+body.list-mode .group-drop-zone.group-tinted {
+  background-color: var(--surface-ghost) !important;
+}
+
+body.list-mode .group-drop-zone > .dnd-ghost,
+body.list-mode .group-drop-zone > .dnd-source-spacer {
+  width: 100% !important;
+  height: var(--list-row-height) !important;
+  border-radius: var(--tile-r);
+}
+
+/* One row-height line, "Empty Group - This group has no clients.", in place
+   of the tile view's 100px block, centred both ways like it. */
+body.list-mode .SHOWTRAK_PC_PLACEHOLDER {
+  display: flex;
+  flex-direction: row;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--list-row-height);
+  padding: 0 10px !important;
+  text-align: center;
+}
+
+body.list-mode .SHOWTRAK_PC_PLACEHOLDER h5 {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+
+body.list-mode .SHOWTRAK_PC_PLACEHOLDER p {
+  margin: 0;
+  font-size: var(--fs-sm);
+}
