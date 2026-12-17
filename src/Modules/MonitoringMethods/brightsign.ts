@@ -42,13 +42,12 @@ import {
   SubResult,
   FormatUptime,
   BrightSignDebug,
-  MonoRow,
   INFO_PATH,
   REBOOT_PATH,
   PowerSavePath,
   type VideoState,
 } from './_brightsign-shared';
-import { HealthPill } from './debug';
+import { HealthPill, MonoRow } from './debug';
 import { DEFAULT_MONITORING_INTERVAL_MS } from '../Config/constants';
 import type {
   MonitoringActionDef,

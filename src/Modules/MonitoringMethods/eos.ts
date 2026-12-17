@@ -10,10 +10,9 @@ import {
   RunEosProbe,
   EosSnapshotExtras,
   EosDebugHead,
-  MonoRow,
   type EosSnapshot,
 } from './_eos-shared';
-import { TextRow, HealthPill } from './debug';
+import { TextRow, HealthPill, MonoRow } from './debug';
 import { DEFAULT_MONITORING_INTERVAL_MS } from '../Config/constants';
 import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
 

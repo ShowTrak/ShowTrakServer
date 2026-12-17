@@ -21,12 +21,11 @@ import {
   InvalidateProjectorSnapshot,
   SendProjectorCommand,
   PJLinkDebugHead,
-  MonoRow,
   type ErstStatus,
   type LampReading,
   type PJLinkSnapshot,
 } from './_pjlink-shared';
-import { Pill, Row, TextRow, HealthPill } from './debug';
+import { Pill, Row, TextRow, HealthPill, MonoRow } from './debug';
 import { DEFAULT_MONITORING_INTERVAL_MS } from '../Config/constants';
 import type {
   MonitoringActionDef,

@@ -19,7 +19,7 @@
 // from several independent open-source grandMA2 telnet clients.
 import { Manager as CacheManager } from '../CacheManager';
 import { RunTcpSession, type TcpSession } from './_tcp-session';
-import { Esc, Rows, TextRow, Row, Note, FormatLatency } from './debug';
+import { Rows, TextRow, Row, Note, FormatLatency } from './debug';
 import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
 import { AddressPortError } from './_target-checks';
 
@@ -363,10 +363,6 @@ export function Ma2DebugHead(
     );
   }
   return Head;
-}
-
-export function Ma2MonoRow(Label: string, Value: unknown): string {
-  return Row(Label, `<span class="font-monospace">${Esc(String(Value))}</span>`);
 }
 
 export const _internal = {

@@ -9,7 +9,7 @@
 // RMCARD, Tripp Lite, ...), so one method works across that whole range; it is
 // not tied to any single vendor's proprietary MIB.
 import snmp from 'net-snmp';
-import { Esc, HealthPill, Rows, Row, TextRow, Note, FormatLatency } from './debug';
+import { Esc, HealthPill, Rows, Row, TextRow, Note, FormatLatency, MonoRow } from './debug';
 import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
 
 export const DEFAULT_PORT = 161;
@@ -378,10 +378,6 @@ export function ParseThresholds(Cfg: Record<string, unknown>): HealthThresholds 
 }
 
 // --- Shared debug rendering -------------------------------------------------
-
-function MonoRow(Label: string, Value: unknown): string {
-  return Row(Label, `<span class="font-monospace">${Esc(String(Value))}</span>`);
-}
 
 // Render the shared debug panel: a Host row, any transport-specific identity
 // rows (community / v3 user), the status, and the metric rows. IdentityRows are

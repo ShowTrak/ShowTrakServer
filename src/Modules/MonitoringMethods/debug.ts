@@ -59,6 +59,13 @@ export function TextRow(Label: unknown, Value: unknown): string {
   return Row(Label, Esc(Value));
 }
 
+// A row whose value reads best in monospace (a version, a reading like
+// "230.0 V", an input name). The value is escaped for you; null and undefined
+// show as "null" and "undefined".
+export function MonoRow(Label: string, Value: unknown): string {
+  return Row(Label, `<span class="font-monospace">${Esc(String(Value))}</span>`);
+}
+
 export function Rows(List?: Array<string | false | null | undefined> | null): string {
   return `<div class="d-grid gap-0">${(List || []).filter(Boolean).join('')}</div>`;
 }

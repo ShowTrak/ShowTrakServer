@@ -15,7 +15,7 @@
 //      "value"` (or an `ERR <reason>` line, captured per-variable rather than
 //      thrown).
 //   4. `LOGOUT` and closes cleanly.
-import { Esc, Rows, TextRow, Row, Note, FormatLatency } from './debug';
+import { Rows, TextRow, Row, Note, FormatLatency } from './debug';
 import { ReplyQueue, RunTcpSession } from './_tcp-session';
 import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
 import { AddressPortError } from './_target-checks';
@@ -488,11 +488,6 @@ export function NutDebug(
     return Head + '<div class="mt-2">' + Note('Failed to reach NUT (upsd)') + '</div>';
   }
   return Head;
-}
-
-// Convenience for a monospace value row (e.g. "78%", "230.0 V").
-export function MonoRow(Label: string, Value: unknown): string {
-  return Row(Label, `<span class="font-monospace">${Esc(String(Value))}</span>`);
 }
 
 export const _internal = {

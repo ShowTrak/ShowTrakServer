@@ -8,7 +8,7 @@
 // device doesn't answer is shown as "not reported", never a failure. See
 // ./_snmp-projector-profiles for the per-brand tables and their provenance.
 import snmp from 'net-snmp';
-import { Esc, Pill, Rows, Row, TextRow, Note, FormatLatency, HealthPill } from './debug';
+import { Esc, Pill, Rows, Row, TextRow, Note, FormatLatency, HealthPill, MonoRow } from './debug';
 import {
   IDENTITY_OIDS,
   GetProfile,
@@ -356,10 +356,6 @@ function FormatUptime(Ticks: unknown): string {
   const Hours = Math.floor((Seconds % 86400) / 3600);
   const Minutes = Math.floor((Seconds % 3600) / 60);
   return `${Days}d ${Hours}h ${Minutes}m`;
-}
-
-function MonoRow(Label: string, Value: unknown): string {
-  return Row(Label, `<span class="font-monospace">${Esc(String(Value))}</span>`);
 }
 
 function Debug(Result: MonitoringResult, Target: MonitoringTargetLike): string {

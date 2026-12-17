@@ -18,7 +18,7 @@
 // by the console-health and show-loaded checks.
 import { Manager as CacheManager } from '../CacheManager';
 import { PerformHttpRequest } from './_http-shared';
-import { Rows, TextRow, Row, Note, FormatLatency, Esc } from './debug';
+import { Rows, TextRow, Row, Note, FormatLatency } from './debug';
 import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
 import { AddressPortError } from './_target-checks';
 
@@ -245,10 +245,6 @@ export function AvolitesDebugHead(
     );
   }
   return Head;
-}
-
-export function AvolitesMonoRow(Label: string, Value: unknown): string {
-  return Row(Label, `<span class="font-monospace">${Esc(String(Value))}</span>`);
 }
 
 export const _internal = {

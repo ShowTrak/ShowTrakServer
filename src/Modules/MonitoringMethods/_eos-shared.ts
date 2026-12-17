@@ -27,7 +27,7 @@
 import { Manager as CacheManager } from '../CacheManager';
 import { EncodeOscTcp, DecodeOscStream, type OscFraming } from './_osc-shared';
 import { ErrorMessage, RunTcpSession } from './_tcp-session';
-import { Esc, Rows, TextRow, Row, Note, FormatLatency } from './debug';
+import { Rows, TextRow, Row, Note, FormatLatency } from './debug';
 import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
 import { AddressPortError } from './_target-checks';
 
@@ -323,11 +323,6 @@ export function EosDebugHead(
     return Head + '<div class="mt-2">' + Note('Failed to reach the console over OSC') + '</div>';
   }
   return Head;
-}
-
-// Convenience for a monospace value row (e.g. a version string or count).
-export function MonoRow(Label: string, Value: unknown): string {
-  return Row(Label, `<span class="font-monospace">${Esc(String(Value))}</span>`);
 }
 
 export const _internal = {

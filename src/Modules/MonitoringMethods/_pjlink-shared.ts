@@ -27,7 +27,7 @@
 // and SET commands, one projector at a time) are in ./_pjlink-session.
 import { Manager as CacheManager } from '../CacheManager';
 import { RunTcpSession } from './_tcp-session';
-import { Esc, Rows, TextRow, Row, Note, FormatLatency } from './debug';
+import { Rows, TextRow, Row, Note, FormatLatency } from './debug';
 import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
 import { AddressPortError } from './_target-checks';
 import {
@@ -262,11 +262,6 @@ export function PJLinkDebugHead(
     );
   }
   return Head;
-}
-
-// Convenience for a monospace value row (e.g. '8262 h', 'Digital 1').
-export function MonoRow(Label: string, Value: unknown): string {
-  return Row(Label, `<span class="font-monospace">${Esc(String(Value))}</span>`);
 }
 
 // --- Discovery enrichment -----------------------------------------------------

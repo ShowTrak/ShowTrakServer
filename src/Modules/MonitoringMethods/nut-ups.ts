@@ -29,9 +29,8 @@ import {
   ParseNutConfig,
   SendNutInstCmd,
   NutDebug,
-  MonoRow,
 } from './_nut-shared';
-import { HealthPill } from './debug';
+import { HealthPill, MonoRow } from './debug';
 import { DEFAULT_MONITORING_INTERVAL_MS } from '../Config/constants';
 import type {
   MonitoringActionDef,

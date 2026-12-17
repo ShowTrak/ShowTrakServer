@@ -27,7 +27,7 @@ import http from 'http';
 import https from 'https';
 import crypto from 'crypto';
 import { URL } from 'url';
-import { Esc, Rows, TextRow, Row, Note, FormatLatency } from './debug';
+import { Rows, TextRow, Row, Note, FormatLatency } from './debug';
 import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
 import { CachedLookup, RequestHostname } from './_dns-cache';
 
@@ -713,11 +713,6 @@ export function BrightSignDebug(
     );
   }
   return Head;
-}
-
-// Convenience for a monospace value row (e.g. "1920x1080x60p", "8.5.33").
-export function MonoRow(Label: string, Value: unknown): string {
-  return Row(Label, `<span class="font-monospace">${Esc(String(Value))}</span>`);
 }
 
 export const _internal = {

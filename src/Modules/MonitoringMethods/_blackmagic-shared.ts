@@ -23,7 +23,8 @@
 // Below the parsing: helpers several checks share (the Timeout setting, the
 // snapshot TTL, a monospace debug row) and the recording-time wording of the
 // HyperDeck and Blackmagic camera checks.
-import { Esc, Row } from './debug';
+// The Blackmagic-family methods import it from here with their other shared bits.
+export { MonoRow } from './debug';
 import type { MonitoringSettingField } from './types';
 
 // The devices send CR LF; clients may send either. Dropping every CR as it is
@@ -162,10 +163,6 @@ export function ResolveTimeoutMs(Value: unknown): number {
 /** Snapshot cache TTL: long enough to share one session between sibling checks in a tick. */
 export function ResolveSnapshotTtlMs(TimeoutMs: number): number {
   return Math.max(300, Math.min(1500, (TimeoutMs / 2) | 0));
-}
-
-export function MonoRow(Label: string, Value: unknown): string {
-  return Row(Label, `<span class="font-monospace">${Esc(String(Value))}</span>`);
 }
 
 // --- Recording time (HyperDeck and Blackmagic camera) ---------------------------
