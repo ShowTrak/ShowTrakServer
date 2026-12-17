@@ -109,6 +109,7 @@ const SPLIT_PARTS = {
     'test/main-broadcast-bridge-clients.test.js',
     'test/main-broadcast-bridge-monitoring.test.js',
   ],
+  'test/main-shutdown-coordinator.test.js': ['test/main-shutdown-coordinator-cleanup.test.js'],
 };
 
 for (const [Module, Test] of CASES) {
