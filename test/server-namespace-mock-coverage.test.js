@@ -59,7 +59,9 @@ function ManagersStubbedBy(RelativePath) {
 // these paths with helpers, so there is no reliable way to infer the pairing.
 const CASES = [
   ['dist/Modules/Server/webui-namespace.js', 'test/server.test.js'],
+  ['dist/Modules/Server/webui-namespace-session.js', 'test/server.test.js'],
   ['dist/Modules/Server/sdk-namespace.js', 'test/sdk-namespace.test.js'],
+  ['dist/Modules/Server/sdk-namespace-handshake.js', 'test/sdk-namespace.test.js'],
   ['dist/main/broadcast-bridge.js', 'test/main-broadcast-bridge.test.js'],
   ['dist/main/shutdown-coordinator.js', 'test/main-shutdown-coordinator.test.js'],
   ['dist/main/registrars/groups.js', 'test/main-registrar-groups.test.js'],
