@@ -7,17 +7,18 @@
 // method schema the editor already loads, so a check type that gains a control
 // surface grows one here with no renderer change.
 //
-// Parameter values live in a module-level draft map rather than in the DOM,
-// because this menu is re-rendered from scratch on every target push (once per
-// check interval). Reading them back out of the inputs would mean a half-typed
-// input code vanished the moment the check ticked.
+// Parameter values live in a module-level draft map rather than in the DOM, because
+// this menu is re-rendered from scratch on every target push (once per check
+// interval). Reading them back out of the inputs would mean a half-typed input
+// code vanished the moment the check ticked. That map, and every decision that
+// needs no DOM, live in ./monitoring-actions-model; this module draws the
+// controls and wires them.
 import type {
   MonitoringActionDef,
-  MonitoringActionFavouriteView,
   MonitoringCheckView,
   MonitoringTargetView,
 } from '@showtrak/protocol';
-import { MonitoringActionFavourites, MonitoringMethodsCache, MonitoringTargets } from './state';
+import { MonitoringMethodsCache, MonitoringTargets } from './state';
 import { ConfirmationDialog, Notify } from './selection-init';
 import { HandleNonFatalError, Safe } from './utils';
 import {
@@ -27,121 +28,33 @@ import {
   MethodsWithActions,
 } from './lib/target-actions';
 import type { TargetActionMethod } from './lib/target-actions';
+import {
+  ClearActionParamDrafts,
+  GetActionParams,
+  GetGroupActionParams,
+  GetMethodAction,
+  GetMethodActions,
+  IsActionBlocked,
+  IsActionFavourited,
+  OfflineBannerText,
+  ResolveParamOptions,
+  SetActionParamDraft,
+  SetGroupActionParamDraft,
+} from './monitoring-actions-model';
 
-/** Draft parameter values, keyed `<CheckID>|<ActionID>|<ParamKey>`. */
-const ActionParamDrafts = new Map<string, string>();
-
-function DraftKey(CheckID: number | string, ActionID: string, ParamKey: string): string {
-  return `${CheckID}|${ActionID}|${ParamKey}`;
-}
-
-/** The actions a method declares, or an empty list for a read-only check type. */
-export function GetMethodActions(Method: string): MonitoringActionDef[] {
-  const Meta = MonitoringMethodsCache.find((Entry) => Entry.ID === Method);
-  return Meta && Array.isArray(Meta.Actions) ? Meta.Actions : [];
-}
-
-export function GetMethodAction(Method: string, ActionID: string): MonitoringActionDef | null {
-  return GetMethodActions(Method).find((Action) => Action.ID === ActionID) || null;
-}
-
-/**
- * The choices offered for one action parameter on one check: whatever the device
- * itself reported this probe (ActionOptions), else the field's own static
- * Options, else none, in which case the field renders as free text.
- */
-function ResolveParamOptions(
-  Check: MonitoringCheckView,
-  ParamKey: string,
-  Field: { Options?: Array<string | { value: string; label?: string }> }
-): Array<{ value: string; label: string }> {
-  const Dynamic = Check.ActionOptions && Check.ActionOptions[ParamKey];
-  if (Array.isArray(Dynamic) && Dynamic.length) return Dynamic;
-  const Static = Array.isArray(Field.Options) ? Field.Options : [];
-  return Static.map((Option) =>
-    typeof Option === 'object'
-      ? { value: String(Option.value), label: String(Option.label ?? Option.value) }
-      : { value: String(Option), label: String(Option) }
-  );
-}
-
-/** Current parameter values for one action on one check, as the server wants them. */
-export function GetActionParams(
-  Check: MonitoringCheckView,
-  Action: MonitoringActionDef
-): Record<string, unknown> {
-  const Params: Record<string, unknown> = {};
-  for (const Field of Action.Params || []) {
-    const Draft = ActionParamDrafts.get(DraftKey(Check.CheckID, Action.ID, Field.Key));
-    if (Draft != null) {
-      Params[Field.Key] = Draft;
-      continue;
-    }
-    // No draft yet: fall back to the device's first reported choice, then the
-    // field's declared default. Preferring the device means Set Input opens on
-    // an input the projector actually has rather than on an empty box.
-    const Options = ResolveParamOptions(Check, Field.Key, Field);
-    if (Options.length) Params[Field.Key] = Options[0]!.value;
-    else Params[Field.Key] = Field.Default == null ? '' : Field.Default;
-  }
-  return Params;
-}
-
-/**
- * Whether two parameter sets name the same favourite, compared the way the
- * server's canonical key does: per declared field, coerced to a string.
- *
- * This only decides whether the star draws lit. The server re-derives the
- * identity when the star is pressed, so a disagreement here can at worst show a
- * stale star until the favourite list pushes back, never create a duplicate.
- */
-function SameParams(
-  Action: MonitoringActionDef,
-  A: Record<string, unknown>,
-  B: Record<string, unknown>
-): boolean {
-  for (const Field of Action.Params || []) {
-    const Left = A[Field.Key];
-    const Right = B[Field.Key];
-    if (String(Left == null ? '' : Left) !== String(Right == null ? '' : Right)) return false;
-  }
-  return true;
-}
-
-export function IsActionFavourited(
-  Method: string,
-  Action: MonitoringActionDef,
-  Params: Record<string, unknown>
-): boolean {
-  return MonitoringActionFavourites.some(
-    (Favourite) =>
-      Favourite.Method === Method &&
-      Favourite.ActionID === Action.ID &&
-      SameParams(Action, Favourite.Params || {}, Params)
-  );
-}
+// Re-exported so every existing importer of ./monitoring-actions keeps working.
+export {
+  GetActionParams,
+  GetMethodAction,
+  GetMethodActions,
+  IsActionBlocked,
+  IsActionFavourited,
+  SetActionParamDraft,
+};
+export { GetFavouritesForChecks, GetFavouritesForSelection } from './monitoring-actions-model';
+export type { FavouriteForChecks, FavouriteForSelection } from './monitoring-actions-model';
 
 // ---- Rendering --------------------------------------------------------------
-
-/**
- * Whether an action's control is disabled. Offline blocks every action except
- * one its method declares AllowedWhileOffline.
- */
-export function IsActionBlocked(Action: MonitoringActionDef, Offline: boolean): boolean {
-  return Offline && !Action.AllowedWhileOffline;
-}
-
-/**
- * The offline banner, naming whatever stays available so a lone enabled button
- * under a "cannot reach the device" warning does not read as a mistake.
- */
-function OfflineBannerText(BlockedReason: string, Actions: MonitoringActionDef[]): string {
-  const Still = Actions.filter((Action) => Action.AllowedWhileOffline).map(
-    (Action) => Action.Label
-  );
-  if (!Still.length) return BlockedReason;
-  return `${BlockedReason}. ${Still.join(', ')} can still be sent.`;
-}
 
 /**
  * Which check's menu is open, if any. Module state rather than DOM state for the
@@ -344,37 +257,6 @@ export function CloseActionsMenu(): void {
 
 // ---- A target's Actions tab -------------------------------------------------
 
-/**
- * Draft owner for a whole target's checks of one method, standing in for a
- * CheckID in the draft map so the Actions tab's pickers keep their value across
- * re-renders without colliding with any one check's ⋯ menu.
- */
-function GroupDraftOwner(TargetID: number | string, Method: string): string {
-  return `target:${TargetID}:${Method}`;
-}
-
-/** Parameter values for an action sent to every check of one method on a target. */
-function GetGroupActionParams(
-  TargetID: number | string,
-  Group: TargetActionMethod,
-  Action: MonitoringActionDef
-): Record<string, unknown> {
-  const Params: Record<string, unknown> = {};
-  for (const Field of Action.Params || []) {
-    const Draft = ActionParamDrafts.get(
-      DraftKey(GroupDraftOwner(TargetID, Group.Method), Action.ID, Field.Key)
-    );
-    if (Draft != null) {
-      Params[Field.Key] = Draft;
-      continue;
-    }
-    const Options = MergeActionParamOptions(Group.Checks, Field);
-    if (Options.length) Params[Field.Key] = Options[0]!.value;
-    else Params[Field.Key] = Field.Default == null ? '' : Field.Default;
-  }
-  return Params;
-}
-
 function RenderGroupAction(
   TargetID: number,
   Group: TargetActionMethod,
@@ -506,82 +388,9 @@ export function RenderTargetActionsPane(Target: MonitoringTargetView): string {
   }).join('');
 }
 
-// ---- Selection helpers (right-click menu) -----------------------------------
-
-/** A starred action paired with the selected targets it can actually run on. */
-export interface FavouriteForSelection {
-  Favourite: MonitoringActionFavouriteView;
-  TargetIDs: number[];
-}
-
-/**
- * Which starred actions apply to a selection, and to which of its targets.
- *
- * Same rule the script and remote-event menus follow: an action is offered when
- * ANY selected target can take it, and running it touches only those that can.
- * A favourite no selected target can take is left off the menu entirely rather
- * than shown as an entry that would report failures for everything.
- */
-export function GetFavouritesForSelection(TargetIDs: string[]): FavouriteForSelection[] {
-  const Selected: MonitoringTargetView[] = TargetIDs.map((ID) =>
-    MonitoringTargets.find((Target) => String(Target.TargetID) === String(ID))
-  ).filter((Target): Target is MonitoringTargetView => Boolean(Target));
-
-  const Out: FavouriteForSelection[] = [];
-  for (const Favourite of MonitoringActionFavourites) {
-    const Applicable = Selected.filter((Target) =>
-      (Target.Checks || []).some((Check) => Check.Method === Favourite.Method)
-    ).map((Target) => Number(Target.TargetID));
-    if (Applicable.length) Out.push({ Favourite, TargetIDs: Applicable });
-  }
-  return Out;
-}
-
-export interface FavouriteForChecks {
-  Favourite: MonitoringActionFavouriteView;
-  TargetIDs: number[];
-  CheckIDs: number[];
-}
-
-/**
- * The starred actions that apply to a selection of check rows, each narrowed to
- * the selected checks of its method: a favourite for PJLink offered on a
- * selection holding one PJLink check and one ping check runs on that one check.
- */
-export function GetFavouritesForChecks(CheckIDs: string[]): FavouriteForChecks[] {
-  const Wanted = new Set(CheckIDs.map(String));
-  const Found: MonitoringCheckView[] = [];
-  for (const Target of MonitoringTargets) {
-    for (const Check of Target.Checks || []) {
-      if (Wanted.has(String(Check.CheckID))) Found.push(Check);
-    }
-  }
-  const Out: FavouriteForChecks[] = [];
-  for (const Favourite of MonitoringActionFavourites) {
-    const Matching = Found.filter((Check) => Check.Method === Favourite.Method);
-    if (!Matching.length) continue;
-    Out.push({
-      Favourite,
-      TargetIDs: [...new Set(Matching.map((Check) => Number(Check.TargetID)))],
-      CheckIDs: Matching.map((Check) => Number(Check.CheckID)),
-    });
-  }
-  return Out;
-}
-
-/** Record a parameter edit so it survives the panel's next re-render. */
-export function SetActionParamDraft(
-  CheckID: string,
-  ActionID: string,
-  ParamKey: string,
-  Value: string
-): void {
-  ActionParamDrafts.set(DraftKey(CheckID, ActionID, ParamKey), Value);
-}
-
 /** Drop every draft and close the menu. Called when the view modal closes. */
 export function ResetActionParamDrafts(): void {
-  ActionParamDrafts.clear();
+  ClearActionParamDrafts();
   OpenMenuCheckID = null;
 }
 
@@ -648,7 +457,14 @@ function FindCheck(
  */
 export function WireMonitoringActions(Rerender: () => void): void {
   const Host = '#MONITOR_HISTORY_TIMELINES';
+  WireActionsMenu(Host, Rerender);
+  WireCheckActions(Host, Rerender);
+  WireTargetActions(Host);
+  WireActionStars(Host);
+}
 
+/** Opening, dismissing and placing a check's ⋯ menu. */
+function WireActionsMenu(Host: string, Rerender: () => void): void {
   $(document).on('click', `${Host} .monitor-actions-toggle`, function (e) {
     e.stopPropagation();
     const CheckID = String($(this).attr('data-check-id') || '');
@@ -676,7 +492,10 @@ export function WireMonitoringActions(Rerender: () => void): void {
   // scrolls or the window resizes.
   document.addEventListener('scroll', PositionOpenActionsMenu, true);
   window.addEventListener('resize', PositionOpenActionsMenu);
+}
 
+/** A check's menu: its parameter pickers and its action buttons. */
+function WireCheckActions(Host: string, Rerender: () => void): void {
   // Parameter edits go to the draft map, not the DOM, so they survive the next
   // re-render. The star has to redraw too: which favourite it represents changes
   // the moment the parameter does.
@@ -716,22 +535,19 @@ export function WireMonitoringActions(Rerender: () => void): void {
       Action.Label
     );
   });
+}
 
-  // ---- A target's Actions tab ----
-
+/** A target's Actions tab: its parameter pickers and its buttons. */
+function WireTargetActions(Host: string): void {
   // Drafts only, no re-render: there is no star here whose meaning depends on
   // the value, and redrawing mid-typing would drop focus from a text field.
   $(document).on('input change', `${Host} .monitor-group-action-param`, function () {
     const $El = $(this);
-    ActionParamDrafts.set(
-      DraftKey(
-        GroupDraftOwner(
-          String($El.attr('data-target-id') || ''),
-          String($El.attr('data-method') || '')
-        ),
-        String($El.attr('data-action-id') || ''),
-        String($El.attr('data-param-key') || '')
-      ),
+    SetGroupActionParamDraft(
+      String($El.attr('data-target-id') || ''),
+      String($El.attr('data-method') || ''),
+      String($El.attr('data-action-id') || ''),
+      String($El.attr('data-param-key') || ''),
       String($El.val() ?? '')
     );
   });
@@ -767,7 +583,10 @@ export function WireMonitoringActions(Rerender: () => void): void {
       Action.Label
     );
   });
+}
 
+/** Starring an action, which puts it in the right-click menu. */
+function WireActionStars(Host: string): void {
   $(document).on('click', `${Host} .monitor-action-star`, async function () {
     const Found = FindCheck(String($(this).attr('data-check-id') || ''));
     if (!Found) return;
