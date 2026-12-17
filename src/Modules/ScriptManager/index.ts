@@ -6,47 +6,42 @@
 //   Manager UI
 import path from 'path';
 import fs from 'fs';
-import crypto from 'crypto';
 
 import { CreateLogger } from '../Logger';
 import { Manager as AppDataManager } from '../AppData';
-import { ChecksumFile } from '@showtrak/protocol/runtime';
 import { Manager as BroadcastManager } from '../Broadcast';
 import { Ok, Fail } from '../Utils';
 import { IsArray } from '@showtrak/protocol/common';
 import { SCRIPT_EXECUTION_DEFAULT_TIMEOUT_MS } from '../Config/constants';
 import { RecordEdit, RecordUpdate } from '../AuditLog/edits';
 import { Entity, Line } from '../AuditLog/message';
-import { AuditBefore, AuditStep, ColourName, DiffSettings, Seconds } from '../Shared/audit-names';
+import { AuditBefore, AuditStep, DiffSettings } from '../Shared/audit-names';
 
 import {
-  PLATFORM_KEYS,
   SCRIPT_COLOURS,
   DEFAULT_CONSOLE_FILTER_MODE,
   IsConfirmationLevel,
   NormalizeScriptConfig,
-  ResolveConfirmationLevel,
 } from './schema';
 import type {
   Result,
   ScriptCatalogEntry,
-  ScriptCatalogInvalidScript,
-  ScriptCatalogScript,
-  ScriptConfig,
   ScriptConfirmationLevel,
-  ScriptConsoleFilter,
   ScriptConsoleFilterMode,
   ScriptEditable,
-  ScriptFileEntry,
-  ScriptPlatformMap,
 } from '@showtrak/protocol';
+import { BuildDeploymentFingerprint } from './deployment-fingerprint';
+import { EnsureScriptDirectoryWatcher } from './directory-watcher';
+import { FileExists, ListScriptFolders, LoadScriptFolder, PruneChecksumCache } from './folder-scan';
+import { ScriptAuditBase, ScriptAuditView, ScriptOrder } from './script-audit';
 
 const Logger = CreateLogger('ScriptManager');
 
-// The catalog (Script and InvalidScript below, union ScriptCatalogEntry), each
-// folder's file listing (ScriptFileEntry), its per-platform launch and argument
-// maps (ScriptPlatformMap: { Windows, macOS, Linux }) and the editable
-// projection the Script Manager UI reads (ScriptEditable) are the protocol's.
+// The catalog (Script and InvalidScript in catalog-entries.ts, union
+// ScriptCatalogEntry), each folder's file listing (ScriptFileEntry), its
+// per-platform launch and argument maps (ScriptPlatformMap: { Windows, macOS,
+// Linux }) and the editable projection the Script Manager UI reads
+// (ScriptEditable) are the protocol's.
 
 // Structured field edits accepted by SaveFields (from the renderer). Every
 // field is validated/normalized at runtime, so inputs are permissive.
@@ -112,479 +107,14 @@ interface ScriptManagerType {
 
 // Catalog cache; populated on first GetScripts() call
 let Scripts: ScriptCatalogEntry[] = [];
-let ScriptDirectoryWatcher: fs.FSWatcher | null = null;
-let ScriptDirectoryWatcherPath: string | null = null;
-let ScriptDirectoryReloadTimer: ReturnType<typeof setTimeout> | null = null;
 let DeploymentFingerprint = '';
-
-// Instances go on the wire as they are (GetScripts, SetScriptList), so each
-// class implements its protocol entry. Declaring a field here makes it an own
-// property of every instance, which the catalog's readers test with `in`: only
-// add one the protocol entry declares.
-class Script implements ScriptCatalogScript {
-  ID: string;
-  Name: string;
-  Description: string;
-  Colour: number;
-  Icon: string;
-  Weight: number;
-  Confirmation: boolean;
-  ConfirmationLevel: ScriptConfirmationLevel;
-  Timeout: number;
-  Platforms: ScriptPlatformMap;
-  Arguments: ScriptPlatformMap;
-  ConsoleFilter: ScriptConsoleFilter;
-  CompatiblePlatforms: string[];
-  Files: ScriptFileEntry[];
-  isEnabled: boolean;
-  Elevated: boolean;
-  isValid: true;
-  ValidationErrors: string[];
-  Config: ScriptConfig;
-
-  constructor(
-    ID: string,
-    Config: ScriptConfig,
-    AllFilesInFolder: ScriptFileEntry[],
-    CompatiblePlatforms: string[],
-    ValidationErrors: string[]
-  ) {
-    this.ID = ID;
-    this.Name = Config.Name;
-    this.Description = Config.Description || '';
-    // Colour index (integer, 0–7); see SCRIPT_COLOURS in schema.js.
-    this.Colour = typeof Config.Colour === 'number' ? Config.Colour : 6;
-    // Bootstrap Icons name (without the "bi-" prefix); see schema.js.
-    this.Icon = typeof Config.Icon === 'string' && Config.Icon ? Config.Icon : 'terminal';
-    this.Weight = Config.Weight || 0;
-    this.Confirmation = Config.Confirmation || false;
-    this.ConfirmationLevel = ResolveConfirmationLevel(Config);
-    this.Timeout =
-      typeof Config.Timeout === 'number' && Number.isInteger(Config.Timeout) && Config.Timeout > 0
-        ? Config.Timeout
-        : SCRIPT_EXECUTION_DEFAULT_TIMEOUT_MS;
-
-    // Cross-platform launch map ({ Windows, macOS, Linux }).
-    this.Platforms = Config.Platforms || {};
-    // Optional per-platform argument string ({ Windows, macOS, Linux }).
-    this.Arguments = Config.Arguments || {};
-    // Optional console filter ({ Mode, Pattern }) applied client-side to the
-    // live console tail. Mode "none" (the default) surfaces every line.
-    this.ConsoleFilter =
-      Config.ConsoleFilter && typeof Config.ConsoleFilter === 'object'
-        ? Config.ConsoleFilter
-        : { Mode: DEFAULT_CONSOLE_FILTER_MODE, Pattern: '', Strip: false };
-    // Platforms that have a non-empty path pointing at an existing file.
-    this.CompatiblePlatforms = CompatiblePlatforms || [];
-
-    this.Files = AllFilesInFolder;
-
-    this.isEnabled = Config.Enabled || false;
-    // Run as administrator on the client (see ScriptExecutionManager).
-    this.Elevated = Config.Elevated === true;
-    this.isValid = true;
-    this.ValidationErrors = ValidationErrors || [];
-    // Full normalized config, used by the Script Manager UI.
-    this.Config = Config;
-  }
-}
-
-// Represents a script whose Script.json failed to parse. It is surfaced to the
-// Script Manager UI so the author can fix it, but is never runnable.
-class InvalidScript implements ScriptCatalogInvalidScript {
-  ID: string;
-  Name: string;
-  Description: string;
-  Colour: number;
-  Icon: string;
-  Weight: number;
-  Confirmation: boolean;
-  ConfirmationLevel: ScriptConfirmationLevel;
-  Platforms: ScriptPlatformMap;
-  Arguments: ScriptPlatformMap;
-  CompatiblePlatforms: string[];
-  Files: ScriptFileEntry[];
-  isEnabled: boolean;
-  Elevated: boolean;
-  isValid: false;
-  ParseError: string;
-  RawText: string;
-  ValidationErrors: string[];
-  Config: null;
-
-  constructor(ID: string, ParseError: string, RawText: unknown) {
-    this.ID = ID;
-    this.Name = ID;
-    this.Description = '';
-    this.Colour = 6;
-    this.Icon = 'terminal';
-    this.Weight = 0;
-    this.Confirmation = false;
-    this.ConfirmationLevel = 'None';
-    this.Platforms = {};
-    this.Arguments = {};
-    this.CompatiblePlatforms = [];
-    this.Files = [];
-    this.isEnabled = false;
-    this.Elevated = false;
-    this.isValid = false;
-    this.ParseError = ParseError;
-    this.RawText = typeof RawText === 'string' ? RawText : '';
-    this.ValidationErrors = [];
-    this.Config = null;
-  }
-}
 
 // Methods are assigned incrementally below (some helpers reference Manager.X
 // before all are defined), so the surface is declared up front and populated.
 const Manager = {} as ScriptManagerType;
 
-// Stable, comparable projections used only to compute the deployment
-// fingerprint hash (field order is irrelevant; JSON.stringify uses insertion order).
-interface FingerprintFileEntry {
-  Path: string;
-  Type: string;
-  Checksum: string | null;
-}
-
-interface FingerprintScriptEntry {
-  ID: string;
-  Name: string;
-  Description: string;
-  Colour: number;
-  Icon: string;
-  Weight: number;
-  Confirmation: boolean;
-  Timeout: number;
-  Enabled: boolean;
-  Platforms: ScriptPlatformMap;
-  Arguments: ScriptPlatformMap;
-  // Mode is any string here, not just a known one: this is hash input, built
-  // field by field below, and it must hash exactly as it always has.
-  ConsoleFilter: { Mode: string; Pattern: string; Strip: boolean };
-  isValid: boolean;
-  ParseError: string;
-  Files: FingerprintFileEntry[];
-}
-
-function NormalizeFileEntryForFingerprint(File: ScriptFileEntry): FingerprintFileEntry | null {
-  if (!File || typeof File !== 'object') return null;
-  return {
-    Path: String(File.Path || ''),
-    Type: String(File.Type || ''),
-    Checksum: File.Checksum ? String(File.Checksum) : null,
-  };
-}
-
-function BuildDeploymentFingerprint(ScriptList: ScriptCatalogEntry[]): string {
-  const Normalized = (Array.isArray(ScriptList) ? ScriptList : [])
-    .map((Script): FingerprintScriptEntry | null => {
-      if (!Script || typeof Script !== 'object') return null;
-      const Files = (Array.isArray(Script.Files) ? Script.Files : [])
-        .map((File) => NormalizeFileEntryForFingerprint(File))
-        .filter((Entry): Entry is FingerprintFileEntry => Entry !== null)
-        .sort((A, B) => {
-          if (A.Path === B.Path) return A.Type.localeCompare(B.Type);
-          return A.Path.localeCompare(B.Path);
-        });
-
-      return {
-        ID: String(Script.ID || ''),
-        Name: String(Script.Name || ''),
-        Description: String(Script.Description || ''),
-        Colour: typeof Script.Colour === 'number' ? Script.Colour : 6,
-        Icon: typeof Script.Icon === 'string' && Script.Icon ? Script.Icon : 'terminal',
-        Weight: typeof Script.Weight === 'number' ? Script.Weight : 0,
-        Confirmation: !!Script.Confirmation,
-        Timeout:
-          'Timeout' in Script && typeof Script.Timeout === 'number'
-            ? Script.Timeout
-            : SCRIPT_EXECUTION_DEFAULT_TIMEOUT_MS,
-        Enabled: !!Script.isEnabled,
-        Platforms: Script.Platforms || {},
-        Arguments: Script.Arguments || {},
-        ConsoleFilter:
-          'ConsoleFilter' in Script &&
-          Script.ConsoleFilter &&
-          typeof Script.ConsoleFilter === 'object'
-            ? {
-                Mode: String(Script.ConsoleFilter.Mode || DEFAULT_CONSOLE_FILTER_MODE),
-                Pattern: String(Script.ConsoleFilter.Pattern || ''),
-                Strip: Script.ConsoleFilter.Strip === true,
-              }
-            : { Mode: DEFAULT_CONSOLE_FILTER_MODE, Pattern: '', Strip: false },
-        isValid: Script.isValid !== false,
-        ParseError: 'ParseError' in Script && Script.ParseError ? String(Script.ParseError) : '',
-        Files,
-      };
-    })
-    .filter((Entry): Entry is FingerprintScriptEntry => Entry !== null)
-    .sort((A, B) => A.ID.localeCompare(B.ID));
-
-  return crypto.createHash('sha256').update(JSON.stringify(Normalized)).digest('hex');
-}
-
-function CloseScriptDirectoryWatcher() {
-  if (!ScriptDirectoryWatcher) return;
-  try {
-    ScriptDirectoryWatcher.close();
-  } catch {
-    /* intentional: closing an already-closed fs watcher is harmless */
-  }
-  ScriptDirectoryWatcher = null;
-  ScriptDirectoryWatcherPath = null;
-}
-
-function ScheduleScriptDirectoryReload() {
-  if (ScriptDirectoryReloadTimer) clearTimeout(ScriptDirectoryReloadTimer);
-  ScriptDirectoryReloadTimer = setTimeout(async () => {
-    ScriptDirectoryReloadTimer = null;
-    try {
-      await Manager.ReloadScripts();
-    } catch (Err) {
-      Logger.error('Failed to reload scripts after filesystem change:', Err);
-    }
-  }, 350);
-  // Debounce timer for a background reload: it must never, on its own, keep the
-  // process alive (the app's main process always is).
-  if (typeof ScriptDirectoryReloadTimer.unref === 'function') ScriptDirectoryReloadTimer.unref();
-}
-
-function EnsureScriptDirectoryWatcher(ScriptsDirectory: string) {
-  if (!ScriptsDirectory || !fs.existsSync(ScriptsDirectory)) {
-    CloseScriptDirectoryWatcher();
-    return;
-  }
-  if (ScriptDirectoryWatcher && ScriptDirectoryWatcherPath === ScriptsDirectory) {
-    return;
-  }
-
-  CloseScriptDirectoryWatcher();
-
-  const RecursiveWatchSupported = process.platform === 'darwin' || process.platform === 'win32';
-
-  try {
-    ScriptDirectoryWatcher = fs.watch(
-      ScriptsDirectory,
-      { recursive: RecursiveWatchSupported },
-      (_EventType: string, FileName: string | Buffer | null) => {
-        if (FileName && String(FileName).includes('.DS_Store')) return;
-        ScheduleScriptDirectoryReload();
-      }
-    );
-    // Background filesystem watcher: like the reload timer above, it must never
-    // be the thing holding the event loop open, or a clean shutdown (and the
-    // test runner) would hang waiting on a watch that never ends on its own.
-    if (typeof ScriptDirectoryWatcher.unref === 'function') ScriptDirectoryWatcher.unref();
-    ScriptDirectoryWatcherPath = ScriptsDirectory;
-    Logger.log(
-      `Watching scripts directory for changes: ${ScriptsDirectory} (${RecursiveWatchSupported ? 'recursive' : 'non-recursive'})`
-    );
-  } catch (Err) {
-    Logger.warn(
-      `Failed to watch scripts directory (${ScriptsDirectory}): ${(Err as Error).message}`
-    );
-  }
-}
-
-// Simple bounded-concurrency runner
-async function runWithConcurrency<T>(
-  items: T[],
-  limit: number,
-  worker: (item: T, i: number) => Promise<void>
-) {
-  if (!items || items.length === 0) return;
-  const size = Math.max(1, Math.min(limit || 8, items.length));
-  let index = 0;
-  const runners = new Array(size).fill(0).map(async () => {
-    while (true) {
-      const i = index++;
-      if (i >= items.length) break;
-      // i < items.length (checked above) → in-bounds.
-      await worker(items[i]!, i);
-    }
-  });
-  await Promise.all(runners);
-}
-
-// A file found by the folder walk, with the stat fields the checksum cache keys on.
-interface WalkedFile {
-  Entry: ScriptFileEntry;
-  FullPath: string;
-  Size: number;
-  MtimeMs: number;
-  CtimeMs: number;
-}
-
-// Enumerate a folder recursively, producing relative paths in the same order
-// as before (directory entry, then its contents). Asynchronous, so a large
-// scripts folder no longer blocks the main process at boot or on every reload.
-async function RecursiveFileList(
-  dir: string,
-  baseDir: string = dir,
-  Files: WalkedFile[] = []
-): Promise<ScriptFileEntry[]> {
-  const results: ScriptFileEntry[] = [];
-  const list = await fs.promises.readdir(dir);
-  // Stat siblings together, then walk them in listing order.
-  const stats = await Promise.all(list.map((file) => fs.promises.stat(path.join(dir, file))));
-  for (let i = 0; i < list.length; i++) {
-    const filePath = path.join(dir, list[i]!);
-    const stat = stats[i]!;
-    if (stat.isDirectory()) {
-      results.push({ Path: path.relative(baseDir, filePath), Type: 'directory' });
-      results.push(...(await RecursiveFileList(filePath, baseDir, Files)));
-    } else {
-      const Entry: ScriptFileEntry = {
-        Path: path.relative(baseDir, filePath),
-        Type: 'file',
-        Checksum: null,
-      };
-      results.push(Entry);
-      Files.push({
-        Entry,
-        FullPath: filePath,
-        Size: stat.size,
-        MtimeMs: stat.mtimeMs,
-        CtimeMs: stat.ctimeMs,
-      });
-    }
-  }
-  return results;
-}
-
-// Checksums from earlier scans, keyed by absolute path and valid while the
-// file's size, modification and change times are unchanged. Every scan used to
-// re-hash every file in every script folder, and the folder watcher triggers a
-// full rescan on any change, so editing one Script.json re-read every payload.
-interface CachedChecksum {
-  Size: number;
-  MtimeMs: number;
-  CtimeMs: number;
-  Checksum: string;
-}
-const ChecksumCache = new Map<string, CachedChecksum>();
-
-async function ChecksumWalkedFile(File: WalkedFile): Promise<string | null> {
-  const Cached = ChecksumCache.get(File.FullPath);
-  if (
-    Cached &&
-    Cached.Size === File.Size &&
-    Cached.MtimeMs === File.MtimeMs &&
-    Cached.CtimeMs === File.CtimeMs
-  ) {
-    return Cached.Checksum;
-  }
-  const Checksum = await ChecksumFile(File.FullPath, (m) => Logger.error(m));
-  if (Checksum) {
-    ChecksumCache.set(File.FullPath, {
-      Size: File.Size,
-      MtimeMs: File.MtimeMs,
-      CtimeMs: File.CtimeMs,
-      Checksum,
-    });
-  } else {
-    ChecksumCache.delete(File.FullPath);
-  }
-  return Checksum || null;
-}
-
-// Determine which platforms reference an existing file inside the script folder.
-function ResolveCompatiblePlatforms(
-  ScriptFolderPath: string,
-  Platforms: ScriptPlatformMap
-): string[] {
-  const Compatible: string[] = [];
-  for (const key of PLATFORM_KEYS) {
-    const rel = Platforms[key];
-    if (!rel) continue;
-    const target = path.join(ScriptFolderPath, rel);
-    try {
-      if (fs.existsSync(target) && fs.statSync(target).isFile()) {
-        Compatible.push(key);
-      }
-    } catch {
-      // Ignore unreadable paths; the platform is simply not compatible.
-    }
-  }
-  return Compatible;
-}
-
-// Load (and normalize) a single script folder. Returns a Script/InvalidScript.
-async function LoadScriptFolder(ScriptsDirectory: string, ScriptFolder: string) {
-  const ScriptFolderPath = path.join(ScriptsDirectory, ScriptFolder);
-  const scriptJsonPath = path.join(ScriptFolderPath, 'Script.json');
-
-  let RawText: string;
-  try {
-    RawText = await fs.promises.readFile(scriptJsonPath, 'utf-8');
-  } catch (err) {
-    return new InvalidScript(
-      ScriptFolder,
-      `Failed to read Script.json: ${(err as Error).message}`,
-      ''
-    );
-  }
-
-  let Parsed: unknown;
-  try {
-    Parsed = JSON.parse(RawText);
-  } catch (err) {
-    Logger.error(`Failed to parse Script.json for ${ScriptFolder}:`, err);
-    BroadcastManager.emit(
-      'Notify',
-      `Invalid JSON in Script.json for ${ScriptFolder}`,
-      'error',
-      15000
-    );
-    return new InvalidScript(ScriptFolder, `Invalid JSON: ${(err as Error).message}`, RawText);
-  }
-
-  const { config, changed, errors } = NormalizeScriptConfig(Parsed, ScriptFolder);
-
-  // Persist auto-repairs so the on-disk file always matches the schema.
-  if (changed) {
-    try {
-      await fs.promises.writeFile(scriptJsonPath, JSON.stringify(config, null, 2) + '\n', 'utf-8');
-      Logger.log(`Normalized Script.json for ${ScriptFolder}`);
-    } catch (err) {
-      Logger.error(`Failed to write normalized Script.json for ${ScriptFolder}:`, err);
-    }
-  }
-
-  const filesNeedingChecksum: WalkedFile[] = [];
-  const AllFilesInFolder = await RecursiveFileList(
-    ScriptFolderPath,
-    ScriptFolderPath,
-    filesNeedingChecksum
-  );
-  // Compute checksums with bounded concurrency to avoid blocking startup
-  await runWithConcurrency(filesNeedingChecksum, 8, async (File) => {
-    File.Entry.Checksum = await ChecksumWalkedFile(File);
-  });
-
-  const CompatiblePlatforms = ResolveCompatiblePlatforms(ScriptFolderPath, config.Platforms);
-  return new Script(ScriptFolder, config, AllFilesInFolder, CompatiblePlatforms, errors);
-}
-
-async function ListScriptFolders(ScriptsDirectory: string): Promise<string[]> {
-  const IsValidScriptFolderName = (FolderName: string) => /^[A-Za-z0-9_-]+$/.test(FolderName);
-
-  const Names = (await fs.promises.readdir(ScriptsDirectory)).filter(IsValidScriptFolderName);
-  const IsFolder = await Promise.all(
-    Names.map((file) =>
-      fs.promises.stat(path.join(ScriptsDirectory, file)).then((stat) => stat.isDirectory())
-    )
-  );
-  return Names.filter((_file, i) => IsFolder[i]);
-}
-
-function FileExists(FilePath: string): Promise<boolean> {
-  return fs.promises.access(FilePath).then(
-    () => true,
-    () => false
-  );
-}
+// The directory watcher's reload: Manager.ReloadScripts, looked up when it fires.
+const ReloadAfterDirectoryChange = () => Manager.ReloadScripts();
 
 // A scan in progress, which a non-forced request joins rather than starting
 // a second walk of the same folders (boot, a client asking for the catalog and
@@ -594,7 +124,7 @@ let ScanInFlight: Promise<ScriptCatalogEntry[]> | null = null;
 async function ScanScripts(): Promise<ScriptCatalogEntry[]> {
   const TempScripts: ScriptCatalogEntry[] = [];
   const ScriptsDirectory = AppDataManager.GetScriptsDirectory();
-  EnsureScriptDirectoryWatcher(ScriptsDirectory);
+  EnsureScriptDirectoryWatcher(ScriptsDirectory, ReloadAfterDirectoryChange);
 
   Logger.log(`Loading scripts from ${ScriptsDirectory}`);
   if (!(await FileExists(ScriptsDirectory))) {
@@ -614,16 +144,7 @@ async function ScanScripts(): Promise<ScriptCatalogEntry[]> {
     }
     TempScripts.push(await LoadScriptFolder(ScriptsDirectory, ScriptFolder));
   }
-  // Forget checksums of files that are no longer in any script folder.
-  const Present = new Set<string>();
-  for (const Script of TempScripts) {
-    for (const File of Script.Files || []) {
-      if (File.Type === 'file') Present.add(path.join(ScriptsDirectory, Script.ID, File.Path));
-    }
-  }
-  for (const Key of ChecksumCache.keys()) {
-    if (!Present.has(Key)) ChecksumCache.delete(Key);
-  }
+  PruneChecksumCache(ScriptsDirectory, TempScripts);
   Scripts = TempScripts;
   DeploymentFingerprint = BuildDeploymentFingerprint(Scripts);
   return Scripts;
@@ -663,52 +184,6 @@ Manager.Get = async (ID: string) => {
   if (!Script) return null;
   return Script;
 };
-
-// --- Audit log ---------------------------------------------------------------
-// A save is reported field by field, as the Script Manager labels them.
-
-const CONFIRMATION_NAMES: Record<string, string> = {
-  None: 'No confirmation',
-  Standard: 'Confirmation',
-  Critical: 'Critical warning',
-};
-
-const SCRIPT_PLATFORMS = ['Windows', 'macOS', 'Linux'] as const;
-
-function ScriptAuditView(Script: ScriptEditable): Record<string, string | number | boolean | null> {
-  const Filter = Script.consoleFilter;
-  const View: Record<string, string | number | boolean | null> = {
-    ID: Script.id,
-    Name: Script.name,
-    Description: Script.description,
-    Colour: ColourName(Script.colour),
-    Icon: Script.icon,
-    'Before Running': CONFIRMATION_NAMES[Script.confirmation] || Script.confirmation,
-    Enabled: Script.enabled,
-    'Run as Administrator': Script.elevated === true,
-    Timeout: Seconds(Script.timeoutMs / 1000),
-    'Console Filter':
-      Filter && Filter.Mode && Filter.Mode !== 'none'
-        ? `${Filter.Mode}: ${Filter.Pattern}${Filter.Strip ? ' (remove match)' : ''}`
-        : null,
-  };
-  for (const Platform of SCRIPT_PLATFORMS) {
-    View[`${Platform} file`] = (Script.platforms || {})[Platform] || null;
-    View[`${Platform} arguments`] = (Script.arguments || {})[Platform] || null;
-  }
-  return View;
-}
-
-function ScriptAuditBase(ID: string, Name: string | null | undefined) {
-  return { EntityType: 'script' as const, EntityID: ID, EntityName: Name || ID };
-}
-
-function ScriptOrder(): string {
-  return Scripts.slice()
-    .sort((A, B) => (A.Weight || 0) - (B.Weight || 0))
-    .map((Script) => Script.ID)
-    .join('\n');
-}
 
 // A folder ID must be a safe single path segment.
 function IsSafeFolderID(ID: unknown): ID is string {
@@ -897,7 +372,7 @@ Manager.SetOrder = async (OrderedIDs: unknown): Promise<Result<true>> => {
   if (!IsArray(OrderedIDs)) return Fail('Invalid order');
   const Before = await AuditBefore(async () => {
     if (Scripts.length === 0) await Manager.GetScripts();
-    return ScriptOrder();
+    return ScriptOrder(Scripts);
   });
   const ScriptsDirectory = AppDataManager.GetScriptsDirectory();
   let Weight = 10;
@@ -916,7 +391,7 @@ Manager.SetOrder = async (OrderedIDs: unknown): Promise<Result<true>> => {
     }
   }
   await Manager.ReloadScripts();
-  if (Before !== null && Before !== ScriptOrder()) {
+  if (Before !== null && Before !== ScriptOrder(Scripts)) {
     await AuditStep(() =>
       RecordEdit({ EntityType: 'script', EntityID: null, Summary: Line('Reordered scripts') })
     );
