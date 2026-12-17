@@ -2,15 +2,11 @@
 // Owns the lifecycle of monitoring targets and their checks.
 import { Manager as DB } from '../DB';
 import { CreateLogger } from '../Logger';
-import { CreateMonitoringTargetsRepository } from '../DB/repositories/monitoring-targets';
-import { CreateMonitoringChecksRepository } from '../DB/repositories/monitoring-checks';
 import { Manager as BroadcastManager } from '../Broadcast';
 import { Manager as MonitoringMethods } from '../MonitoringMethods';
 import { Ok, Fail } from '../Utils';
-import { IsArray } from '@showtrak/protocol/common';
 import * as SlugService from '../Slug';
 import { createGroupOrdering } from '../Shared/group-ordering';
-import type { TxRun } from '../DB';
 import type {
   MonitoringActionOutcome,
   MonitoringActionSummary,
@@ -20,39 +16,22 @@ import type {
   MonitorLiveLevelChange,
   MonitorLiveLevelResult,
 } from '@showtrak/protocol';
-import type { MonitoringTargetRow } from '../DB/rows';
-import type { AuditChange } from '@showtrak/protocol';
-import type { MonitoringSettingField, MonitoringTargetLike } from '../MonitoringMethods/types';
-import { RecordAction, RecordEdit, RecordUpdate } from '../AuditLog/edits';
-import { Entity, Line, Value } from '../AuditLog/message';
-import { DiffFields, FormatValue, type FieldSpec } from '../AuditLog/diff';
-import { MonitorDisplayName } from '../AuditLog/status';
-import {
-  AuditBefore,
-  AuditStep,
-  DiffSettings,
-  GroupTitle,
-  RecordGroupMove,
-  Seconds,
-} from '../Shared/audit-names';
+import type { MonitoringTargetLike } from '../MonitoringMethods/types';
+import { RecordAction } from '../AuditLog/edits';
+import { Line, Value } from '../AuditLog/message';
+import { AuditStep, RecordGroupMove } from '../Shared/audit-names';
 
-import {
-  MIN_INTERVAL_MS,
-  MAX_INTERVAL_MS,
-  ParseSettings,
-  ClampInterval,
-  ClampThreshold,
-  ClampFailureThreshold,
-} from './normalize';
-import { MonitoringTarget, MonitoringCheck } from './target';
+import { MIN_INTERVAL_MS, MAX_INTERVAL_MS } from './normalize';
+import { MonitoringTarget } from './target';
 import type { MonitoringCheckInput } from './target';
+import { ChecksRepo, SetTargetList, TargetList, TargetsRepo } from './target-store';
+import { MigrateLegacyTargetToCheck, RENAMED_METHODS } from './check-rows';
+import { CheckName, MonitorAuditBase } from './monitor-audit';
+import { CreateTarget, DeleteTarget, MoveCheck, UpdateTarget } from './monitor-edits';
 
-const TargetsRepo = CreateMonitoringTargetsRepository(DB);
-const ChecksRepo = CreateMonitoringChecksRepository(DB);
+export type { MonitoringTargetCreatePayload } from './monitor-edits';
 
 const Logger = CreateLogger('MonitoringTargetManager');
-
-let TargetList: MonitoringTarget[] = [];
 
 // In-flight Init(), so concurrent callers share one run instead of each building
 // their own TargetList. `Initialized` only flips at the very end of Init, so
@@ -60,226 +39,6 @@ let TargetList: MonitoringTarget[] = [];
 // otherwise start a competing rebuild, and the losing batch's targets stay in
 // their StartLoop()'d state, broadcasting stale snapshots forever.
 let InitPromise: Promise<void> | null = null;
-
-// Incoming check description from the create/update payloads (already validated
-// upstream; Method is guaranteed present).
-interface MonitoringCheckPayload {
-  CheckID?: unknown;
-  Name?: string | null;
-  Address?: string | null;
-  Method: string;
-  Settings?: unknown;
-  DegradedThresholdMs?: unknown;
-  FailureThreshold?: unknown;
-}
-
-// Validated target create/update payloads.
-export interface MonitoringTargetCreatePayload {
-  Nickname: string | null;
-  Checks?: unknown;
-  Interval?: unknown;
-  GroupID?: number | null;
-  Weight?: unknown;
-  FailureThreshold?: unknown;
-}
-interface MonitoringTargetUpdatePayload {
-  Nickname?: string | null;
-  Checks?: unknown;
-  Interval?: unknown;
-  GroupID?: number | null;
-  Slug?: unknown;
-  FailureThreshold?: unknown;
-}
-
-function ToRowSettings(Method: string, Settings: unknown): string {
-  const Normalized = MonitoringMethods.NormalizeSettings(Method, Settings || {});
-  return JSON.stringify(Normalized);
-}
-
-// Insert a single check row for a target and return the persisted row shape.
-// `run`, when supplied, enlists the insert in a caller-owned transaction.
-async function InsertCheckRow(
-  TargetID: number,
-  Check: MonitoringCheckPayload,
-  Weight: number,
-  Now: number,
-  run?: TxRun
-): Promise<MonitoringCheckInput | null> {
-  const SettingsJson = ToRowSettings(Check.Method, Check.Settings);
-  const Threshold = ClampThreshold(Check.DegradedThresholdMs);
-  const FailureThreshold = ClampFailureThreshold(Check.FailureThreshold);
-  const [Err, Res] = await ChecksRepo.Insert(
-    TargetID,
-    Check.Name || '',
-    Check.Address || '',
-    Check.Method,
-    SettingsJson,
-    Threshold,
-    FailureThreshold,
-    Weight,
-    null,
-    Now,
-    run
-  );
-  if (Err || !Res) return null;
-  return {
-    CheckID: Res.lastID,
-    TargetID,
-    Name: Check.Name || '',
-    Address: Check.Address || '',
-    Method: Check.Method,
-    Settings: SettingsJson,
-    DegradedThresholdMs: Threshold,
-    FailureThreshold,
-    Weight,
-    LastSuccessAt: null,
-    Timestamp: Now,
-  };
-}
-
-// Monitoring method IDs that have been renamed. Persisted checks and legacy
-// migrations are normalized to the current ID so previously-created probes keep
-// running after a rename (e.g. 'qlab-workspace' -> 'qlab5').
-const RENAMED_METHODS: Record<string, string> = {
-  // The QLab workspace check evolved and was renamed 'qlab-workspace' -> 'qlab5';
-  // the earlier 'qlab' and interim health id map to the same current method.
-  qlab: 'qlab5',
-  'qlab-workspace': 'qlab5',
-  'qlab-workspace-health': 'qlab5',
-  'qlab4-workspace': 'qlab4',
-};
-
-function NormalizeMethod(Method: string): string {
-  return RENAMED_METHODS[Method] || Method;
-}
-
-// Migrate a legacy single-method MonitoringTargets row into one MonitoringChecks
-// row. Returns the persisted check row (or null on failure). Idempotent: only
-// called for targets that currently have zero checks.
-async function MigrateLegacyTargetToCheck(
-  Row: MonitoringTargetRow
-): Promise<MonitoringCheckInput | null> {
-  const Now = Date.now();
-  let SettingsJson =
-    typeof Row.Settings === 'string' && Row.Settings ? Row.Settings : JSON.stringify({});
-  const Threshold = ClampThreshold(Row.DegradedThresholdMs);
-  let Method = NormalizeMethod(Row.Method);
-
-  // Migrate old 'https' method to unified 'http' method with Protocol='https'
-  if (Method === 'https') {
-    Method = 'http';
-    try {
-      // The check's own Settings column; a value that is not an object throws
-      // here and takes the catch below, as it always did.
-      const Settings = JSON.parse(SettingsJson) as Record<string, unknown>;
-      Settings.Protocol = 'https';
-      SettingsJson = JSON.stringify(Settings);
-    } catch {
-      // If parsing fails, create new settings with just the Protocol
-      SettingsJson = JSON.stringify({ Protocol: 'https' });
-    }
-  }
-  // Migrate old 'http' method to explicitly set Protocol='http'
-  else if (Method === 'http') {
-    try {
-      const Settings = JSON.parse(SettingsJson) as Record<string, unknown>;
-      if (!Settings.Protocol) Settings.Protocol = 'http';
-      SettingsJson = JSON.stringify(Settings);
-    } catch {
-      SettingsJson = JSON.stringify({ Protocol: 'http' });
-    }
-  }
-
-  const [Err, Res] = await ChecksRepo.Insert(
-    Row.TargetID,
-    '',
-    Row.Address || '',
-    Method,
-    SettingsJson,
-    Threshold,
-    null,
-    100,
-    Row.LastSuccessAt || null,
-    Row.Timestamp || Now
-  );
-  if (Err || !Res) return null;
-  return {
-    CheckID: Res.lastID,
-    TargetID: Row.TargetID,
-    Name: '',
-    Address: Row.Address || '',
-    Method,
-    Settings: SettingsJson,
-    DegradedThresholdMs: Threshold,
-    Weight: 100,
-    LastSuccessAt: Row.LastSuccessAt || null,
-    Timestamp: Row.Timestamp || Now,
-  };
-}
-
-// Reconcile a target's checks against an incoming list: checks that carry an
-// existing CheckID are updated in place (preserving runtime state), checks with
-// no CheckID are inserted, and existing checks absent from the list are deleted.
-async function ReconcileChecks(
-  Target: MonitoringTarget,
-  Incoming: MonitoringCheckPayload[]
-): Promise<void> {
-  const Now = Date.now();
-  const ExistingById = new Map<number, MonitoringCheck>(
-    Target.Checks.map((C) => [Number(C.CheckID), C])
-  );
-  const KeepIds = new Set<number>();
-  const NextChecks: MonitoringCheck[] = [];
-  let CheckWeight = 100;
-
-  for (const C of Incoming) {
-    const CID = Number(C.CheckID);
-    if (Number.isFinite(CID) && ExistingById.has(CID)) {
-      KeepIds.add(CID);
-      const Instance = ExistingById.get(CID)!;
-      const MethodChanged = Instance.Method !== C.Method;
-      const SettingsJson = ToRowSettings(C.Method, C.Settings);
-      const Threshold = ClampThreshold(C.DegradedThresholdMs);
-      const FailureThreshold = ClampFailureThreshold(C.FailureThreshold);
-      await ChecksRepo.UpdateDetails(
-        C.Name || '',
-        C.Address || '',
-        C.Method,
-        SettingsJson,
-        Threshold,
-        FailureThreshold,
-        CheckWeight,
-        CID
-      );
-      Instance.Name = C.Name || '';
-      Instance.Address = C.Address || '';
-      Instance.Method = C.Method;
-      Instance.Settings = ParseSettings(SettingsJson);
-      Instance.DegradedThresholdMs = Threshold;
-      Instance.FailureThreshold = FailureThreshold;
-      Instance.Weight = CheckWeight;
-      if (MethodChanged) {
-        // Drop stale status so the tile doesn't show the previous method's state
-        Instance.ResetRuntimeState();
-      }
-      NextChecks.push(Instance);
-    } else {
-      const Row = await InsertCheckRow(Target.TargetID, C, CheckWeight, Now);
-      if (Row) NextChecks.push(new MonitoringCheck(Row));
-    }
-    CheckWeight += 10;
-  }
-
-  // Delete checks that were removed from the target.
-  for (const Existing of Target.Checks) {
-    if (!KeepIds.has(Number(Existing.CheckID))) {
-      await ChecksRepo.Delete(Existing.CheckID);
-    }
-  }
-
-  Target.Checks = NextChecks;
-  Target.RecomputeAggregate();
-}
 
 // Rebuild TargetList from the DB and start every target's polling loop. Always
 // reached through Manager.Init(), which serialises concurrent callers.
@@ -298,7 +57,7 @@ async function RunInit(): Promise<void> {
   const [Err, Rows] = await TargetsRepo.GetAll();
   if (Err) {
     Manager.Initialized = true;
-    TargetList = [];
+    SetTargetList([]);
     return;
   }
 
@@ -328,155 +87,12 @@ async function RunInit(): Promise<void> {
   // Publish the rebuilt list in one assignment: while the loop above awaits its
   // DB reads, a GetAll() landing mid-rebuild would otherwise see a half-filled
   // list and push it to every renderer as the complete set.
-  TargetList = Next;
+  SetTargetList(Next);
 
   // Spread: the whole list starting at once would otherwise probe in one burst.
   for (const T of TargetList) T.StartLoop({ Spread: true });
   Manager.Initialized = true;
   BroadcastManager.emit('MonitoringTargetListChanged');
-}
-
-// --- Audit log ---------------------------------------------------------------
-// An edit is reported against the editor's own labels: the monitor's fields,
-// then each check by its label, with its method's settings named as the method
-// names them. A credential the method marks Sensitive never reaches the log.
-
-interface MonitorAuditFields {
-  Nickname: string;
-  Slug: string | null;
-  Group: string;
-  Interval: string | null;
-  FailureThreshold: string;
-}
-
-interface CheckAuditFields {
-  CheckID: number;
-  Name: string;
-  Address: string;
-  Method: string;
-  Settings: Record<string, unknown>;
-  DegradedThresholdMs: number;
-  FailureThreshold: number | null;
-}
-
-const MONITOR_AUDIT_FIELDS: readonly FieldSpec<MonitorAuditFields>[] = [
-  { Key: 'Nickname', Label: 'Name' },
-  { Key: 'Slug', Label: 'Slug' },
-  { Key: 'Group', Label: 'Group' },
-  { Key: 'Interval', Label: 'Check Interval' },
-  { Key: 'FailureThreshold', Label: 'Failures Before Offline' },
-];
-
-const CHECK_AUDIT_FIELDS: readonly FieldSpec<CheckAuditFields>[] = [
-  { Key: 'Name', Label: 'Label' },
-  { Key: 'Method', Label: 'Monitoring Method', Format: (Value) => MethodName(Value) },
-  { Key: 'Address', Label: 'IP / Hostname / Domain' },
-  {
-    Key: 'DegradedThresholdMs',
-    Label: 'Degraded Threshold',
-    Format: (Value) => (Number(Value) > 0 ? `${Value} ms` : 'Off'),
-  },
-  {
-    Key: 'FailureThreshold',
-    Label: 'Failures Before Offline',
-    Format: (Value) => (Value === null || Value === undefined ? 'Default' : String(Value)),
-  },
-];
-
-function MethodName(ID: unknown): string | null {
-  if (typeof ID !== 'string' || !ID) return null;
-  const Method = MonitoringMethods.Get(ID);
-  return Method ? Method.Name : ID;
-}
-
-function CheckName(Check: { Name: string; Method: string }): string {
-  return Check.Name || MethodName(Check.Method) || 'Check';
-}
-
-async function MonitorAuditFieldsOf(Target: MonitoringTarget): Promise<MonitorAuditFields> {
-  return {
-    Nickname: Target.Nickname,
-    Slug: Target.Slug,
-    Group: await GroupTitle(Target.GroupID),
-    Interval: Seconds(Target.Interval / 1000),
-    FailureThreshold:
-      Target.FailureThreshold === null ? 'Default' : String(Target.FailureThreshold),
-  };
-}
-
-function CheckAuditFieldsOf(Check: MonitoringCheck): CheckAuditFields {
-  return {
-    CheckID: Number(Check.CheckID),
-    Name: Check.Name,
-    Address: Check.Address,
-    Method: Check.Method,
-    Settings: { ...(Check.Settings || {}) },
-    DegradedThresholdMs: Check.DegradedThresholdMs,
-    FailureThreshold: Check.FailureThreshold ?? null,
-  };
-}
-
-function CheckSettingChanges(Before: CheckAuditFields, After: CheckAuditFields): AuditChange[] {
-  // A new method brings a whole new settings schema; the method change says it.
-  if (Before.Method !== After.Method) return [];
-  const Method = MonitoringMethods.Get(After.Method);
-  const Fields = new Map<string, MonitoringSettingField>(
-    (Method && Array.isArray(Method.Settings) ? Method.Settings : []).map((Field) => [
-      Field.Key,
-      Field,
-    ])
-  );
-  return DiffSettings(Before.Settings, After.Settings, {
-    Label: (Key) => (Fields.get(Key) ? Fields.get(Key)!.Label : Key),
-    Format: (Key, Value) => {
-      const Option = (Fields.get(Key)?.Options || []).find(
-        (Entry) => typeof Entry === 'object' && Entry.value === Value
-      );
-      return Option && typeof Option === 'object' && Option.label
-        ? Option.label
-        : FormatValue(Value);
-    },
-    // A key the schema no longer declares cannot be vouched for either.
-    Secret: (Key) => !Fields.has(Key) || !!Fields.get(Key)!.Sensitive,
-  });
-}
-
-function CheckListChanges(
-  Before: readonly CheckAuditFields[],
-  After: readonly CheckAuditFields[]
-): AuditChange[] {
-  const Changes: AuditChange[] = [];
-  const Previous = new Map(Before.map((Check) => [Check.CheckID, Check]));
-  const Kept = new Set<number>();
-  for (const Check of After) {
-    const Old = Previous.get(Check.CheckID);
-    if (!Old) {
-      Changes.push({ Field: 'Added check', From: null, To: CheckName(Check) });
-      continue;
-    }
-    Kept.add(Check.CheckID);
-    const Prefix = `${CheckName(Check)}: `;
-    for (const Change of [
-      ...DiffFields(Old, Check, CHECK_AUDIT_FIELDS),
-      ...CheckSettingChanges(Old, Check),
-    ]) {
-      Changes.push({ ...Change, Field: Prefix + Change.Field });
-    }
-  }
-  for (const Check of Before) {
-    if (!Kept.has(Check.CheckID)) {
-      Changes.push({ Field: 'Removed check', From: CheckName(Check), To: null });
-    }
-  }
-  return Changes;
-}
-
-function MonitorAuditBase(Target: { TargetID: number; Nickname: string }) {
-  return {
-    EntityType: 'monitor' as const,
-    EntityID: String(Target.TargetID),
-    EntityName: MonitorDisplayName(Target),
-  };
 }
 
 const Manager = {
@@ -499,7 +115,7 @@ const Manager = {
     // hands back that older run's promise and the reload reads pre-import rows.
     if (InitPromise) await InitPromise.catch(() => undefined);
     for (const Target of TargetList) Target.StopLoop();
-    TargetList = [];
+    SetTargetList([]);
     Manager.Initialized = false;
     await Manager.Init();
   },
@@ -839,241 +455,11 @@ const Manager = {
     });
   },
 
-  async Create(Payload: MonitoringTargetCreatePayload): Promise<Result<MonitoringTargetView>> {
-    const Now = Date.now();
-    // Validated by IPCValidation (MonitoringTargetCreatePayload), which builds every check.
-    const Checks = (IsArray(Payload.Checks) ? Payload.Checks : []) as MonitoringCheckPayload[];
-    for (const C of Checks) {
-      if (!MonitoringMethods.Has(C.Method)) return Fail(`Unknown monitoring method: ${C.Method}`);
-    }
-
-    const Interval = ClampInterval(Payload.Interval);
-    const GroupID = Payload.GroupID == null ? null : Payload.GroupID;
-    const Weight = typeof Payload.Weight === 'number' ? Payload.Weight : 100;
-    const FailureThreshold = ClampFailureThreshold(Payload.FailureThreshold);
-
-    // The target row and every check row insert together or not at all: a
-    // partial failure must never persist a target whose check set is incomplete.
-    const [TxErr, Created] = await DB.WithTransaction(async (run) => {
-      const [Err, Res] = await TargetsRepo.Insert(
-        Payload.Nickname,
-        Checks.length ? Checks[0]!.Method : '',
-        Interval,
-        GroupID,
-        Weight,
-        FailureThreshold,
-        Now,
-        run
-      );
-      if (Err || !Res) throw Err || new Error('Failed to create monitor');
-      const TargetID = Res.lastID;
-
-      const CheckRows: MonitoringCheckInput[] = [];
-      let CheckWeight = 100;
-      for (const C of Checks) {
-        const Row = await InsertCheckRow(TargetID, C, CheckWeight, Now, run);
-        if (!Row) throw new Error('Failed to create monitoring check');
-        CheckRows.push(Row);
-        CheckWeight += 10;
-      }
-      return { TargetID, CheckRows };
-    });
-    if (TxErr || !Created) return Fail('Failed to create monitor');
-    const { TargetID, CheckRows } = Created;
-
-    // Every target must carry a non-null slug for OSC/API addressing. Generate a
-    // unique one from its nickname; the operator can rename it later.
-    const Slug = await SlugService.GenerateUniqueClientSlug(
-      Payload.Nickname,
-      SlugService.MonitorOwner(TargetID),
-      'monitor'
-    );
-    const [SlugErr] = await TargetsRepo.UpdateSlug(Slug, TargetID);
-    if (SlugErr) Logger.error('Failed to persist monitoring target slug', SlugErr);
-
-    const Target = new MonitoringTarget(
-      {
-        TargetID,
-        Nickname: Payload.Nickname,
-        Interval,
-        GroupID,
-        Weight,
-        Slug,
-        FailureThreshold,
-        Timestamp: Now,
-      },
-      CheckRows
-    );
-    TargetList.push(Target);
-    Target.StartLoop();
-    BroadcastManager.emit('MonitoringTargetListChanged');
-    await AuditStep(() =>
-      RecordEdit({
-        ...MonitorAuditBase(Target),
-        Summary: Line('Created ', Entity(MonitorDisplayName(Target))),
-        Details: Target.Checks.map((Check) => `Check: ${CheckName(Check)}`),
-      })
-    );
-    return Ok(Target.ToJSON());
-  },
-
-  async Update(
-    TargetID: unknown,
-    Payload: MonitoringTargetUpdatePayload
-  ): Promise<Result<MonitoringTargetView>> {
-    const ID = Number(TargetID);
-    const Target = TargetList.find((T) => T.TargetID === ID);
-    if (!Target) return Fail('Monitor not found');
-    const Before = await AuditBefore(async () => ({
-      Fields: await MonitorAuditFieldsOf(Target),
-      Checks: Target.Checks.map(CheckAuditFieldsOf),
-    }));
-
-    const NextInterval = ClampInterval(
-      Object.prototype.hasOwnProperty.call(Payload, 'Interval') ? Payload.Interval : Target.Interval
-    );
-    // The hasOwnProperty guard guarantees a defined value at runtime; the
-    // optional payload field only widens the type with `undefined`.
-    const NextNickname = (
-      Object.prototype.hasOwnProperty.call(Payload, 'Nickname') ? Payload.Nickname : Target.Nickname
-    ) as string;
-    const NextGroupID = (
-      Object.prototype.hasOwnProperty.call(Payload, 'GroupID') ? Payload.GroupID : Target.GroupID
-    ) as number | null;
-    const NextFailureThreshold = Object.prototype.hasOwnProperty.call(Payload, 'FailureThreshold')
-      ? ClampFailureThreshold(Payload.FailureThreshold)
-      : Target.FailureThreshold;
-
-    let NextChecks: MonitoringCheckPayload[] | null = null;
-    if (Object.prototype.hasOwnProperty.call(Payload, 'Checks')) {
-      // Validated by IPCValidation (MonitoringTargetUpdatePayload), as on create.
-      const Incoming = (IsArray(Payload.Checks) ? Payload.Checks : []) as MonitoringCheckPayload[];
-      for (const C of Incoming) {
-        if (!MonitoringMethods.Has(C.Method)) return Fail(`Unknown monitoring method: ${C.Method}`);
-      }
-      NextChecks = Incoming;
-    }
-
-    // Resolve/validate a slug edit before persisting anything else so a bad slug
-    // rejects the whole update rather than half-applying it.
-    let NextSlug: string | null = null;
-    if (Object.prototype.hasOwnProperty.call(Payload, 'Slug')) {
-      const [SlugErr, Resolved] = await SlugService.ResolveClientSlugEdit(
-        Payload.Slug,
-        SlugService.MonitorOwner(ID)
-      );
-      if (SlugErr) return Fail(SlugErr);
-      NextSlug = Resolved;
-    }
-
-    const [Err] = await TargetsRepo.UpdateDetails(
-      NextNickname,
-      NextInterval,
-      NextGroupID,
-      NextFailureThreshold,
-      ID
-    );
-    if (Err) return Fail('Failed to update monitor');
-
-    if (NextSlug !== null) {
-      const [SlugErr] = await TargetsRepo.UpdateSlug(NextSlug, ID);
-      if (SlugErr) return Fail('Failed to update monitor slug');
-      Target.Slug = NextSlug;
-    }
-
-    Target.Nickname = NextNickname;
-    Target.Interval = NextInterval;
-    Target.GroupID = NextGroupID;
-    Target.FailureThreshold = NextFailureThreshold;
-
-    if (NextChecks) await ReconcileChecks(Target, NextChecks);
-
-    Target.StartLoop();
-    BroadcastManager.emit('MonitoringTargetUpdated', Target.ToJSON());
-    BroadcastManager.emit('MonitoringTargetListChanged');
-    if (Before) {
-      await AuditStep(async () =>
-        RecordUpdate({
-          ...MonitorAuditBase(Target),
-          Summary: Line('Edited ', Entity(MonitorDisplayName(Target))),
-          Changes: [
-            ...DiffFields(Before.Fields, await MonitorAuditFieldsOf(Target), MONITOR_AUDIT_FIELDS),
-            ...CheckListChanges(Before.Checks, Target.Checks.map(CheckAuditFieldsOf)),
-          ],
-        })
-      );
-    }
-    return Ok(Target.ToJSON());
-  },
-
-  // Move one check to another monitor. The row is re-parented rather than
-  // copied, so the check keeps its CheckID, status history and live state.
-  async MoveCheck(CheckID: unknown, ToTargetID: unknown): Promise<Result<MonitoringTargetView>> {
-    const ID = Number(CheckID);
-    const From = TargetList.find((T) => T.Checks.some((C) => Number(C.CheckID) === ID));
-    if (!From) return Fail('Check not found');
-    const To = TargetList.find((T) => T.TargetID === Number(ToTargetID));
-    if (!To) return Fail('Monitor not found');
-    if (To === From) return Fail('The check is already on this monitor');
-    const Check = From.Checks.find((C) => Number(C.CheckID) === ID)!;
-
-    // Lands at the bottom of the destination's check list.
-    const Weight = To.Checks.reduce((Max, C) => Math.max(Max, C.Weight), 90) + 10;
-    const [Err] = await ChecksRepo.SetTarget(To.TargetID, Weight, ID);
-    if (Err) return Fail('Failed to move check');
-
-    From.Checks = From.Checks.filter((C) => C !== Check);
-    Check.TargetID = To.TargetID;
-    Check.Weight = Weight;
-    To.Checks.push(Check);
-    From.RecomputeAggregate();
-    To.RecomputeAggregate();
-
-    BroadcastManager.emit('MonitoringTargetUpdated', From.ToJSON());
-    BroadcastManager.emit('MonitoringTargetUpdated', To.ToJSON());
-    BroadcastManager.emit('MonitoringTargetListChanged');
-    await AuditStep(() => {
-      RecordUpdate({
-        ...MonitorAuditBase(From),
-        Summary: Line('Edited ', Entity(MonitorDisplayName(From))),
-        Changes: [{ Field: 'Moved check out', From: CheckName(Check), To: MonitorDisplayName(To) }],
-      });
-      RecordUpdate({
-        ...MonitorAuditBase(To),
-        Summary: Line('Edited ', Entity(MonitorDisplayName(To))),
-        Changes: [
-          { Field: 'Moved check in', From: MonitorDisplayName(From), To: CheckName(Check) },
-        ],
-      });
-    });
-    return Ok(To.ToJSON());
-  },
-
-  async Delete(TargetID: unknown): Promise<Result<boolean>> {
-    const ID = Number(TargetID);
-    const Idx = TargetList.findIndex((T) => T.TargetID === ID);
-    if (Idx === -1) return Fail('Monitor not found');
-    // Idx !== -1 (checked above) → in-bounds.
-    const Target = TargetList[Idx]!;
-    Target.StopLoop();
-    const [Err] = await TargetsRepo.DeleteTargetCascade(ID);
-    if (Err) {
-      // The transaction rolled back, so the row (and its checks) survived;
-      // the target must keep polling.
-      Target.StartLoop();
-      return Fail('Failed to delete monitor');
-    }
-    TargetList.splice(Idx, 1);
-    BroadcastManager.emit('MonitoringTargetListChanged');
-    await AuditStep(() =>
-      RecordEdit({
-        ...MonitorAuditBase(Target),
-        Summary: Line('Deleted ', Entity(MonitorDisplayName(Target))),
-        Severity: 'warning',
-      })
-    );
-    return Ok(true);
-  },
+  // Creating, editing, moving a check and deleting: see ./monitor-edits.
+  Create: CreateTarget,
+  Update: UpdateTarget,
+  MoveCheck,
+  Delete: DeleteTarget,
 
   // Move a monitoring target to a group with a specific weight (used by drag/drop ordering).
   async SetGroupAndWeight(TargetID: unknown, GroupID: number | null, Weight: unknown) {
