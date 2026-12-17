@@ -74,6 +74,15 @@ async function RecordDispatch(
   });
 }
 
+// The label a client gives the integrated action `EventID`, or the ID itself
+// when the client offers no action by that ID.
+function IntegratedActionLabel(Client: { IntegratedActions?: unknown }, EventID: string): string {
+  const Action = (Array.isArray(Client.IntegratedActions) ? Client.IntegratedActions : []).find(
+    (Entry: { ID?: unknown }) => Entry && Entry.ID === EventID
+  ) as { Label?: string } | undefined;
+  return (Action && Action.Label) || EventID;
+}
+
 function runCommandForOpen(command: string, args: string[]) {
   return new Promise<string | null>((resolve) => {
     execFile(command, args, (error: Error | null) => {
@@ -86,6 +95,13 @@ function runCommandForOpen(command: string, args: string[]) {
   });
 }
 
+// The command that opens a file in Visual Studio Code on this platform.
+function visualStudioCodeOpenCommand(filePath: string): [string, string[]] {
+  if (process.platform === 'darwin') return ['open', ['-a', 'Visual Studio Code', filePath]];
+  if (process.platform === 'win32') return ['cmd', ['/c', 'code', '-g', filePath]];
+  return ['code', ['-g', filePath]];
+}
+
 async function openFileWithWorkspaceEditor(filePath: string) {
   const selectedEditor = await SettingsManager.GetValue('SYSTEM_WORKSPACE_DEFAULT_EDITOR');
   const editorName = String(selectedEditor || 'System Default').trim();
@@ -95,19 +111,8 @@ async function openFileWithWorkspaceEditor(filePath: string) {
   }
 
   if (editorName === 'Visual Studio Code') {
-    if (process.platform === 'darwin') {
-      const openErr = await runCommandForOpen('open', ['-a', 'Visual Studio Code', filePath]);
-      if (!openErr) return '';
-      Logger.warn('Open in Visual Studio Code failed, falling back to system default:', openErr);
-      return shell.openPath(filePath);
-    }
-    if (process.platform === 'win32') {
-      const openErr = await runCommandForOpen('cmd', ['/c', 'code', '-g', filePath]);
-      if (!openErr) return '';
-      Logger.warn('Open in Visual Studio Code failed, falling back to system default:', openErr);
-      return shell.openPath(filePath);
-    }
-    const openErr = await runCommandForOpen('code', ['-g', filePath]);
+    const [command, args] = visualStudioCodeOpenCommand(filePath);
+    const openErr = await runCommandForOpen(command, args);
     if (!openErr) return '';
     Logger.warn('Open in Visual Studio Code failed, falling back to system default:', openErr);
     return shell.openPath(filePath);
@@ -116,7 +121,8 @@ async function openFileWithWorkspaceEditor(filePath: string) {
   return shell.openPath(filePath);
 }
 
-function register(): void {
+// Running a script or an integrated event on clients.
+function registerScriptDispatch(): void {
   RPC.handle(
     'ExecuteScript',
     async (_Event: unknown, Scripts: unknown, Targets: unknown, ResetList: unknown) => {
@@ -172,19 +178,17 @@ function register(): void {
       await RecordDispatch(
         ValidTargets,
         Dispatch,
-        (Client) => {
-          const Action = (
-            Array.isArray(Client.IntegratedActions) ? Client.IntegratedActions : []
-          ).find((Entry: { ID?: unknown }) => Entry && Entry.ID === ValidEventID) as
-            { Label?: string } | undefined;
-          return Line('Triggered ', Value((Action && Action.Label) || ValidEventID));
-        },
+        (Client) => Line('Triggered ', Value(IntegratedActionLabel(Client, ValidEventID))),
         null
       );
       return [null, true];
     }
   );
+}
 
+// The execution panel: retrying failed runs, a run's console output, and
+// clearing the finished rows.
+function registerExecutionPanel(): void {
   // Retry failed executions from the execution panel. Each retryable failure
   // (see ScriptExecutionManager/retry) has its row dropped and its action
   // re-dispatched through the normal path, so the retry takes the failure's
@@ -226,13 +230,7 @@ function register(): void {
         await RecordDispatch(
           Group.Targets,
           Dispatch,
-          (Client) => {
-            const Action = (
-              Array.isArray(Client.IntegratedActions) ? Client.IntegratedActions : []
-            ).find((Entry: { ID?: unknown }) => Entry && Entry.ID === Group.ID) as
-              { Label?: string } | undefined;
-            return Line('Retried ', Value((Action && Action.Label) || Group.ID));
-          },
+          (Client) => Line('Retried ', Value(IntegratedActionLabel(Client, Group.ID))),
           null
         );
       }
@@ -270,7 +268,11 @@ function register(): void {
     await ScriptExecutionManager.ClearSettled();
     return [null, true];
   });
+}
 
+// The copies of the scripts held on clients: delete them, or deploy the
+// current catalog to them.
+function registerClientScriptSync(): void {
   RPC.handle('DeleteScripts', async (_Event: unknown, List: unknown) => {
     let ValidList;
     try {
@@ -291,7 +293,11 @@ function register(): void {
     await TriggerScriptDeployment(List, 'manual-request');
     return [null, true];
   });
+}
 
+// The Script Manager's catalog: listing, editing, whitelisting, ordering,
+// deleting and creating scripts.
+function registerScriptCatalog(): void {
   // Script Manager: return the catalog (including invalid scripts) for editing.
   RPC.handle('Scripts:GetManagerList', async () => {
     const Scripts = (await ScriptManager.GetScripts()) || [];
@@ -414,7 +420,9 @@ function register(): void {
     if (!Data) return ['Failed to create script', null];
     return [null, { id: Data.id }];
   });
+}
 
+function registerSampleScripts(): void {
   // Script Manager: list the available sample scripts (templates) fetched from
   // the public ShowTrak SampleScripts repository.
   RPC.handle('Scripts:GetSampleList', async () => {
@@ -457,7 +465,11 @@ function register(): void {
       return [null, Result];
     }
   );
+}
 
+// The scripts directory on this machine: opening it, a script's folder or one
+// of its files, and running a script's mapped executable here.
+function registerLocalScriptFiles(): void {
   RPC.handle('OpenScriptsFolder', async (_event: unknown) => {
     const LogsPath = AppDataManager.GetScriptsDirectory();
     Logger.log('Opening scripts folder:', LogsPath);
@@ -552,6 +564,15 @@ function register(): void {
       return [null, true];
     }
   );
+}
+
+function register(): void {
+  registerScriptDispatch();
+  registerExecutionPanel();
+  registerClientScriptSync();
+  registerScriptCatalog();
+  registerSampleScripts();
+  registerLocalScriptFiles();
 }
 
 export { register };
