@@ -34,6 +34,13 @@ import { CreateLogger } from '../Logger';
 import { Esc, Pill, Rows, TextRow, Row, Note, FormatLatency, Card } from './debug';
 import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
 import { MONITORING_INTEREST_TTL_MS } from '../Config/constants';
+import {
+  AddressesEqual,
+  ClosePortListeners,
+  NormalizeAddress,
+  OpenReceiverSocket,
+  SweepPortListeners,
+} from './_udp-receiver-shared';
 
 const Logger = CreateLogger('Millumin');
 
@@ -55,20 +62,7 @@ const SOURCE_RETENTION_MS = 60000; // forget a source unheard-from this long
 const SWEEP_INTERVAL_MS = 30000;
 const RETRY_COOLDOWN_MS = 15000; // after a bind failure, wait before retrying
 
-// Strip the IPv4-mapped IPv6 prefix so comparisons against a user-entered IPv4
-// address work regardless of how the OS surfaced the sender address.
-export function NormalizeAddress(Address: unknown): string {
-  return String(Address == null ? '' : Address)
-    .trim()
-    .replace(/^::ffff:/i, '')
-    .toLowerCase();
-}
-
-function AddressesEqual(A: unknown, B: unknown): boolean {
-  const Na = NormalizeAddress(A);
-  const Nb = NormalizeAddress(B);
-  return Na !== '' && Na === Nb;
-}
+export { NormalizeAddress };
 
 // True when an OSC address passes the (optional) prefix filter. An empty filter
 // accepts anything; matching is case-insensitive.
@@ -205,44 +199,18 @@ class MilluminReceiverImpl {
     Listener.State = 'binding';
     Listener.LastError = null;
 
-    let Sock: dgram.Socket;
-    try {
-      Sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-    } catch (Err) {
-      this.Fail(Listener, Err);
-      return;
-    }
-    Listener.Socket = Sock;
-
-    Sock.on('error', (Err: Error) => {
-      if (Listener.Socket === Sock) this.Fail(Listener, Err);
-      try {
-        Sock.close();
-      } catch {
-        // already closing
-      }
+    OpenReceiverSocket(Listener.Port, {
+      Adopt: (Sock) => {
+        Listener.Socket = Sock;
+      },
+      Owns: (Sock) => Listener.Socket === Sock,
+      OnMessage: (Msg: Buffer, RInfo: dgram.RemoteInfo) => this.HandleMessage(Listener, Msg, RInfo),
+      OnListening: () => {
+        Listener.State = 'ready';
+        Logger.log(`Millumin OSC receiver listening on udp/${Listener.Port}`);
+      },
+      OnFail: (Err) => this.Fail(Listener, Err),
     });
-    Sock.on('message', (Msg: Buffer, RInfo: dgram.RemoteInfo) =>
-      this.HandleMessage(Listener, Msg, RInfo)
-    );
-    Sock.on('listening', () => {
-      if (Listener.Socket !== Sock) return;
-      Listener.State = 'ready';
-      Logger.log(`Millumin OSC receiver listening on udp/${Listener.Port}`);
-    });
-
-    try {
-      Sock.bind(Listener.Port);
-      // Don't keep the event loop (or a test process) alive on our account.
-      Sock.unref();
-    } catch (Err) {
-      this.Fail(Listener, Err);
-      try {
-        Sock.close();
-      } catch {
-        // ignore
-      }
-    }
   }
 
   private Fail(Listener: PortListener, Err: unknown): void {
@@ -284,22 +252,7 @@ class MilluminReceiverImpl {
 
   private Sweep(): void {
     const Now = Date.now();
-    for (const [Port, Listener] of this.Ports) {
-      if (Now - Listener.LastInterestAt > INTEREST_TTL_MS) {
-        if (Listener.Socket) {
-          try {
-            Listener.Socket.close();
-          } catch {
-            // ignore
-          }
-        }
-        this.Ports.delete(Port);
-        continue;
-      }
-      for (const [Addr, Src] of Listener.Sources) {
-        if (Now - Src.LastSeenAt > SOURCE_RETENTION_MS) Listener.Sources.delete(Addr);
-      }
-    }
+    SweepPortListeners(this.Ports, Now, INTEREST_TTL_MS, SOURCE_RETENTION_MS);
     // Nothing left to watch: stop until the next interest re-arms it.
     if (!this.Ports.size && this.SweepTimer) {
       clearInterval(this.SweepTimer);
@@ -313,16 +266,7 @@ class MilluminReceiverImpl {
       clearInterval(this.SweepTimer);
       this.SweepTimer = null;
     }
-    for (const Listener of this.Ports.values()) {
-      if (Listener.Socket) {
-        try {
-          Listener.Socket.close();
-        } catch {
-          // ignore
-        }
-      }
-    }
-    this.Ports.clear();
+    ClosePortListeners(this.Ports);
   }
 }
 

@@ -33,6 +33,13 @@ import type { OscMessage } from './_osc-shared';
 import { DEFAULT_MONITORING_INTERVAL_MS, MONITORING_INTEREST_TTL_MS } from '../Config/constants';
 import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
 import { AddressPortError } from './_target-checks';
+import {
+  ClosePortListeners,
+  NormalizeAddress,
+  OpenReceiverSocket,
+  SweepPortListeners,
+} from './_udp-receiver-shared';
+import { ParseChannelList as ParseChannelNumbers } from './_wireless-receiver-shared';
 
 const ID = 'greengo';
 
@@ -109,20 +116,9 @@ interface GreenGoConfig {
   TimeoutMs: number;
 }
 
+// Channels 1 to MAX_CHANNEL, as the wireless receiver checks read theirs.
 function ParseChannelList(Value: unknown): number[] {
-  const Raw: unknown[] = Array.isArray(Value)
-    ? Value
-    : typeof Value === 'string'
-      ? Value.split(/[\s,;]+/)
-      : typeof Value === 'number'
-        ? [Value]
-        : [];
-  const Out = new Set<number>();
-  for (const Item of Raw) {
-    const N = Number(typeof Item === 'string' ? Item.trim() : Item);
-    if (Number.isInteger(N) && N >= 1 && N <= MAX_CHANNEL) Out.add(N);
-  }
-  return [...Out].sort((A, B) => A - B);
+  return ParseChannelNumbers(Value, MAX_CHANNEL);
 }
 
 function ParseConfig(Target: MonitoringTargetLike): GreenGoConfig {
@@ -143,12 +139,7 @@ function ParseConfig(Target: MonitoringTargetLike): GreenGoConfig {
   };
 }
 
-export function NormalizeAddress(Address: unknown): string {
-  return String(Address == null ? '' : Address)
-    .trim()
-    .replace(/^::ffff:/i, '')
-    .toLowerCase();
-}
+export { NormalizeAddress };
 
 // --- State model --------------------------------------------------------------
 
@@ -281,46 +272,24 @@ class GreenGoReceiverImpl {
     Listener.State = 'binding';
     Listener.LastError = null;
 
-    let Sock: dgram.Socket;
-    try {
-      Sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-    } catch (Err) {
-      this.Fail(Listener, Err);
-      return;
-    }
-    Listener.Socket = Sock;
-    Sock.on('error', (Err: Error) => {
-      if (Listener.Socket === Sock) this.Fail(Listener, Err);
-      try {
-        Sock.close();
-      } catch {
-        // already closing
-      }
+    OpenReceiverSocket(Listener.Port, {
+      Adopt: (Sock) => {
+        Listener.Socket = Sock;
+      },
+      Owns: (Sock) => Listener.Socket === Sock,
+      OnMessage: (Msg: Buffer, RInfo: dgram.RemoteInfo) => {
+        try {
+          this.HandleMessage(Listener, Msg, RInfo);
+        } catch {
+          // A malformed datagram must never escape into the main process.
+        }
+      },
+      OnListening: () => {
+        Listener.State = 'ready';
+        this.WakeReady(Listener);
+      },
+      OnFail: (Err) => this.Fail(Listener, Err),
     });
-    Sock.on('message', (Msg: Buffer, RInfo: dgram.RemoteInfo) => {
-      try {
-        this.HandleMessage(Listener, Msg, RInfo);
-      } catch {
-        // A malformed datagram must never escape into the main process.
-      }
-    });
-    Sock.on('listening', () => {
-      if (Listener.Socket !== Sock) return;
-      Listener.State = 'ready';
-      this.WakeReady(Listener);
-    });
-    try {
-      Sock.bind(Listener.Port);
-      // Don't keep the event loop (or a test process) alive on our account.
-      Sock.unref();
-    } catch (Err) {
-      this.Fail(Listener, Err);
-      try {
-        Sock.close();
-      } catch {
-        // ignore
-      }
-    }
   }
 
   private WakeReady(Listener: PortListener): void {
@@ -404,22 +373,7 @@ class GreenGoReceiverImpl {
   }
 
   Sweep(Now = Date.now()): void {
-    for (const [Port, Listener] of this.Ports) {
-      if (Now - Listener.LastInterestAt > MONITORING_INTEREST_TTL_MS) {
-        if (Listener.Socket) {
-          try {
-            Listener.Socket.close();
-          } catch {
-            // ignore
-          }
-        }
-        this.Ports.delete(Port);
-        continue;
-      }
-      for (const [Addr, Src] of Listener.Sources) {
-        if (Now - Src.LastSeenAt > SOURCE_RETENTION_MS) Listener.Sources.delete(Addr);
-      }
-    }
+    SweepPortListeners(this.Ports, Now, MONITORING_INTEREST_TTL_MS, SOURCE_RETENTION_MS);
     if (!this.Ports.size && this.SweepTimer) {
       clearInterval(this.SweepTimer);
       this.SweepTimer = null;
@@ -437,16 +391,7 @@ class GreenGoReceiverImpl {
       clearInterval(this.SweepTimer);
       this.SweepTimer = null;
     }
-    for (const Listener of this.Ports.values()) {
-      if (Listener.Socket) {
-        try {
-          Listener.Socket.close();
-        } catch {
-          // ignore
-        }
-      }
-    }
-    this.Ports.clear();
+    ClosePortListeners(this.Ports);
   }
 }
 

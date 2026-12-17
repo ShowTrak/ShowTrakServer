@@ -47,25 +47,26 @@
 //   - No answer, or the reply is not this API              -> offline.
 //   - Login rejected                                        -> degraded.
 //   - Any enabled check breached                            -> degraded.
-import { createHash } from 'crypto';
+//
+// The API session and token cache are in ./_netgear-av-api, the reply parsing
+// and verdicts in ./_netgear-av-parse.
 import {
   BuildSwitchUrl,
   CardList,
-  DescribePorts,
+  DescribePoeCycleAction,
+  EmptyPortListNotes,
   JoinReasons,
+  MonitoredPortLists,
   NumOrNull,
   ParseActionPort,
   ParsePortList,
   PortCard,
-  RequestSwitchJson,
+  PortVerdictOf,
   StrOrNull,
-  TimeoutOf,
-  WithPath,
-  type SwitchResponse,
 } from './_switch-shared';
 import { IsRecord } from '@showtrak/protocol/common';
 import { FormatLatency, Note, Pill, Row, Rows, TextRow, HealthPill } from './debug';
-import { DEFAULT_MONITORING_INTERVAL_MS, MONITORING_INTEREST_TTL_MS } from '../Config/constants';
+import { DEFAULT_MONITORING_INTERVAL_MS } from '../Config/constants';
 import type {
   MonitoringActionDef,
   MonitoringActionResult,
@@ -74,16 +75,52 @@ import type {
   MonitoringTargetLike,
 } from './types';
 import { AddressPortError } from './_target-checks';
+import {
+  ApiSession,
+  DEFAULT_PORT,
+  DEFAULT_TIMEOUT_MS,
+  EnvelopeFailure,
+  ParseConfig,
+  TokenIsStale,
+  Tokens,
+  type ApiReply,
+} from './_netgear-av-api';
+import {
+  BAD_SENSOR_STATES,
+  EvaluatePoe,
+  EvaluatePorts,
+  EvaluateTemperature,
+  FormatSpeed,
+  ParseDeviceInfo,
+  ParsePoePorts,
+  ParsePortStats,
+  ParseQuerier,
+  SENSOR_STATES,
+  type NetgearDevice,
+  type NetgearTemperatureSensor,
+  type PoePort,
+  type PoeState,
+  type PortStat,
+  type PortState,
+  type QuerierState,
+} from './_netgear-av-parse';
 
 const ID = 'netgear-av';
-const DEFAULT_PORT = 8443;
-const API_ROOT = '/api/v1';
-// Bulk reads on larger switches have been seen to take 10 s (Companion module).
-const DEFAULT_TIMEOUT_MS = 20000;
-// Renew this long before the token's reported lifetime runs out (clamped to
-// half the lifetime, so a short-lived token is not renewed before every probe).
-const TOKEN_REFRESH_MARGIN_MS = 60 * 1000;
 const MAX_QUERIER_VLANS = 16;
+
+// Re-exported from the modules they moved to, so importers of this module keep
+// working.
+export { FormatSpeed };
+export type {
+  ApiReply,
+  NetgearTemperatureSensor,
+  NetgearDevice,
+  PortStat,
+  PoePort,
+  QuerierState,
+  PortState,
+  PoeState,
+};
 
 const Settings: MonitoringSettingField[] = [
   {
@@ -222,15 +259,6 @@ const Settings: MonitoringSettingField[] = [
 
 // --- Config -------------------------------------------------------------------------
 
-interface NetgearConfig {
-  Address: string;
-  Port: number;
-  Username: string;
-  Password: string;
-  IgnoreTlsErrors: boolean;
-  TimeoutMs: number;
-}
-
 interface HealthOptions {
   CheckPorts: boolean;
   Ports: number[];
@@ -243,23 +271,6 @@ interface HealthOptions {
   CheckQuerier: boolean;
   QuerierVlans: number[];
   Invalid: string[];
-}
-
-function ParseConfig(Target: MonitoringTargetLike): NetgearConfig {
-  const Cfg = (Target && Target.Settings) || {};
-  const Port = Number(Cfg.Port);
-  return {
-    Address: Target && Target.Address ? String(Target.Address).trim() : '',
-    Port: Number.isFinite(Port) && Port > 0 ? Port | 0 : DEFAULT_PORT,
-    Username:
-      Cfg.Username == null || String(Cfg.Username).trim() === ''
-        ? 'admin'
-        : String(Cfg.Username).trim(),
-    // Deliberately not trimmed; trailing whitespace can be part of a password.
-    Password: Cfg.Password == null ? '' : String(Cfg.Password),
-    IgnoreTlsErrors: Cfg.IgnoreTlsErrors == null ? true : !!Cfg.IgnoreTlsErrors,
-    TimeoutMs: TimeoutOf(Cfg, DEFAULT_TIMEOUT_MS),
-  };
 }
 
 function ParseHealthOptions(Target: MonitoringTargetLike): HealthOptions {
@@ -303,502 +314,6 @@ function ParseHealthOptions(Target: MonitoringTargetLike): HealthOptions {
     QuerierVlans: Vlans,
     Invalid,
   };
-}
-
-// --- Session -------------------------------------------------------------------------
-
-interface CachedToken {
-  Token: string;
-  // Epoch ms the switch said the token expires, or null when not reported.
-  ExpiresAt: number | null;
-  LifetimeMs: number;
-  LastUsedAt: number;
-}
-
-const Tokens = new Map<string, CachedToken>();
-
-// Keyed by switch, account and a hash of the password, so the plaintext is not
-// kept as a map key and a changed password never reuses the old token.
-function TokenKey(Base: URL, Config: NetgearConfig): string {
-  const Hash = createHash('sha256').update(Config.Password).digest('hex');
-  return `${Base.host}\u0000${Config.Username}\u0000${Hash}`;
-}
-
-function PruneTokens(Now: number): void {
-  for (const [Key, Entry] of Tokens) {
-    if (Now - Entry.LastUsedAt > MONITORING_INTEREST_TTL_MS) Tokens.delete(Key);
-  }
-}
-
-function TokenIsStale(Entry: CachedToken, Now: number): boolean {
-  if (Entry.ExpiresAt == null) return false;
-  const Margin = Math.min(TOKEN_REFRESH_MARGIN_MS, Entry.LifetimeMs / 2);
-  return Entry.ExpiresAt - Now < Margin;
-}
-
-// The resp envelope's verdict: null when it reports success (or is absent),
-// else its message.
-function EnvelopeFailure(Json: unknown): string | null {
-  if (!IsRecord(Json) || !IsRecord(Json.resp)) return null;
-  const Status = StrOrNull(Json.resp.status);
-  if (!Status || Status.toLowerCase() === 'success') return null;
-  return StrOrNull(Json.resp.respMsg) || 'Unknown error';
-}
-
-const AUTH_MESSAGE = /token|authentic|login|session|expire/i;
-
-export type ApiReply =
-  | { Ok: true; Json: Record<string, unknown>; LatencyMs: number }
-  // AuthFailed: the switch rejected the credentials (login) or the account.
-  | { Ok: false; Error: string; Answered: boolean; AuthFailed?: boolean };
-
-// One switch's API calls against a deadline, logged in on demand with the
-// cached token. A request rejected for its token logs in once and is retried.
-class ApiSession {
-  private readonly Key: string;
-  private Token: string | null = null;
-  private LoggedInThisProbe = false;
-
-  constructor(
-    private readonly Config: NetgearConfig,
-    private readonly Base: URL,
-    private readonly DeadlineAt: number
-  ) {
-    const Now = Date.now();
-    PruneTokens(Now);
-    this.Key = TokenKey(Base, Config);
-    const Cached = Tokens.get(this.Key);
-    if (Cached && !TokenIsStale(Cached, Now)) this.Token = Cached.Token;
-  }
-
-  private Url(Path: string): URL {
-    return WithPath(this.Base, `${API_ROOT}/${Path}`);
-  }
-
-  private Drop(): void {
-    Tokens.delete(this.Key);
-    this.Token = null;
-  }
-
-  async Login(): Promise<ApiReply> {
-    this.Drop();
-    this.LoggedInThisProbe = true;
-    const Res = await RequestSwitchJson(this.Url('login'), {
-      Method: 'POST',
-      Json: { login: { username: this.Config.Username, password: this.Config.Password } },
-      DeadlineAt: this.DeadlineAt,
-      IgnoreTlsErrors: this.Config.IgnoreTlsErrors,
-    });
-    if (!Res.Ok) return { Ok: false, Error: Res.Error, Answered: false };
-    const Failure = EnvelopeFailure(Res.Json);
-    if (Res.Status === 401 || Res.Status === 403 || Failure) {
-      return {
-        Ok: false,
-        Error: `Login rejected${Failure ? `: ${Failure}` : ` (HTTP ${Res.Status})`}`,
-        Answered: true,
-        AuthFailed: true,
-      };
-    }
-    const Login = IsRecord(Res.Json) && IsRecord(Res.Json.login) ? Res.Json.login : null;
-    const Token = Login ? StrOrNull(Login.token) : null;
-    if (Res.Status < 200 || Res.Status > 299 || !Token) {
-      return {
-        Ok: false,
-        Error:
-          Res.Status >= 200 && Res.Status <= 299
-            ? 'The login reply had no token. Is this a Netgear AV Line REST API?'
-            : `HTTP ${Res.Status} from login`,
-        Answered: true,
-      };
-    }
-    const Seconds = NumOrNull(Login ? Login.expires : null);
-    const LifetimeMs = Seconds != null && Seconds > 0 ? Seconds * 1000 : 0;
-    const Now = Date.now();
-    this.Token = Token;
-    Tokens.set(this.Key, {
-      Token,
-      ExpiresAt: LifetimeMs > 0 ? Now + LifetimeMs : null,
-      LifetimeMs,
-      LastUsedAt: Now,
-    });
-    return { Ok: true, Json: Res.Json as Record<string, unknown>, LatencyMs: Res.LatencyMs };
-  }
-
-  private Send(Path: string, Method: 'GET' | 'POST', Json?: unknown): Promise<SwitchResponse> {
-    return RequestSwitchJson(this.Url(Path), {
-      Method,
-      ...(Json === undefined ? {} : { Json }),
-      Headers: { Authorization: `Bearer ${this.Token}` },
-      DeadlineAt: this.DeadlineAt,
-      IgnoreTlsErrors: this.Config.IgnoreTlsErrors,
-    });
-  }
-
-  // Classify one reply: Retry means the token was rejected.
-  private Read(Res: SwitchResponse, Path: string): ApiReply | 'Retry' {
-    if (!Res.Ok) return { Ok: false, Error: Res.Error, Answered: false };
-    if (Res.Status === 401) return 'Retry';
-    if (Res.Status === 403) {
-      return {
-        Ok: false,
-        Error: `The switch refused ${Path} (HTTP 403). The account may not be allowed to do that.`,
-        Answered: true,
-        AuthFailed: true,
-      };
-    }
-    const Failure = EnvelopeFailure(Res.Json);
-    if (Failure) {
-      // A refusal on grounds of privilege reads a lot like an authentication
-      // failure, but logging in again would change nothing.
-      if (/denied|permission|privilege|not allowed|read.?only|forbidden/i.test(Failure)) {
-        return {
-          Ok: false,
-          Error: `The switch refused ${Path}: ${Failure}`,
-          Answered: true,
-          AuthFailed: true,
-        };
-      }
-      if (AUTH_MESSAGE.test(Failure)) return 'Retry';
-      return { Ok: false, Error: `${Path} failed: ${Failure}`, Answered: true };
-    }
-    if (Res.Status < 200 || Res.Status > 299) {
-      return { Ok: false, Error: `HTTP ${Res.Status} from ${Path}`, Answered: true };
-    }
-    if (!IsRecord(Res.Json)) {
-      return {
-        Ok: false,
-        Error: Res.Body.trim() ? `${Path} did not return JSON` : `${Path} returned an empty reply`,
-        Answered: true,
-      };
-    }
-    const Cached = Tokens.get(this.Key);
-    if (Cached && Cached.Token === this.Token) Cached.LastUsedAt = Date.now();
-    return { Ok: true, Json: Res.Json, LatencyMs: Res.LatencyMs };
-  }
-
-  async Request(Path: string, Method: 'GET' | 'POST' = 'GET', Json?: unknown): Promise<ApiReply> {
-    if (!this.Token) {
-      const Login = await this.Login();
-      if (!Login.Ok) return Login;
-    }
-    const First = this.Read(await this.Send(Path, Method, Json), Path);
-    if (First !== 'Retry') return First;
-    if (this.LoggedInThisProbe) {
-      // A token minted moments ago was refused: logging in again would loop.
-      this.Drop();
-      return {
-        Ok: false,
-        Error: `The switch rejected the login token for ${Path}`,
-        Answered: true,
-        AuthFailed: true,
-      };
-    }
-    const Login = await this.Login();
-    if (!Login.Ok) return Login;
-    const Second = this.Read(await this.Send(Path, Method, Json), Path);
-    if (Second === 'Retry') {
-      this.Drop();
-      return {
-        Ok: false,
-        Error: `The switch rejected the login token for ${Path}`,
-        Answered: true,
-        AuthFailed: true,
-      };
-    }
-    return Second;
-  }
-}
-
-// --- Parsing --------------------------------------------------------------------------
-
-export interface NetgearTemperatureSensor {
-  Number: number;
-  Description: string | null;
-  Celsius: number | null;
-  State: number | null;
-}
-
-export interface NetgearDevice {
-  Name: string | null;
-  Model: string | null;
-  Serial: string | null;
-  Firmware: string | null;
-  Uptime: string | null;
-  PortCount: number | null;
-  ActivePorts: number | null;
-  FanState: string | null;
-  PoeBudgetMw: number | null;
-  Sensors: NetgearTemperatureSensor[];
-}
-
-// deviceInfo.temperatureSensorStates, from the spec.
-const SENSOR_STATES: Record<number, string> = {
-  0: 'None',
-  1: 'Normal',
-  2: 'Warning',
-  3: 'Critical',
-  4: 'Shutdown',
-  5: 'Not Present',
-  6: 'Not Operational',
-};
-const BAD_SENSOR_STATES = new Set([2, 3, 4, 6]);
-
-// sw_portstats speed enum, from the spec, as Mb/s. Auto-negotiating (1), LAG
-// (129), unknown (130) and ATM (14) have no speed and are never judged.
-const SPEED_MBPS: Record<number, number> = {
-  2: 100,
-  3: 100,
-  4: 10,
-  5: 10,
-  6: 100,
-  7: 1000,
-  8: 10000,
-  9: 20000,
-  10: 40000,
-  11: 25000,
-  12: 50000,
-  13: 100000,
-  15: 5000,
-  128: 2500,
-};
-
-// swcfg_poe status enum, from the spec.
-const POE_STATUS: Record<number, string> = {
-  [-1]: 'Invalid',
-  0: 'Disabled',
-  1: 'Searching',
-  2: 'Delivering Power',
-  3: 'Test',
-  4: 'Fault',
-  5: 'Other Fault',
-  6: 'Requesting Power',
-  7: 'Overload',
-};
-const POE_DELIVERING = 2;
-
-// fanState is documented as an array of objects of strings, but some firmware
-// sends a bare string (Companion module); either way it is shown, not judged.
-function DescribeFanState(Value: unknown): string | null {
-  if (typeof Value === 'string') return StrOrNull(Value);
-  if (!Array.isArray(Value)) return null;
-  const Parts = Value.map((Fan) =>
-    typeof Fan === 'string'
-      ? Fan
-      : IsRecord(Fan)
-        ? Object.values(Fan)
-            .map((V) => StrOrNull(V))
-            .filter(Boolean)
-            .join(' ')
-        : ''
-  ).filter(Boolean);
-  return Parts.length ? Parts.join(', ') : null;
-}
-
-// deviceInfo, or null when the reply is not this API.
-function ParseDeviceInfo(Json: unknown): NetgearDevice | null {
-  if (!IsRecord(Json) || !IsRecord(Json.deviceInfo)) return null;
-  const Info = Json.deviceInfo;
-  // Documented as an array, but firmware has been seen to send a single object.
-  const RawSensors = Array.isArray(Info.temperatureSensors)
-    ? Info.temperatureSensors
-    : IsRecord(Info.temperatureSensors)
-      ? [Info.temperatureSensors]
-      : [];
-  const Sensors: NetgearTemperatureSensor[] = [];
-  for (const S of RawSensors) {
-    if (!IsRecord(S)) continue;
-    const Num = NumOrNull(S.sensorNum);
-    if (Num == null) continue;
-    Sensors.push({
-      Number: Num,
-      Description: StrOrNull(S.sensorDesc),
-      Celsius: NumOrNull(S.sensorTemp),
-      State: NumOrNull(S.sensorState),
-    });
-  }
-  return {
-    Name: StrOrNull(Info.name),
-    Model: StrOrNull(Info.model),
-    Serial: StrOrNull(Info.serialNumber),
-    Firmware: StrOrNull(Info.swVer),
-    Uptime: StrOrNull(Info.upTime),
-    PortCount: NumOrNull(Info.numOfPorts),
-    ActivePorts: NumOrNull(Info.numOfActivePorts),
-    FanState: DescribeFanState(Info.fanState),
-    PoeBudgetMw: NumOrNull(Info.adminPoePower),
-    Sensors,
-  };
-}
-
-export interface PortStat {
-  Port: number;
-  LinkUp: boolean | null;
-  SpeedCode: number | null;
-  SpeedMbps: number | null;
-}
-
-function ParsePortStats(Json: Record<string, unknown>): PortStat[] | null {
-  const List = Json.switchStatsPort;
-  const Rows = Array.isArray(List) ? List : IsRecord(List) ? [List] : null;
-  if (!Rows) return null;
-  const Out: PortStat[] = [];
-  for (const Row of Rows) {
-    if (!IsRecord(Row)) continue;
-    const Port = NumOrNull(Row.portId);
-    if (Port == null) continue;
-    const Status = NumOrNull(Row.status);
-    const Speed = NumOrNull(Row.speed);
-    Out.push({
-      Port,
-      LinkUp: Status === 0 ? true : Status === 1 ? false : null,
-      SpeedCode: Speed,
-      SpeedMbps: Speed == null ? null : (SPEED_MBPS[Speed] ?? null),
-    });
-  }
-  return Out;
-}
-
-export interface PoePort {
-  Port: number;
-  Enabled: boolean | null;
-  Status: number | null;
-  PowerMw: number | null;
-  // The whole entry as the switch sent it, for the power-cycle write.
-  Raw: Record<string, unknown>;
-}
-
-function ParsePoePorts(Json: Record<string, unknown>): PoePort[] | null {
-  const List = Json.poePortConfig;
-  const Rows = Array.isArray(List) ? List : IsRecord(List) ? [List] : null;
-  if (!Rows) return null;
-  const Out: PoePort[] = [];
-  for (const Row of Rows) {
-    if (!IsRecord(Row)) continue;
-    const Port = NumOrNull(Row.portid);
-    if (Port == null) continue;
-    Out.push({
-      Port,
-      Enabled: typeof Row.enable === 'boolean' ? Row.enable : null,
-      Status: NumOrNull(Row.status),
-      PowerMw: NumOrNull(Row.currentPower),
-      Raw: Row,
-    });
-  }
-  return Out;
-}
-
-export interface QuerierState {
-  Vlan: number;
-  OperState: string | null;
-  LastQuerier: string | null;
-  AdminMode: string | null;
-  Active: boolean;
-  Error: string | null;
-}
-
-// A querier is active on the VLAN when this switch is the querier, or one has
-// been detected (lastQuerierAddress is "Last IP address detected for querier").
-function ParseQuerier(Vlan: number, Json: Record<string, unknown>): QuerierState {
-  const Q = IsRecord(Json.snooping_queriers) ? Json.snooping_queriers : null;
-  if (!Q) {
-    return {
-      Vlan,
-      OperState: null,
-      LastQuerier: null,
-      AdminMode: null,
-      Active: false,
-      Error: 'No querier details in the reply',
-    };
-  }
-  const OperState = StrOrNull(Q.operState);
-  const LastQuerier = StrOrNull(Q.lastQuerierAddress);
-  const Detected = !!LastQuerier && LastQuerier !== '0.0.0.0' && LastQuerier !== '::';
-  return {
-    Vlan,
-    OperState,
-    LastQuerier,
-    AdminMode: StrOrNull(Q.adminMode),
-    Active: (OperState || '').toLowerCase() === 'querier' || Detected,
-    Error: null,
-  };
-}
-
-// --- Verdicts ---------------------------------------------------------------------------
-
-export interface PortState {
-  Port: number;
-  Found: boolean;
-  LinkUp: boolean | null;
-  SpeedMbps: number | null;
-  Problem: string | null;
-}
-
-export interface PoeState {
-  Port: number;
-  Found: boolean;
-  Status: number | null;
-  StatusText: string | null;
-  PowerMw: number | null;
-  Problem: string | null;
-}
-
-export function FormatSpeed(Mbps: number | null): string {
-  if (Mbps == null) return 'Unknown speed';
-  if (Mbps >= 1000) return `${Mbps / 1000} Gb/s`;
-  return `${Mbps} Mb/s`;
-}
-
-function EvaluatePorts(Wanted: number[], Stats: PortStat[], MinimumMbps: number): PortState[] {
-  return Wanted.map((Port) => {
-    const Row = Stats.find((S) => S.Port === Port);
-    if (!Row) {
-      return {
-        Port,
-        Found: false,
-        LinkUp: null,
-        SpeedMbps: null,
-        Problem: `Port ${Port} not found on the switch`,
-      };
-    }
-    let Problem: string | null = null;
-    if (Row.LinkUp !== true) Problem = `Port ${Port} has no link`;
-    else if (MinimumMbps > 0 && Row.SpeedMbps != null && Row.SpeedMbps < MinimumMbps) {
-      Problem = `Port ${Port} at ${FormatSpeed(Row.SpeedMbps)} (minimum ${FormatSpeed(MinimumMbps)})`;
-    }
-    return { Port, Found: true, LinkUp: Row.LinkUp, SpeedMbps: Row.SpeedMbps, Problem };
-  });
-}
-
-function EvaluatePoe(Wanted: number[], Ports: PoePort[]): PoeState[] {
-  return Wanted.map((Port) => {
-    const Row = Ports.find((P) => P.Port === Port);
-    if (!Row) {
-      return {
-        Port,
-        Found: false,
-        Status: null,
-        StatusText: null,
-        PowerMw: null,
-        Problem: `Port ${Port} has no PoE`,
-      };
-    }
-    const StatusText =
-      Row.Status == null ? null : (POE_STATUS[Row.Status] ?? `Status ${Row.Status}`);
-    let Problem: string | null = null;
-    if (Row.Enabled === false) Problem = `PoE off on port ${Port}`;
-    else if (Row.Status !== POE_DELIVERING) {
-      Problem = `Port ${Port} PoE ${StatusText ? StatusText.toLowerCase() : 'status unknown'}`;
-    }
-    return { Port, Found: true, Status: Row.Status, StatusText, PowerMw: Row.PowerMw, Problem };
-  });
-}
-
-function EvaluateTemperature(Sensors: NetgearTemperatureSensor[]): string[] {
-  return Sensors.filter((S) => S.State != null && BAD_SENSOR_STATES.has(S.State)).map(
-    (S) =>
-      `${S.Description || `Sensor ${S.Number}`} ${(SENSOR_STATES[S.State as number] || '').toLowerCase()}` +
-      (S.Celsius != null ? ` (${S.Celsius} °C)` : '')
-  );
 }
 
 // --- Run ------------------------------------------------------------------------------
@@ -991,13 +506,7 @@ async function RunAction(
   return { Success: true, Detail: `PoE power cycled on port ${Port}` };
 }
 
-function DescribeAction(ActionID: string, Params: Record<string, unknown>): string | null {
-  if (ActionID === 'poe.cycle') {
-    const Port = ParseActionPort(Params && Params.Port);
-    return Port == null ? null : `Power Cycle PoE - Port ${Port}`;
-  }
-  return null;
-}
+const DescribeAction = DescribePoeCycleAction;
 
 // --- Debug panel -----------------------------------------------------------------------
 
@@ -1068,7 +577,7 @@ function Debug(Result: MonitoringResult, Target: MonitoringTargetLike): string {
     ? (Result.PortStates as PortState[]).map((S) =>
         PortCard(
           `Port ${S.Port}`,
-          S.Problem ? (S.Found ? 'warning' : 'danger') : 'ok',
+          PortVerdictOf(S),
           !S.Found ? 'Not found' : S.LinkUp ? FormatSpeed(S.SpeedMbps) : 'No link',
           null
         )
@@ -1078,7 +587,7 @@ function Debug(Result: MonitoringResult, Target: MonitoringTargetLike): string {
     ? (Result.PoeStates as PoeState[]).map((S) =>
         PortCard(
           `Port ${S.Port}`,
-          S.Problem ? (S.Found ? 'warning' : 'danger') : 'ok',
+          PortVerdictOf(S),
           !S.Found ? 'No PoE' : S.StatusText || 'Unknown',
           S.PowerMw != null ? `Drawing ${Math.round(S.PowerMw / 100) / 10} W` : null
         )
@@ -1102,31 +611,14 @@ function Debug(Result: MonitoringResult, Target: MonitoringTargetLike): string {
       )
     : [];
 
-  let Extra = '';
-  if (Options.CheckPorts && !Options.Ports.length) {
-    Extra += `<div class="mt-2">${Note('Check port links is on, but no Monitored ports are listed.')}</div>`;
-  }
-  if (Options.CheckPoe && !Options.PoePorts.length) {
-    Extra += `<div class="mt-2">${Note('Check PoE is on, but no Monitored PoE ports are listed.')}</div>`;
-  }
+  let Extra = EmptyPortListNotes(Options);
   if (Options.CheckQuerier && !Options.QuerierVlans.length) {
     Extra += `<div class="mt-2">${Note('Check IGMP querier is on, but no VLANs are listed.')}</div>`;
   }
 
   return (
     Rows(Body) +
-    CardList(
-      Options.Ports.length
-        ? `Monitored ports (${DescribePorts(Options.Ports)})`
-        : 'Monitored ports',
-      PortCards
-    ) +
-    CardList(
-      Options.PoePorts.length
-        ? `Monitored PoE ports (${DescribePorts(Options.PoePorts)})`
-        : 'Monitored PoE ports',
-      PoeCards
-    ) +
+    MonitoredPortLists(Options.Ports, PortCards, Options.PoePorts, PoeCards) +
     CardList('IGMP queriers', QuerierCards) +
     Extra
   );
