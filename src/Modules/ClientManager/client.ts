@@ -66,65 +66,17 @@ import {
   SetPersistedField,
   type PersistOptions,
 } from './client-persist';
-import {
-  ApplicationFaults,
-  ApplyApplicationsSnapshot,
-  EmitApplicationTransitions,
-  IsOutOfForeground,
-  MergeApplicationDelta,
-  ObservedApplicationsByKey,
-  RebuildRunningApplicationsView,
-  type ApplicationFaultMaps,
-} from './client-applications';
-import {
-  AdvanceResourceAlarm,
-  ApplyPowerStatus,
-  ApplyTemperatures,
-  ApplyVitals,
-  EvaluateSystemChecks,
-  ObserveUptime,
-  PublishResourceAlarms,
-  ResetResourceAlarms,
-} from './client-vitals';
-import {
-  ClearStartupGraceTimer,
-  IsWithinStartupGrace,
-  RefreshClientHealthState,
-  SyncStartupGraceTimer,
-} from './client-health-state';
-import {
-  AddUSBDevice,
-  ApplyUSBDeviceList,
-  EmitUSBTransitions,
-  RebuildUSBDeviceView,
-  RemoveUSBDevice,
-} from './client-usb';
-import {
-  ApplyDisplayList,
-  EmitDisplayTransitions,
-  MatchCriticalDisplay,
-  MergeDisplayDelta,
-  RebuildDisplayView,
-  type CriticalDisplayMatch,
-} from './client-displays';
-import { ApplyAudioDevices, AudioLevelsOutOfRange, RebuildAudioView } from './client-audio';
-import {
-  ApplyNetworkInterfaces,
-  EmitNetworkTransitions,
-  MergeNetworkInterfaceDelta,
-  RebuildNetworkView,
-} from './client-network';
-import { ApplyStorageVolumes, RebuildStorageView } from './client-storage';
+import * as ClientApplications from './client-applications';
+import * as ClientVitals from './client-vitals';
+import * as ClientHealthState from './client-health-state';
+import * as ClientUSB from './client-usb';
+import * as ClientDisplays from './client-displays';
+import * as ClientAudio from './client-audio';
+import * as ClientNetwork from './client-network';
+import * as ClientStorage from './client-storage';
 import * as ClientCritical from './client-critical';
 import { ReportSignatures } from './client-working-state';
-import type {
-  ClientConstructorInput,
-  ClientRunningApplicationsView,
-  ClientVitals,
-  NormalizedNetworkInterface,
-  ObservedRunningApplicationsState,
-  RunningApplicationViewEntry,
-} from './client-shapes';
+import type * as ClientShapes from './client-shapes';
 
 const Logger = CreateLogger('ClientManager');
 
@@ -180,7 +132,7 @@ class Client {
   // Connection + health (RAM-only, not persisted).
   Online: boolean = false;
   LastSeen: number;
-  Vitals: ClientVitals = {
+  Vitals: ClientShapes.ClientVitals = {
     CPU: {},
     Ram: {},
     Uptime: {},
@@ -257,7 +209,7 @@ class Client {
   // administrator (null until it does; older clients never do). Runtime only.
   Elevation: ClientElevationView | null = null;
   ScriptsFingerprint: string | null = null;
-  NetworkInterfaces: NormalizedNetworkInterface[] = [];
+  NetworkInterfaces: ClientShapes.NormalizedNetworkInterface[] = [];
 
   // Integrated (SDK) client surface.
   Integrated: boolean = false;
@@ -317,8 +269,8 @@ class Client {
   // augmented view (observed ∪ missing-critical) with its change signatures.
   CriticalApplications: CriticalApplicationEntry[] = [];
   CriticalApplicationKeys: string[] = [];
-  MissingCriticalApplications: RunningApplicationViewEntry[] = [];
-  ObservedRunningApplications: ObservedRunningApplicationsState = {
+  MissingCriticalApplications: ClientShapes.RunningApplicationViewEntry[] = [];
+  ObservedRunningApplications: ClientShapes.ObservedRunningApplicationsState = {
     SampledAt: null,
     TotalCount: 0,
     Truncated: false,
@@ -330,7 +282,7 @@ class Client {
     },
     Capabilities: null,
   };
-  RunningApplications: ClientRunningApplicationsView = {
+  RunningApplications: ClientShapes.ClientRunningApplicationsView = {
     SampledAt: null,
     TotalCount: 0,
     Truncated: false,
@@ -345,7 +297,7 @@ class Client {
   RunningApplicationsSignature: string | null = null;
   ObservedRunningApplicationsSignature: string | null = null;
 
-  constructor(Data: ClientConstructorInput) {
+  constructor(Data: ClientShapes.ClientConstructorInput) {
     this.UUID = Data.UUID;
     this.Nickname = Data.Nickname ? Data.Nickname : Data.Hostname;
     this.Hostname = Data.Hostname || null;
@@ -449,15 +401,15 @@ class Client {
     return;
   }
   SetVitals(Vitals: unknown) {
-    ApplyVitals(this, Vitals);
+    ClientVitals.ApplyVitals(this, Vitals);
   }
 
   _evaluateSystemChecks(): boolean {
-    return EvaluateSystemChecks(this);
+    return ClientVitals.EvaluateSystemChecks(this);
   }
 
   _publishResourceAlarms() {
-    PublishResourceAlarms(this);
+    ClientVitals.PublishResourceAlarms(this);
   }
 
   /** Replace every system check (on load). */
@@ -492,7 +444,7 @@ class Client {
   }
 
   _observeUptime(UptimeSeconds: number | null) {
-    ObserveUptime(this, UptimeSeconds);
+    ClientVitals.ObserveUptime(this, UptimeSeconds);
   }
 
   _stepResourceAlarm(
@@ -503,11 +455,19 @@ class Client {
     SustainMs: number,
     Extra: Record<string, unknown> = {}
   ): number {
-    return AdvanceResourceAlarm(this, Key, Breaching, Value, Threshold, SustainMs, Extra);
+    return ClientVitals.AdvanceResourceAlarm(
+      this,
+      Key,
+      Breaching,
+      Value,
+      Threshold,
+      SustainMs,
+      Extra
+    );
   }
 
   _resetResourceAlarms() {
-    ResetResourceAlarms(this);
+    ClientVitals.ResetResourceAlarms(this);
   }
 
   _emitHealthEvent(Event: ClientHealthEvent) {
@@ -538,11 +498,11 @@ class Client {
   }
 
   SetPowerStatus(Snapshot: ValidatedPowerStatus) {
-    ApplyPowerStatus(this, Snapshot);
+    ClientVitals.ApplyPowerStatus(this, Snapshot);
   }
 
   SetTemperatures(Snapshot: ValidatedTemperatures) {
-    ApplyTemperatures(this, Snapshot);
+    ClientVitals.ApplyTemperatures(this, Snapshot);
   }
   SetIntegratedState(State: unknown, Message: unknown) {
     const Normalized = String(State || '')
@@ -561,7 +521,7 @@ class Client {
     return true;
   }
   SetUSBDeviceList(USBDeviceList: ValidatedUSBDevice[]) {
-    ApplyUSBDeviceList(this, USBDeviceList);
+    ClientUSB.ApplyUSBDeviceList(this, USBDeviceList);
   }
   SetCriticalUSBDevices(Devices: unknown) {
     ClientCritical.ReplaceList(this, ClientCritical.USB_SERIALS, Devices);
@@ -590,14 +550,14 @@ class Client {
     return ClientCritical.UnmarkEntry(this, ClientCritical.USB_NAMES, NameKey);
   }
   SetDisplayList(DisplayList: ValidatedDisplay[]) {
-    ApplyDisplayList(this, DisplayList);
+    ClientDisplays.ApplyDisplayList(this, DisplayList);
   }
 
   ApplyDisplayDelta(Delta: ValidatedDisplayDelta) {
-    MergeDisplayDelta(this, Delta);
+    ClientDisplays.MergeDisplayDelta(this, Delta);
   }
   _emitDisplayTransitions(Previous: ValidatedDisplay[], PreviousView: DisplayViewEntry[]) {
-    EmitDisplayTransitions(this, Previous, PreviousView);
+    ClientDisplays.EmitDisplayTransitions(this, Previous, PreviousView);
   }
   SetCriticalDisplays(Displays: unknown) {
     ClientCritical.ReplaceList(this, ClientCritical.DISPLAYS, Displays);
@@ -605,8 +565,8 @@ class Client {
   IsDisplayCritical(DisplayID: unknown) {
     return ClientCritical.HasEntry(this, ClientCritical.DISPLAYS, DisplayID);
   }
-  FindCriticalDisplay(DisplayID: unknown): CriticalDisplayMatch {
-    return MatchCriticalDisplay(this, DisplayID);
+  FindCriticalDisplay(DisplayID: unknown): ClientDisplays.CriticalDisplayMatch {
+    return ClientDisplays.MatchCriticalDisplay(this, DisplayID);
   }
   /** Add or replace one critical entry. Returns whether it was new. */
   MarkCriticalDisplay(Entry: unknown) {
@@ -628,43 +588,43 @@ class Client {
   UnmarkCriticalApplication(Name: unknown) {
     return ClientCritical.UnmarkEntry(this, ClientCritical.APPLICATIONS, Name);
   }
-  _isOutOfForeground(Entry: RunningApplicationViewEntry): boolean {
-    return IsOutOfForeground(this, Entry);
+  _isOutOfForeground(Entry: ClientShapes.RunningApplicationViewEntry): boolean {
+    return ClientApplications.IsOutOfForeground(this, Entry);
   }
 
   _refreshClientHealthState() {
-    RefreshClientHealthState(this);
+    ClientHealthState.RefreshClientHealthState(this);
   }
 
   _isWithinStartupGrace(): boolean {
-    return IsWithinStartupGrace(this);
+    return ClientHealthState.IsWithinStartupGrace(this);
   }
 
   _clearStartupGraceTimer() {
-    ClearStartupGraceTimer(this);
+    ClientHealthState.ClearStartupGraceTimer(this);
   }
 
   _syncStartupGraceTimer() {
-    SyncStartupGraceTimer(this);
+    ClientHealthState.SyncStartupGraceTimer(this);
   }
   _trackUSBDevices(Trusted: boolean) {
-    EmitUSBTransitions(this, Trusted);
+    ClientUSB.EmitUSBTransitions(this, Trusted);
   }
   _rebuildUSBDeviceView(Refresh = true) {
-    RebuildUSBDeviceView(this, Refresh);
+    ClientUSB.RebuildUSBDeviceView(this, Refresh);
   }
   _rebuildDisplayView(Refresh = true) {
-    RebuildDisplayView(this, Refresh);
+    ClientDisplays.RebuildDisplayView(this, Refresh);
   }
   _rebuildRunningApplicationsView() {
-    RebuildRunningApplicationsView(this);
+    ClientApplications.RebuildRunningApplicationsView(this);
   }
   SetAudioDevices(Snapshot: ValidatedAudioDevices) {
-    ApplyAudioDevices(this, Snapshot);
+    ClientAudio.ApplyAudioDevices(this, Snapshot);
   }
 
   _audioLevelsOutOfRange(): Map<string, AudioEndpointView> {
-    return AudioLevelsOutOfRange(this);
+    return ClientAudio.AudioLevelsOutOfRange(this);
   }
   SetCriticalAudioDevices(Devices: unknown) {
     ClientCritical.ReplaceList(this, ClientCritical.AUDIO_DEVICES, Devices);
@@ -680,7 +640,7 @@ class Client {
     return ClientCritical.UnmarkEntry(this, ClientCritical.AUDIO_DEVICES, EndpointID);
   }
   _rebuildAudioView(Refresh = true) {
-    RebuildAudioView(this, Refresh);
+    ClientAudio.RebuildAudioView(this, Refresh);
   }
   SetCriticalNetworkInterfaces(Interfaces: unknown) {
     ClientCritical.ReplaceList(this, ClientCritical.NETWORK_INTERFACES, Interfaces);
@@ -696,20 +656,20 @@ class Client {
     return ClientCritical.UnmarkEntry(this, ClientCritical.NETWORK_INTERFACES, Name);
   }
   _rebuildNetworkView(Refresh = true) {
-    RebuildNetworkView(this, Refresh);
+    ClientNetwork.RebuildNetworkView(this, Refresh);
   }
   SetNetworkInterfaces(Interfaces: ValidatedNetworkInterface[]) {
-    ApplyNetworkInterfaces(this, Interfaces);
+    ClientNetwork.ApplyNetworkInterfaces(this, Interfaces);
   }
 
   ApplyNetworkInterfaceDelta(Delta: ValidatedNetworkInterfaceDelta) {
-    MergeNetworkInterfaceDelta(this, Delta);
+    ClientNetwork.MergeNetworkInterfaceDelta(this, Delta);
   }
-  _emitNetworkTransitions(Previous: NormalizedNetworkInterface[]) {
-    EmitNetworkTransitions(this, Previous);
+  _emitNetworkTransitions(Previous: ClientShapes.NormalizedNetworkInterface[]) {
+    ClientNetwork.EmitNetworkTransitions(this, Previous);
   }
   SetStorageVolumes(Snapshot: ValidatedStorageVolumes) {
-    ApplyStorageVolumes(this, Snapshot);
+    ClientStorage.ApplyStorageVolumes(this, Snapshot);
   }
   SetCriticalStorageVolumes(Volumes: unknown) {
     ClientCritical.ReplaceList(this, ClientCritical.STORAGE_VOLUMES, Volumes);
@@ -725,7 +685,7 @@ class Client {
     return ClientCritical.UnmarkEntry(this, ClientCritical.STORAGE_VOLUMES, MountPoint);
   }
   _rebuildStorageView(Refresh = true) {
-    RebuildStorageView(this, Refresh);
+    ClientStorage.RebuildStorageView(this, Refresh);
   }
   SetScriptsFingerprint(ScriptsFingerprint: unknown) {
     const NextValue =
@@ -742,21 +702,21 @@ class Client {
     BroadcastManager.emit('ClientUpdated', this);
   }
   SetRunningApplications(Snapshot: ValidatedRunningApplications) {
-    ApplyApplicationsSnapshot(this, Snapshot);
+    ClientApplications.ApplyApplicationsSnapshot(this, Snapshot);
   }
   _observedApplicationsByKey(): Map<string, RunningApplicationItem> {
-    return ObservedApplicationsByKey(this);
+    return ClientApplications.ObservedApplicationsByKey(this);
   }
-  _applicationFaults(): ApplicationFaultMaps {
-    return ApplicationFaults(this);
+  _applicationFaults(): ClientApplications.ApplicationFaultMaps {
+    return ClientApplications.ApplicationFaults(this);
   }
   _emitApplicationTransitions(
     PreviousByKey: Map<string, RunningApplicationItem>,
-    PreviousFaults: ApplicationFaultMaps,
+    PreviousFaults: ClientApplications.ApplicationFaultMaps,
     PreviousForeground: string | null | undefined,
     ItemsReported: boolean
   ) {
-    EmitApplicationTransitions(
+    ClientApplications.EmitApplicationTransitions(
       this,
       PreviousByKey,
       PreviousFaults,
@@ -765,14 +725,14 @@ class Client {
     );
   }
   ApplyApplicationDelta(Delta: ValidatedApplicationDelta) {
-    MergeApplicationDelta(this, Delta);
+    ClientApplications.MergeApplicationDelta(this, Delta);
   }
 
   async USBDeviceAdded(Device: USBDevice) {
-    AddUSBDevice(this, Device);
+    ClientUSB.AddUSBDevice(this, Device);
   }
   async USBDeviceRemoved(Device: USBDevice) {
-    RemoveUSBDevice(this, Device);
+    ClientUSB.RemoveUSBDevice(this, Device);
   }
 
   _persistColumn(
