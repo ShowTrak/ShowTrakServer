@@ -34,7 +34,26 @@ function ManagersRequiredBy(RelativePath) {
 }
 
 /**
- * Every manager a test file stubs anywhere in it.
+ * A test file plus every test-support helper it requires, directly or through
+ * another helper. Shared mock maps live in those helpers, so a stub there counts
+ * for each test file that loads its module through them.
+ */
+function WithSupportHelpers(RelativePath) {
+  const Files = [RelativePath];
+  for (let Index = 0; Index < Files.length; Index++) {
+    const Source = fs.readFileSync(path.join(ROOT, Files[Index]), 'utf8');
+    for (const Match of Source.matchAll(/require\(\s*["'](\.{1,2}\/[^"']+)["']\s*\)/g)) {
+      let Helper = path.posix.join(path.posix.dirname(Files[Index]), Match[1]);
+      if (!Helper.endsWith('.js')) Helper += '.js';
+      if (Helper.startsWith('test-support/') && !Files.includes(Helper)) Files.push(Helper);
+    }
+  }
+  return Files;
+}
+
+/**
+ * Every manager a test file stubs anywhere in it or in the test-support helpers
+ * it requires (see WithSupportHelpers).
  *
  * Matches both mock styles in this suite: loadWithMocks keys like
  * `'../FreeKioskManager':` and installModuleMocks matchers like
@@ -47,10 +66,12 @@ function ManagersRequiredBy(RelativePath) {
  * one missed in a single call site among several.
  */
 function ManagersStubbedBy(RelativePath) {
-  const Source = fs.readFileSync(path.join(ROOT, RelativePath), 'utf8');
   const Found = new Set();
-  for (const Match of Source.matchAll(/["'][^"']*?[/]([A-Za-z]+Manager)["']/g)) {
-    Found.add(Match[1]);
+  for (const File of WithSupportHelpers(RelativePath)) {
+    const Source = fs.readFileSync(path.join(ROOT, File), 'utf8');
+    for (const Match of Source.matchAll(/["'][^"']*?[/]([A-Za-z]+Manager)["']/g)) {
+      Found.add(Match[1]);
+    }
   }
   return Found;
 }
