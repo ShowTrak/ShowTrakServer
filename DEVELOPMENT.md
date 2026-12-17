@@ -206,6 +206,29 @@ Renderer, markup and CSS edits reload the window in place, so connected
 clients and the open show survive them; main-process edits restart the app.
 Add `-- --no-app` to build and watch without launching Electron.
 
+### Markup and Styles
+
+The desktop page and its stylesheet are generated from smaller sources, and
+committed so the tests and the Web UI build can read them. Edit the sources,
+not the generated files:
+
+- `src/UI/index.html` is assembled by `npm run build:html`
+  (`scripts/build-html.js`) from `src/UI/html/`: the skeleton `index.html` and
+  a partial per bar, tray and modal, with one per pane of the Client Info
+  modal under `modals/client-info/`. A partial is included by a line of its
+  own, `<!-- @include modals/about.html -->`, with the path relative to
+  `src/UI/html/`, and is written from column 0: the build indents it to the
+  marker. Prettier formats each partial to the width it has in the assembled
+  page (`src/UI/html/.prettierrc.cjs`), so the page comes out formatted.
+- `src/UI/css/main.css` is the parts under `src/UI/css/parts/` concatenated in
+  file-name order (`npm run build:css`). That order is the cascade, so a part's
+  name decides where its rules land. Every name starts with two digits and a
+  dash (`05-2-monitor-history.css`): ShowTrak Timers' `sync-server-css.js`
+  copies the parts by those names.
+
+`npm run build` and `npm run start` regenerate both, and a test fails when the
+committed page and its partials disagree.
+
 ### Useful Scripts
 
 ```bash
@@ -364,7 +387,7 @@ Used by packaging and CI when signing/notarization is enabled:
 - `src/main/` - main-process wiring: broadcast bridge, history stores, retention sweep, IPC registrars
 - `src/bridge_main.ts` - preload bridge and IPC channel allowlists
 - `shared/` - `@showtrak/protocol`: the wire and every other cross-boundary type, and the code and build scripts the desktop apps share (git submodule)
-- `src/UI/` - desktop renderer UI
+- `src/UI/` - desktop renderer UI (markup in `src/UI/html/`, styles in `src/UI/css/parts/`)
 - `src/WebUI/` - browser-based companion UI
 - `src/Modules/` - domain modules and infrastructure
 - `test/` - Node test runner suite for managers, integrations, and behavior
