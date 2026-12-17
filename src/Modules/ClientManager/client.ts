@@ -51,23 +51,12 @@ import type {
   ClientMacAddressView,
   RunningApplicationItem,
 } from '@showtrak/protocol';
-import { EmptyAudioView, EmptyObservedAudio, AUDIO_KIND, type ObservedAudio } from './audio';
-import { DISPLAY_KIND, type DisplayViewEntry } from './display';
-import { APPLICATION_KIND, type CriticalApplicationEntry } from './applications';
-import {
-  CriticalListFrom,
-  HasCriticalEntry,
-  WithCriticalEntry,
-  WithoutCriticalEntry,
-} from './critical-kind';
-import { USB_NAME_KIND, USB_SERIAL_KIND, type USBDeviceViewEntry } from './usb';
-import { EmptyNetworkStatusView, NETWORK_KIND } from './network';
-import {
-  EmptyObservedStorage,
-  EmptyStorageView,
-  STORAGE_KIND,
-  type ObservedStorage,
-} from './storage';
+import { EmptyAudioView, EmptyObservedAudio, type ObservedAudio } from './audio';
+import type { DisplayViewEntry } from './display';
+import type { CriticalApplicationEntry } from './applications';
+import type { USBDeviceViewEntry } from './usb';
+import { EmptyNetworkStatusView } from './network';
+import { EmptyObservedStorage, EmptyStorageView, type ObservedStorage } from './storage';
 import type { ClientHealthEvent } from './health';
 import { EmptySystemChecks, SystemCheckField, type SystemCheck } from './system-checks';
 import {
@@ -126,6 +115,7 @@ import {
   RebuildNetworkView,
 } from './client-network';
 import { ApplyStorageVolumes, RebuildStorageView } from './client-storage';
+import * as ClientCritical from './client-critical';
 import { ReportSignatures } from './client-working-state';
 import type {
   ClientConstructorInput,
@@ -574,48 +564,30 @@ class Client {
     ApplyUSBDeviceList(this, USBDeviceList);
   }
   SetCriticalUSBDevices(Devices: unknown) {
-    this.CriticalUSBDevices = CriticalListFrom(USB_SERIAL_KIND, Devices);
-    this._rebuildUSBDeviceView();
+    ClientCritical.ReplaceList(this, ClientCritical.USB_SERIALS, Devices);
   }
   IsUSBDeviceCritical(SerialNumber: unknown) {
-    return HasCriticalEntry(USB_SERIAL_KIND, this.CriticalUSBDevices, SerialNumber);
+    return ClientCritical.HasEntry(this, ClientCritical.USB_SERIALS, SerialNumber);
   }
   /** Add or replace one critical entry. Returns whether it was new. */
   MarkCriticalUSBDevice(Entry: unknown) {
-    const Next = WithCriticalEntry(USB_SERIAL_KIND, this.CriticalUSBDevices, Entry);
-    if (!Next) return false;
-    this.CriticalUSBDevices = Next.List;
-    this._rebuildUSBDeviceView();
-    return Next.Added;
+    return ClientCritical.MarkEntry(this, ClientCritical.USB_SERIALS, Entry);
   }
   UnmarkCriticalUSBSerial(SerialNumber: unknown) {
-    const Next = WithoutCriticalEntry(USB_SERIAL_KIND, this.CriticalUSBDevices, SerialNumber);
-    if (!Next) return false;
-    this.CriticalUSBDevices = Next;
-    this._rebuildUSBDeviceView();
-    return true;
+    return ClientCritical.UnmarkEntry(this, ClientCritical.USB_SERIALS, SerialNumber);
   }
   SetCriticalUSBNames(Devices: unknown) {
-    this.CriticalUSBNames = CriticalListFrom(USB_NAME_KIND, Devices);
-    this._rebuildUSBDeviceView();
+    ClientCritical.ReplaceList(this, ClientCritical.USB_NAMES, Devices);
   }
   IsUSBNameCritical(NameKey: unknown) {
-    return HasCriticalEntry(USB_NAME_KIND, this.CriticalUSBNames, NameKey);
+    return ClientCritical.HasEntry(this, ClientCritical.USB_NAMES, NameKey);
   }
   /** Add or replace one critical entry. Returns whether it was new. */
   MarkCriticalUSBName(Entry: unknown) {
-    const Next = WithCriticalEntry(USB_NAME_KIND, this.CriticalUSBNames, Entry);
-    if (!Next) return false;
-    this.CriticalUSBNames = Next.List;
-    this._rebuildUSBDeviceView();
-    return Next.Added;
+    return ClientCritical.MarkEntry(this, ClientCritical.USB_NAMES, Entry);
   }
   UnmarkCriticalUSBName(NameKey: unknown) {
-    const Next = WithoutCriticalEntry(USB_NAME_KIND, this.CriticalUSBNames, NameKey);
-    if (!Next) return false;
-    this.CriticalUSBNames = Next;
-    this._rebuildUSBDeviceView();
-    return true;
+    return ClientCritical.UnmarkEntry(this, ClientCritical.USB_NAMES, NameKey);
   }
   SetDisplayList(DisplayList: ValidatedDisplay[]) {
     ApplyDisplayList(this, DisplayList);
@@ -628,51 +600,33 @@ class Client {
     EmitDisplayTransitions(this, Previous, PreviousView);
   }
   SetCriticalDisplays(Displays: unknown) {
-    this.CriticalDisplays = CriticalListFrom(DISPLAY_KIND, Displays);
-    this._rebuildDisplayView();
+    ClientCritical.ReplaceList(this, ClientCritical.DISPLAYS, Displays);
   }
   IsDisplayCritical(DisplayID: unknown) {
-    return HasCriticalEntry(DISPLAY_KIND, this.CriticalDisplays, DisplayID);
+    return ClientCritical.HasEntry(this, ClientCritical.DISPLAYS, DisplayID);
   }
   FindCriticalDisplay(DisplayID: unknown): CriticalDisplayMatch {
     return MatchCriticalDisplay(this, DisplayID);
   }
   /** Add or replace one critical entry. Returns whether it was new. */
   MarkCriticalDisplay(Entry: unknown) {
-    const Next = WithCriticalEntry(DISPLAY_KIND, this.CriticalDisplays, Entry);
-    if (!Next) return false;
-    this.CriticalDisplays = Next.List;
-    this._rebuildDisplayView();
-    return Next.Added;
+    return ClientCritical.MarkEntry(this, ClientCritical.DISPLAYS, Entry);
   }
   UnmarkCriticalDisplay(DisplayID: unknown) {
-    const Next = WithoutCriticalEntry(DISPLAY_KIND, this.CriticalDisplays, DisplayID);
-    if (!Next) return false;
-    this.CriticalDisplays = Next;
-    this._rebuildDisplayView();
-    return true;
+    return ClientCritical.UnmarkEntry(this, ClientCritical.DISPLAYS, DisplayID);
   }
   SetCriticalApplications(Applications: unknown) {
-    this.CriticalApplications = CriticalListFrom(APPLICATION_KIND, Applications);
-    this._rebuildRunningApplicationsView();
+    ClientCritical.ReplaceList(this, ClientCritical.APPLICATIONS, Applications);
   }
   IsApplicationCritical(Name: unknown) {
-    return HasCriticalEntry(APPLICATION_KIND, this.CriticalApplications, Name);
+    return ClientCritical.HasEntry(this, ClientCritical.APPLICATIONS, Name);
   }
   /** Add or replace one critical entry. Returns whether it was new. */
   MarkCriticalApplication(Entry: unknown) {
-    const Next = WithCriticalEntry(APPLICATION_KIND, this.CriticalApplications, Entry);
-    if (!Next) return false;
-    this.CriticalApplications = Next.List;
-    this._rebuildRunningApplicationsView();
-    return Next.Added;
+    return ClientCritical.MarkEntry(this, ClientCritical.APPLICATIONS, Entry);
   }
   UnmarkCriticalApplication(Name: unknown) {
-    const Next = WithoutCriticalEntry(APPLICATION_KIND, this.CriticalApplications, Name);
-    if (!Next) return false;
-    this.CriticalApplications = Next;
-    this._rebuildRunningApplicationsView();
-    return true;
+    return ClientCritical.UnmarkEntry(this, ClientCritical.APPLICATIONS, Name);
   }
   _isOutOfForeground(Entry: RunningApplicationViewEntry): boolean {
     return IsOutOfForeground(this, Entry);
@@ -713,51 +667,33 @@ class Client {
     return AudioLevelsOutOfRange(this);
   }
   SetCriticalAudioDevices(Devices: unknown) {
-    this.CriticalAudioDevices = CriticalListFrom(AUDIO_KIND, Devices);
-    this._rebuildAudioView();
+    ClientCritical.ReplaceList(this, ClientCritical.AUDIO_DEVICES, Devices);
   }
   IsAudioDeviceCritical(EndpointID: unknown) {
-    return HasCriticalEntry(AUDIO_KIND, this.CriticalAudioDevices, EndpointID);
+    return ClientCritical.HasEntry(this, ClientCritical.AUDIO_DEVICES, EndpointID);
   }
   /** Add or replace one critical entry. Returns whether it was new. */
   MarkCriticalAudioDevice(Entry: unknown) {
-    const Next = WithCriticalEntry(AUDIO_KIND, this.CriticalAudioDevices, Entry);
-    if (!Next) return false;
-    this.CriticalAudioDevices = Next.List;
-    this._rebuildAudioView();
-    return Next.Added;
+    return ClientCritical.MarkEntry(this, ClientCritical.AUDIO_DEVICES, Entry);
   }
   UnmarkCriticalAudioDevice(EndpointID: unknown) {
-    const Next = WithoutCriticalEntry(AUDIO_KIND, this.CriticalAudioDevices, EndpointID);
-    if (!Next) return false;
-    this.CriticalAudioDevices = Next;
-    this._rebuildAudioView();
-    return true;
+    return ClientCritical.UnmarkEntry(this, ClientCritical.AUDIO_DEVICES, EndpointID);
   }
   _rebuildAudioView(Refresh = true) {
     RebuildAudioView(this, Refresh);
   }
   SetCriticalNetworkInterfaces(Interfaces: unknown) {
-    this.CriticalNetworkInterfaces = CriticalListFrom(NETWORK_KIND, Interfaces);
-    this._rebuildNetworkView();
+    ClientCritical.ReplaceList(this, ClientCritical.NETWORK_INTERFACES, Interfaces);
   }
   IsNetworkInterfaceCritical(Name: unknown) {
-    return HasCriticalEntry(NETWORK_KIND, this.CriticalNetworkInterfaces, Name);
+    return ClientCritical.HasEntry(this, ClientCritical.NETWORK_INTERFACES, Name);
   }
   /** Add or replace one critical entry. Returns whether it was new. */
   MarkCriticalNetworkInterface(Entry: unknown) {
-    const Next = WithCriticalEntry(NETWORK_KIND, this.CriticalNetworkInterfaces, Entry);
-    if (!Next) return false;
-    this.CriticalNetworkInterfaces = Next.List;
-    this._rebuildNetworkView();
-    return Next.Added;
+    return ClientCritical.MarkEntry(this, ClientCritical.NETWORK_INTERFACES, Entry);
   }
   UnmarkCriticalNetworkInterface(Name: unknown) {
-    const Next = WithoutCriticalEntry(NETWORK_KIND, this.CriticalNetworkInterfaces, Name);
-    if (!Next) return false;
-    this.CriticalNetworkInterfaces = Next;
-    this._rebuildNetworkView();
-    return true;
+    return ClientCritical.UnmarkEntry(this, ClientCritical.NETWORK_INTERFACES, Name);
   }
   _rebuildNetworkView(Refresh = true) {
     RebuildNetworkView(this, Refresh);
@@ -776,26 +712,17 @@ class Client {
     ApplyStorageVolumes(this, Snapshot);
   }
   SetCriticalStorageVolumes(Volumes: unknown) {
-    this.CriticalStorageVolumes = CriticalListFrom(STORAGE_KIND, Volumes);
-    this._rebuildStorageView();
+    ClientCritical.ReplaceList(this, ClientCritical.STORAGE_VOLUMES, Volumes);
   }
   IsStorageVolumeCritical(MountPoint: unknown) {
-    return HasCriticalEntry(STORAGE_KIND, this.CriticalStorageVolumes, MountPoint);
+    return ClientCritical.HasEntry(this, ClientCritical.STORAGE_VOLUMES, MountPoint);
   }
   /** Add or replace one monitored volume. Returns whether it was new. */
   MarkCriticalStorageVolume(Entry: unknown) {
-    const Next = WithCriticalEntry(STORAGE_KIND, this.CriticalStorageVolumes, Entry);
-    if (!Next) return false;
-    this.CriticalStorageVolumes = Next.List;
-    this._rebuildStorageView();
-    return Next.Added;
+    return ClientCritical.MarkEntry(this, ClientCritical.STORAGE_VOLUMES, Entry);
   }
   UnmarkCriticalStorageVolume(MountPoint: unknown) {
-    const Next = WithoutCriticalEntry(STORAGE_KIND, this.CriticalStorageVolumes, MountPoint);
-    if (!Next) return false;
-    this.CriticalStorageVolumes = Next;
-    this._rebuildStorageView();
-    return true;
+    return ClientCritical.UnmarkEntry(this, ClientCritical.STORAGE_VOLUMES, MountPoint);
   }
   _rebuildStorageView(Refresh = true) {
     RebuildStorageView(this, Refresh);
