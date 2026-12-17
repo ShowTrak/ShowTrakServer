@@ -177,7 +177,7 @@ class Client {
   // Monitored system checks (CPU, memory, uptime, power, thermal); a null
   // check is not monitored. Loaded from CriticalSystemChecks; see
   // ./system-checks for what each condition means.
-  SystemChecks: ClientSystemChecks;
+  SystemChecks: ClientSystemChecks = EmptySystemChecks();
   // Stable, human-friendly OSC/API identifier. Unique across the shared client
   // namespace (real clients + monitors + dummies). Back-filled non-null on boot.
   Slug: string | null;
@@ -188,30 +188,34 @@ class Client {
   Timestamp: number;
 
   // Connection + health (RAM-only, not persisted).
-  Online: boolean;
+  Online: boolean = false;
   LastSeen: number;
-  Vitals: ClientVitals;
+  Vitals: ClientVitals = {
+    CPU: {},
+    Ram: {},
+    Uptime: {},
+  };
   // When the operating system last booted, derived from its uptime. Kept while
   // offline so the last known boot stays visible; UptimeSeconds is the latest
   // reading, used to recognise a restart (uptime only ever counts up).
-  BootTime: number | null;
-  UptimeSeconds: number | null;
+  BootTime: number | null = null;
+  UptimeSeconds: number | null = null;
   // Battery/mains/sleep and temperatures, as last reported. Null until the
   // client reports them (clients before 3.27.0 never do).
-  PowerStatus: PowerStatusSnapshot | null;
-  Temperatures: TemperaturesSnapshot | null;
+  PowerStatus: PowerStatusSnapshot | null = null;
+  Temperatures: TemperaturesSnapshot | null = null;
   // System-check conditions currently failing (see ./health). Empty while offline.
-  ResourceAlarms: ClientResourceAlarm[];
-  Degraded: boolean;
-  DegradedWarnings: string[];
+  ResourceAlarms: ClientResourceAlarm[] = [];
+  Degraded: boolean = false;
+  DegradedWarnings: string[] = [];
   // Online, inside the start-up window, and holding at least one inferred fault
   // (see CLIENT_STARTUP_GRACE_MS). Distinct from Degraded on purpose: the tile
   // reads "Starting Up" rather than claiming either health or a fault.
-  Initialising: boolean;
+  Initialising: boolean = false;
   // When the current connection was established, or null while offline. The
   // start-up window is measured from here rather than from server start, so a
   // machine that joins the show late gets the same allowance as the rest.
-  OnlineSince: number | null;
+  OnlineSince: number | null = null;
 
   // Telemetry evidence gates (RAM-only).
   //
@@ -232,102 +236,124 @@ class Client {
   //
   // They reset on disconnect, so a reconnecting client re-proves each domain
   // rather than being judged on the previous session's data.
-  HasUSBTelemetry: boolean;
-  HasDisplayTelemetry: boolean;
+  HasUSBTelemetry: boolean = false;
+  HasDisplayTelemetry: boolean = false;
   // Applications additionally carry their own sampler status, so this tracks
   // whether the stored snapshot came from a sample that actually succeeded.
-  HasApplicationTelemetry: boolean;
+  HasApplicationTelemetry: boolean = false;
   // Same rule for audio: only a sample whose collector reported `ok` is evidence.
   // An `error` or `unsupported` report says nothing about whether a device is
   // there, so it holds the critical audio checks rather than failing them.
-  HasAudioTelemetry: boolean;
+  HasAudioTelemetry: boolean = false;
   // Network interfaces have no sampler status: a full list reported on this
   // connection is the evidence, and nothing is judged before one arrives.
-  HasNetworkTelemetry: boolean;
-  NetworkSampledAt: number | null;
+  HasNetworkTelemetry: boolean = false;
+  NetworkSampledAt: number | null = null;
   // Storage follows the audio rule: only a report whose collector said `ok` is
   // evidence that a monitored volume is (or is not) mounted.
-  HasStorageTelemetry: boolean;
-  Identifying: boolean;
+  HasStorageTelemetry: boolean = false;
+  Identifying: boolean = false;
   // Whether the current connection is encrypted (null until one is admitted),
   // and why the server is refusing it, if it is. Runtime only.
-  Encrypted: boolean | null;
-  EncryptionBlock: ClientEncryptionBlock | null;
+  Encrypted: boolean | null = null;
+  EncryptionBlock: ClientEncryptionBlock | null = null;
   // Set while two machines are connected as this client at once (see
   // ./duplicate-identity). Runtime only.
-  DuplicateIdentity: ClientDuplicateIdentityView | null;
+  DuplicateIdentity: ClientDuplicateIdentityView | null = null;
   // What the client's current connection said about the Live Terminal (null
   // until it does; older clients never do). Runtime only.
-  Terminal: ClientTerminalView | null;
+  Terminal: ClientTerminalView | null = null;
   // What the client's current connection said about running things as
   // administrator (null until it does; older clients never do). Runtime only.
-  Elevation: ClientElevationView | null;
-  ScriptsFingerprint: string | null;
-  NetworkInterfaces: NormalizedNetworkInterface[];
+  Elevation: ClientElevationView | null = null;
+  ScriptsFingerprint: string | null = null;
+  NetworkInterfaces: NormalizedNetworkInterface[] = [];
 
   // Integrated (SDK) client surface.
-  Integrated: boolean;
-  IntegratedActions: IntegratedAction[];
-  IntegratedDegradedReason: string | null;
+  Integrated: boolean = false;
+  IntegratedActions: IntegratedAction[] = [];
+  IntegratedDegradedReason: string | null = null;
 
   // USB devices: raw connected list, critical guards, and the rendered view
   // (connected ∪ missing) produced by _rebuildUSBDeviceView.
-  ConnectedUSBDeviceList: USBDevice[];
-  USBDeviceList: USBDeviceViewEntry[];
-  CriticalUSBDevices: CriticalUSBDevice[];
-  CriticalUSBSerials: string[];
-  MissingCriticalUSBDevices: USBDeviceViewEntry[];
+  ConnectedUSBDeviceList: USBDevice[] = [];
+  USBDeviceList: USBDeviceViewEntry[] = [];
+  CriticalUSBDevices: CriticalUSBDevice[] = [];
+  CriticalUSBSerials: string[] = [];
+  MissingCriticalUSBDevices: USBDeviceViewEntry[] = [];
   // Serial-less critical devices (guarded by name + quantity) and the subset
   // whose connected count currently falls short of the expected quantity.
-  CriticalUSBNames: CriticalUSBName[];
-  MissingCriticalUSBNames: USBDeviceViewEntry[];
+  CriticalUSBNames: CriticalUSBName[] = [];
+  MissingCriticalUSBNames: USBDeviceViewEntry[] = [];
   // What the connected list says this client can report, and the faults the
   // critical devices' conditions raise.
-  USBCapabilities: USBCapabilities | null;
-  USBWarnings: string[];
+  USBCapabilities: USBCapabilities | null = null;
+  USBWarnings: string[] = [];
 
   // Displays: raw connected list, critical guards, and the rendered view.
   // As validated off the wire; any field may be null (see display.ts ObservedDisplay).
-  ConnectedDisplayList: ValidatedDisplay[];
-  DisplayList: DisplayViewEntry[];
-  CriticalDisplays: CriticalDisplay[];
-  CriticalDisplayIDs: string[];
-  MissingCriticalDisplays: DisplayViewEntry[];
-  MismatchedCriticalDisplays: DisplayViewEntry[];
-  DisplayWarnings: string[];
+  ConnectedDisplayList: ValidatedDisplay[] = [];
+  DisplayList: DisplayViewEntry[] = [];
+  CriticalDisplays: CriticalDisplay[] = [];
+  CriticalDisplayIDs: string[] = [];
+  MissingCriticalDisplays: DisplayViewEntry[] = [];
+  MismatchedCriticalDisplays: DisplayViewEntry[] = [];
+  DisplayWarnings: string[] = [];
 
   // Audio endpoints: the last report, the critical baselines, and the rendered
   // view (observed ∪ missing-critical) produced by _rebuildAudioView.
-  ObservedAudio: ObservedAudio;
-  AudioDevices: AudioDevicesView;
-  CriticalAudioDevices: CriticalAudioDevice[];
-  MissingCriticalAudioDevices: AudioEndpointView[];
-  AudioWarnings: string[];
+  ObservedAudio: ObservedAudio = EmptyObservedAudio();
+  AudioDevices: AudioDevicesView = EmptyAudioView();
+  CriticalAudioDevices: CriticalAudioDevice[] = [];
+  MissingCriticalAudioDevices: AudioEndpointView[] = [];
+  AudioWarnings: string[] = [];
 
   // Network interfaces: the critical baselines and the judged view of the
   // reported list (NetworkInterfaces) produced by _rebuildNetworkView.
-  NetworkStatus: NetworkStatusView;
-  CriticalNetworkInterfaces: CriticalNetworkInterface[];
-  MissingCriticalNetworkInterfaces: NetworkInterfaceView[];
-  NetworkWarnings: string[];
+  NetworkStatus: NetworkStatusView = EmptyNetworkStatusView();
+  CriticalNetworkInterfaces: CriticalNetworkInterface[] = [];
+  MissingCriticalNetworkInterfaces: NetworkInterfaceView[] = [];
+  NetworkWarnings: string[] = [];
 
   // Storage volumes: the last report, the monitored volumes, and the judged
   // view (reported ∪ missing-monitored) produced by _rebuildStorageView.
-  ObservedStorage: ObservedStorage;
-  StorageStatus: StorageStatusView;
-  CriticalStorageVolumes: CriticalStorageVolume[];
-  MissingCriticalStorageVolumes: StorageVolumeView[];
-  StorageWarnings: string[];
+  ObservedStorage: ObservedStorage = EmptyObservedStorage();
+  StorageStatus: StorageStatusView = EmptyStorageView();
+  CriticalStorageVolumes: CriticalStorageVolume[] = [];
+  MissingCriticalStorageVolumes: StorageVolumeView[] = [];
+  StorageWarnings: string[] = [];
 
   // Running applications: critical guards, the raw observed snapshot, and the
   // augmented view (observed ∪ missing-critical) with its change signatures.
-  CriticalApplications: CriticalApplicationEntry[];
-  CriticalApplicationKeys: string[];
-  MissingCriticalApplications: RunningApplicationViewEntry[];
-  ObservedRunningApplications: ObservedRunningApplicationsState;
-  RunningApplications: ClientRunningApplicationsView;
-  RunningApplicationsSignature: string | null;
-  ObservedRunningApplicationsSignature: string | null;
+  CriticalApplications: CriticalApplicationEntry[] = [];
+  CriticalApplicationKeys: string[] = [];
+  MissingCriticalApplications: RunningApplicationViewEntry[] = [];
+  ObservedRunningApplications: ObservedRunningApplicationsState = {
+    SampledAt: null,
+    TotalCount: 0,
+    Truncated: false,
+    Items: [],
+    Status: {
+      State: 'unknown',
+      Message: null,
+      Platform: null,
+    },
+    Capabilities: null,
+  };
+  RunningApplications: ClientRunningApplicationsView = {
+    SampledAt: null,
+    TotalCount: 0,
+    Truncated: false,
+    Items: [],
+    Status: {
+      State: 'unknown',
+      Message: null,
+      Platform: null,
+    },
+    Capabilities: null,
+  };
+  RunningApplicationsSignature: string | null = null;
+  ObservedRunningApplicationsSignature: string | null = null;
 
   constructor(Data: ClientConstructorInput) {
     this.UUID = Data.UUID;
@@ -349,105 +375,12 @@ class Client {
       typeof Data.RunOnLaunchDelaySeconds === 'number' ? Data.RunOnLaunchDelaySeconds : null;
     this.OfflineGraceSeconds =
       typeof Data.OfflineGraceSeconds === 'number' ? Data.OfflineGraceSeconds : null;
-    this.SystemChecks = EmptySystemChecks();
     this.Slug = Data.Slug || null;
     // Stored as sqlite 0/1, so coerce rather than trust the raw row value.
     this.Unassigned = !!Data.Unassigned;
     this.Timestamp = Data.Timestamp;
 
-    this.Online = false;
     this.LastSeen = Date.now();
-    this.Vitals = {
-      CPU: {},
-      Ram: {},
-      Uptime: {},
-    };
-    this.BootTime = null;
-    this.UptimeSeconds = null;
-    this.PowerStatus = null;
-    this.Temperatures = null;
-    this.ResourceAlarms = [];
-    this.ConnectedUSBDeviceList = [];
-    this.USBDeviceList = [];
-    this.CriticalUSBDevices = [];
-    this.CriticalUSBSerials = [];
-    this.MissingCriticalUSBDevices = [];
-    this.CriticalUSBNames = [];
-    this.MissingCriticalUSBNames = [];
-    this.USBCapabilities = null;
-    this.USBWarnings = [];
-    this.CriticalApplications = [];
-    this.CriticalApplicationKeys = [];
-    this.MissingCriticalApplications = [];
-    this.ConnectedDisplayList = [];
-    this.DisplayList = [];
-    this.CriticalDisplays = [];
-    this.CriticalDisplayIDs = [];
-    this.MissingCriticalDisplays = [];
-    this.MismatchedCriticalDisplays = [];
-    this.DisplayWarnings = [];
-    this.Degraded = false;
-    this.DegradedWarnings = [];
-    this.Initialising = false;
-    this.OnlineSince = null;
-    this.HasUSBTelemetry = false;
-    this.HasDisplayTelemetry = false;
-    this.HasApplicationTelemetry = false;
-    this.HasAudioTelemetry = false;
-    this.ObservedAudio = EmptyObservedAudio();
-    this.AudioDevices = EmptyAudioView();
-    this.CriticalAudioDevices = [];
-    this.MissingCriticalAudioDevices = [];
-    this.AudioWarnings = [];
-    this.HasNetworkTelemetry = false;
-    this.NetworkSampledAt = null;
-    this.NetworkStatus = EmptyNetworkStatusView();
-    this.CriticalNetworkInterfaces = [];
-    this.MissingCriticalNetworkInterfaces = [];
-    this.NetworkWarnings = [];
-    this.NetworkInterfaces = [];
-    this.HasStorageTelemetry = false;
-    this.ObservedStorage = EmptyObservedStorage();
-    this.StorageStatus = EmptyStorageView();
-    this.CriticalStorageVolumes = [];
-    this.MissingCriticalStorageVolumes = [];
-    this.StorageWarnings = [];
-    this.ScriptsFingerprint = null;
-    this.Identifying = false;
-    this.Encrypted = null;
-    this.EncryptionBlock = null;
-    this.DuplicateIdentity = null;
-    this.Terminal = null;
-    this.Elevation = null;
-    this.Integrated = false;
-    this.IntegratedActions = [];
-    this.IntegratedDegradedReason = null;
-    this.ObservedRunningApplications = {
-      SampledAt: null,
-      TotalCount: 0,
-      Truncated: false,
-      Items: [],
-      Status: {
-        State: 'unknown',
-        Message: null,
-        Platform: null,
-      },
-      Capabilities: null,
-    };
-    this.RunningApplications = {
-      SampledAt: null,
-      TotalCount: 0,
-      Truncated: false,
-      Items: [],
-      Status: {
-        State: 'unknown',
-        Message: null,
-        Platform: null,
-      },
-      Capabilities: null,
-    };
-    this.RunningApplicationsSignature = null;
-    this.ObservedRunningApplicationsSignature = null;
   }
 
   // RAM-only fields and notifications
