@@ -52,15 +52,7 @@ import type {
   ClientMacAddressView,
   RunningApplicationItem,
 } from '@showtrak/protocol';
-import {
-  EmptyAudioView,
-  EmptyObservedAudio,
-  buildAudioView,
-  diffAudioEndpoints,
-  normalizeAudioSnapshot,
-  AUDIO_KIND,
-  type ObservedAudio,
-} from './audio';
+import { EmptyAudioView, EmptyObservedAudio, AUDIO_KIND, type ObservedAudio } from './audio';
 import { DISPLAY_KIND, type DisplayViewEntry } from './display';
 import { APPLICATION_KIND, type CriticalApplicationEntry } from './applications';
 import {
@@ -130,6 +122,7 @@ import {
   RebuildDisplayView,
   type CriticalDisplayMatch,
 } from './client-displays';
+import { ApplyAudioDevices, AudioLevelsOutOfRange, RebuildAudioView } from './client-audio';
 import { ReportSignatures } from './client-working-state';
 import type {
   ClientConstructorInput,
@@ -809,70 +802,12 @@ class Client {
   _rebuildRunningApplicationsView() {
     RebuildRunningApplicationsView(this);
   }
-  /**
-   * Store an audio report and derive what changed since the last one.
-   *
-   * Transitions (a device appearing, going, being muted, changing format, a new
-   * default) are only derived between two TRUSTED samples, for the reason the
-   * application diff gives: the first report of a connection would otherwise
-   * announce every device as freshly connected, and a failed sample (an empty
-   * list) every device as gone.
-   */
   SetAudioDevices(Snapshot: ValidatedAudioDevices) {
-    const Previous = this.ObservedAudio;
-    const PreviousOutOfRange = this._audioLevelsOutOfRange();
-    const Next = normalizeAudioSnapshot(Snapshot);
-    const BaselineTrusted = this.HasAudioTelemetry;
-    const SampleTrusted = Next.Status.State === 'ok';
-    if (this._isRepeatReport('audio', Next) && BaselineTrusted === SampleTrusted) {
-      Previous.SampledAt = Next.SampledAt;
-      this.AudioDevices.SampledAt = Next.SampledAt;
-      return;
-    }
-    this.ObservedAudio = Next;
-    this.HasAudioTelemetry = SampleTrusted;
-    this._rebuildAudioView();
-    if (BaselineTrusted && SampleTrusted) {
-      for (const Change of diffAudioEndpoints(Previous.Endpoints, Next.Endpoints)) {
-        BroadcastManager.emit('AudioDeviceChanged', this, {
-          ...Change,
-          IsCritical: this.IsAudioDeviceCritical(Change.Endpoint.EndpointID),
-        });
-      }
-      // A critical endpoint's level leaving (or returning to) its allowed range.
-      const OutOfRange = this._audioLevelsOutOfRange();
-      for (const [EndpointID, Endpoint] of OutOfRange) {
-        if (PreviousOutOfRange.has(EndpointID)) continue;
-        this._emitHealthEvent({
-          TriggerTypes: [TRIGGERS.AUDIO_VOLUME_OUT_OF_RANGE],
-          Severity: 'warning',
-          Details: { AudioDevice: { ...Endpoint, IsCritical: true } },
-          Condition: { Key: `audio-volume:${EndpointID}`, Active: true },
-        });
-      }
-      for (const [EndpointID, Endpoint] of PreviousOutOfRange) {
-        if (OutOfRange.has(EndpointID)) continue;
-        this._emitHealthEvent({
-          TriggerTypes: [],
-          Severity: 'success',
-          Details: { AudioDevice: { ...Endpoint, IsCritical: true } },
-          Condition: { Key: `audio-volume:${EndpointID}`, Active: false },
-        });
-      }
-    }
-    BroadcastManager.emit('ClientUpdated', this);
+    ApplyAudioDevices(this, Snapshot);
   }
 
-  // Critical endpoints whose level is outside the range they must keep.
   _audioLevelsOutOfRange(): Map<string, AudioEndpointView> {
-    const Out = new Map<string, AudioEndpointView>();
-    for (const Endpoint of this.AudioDevices.Endpoints || []) {
-      const Issues = Array.isArray(Endpoint.Issues) ? Endpoint.Issues : [];
-      if (Endpoint.IsCritical && Issues.some((Issue) => Issue && Issue.Kind === 'volume')) {
-        Out.set(Endpoint.EndpointID, Endpoint);
-      }
-    }
-    return Out;
+    return AudioLevelsOutOfRange(this);
   }
   SetCriticalAudioDevices(Devices: unknown) {
     this.CriticalAudioDevices = CriticalListFrom(AUDIO_KIND, Devices);
@@ -897,15 +832,7 @@ class Client {
     return true;
   }
   _rebuildAudioView(Refresh = true) {
-    const Result = buildAudioView(
-      this.ObservedAudio,
-      this.CriticalAudioDevices,
-      this.HasAudioTelemetry
-    );
-    this.AudioDevices = Result.View;
-    this.MissingCriticalAudioDevices = Result.Missing;
-    this.AudioWarnings = Result.Warnings;
-    if (Refresh) this._refreshClientHealthState();
+    RebuildAudioView(this, Refresh);
   }
   SetCriticalNetworkInterfaces(Interfaces: unknown) {
     this.CriticalNetworkInterfaces = CriticalListFrom(NETWORK_KIND, Interfaces);
