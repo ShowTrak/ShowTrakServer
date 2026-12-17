@@ -72,7 +72,7 @@ function registerAppInfo(): void {
       }
       const urls = Array.from(hosts).map((host) => ({ host, url: `http://${host}:${port}/` }));
       return { port, hostname, urls };
-    } catch (e) {
+    } catch {
       const port = Config.Application.Port;
       return {
         port,
