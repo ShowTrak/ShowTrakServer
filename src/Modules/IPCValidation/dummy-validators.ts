@@ -1,5 +1,6 @@
 // Dummy client identifier and payload validators.
 import { fail, isPlainObject, normalizeNonEmptyString } from './primitives';
+import { normalizeNicknameIntervalGroup } from './shared-fields';
 import type { IPCValidationManager } from './index';
 
 // User-facing DummyID doubles as the dummy's slug: letters, digits, `-`, `_`;
@@ -25,20 +26,7 @@ export = function registerDummyValidators(Manager: IPCValidationManager): void {
     if (Object.prototype.hasOwnProperty.call(value, 'DummyID')) {
       out.DummyID = normalizeDummyID(value.DummyID);
     }
-    if (Object.prototype.hasOwnProperty.call(value, 'Nickname')) {
-      out.Nickname = normalizeNonEmptyString(value.Nickname, 'Title', {
-        minLength: 1,
-        maxLength: 64,
-      });
-    }
-    if (Object.prototype.hasOwnProperty.call(value, 'Interval')) {
-      const Interval = Number(value.Interval);
-      if (!Number.isFinite(Interval)) fail('Interval must be a number');
-      out.Interval = Interval;
-    }
-    if (Object.prototype.hasOwnProperty.call(value, 'GroupID')) {
-      out.GroupID = Manager.GroupID(value.GroupID);
-    }
+    normalizeNicknameIntervalGroup(Manager, value, out, 'Title');
     return out;
   };
 

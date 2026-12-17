@@ -8,6 +8,7 @@
 // ride along with another.
 import { fail, isPlainObject, normalizeNonEmptyString, normalizeNumericID } from './primitives';
 import { Manager as MonitoringMethods } from '../MonitoringMethods';
+import { normalizeNicknameIntervalGroup } from './shared-fields';
 import type { IPCValidationManager } from './index';
 
 const MAX_TARGET_BATCH = 500;
@@ -168,20 +169,7 @@ export = function registerMonitoringValidators(Manager: IPCValidationManager): v
   Manager.MonitoringTargetUpdatePayload = (value: unknown) => {
     if (!isPlainObject(value)) fail('Monitor payload must be an object');
     const out: Record<string, unknown> = {};
-    if (Object.prototype.hasOwnProperty.call(value, 'Nickname')) {
-      out.Nickname = normalizeNonEmptyString(value.Nickname, 'Nickname', {
-        minLength: 1,
-        maxLength: 64,
-      });
-    }
-    if (Object.prototype.hasOwnProperty.call(value, 'Interval')) {
-      const Interval = Number(value.Interval);
-      if (!Number.isFinite(Interval)) fail('Interval must be a number');
-      out.Interval = Interval;
-    }
-    if (Object.prototype.hasOwnProperty.call(value, 'GroupID')) {
-      out.GroupID = Manager.GroupID(value.GroupID);
-    }
+    normalizeNicknameIntervalGroup(Manager, value, out, 'Nickname');
     if (Object.prototype.hasOwnProperty.call(value, 'Slug')) {
       out.Slug = Manager.Slug(value.Slug);
     }
