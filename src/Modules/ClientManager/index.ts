@@ -21,7 +21,6 @@ import { CreateLogger } from '../Logger';
 import { IsArray } from '@showtrak/protocol/common';
 import { Manager as DB } from '../DB';
 import { CreateClientsRepository } from '../DB/repositories/clients';
-import { CreateCriticalEntitiesRepository } from '../DB/repositories/critical-entities';
 import { CreateClientMacAddressesRepository } from '../DB/repositories/client-mac-addresses';
 import { NormalizeMacAddress, IsExternalMacAddress } from '../MacAddress';
 import { Manager as BroadcastManager } from '../Broadcast';
@@ -38,26 +37,13 @@ import { Manager as VariableManager } from '../VariableManager';
 import * as SlugService from '../Slug';
 import { Ok, Fail } from '../Utils';
 import { Client } from './client';
-import {
-  AsRecord,
-  normalizeSerialNumber,
-  normalizeUSBNameKey,
-  normalizeApplicationName,
-  normalizeDisplayID,
-} from './normalizers';
+import { AsRecord } from './normalizers';
 import { NormalizeIntegratedActions } from './integrated-actions';
-import { APPLICATION_KIND, type CriticalApplicationEntry } from './applications';
-import { resolveSystemCheck, SystemCheckToRow } from './system-checks';
 import {
   ResolveOfflineGraceSeconds,
   SchedulePendingTimeout,
   CancelPendingTimeout,
 } from './offline-grace';
-import { AUDIO_KIND, normalizeEndpointID, resolveCriticalAudioEntry } from './audio';
-import { USB_NAME_KIND, USB_SERIAL_KIND, resolveUSBConditions } from './usb';
-import { DISPLAY_KIND, IsWeakDisplayID, resolveCriticalDisplayEntry } from './display';
-import { NETWORK_KIND, normalizeInterfaceName, resolveCriticalNetworkEntry } from './network';
-import { STORAGE_KIND, normalizeMountPoint, resolveCriticalStorageEntry } from './storage';
 import { RecordAction, RecordEdit, RecordUpdate } from '../AuditLog/edits';
 import { Manager as AuditLog } from '../AuditLog';
 import {
@@ -72,9 +58,6 @@ import { ClientDisplayName } from '../AuditLog/status';
 import { AuditBefore, AuditStep, GroupTitle, ScriptName, Seconds } from '../Shared/audit-names';
 import type {
   ClientSystemCheckKey,
-  CriticalUSBConditions,
-  CriticalUSBDevice,
-  CriticalUSBName,
   USBDevice,
   Result,
   CriticalDisplayPayload,
@@ -97,31 +80,13 @@ import {
   CachedClients,
   ClientIndex,
 } from './manager-cache';
-import {
-  type ManagedCriticalKind,
-  type SystemCheckFields,
-  SYSTEM_CHECK_NAMES,
-  SYSTEM_CHECK_CONDITIONS,
-  RecordMonitoredMark,
-  RecordMonitoredRemoval,
-  CriticalUSB,
-  CriticalUSBNames,
-  CriticalApplications,
-  CriticalDisplays,
-  CriticalAudio,
-  CriticalNetwork,
-  CriticalStorage,
-  MacAddresses,
-  CriticalSystemChecks,
-  CLIENT_SIDE_INDEXES,
-  applyCriticalState,
-} from './manager-monitored';
+import * as ManagerMarks from './manager-marks';
+import { MacAddresses, CLIENT_SIDE_INDEXES, applyCriticalState } from './manager-monitored';
 import { ClientAuditBase, PendingHostname } from './manager-audit';
 
 const Logger = CreateLogger('ClientManager');
 
 const ClientsRepo = CreateClientsRepository(DB);
-const CriticalRepo = CreateCriticalEntitiesRepository(DB);
 const MacAddressesRepo = CreateClientMacAddressesRepository(DB);
 
 // How stale a MAC's LastSeen must be before a client re-reporting it is worth a
@@ -272,85 +237,6 @@ export interface ClientManagerType {
 // reaches the other methods through it. This module gives it its methods, in
 // this order, and exports it.
 const Manager = ManagerCache.Manager;
-
-// Index, put on the client and announce an entry that has been persisted.
-// Previous is the entry it replaces, for the audit log; by default whatever the
-// index holds under the same key.
-function ApplyCriticalMark<Row, Entry>(
-  Managed: ManagedCriticalKind<Row, Entry>,
-  UUID: string,
-  Target: Client,
-  Entry: Entry,
-  Previous: Entry | null = Managed.getForClient(UUID, false)?.get(Managed.Kind.KeyOf(Entry)) ?? null
-): void {
-  Managed.setForClient(UUID, Managed.Kind.KeyOf(Entry), Entry);
-  Managed.MarkOn(Target, Entry);
-  BroadcastManager.emit('ClientUpdated', Target);
-  void RecordMonitoredMark(
-    Target,
-    Managed.Audit.Name(Entry),
-    Previous,
-    Entry,
-    Managed.Audit.Conditions
-  );
-}
-
-// Persist a resolved entry, then apply it. Ok(Result) once the write lands.
-async function CommitCriticalMark<Row, Entry>(
-  Managed: ManagedCriticalKind<Row, Entry>,
-  UUID: string,
-  Target: Client,
-  Entry: Entry,
-  Row: Row,
-  Result: boolean
-): Promise<Result<boolean>> {
-  const [WriteErr] = await Managed.Table.Mark(Row);
-  if (WriteErr) return Fail(Managed.Kind.Messages.SaveFailed);
-  ApplyCriticalMark(Managed, UUID, Target, Entry);
-  return Ok(Result);
-}
-
-// Stop monitoring the entry under a key. ResolveKey maps a requested key onto
-// the stored one where a kind matches entries by more than their own key.
-async function RemoveCritical<Row, Entry>(
-  Managed: ManagedCriticalKind<Row, Entry>,
-  UUID: string,
-  RawKey: unknown,
-  ResolveKey: (Target: Client, Key: string) => string = (_Target, Key) => Key
-): Promise<Result<boolean>> {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  const Requested = Managed.Kind.NormalizeKey(RawKey);
-  if (!Requested) return Fail(Managed.Kind.Messages.KeyRequired);
-  const Key = ResolveKey(Target, Requested);
-  const Previous = Managed.getForClient(UUID, false)?.get(Key) ?? null;
-
-  const [WriteErr] = await Managed.Table.Remove(UUID, Key);
-  if (WriteErr) return Fail(Managed.Kind.Messages.RemoveFailed);
-
-  Managed.removeForClient(UUID, Key);
-  Managed.UnmarkOn(Target, Key);
-  BroadcastManager.emit('ClientUpdated', Target);
-  if (Previous) await RecordMonitoredRemoval(Target, Managed.Audit.Name(Previous));
-  return Ok(true);
-}
-
-// Whether the entry under a key is monitored: from the warm index when the
-// client has one, else from the table.
-async function IsCritical<Row, Entry>(
-  Managed: ManagedCriticalKind<Row, Entry>,
-  UUID: string,
-  RawKey: unknown
-): Promise<Result<boolean>> {
-  const Key = Managed.Kind.NormalizeKey(RawKey);
-  if (!Key) return Ok(false);
-  const Cached = Managed.getForClient(UUID, false);
-  if (Cached) return Ok(Cached.has(Key));
-  const [Err, Row] = await Managed.Table.Is(UUID, Key);
-  if (Err) return Fail(Managed.Kind.Messages.LookupFailed);
-  return Ok(!!Row);
-}
 
 Manager.Timeout = async (UUID: string) => {
   // Get answers a miss itself; a separate Exists first only doubled the lookup.
@@ -683,59 +569,9 @@ Manager.SetRunningApplications = async (UUID: string, Snapshot: ValidatedRunning
   return Ok('Running applications updated successfully');
 };
 
-Manager.MarkApplicationCritical = async (
-  UUID: string,
-  Application: CriticalApplicationPayloadResult
-) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-
-  const ApplicationName = normalizeApplicationName(Application?.Name);
-  if (!ApplicationName) return Fail(APPLICATION_KIND.Messages.KeyRequired);
-
-  const ApplicationKey = ApplicationName.toLowerCase();
-  // Re-marking an application that is already monitored updates its
-  // conditions; a condition the payload does not mention keeps what it had. A
-  // monitored application must always run; a first mark also requires it to
-  // respond, and leaves the foreground. It keeps the name it was first marked
-  // under.
-  const Existing = Target.CriticalApplications.find((Entry) => Entry.Key === ApplicationKey);
-  const Pick = (Key: 'RequireForeground' | 'RequireResponding', First: boolean) =>
-    typeof Application?.[Key] === 'boolean'
-      ? (Application[Key] as boolean)
-      : Existing
-        ? Existing[Key]
-        : First;
-  const Entry: CriticalApplicationEntry = {
-    Name: Existing ? Existing.Name : ApplicationName,
-    Key: ApplicationKey,
-    Timestamp: Existing && Existing.Timestamp ? Existing.Timestamp : Date.now(),
-    RequireForeground: Pick('RequireForeground', false),
-    RequireResponding: Pick('RequireResponding', true),
-  };
-  return CommitCriticalMark(
-    CriticalApplications,
-    UUID,
-    Target,
-    Entry,
-    {
-      UUID,
-      ApplicationKey,
-      ApplicationName: Entry.Name,
-      Timestamp: Entry.Timestamp ?? Date.now(),
-      RequireForeground: Entry.RequireForeground ? 1 : 0,
-      RequireResponding: Entry.RequireResponding ? 1 : 0,
-    },
-    true
-  );
-};
-
-Manager.RemoveApplicationCritical = (UUID: string, ApplicationName: unknown) =>
-  RemoveCritical(CriticalApplications, UUID, ApplicationName);
-
-Manager.IsApplicationCritical = (UUID: string, ApplicationName: unknown) =>
-  IsCritical(CriticalApplications, UUID, ApplicationName);
+Manager.MarkApplicationCritical = ManagerMarks.MarkApplicationCritical;
+Manager.RemoveApplicationCritical = ManagerMarks.RemoveApplicationCritical;
+Manager.IsApplicationCritical = ManagerMarks.IsApplicationCritical;
 
 Manager.USBDeviceAdded = async (UUID: string, Device: USBDevice) => {
   const [Err, Target] = await Manager.Get(UUID);
@@ -753,133 +589,12 @@ Manager.USBDeviceRemoved = async (UUID: string, Device: USBDevice) => {
   return Ok('Updated');
 };
 
-// The condition columns both critical USB tables share, as sqlite stores them.
-function USBConditionColumns(Entry: CriticalUSBConditions) {
-  return {
-    RequirePresent: Entry.RequirePresent ? 1 : 0,
-    Location: Entry.Location,
-    FirmwareVersion: Entry.FirmwareVersion,
-    RequireNoError: Entry.RequireNoError ? 1 : 0,
-  };
-}
-
-Manager.MarkUSBDeviceCritical = async (UUID: string, Device: CriticalUSBDevicePayloadResult) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-
-  const SerialNumber = normalizeSerialNumber(Device && Device.SerialNumber);
-  if (!SerialNumber) return Fail(USB_SERIAL_KIND.Messages.KeyRequired);
-
-  const KnownDevice = (
-    Array.isArray(Target.ConnectedUSBDeviceList) ? Target.ConnectedUSBDeviceList : []
-  ).find((Entry) => normalizeSerialNumber(Entry && Entry.SerialNumber) === SerialNumber);
-  const Existing = CriticalUSB.getForClient(UUID, false)?.get(SerialNumber) || null;
-  const [ResolveErr, Conditions] = resolveUSBConditions(
-    Device,
-    KnownDevice ? [KnownDevice] : [],
-    Existing
-  );
-  if (ResolveErr || !Conditions)
-    return Fail(ResolveErr || 'Failed to resolve monitored USB device');
-
-  const Entry: CriticalUSBDevice = {
-    SerialNumber,
-    ManufacturerName:
-      KnownDevice?.ManufacturerName ||
-      Device.ManufacturerName ||
-      Existing?.ManufacturerName ||
-      null,
-    ProductName: KnownDevice?.ProductName || Device.ProductName || Existing?.ProductName || null,
-    ...Conditions,
-    Timestamp: Existing?.Timestamp ?? Date.now(),
-  };
-  return CommitCriticalMark(
-    CriticalUSB,
-    UUID,
-    Target,
-    Entry,
-    {
-      UUID,
-      SerialNumber,
-      ManufacturerName: Entry.ManufacturerName,
-      ProductName: Entry.ProductName,
-      ...USBConditionColumns(Entry),
-      Timestamp: Entry.Timestamp ?? Date.now(),
-    },
-    true
-  );
-};
-
-Manager.RemoveUSBDeviceCritical = (UUID: string, SerialNumber: unknown) =>
-  RemoveCritical(CriticalUSB, UUID, SerialNumber);
-
-Manager.IsUSBDeviceCritical = (UUID: string, SerialNumber: unknown) =>
-  IsCritical(CriticalUSB, UUID, SerialNumber);
-
-Manager.MarkUSBNameCritical = async (UUID: string, Device: CriticalUSBNamePayloadResult) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-
-  const ManufacturerName = (Device && Device.ManufacturerName) || null;
-  const ProductName = (Device && Device.ProductName) || null;
-  const NameKey = normalizeUSBNameKey(ManufacturerName, ProductName);
-  if (!NameKey) return Fail(USB_NAME_KIND.Messages.KeyRequired);
-
-  // Name guarding only covers devices without a serial (see buildUSBView).
-  const Live = (
-    Array.isArray(Target.ConnectedUSBDeviceList) ? Target.ConnectedUSBDeviceList : []
-  ).filter(
-    (Entry) =>
-      !normalizeSerialNumber(Entry && Entry.SerialNumber) &&
-      normalizeUSBNameKey(Entry && Entry.ManufacturerName, Entry && Entry.ProductName) === NameKey
-  );
-  const Existing = CriticalUSBNames.getForClient(UUID, false)?.get(NameKey) || null;
-  const [ResolveErr, Conditions] = resolveUSBConditions(Device, Live, Existing);
-  if (ResolveErr || !Conditions)
-    return Fail(ResolveErr || 'Failed to resolve monitored USB device');
-
-  // The expected quantity is captured from how many are connected when it is
-  // first marked (at least one, so the guard means something). Editing its
-  // conditions later keeps it: one being unplugged at the time is not a new
-  // expectation.
-  const Entry: CriticalUSBName = {
-    NameKey,
-    ManufacturerName: ManufacturerName ?? Existing?.ManufacturerName ?? null,
-    ProductName: ProductName ?? Existing?.ProductName ?? null,
-    Quantity: Existing?.Quantity ?? Math.max(1, Live.length),
-    ...Conditions,
-    Timestamp: Existing?.Timestamp ?? Date.now(),
-  };
-  return CommitCriticalMark(
-    CriticalUSBNames,
-    UUID,
-    Target,
-    Entry,
-    {
-      UUID,
-      NameKey,
-      ManufacturerName: Entry.ManufacturerName,
-      ProductName: Entry.ProductName,
-      Quantity: Entry.Quantity,
-      ...USBConditionColumns(Entry),
-      Timestamp: Entry.Timestamp ?? Date.now(),
-    },
-    true
-  );
-};
-
-// A serial-less device is removed by its make and model, which name its key.
-Manager.RemoveUSBNameCritical = (UUID: string, Device: CriticalUSBNamePayloadResult) =>
-  RemoveCritical(
-    CriticalUSBNames,
-    UUID,
-    normalizeUSBNameKey(Device && Device.ManufacturerName, Device && Device.ProductName)
-  );
-
-Manager.IsUSBNameCritical = (UUID: string, NameKey: unknown) =>
-  IsCritical(CriticalUSBNames, UUID, NameKey);
+Manager.MarkUSBDeviceCritical = ManagerMarks.MarkUSBDeviceCritical;
+Manager.RemoveUSBDeviceCritical = ManagerMarks.RemoveUSBDeviceCritical;
+Manager.IsUSBDeviceCritical = ManagerMarks.IsUSBDeviceCritical;
+Manager.MarkUSBNameCritical = ManagerMarks.MarkUSBNameCritical;
+Manager.RemoveUSBNameCritical = ManagerMarks.RemoveUSBNameCritical;
+Manager.IsUSBNameCritical = ManagerMarks.IsUSBNameCritical;
 
 Manager.SetDisplayList = async (UUID: string, DisplayList: ValidatedDisplay[]) => {
   const [Err, Target] = await Manager.Get(UUID);
@@ -889,87 +604,9 @@ Manager.SetDisplayList = async (UUID: string, DisplayList: ValidatedDisplay[]) =
   return Ok('Display List updated successfully');
 };
 
-Manager.MarkDisplayCritical = async (UUID: string, Display: CriticalDisplayPayload) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-
-  const DisplayID = normalizeDisplayID(Display && Display.DisplayID);
-  if (!DisplayID) return Fail(DISPLAY_KIND.Messages.KeyRequired);
-
-  // The id may be the critical entry's own or the live display's it matched; a
-  // display that is not critical yet is found by its live id.
-  const Found = Target.FindCriticalDisplay(DisplayID);
-  const Existing = Found.Critical
-    ? CriticalDisplays.getForClient(UUID, false)?.get(Found.Critical.DisplayID) || Found.Critical
-    : null;
-  const Live =
-    Found.Live ||
-    (Existing
-      ? null
-      : (Array.isArray(Target.ConnectedDisplayList) ? Target.ConnectedDisplayList : []).find(
-          (Entry) => normalizeDisplayID(Entry && Entry.DisplayID) === DisplayID
-        ) || null);
-  const LiveID = Live ? normalizeDisplayID(Live.DisplayID) : null;
-
-  // An entry recognised by a weak id (the display's mode, or a session handle)
-  // takes the durable id its display now reports, so it no longer leans on the
-  // weaker matching tiers.
-  const StoredID =
-    Existing && LiveID && LiveID !== Existing.DisplayID
-      ? IsWeakDisplayID(Existing.DisplayID) && !IsWeakDisplayID(LiveID)
-        ? LiveID
-        : Existing.DisplayID
-      : (Existing?.DisplayID ?? DisplayID);
-
-  const [ResolveErr, Entry] = resolveCriticalDisplayEntry(
-    StoredID,
-    Display,
-    Live,
-    Existing,
-    Date.now()
-  );
-  if (ResolveErr || !Entry) return Fail(ResolveErr || 'Failed to resolve monitored display');
-
-  const Rekeyed = !!Existing && Existing.DisplayID !== Entry.DisplayID;
-  const [WriteErr] = await CriticalDisplays.Table.Mark({
-    UUID,
-    DisplayID: Entry.DisplayID,
-    Label: Entry.Label,
-    RequirePresent: Entry.RequirePresent ? 1 : 0,
-    Width: Entry.Width,
-    Height: Entry.Height,
-    RefreshRate: Entry.RefreshRate,
-    ScaleFactor: Entry.ScaleFactor,
-    Rotation: Entry.Rotation,
-    RequirePrimary: Entry.RequirePrimary ? 1 : 0,
-    PositionX: Entry.PositionX,
-    PositionY: Entry.PositionY,
-    Timestamp: Entry.Timestamp ?? Date.now(),
-  });
-  if (WriteErr) return Fail(DISPLAY_KIND.Messages.SaveFailed);
-  if (Rekeyed) {
-    const [RemoveErr] = await CriticalDisplays.Table.Remove(UUID, Existing.DisplayID);
-    if (RemoveErr) Logger.error('Failed to retire a re-keyed monitored display', RemoveErr);
-    CriticalDisplays.removeForClient(UUID, Existing.DisplayID);
-    Target.UnmarkCriticalDisplay(Existing.DisplayID);
-  }
-
-  ApplyCriticalMark(CriticalDisplays, UUID, Target, Entry, Existing);
-  return Ok(!Existing);
-};
-
-// Accepts the live id of a display matched to the entry under another id.
-Manager.RemoveDisplayCritical = (UUID: string, DisplayID: unknown) =>
-  RemoveCritical(
-    CriticalDisplays,
-    UUID,
-    DisplayID,
-    (Target, Requested) => Target.FindCriticalDisplay(Requested).Critical?.DisplayID ?? Requested
-  );
-
-Manager.IsDisplayCritical = (UUID: string, DisplayID: unknown) =>
-  IsCritical(CriticalDisplays, UUID, DisplayID);
+Manager.MarkDisplayCritical = ManagerMarks.MarkDisplayCritical;
+Manager.RemoveDisplayCritical = ManagerMarks.RemoveDisplayCritical;
+Manager.IsDisplayCritical = ManagerMarks.IsDisplayCritical;
 
 Manager.SetAudioDevices = async (UUID: string, Snapshot: ValidatedAudioDevices) => {
   const [Err, Target] = await Manager.Get(UUID);
@@ -995,98 +632,10 @@ Manager.SetTemperatures = async (UUID: string, Snapshot: ValidatedTemperatures) 
   return Ok('Temperatures updated successfully');
 };
 
-Manager.MarkAudioDeviceCritical = async (UUID: string, Device: CriticalAudioDevicePayload) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  const EndpointID = normalizeEndpointID(Device && Device.EndpointID);
-  if (!EndpointID) return Fail(AUDIO_KIND.Messages.KeyRequired);
-
-  const Live = Target.ObservedAudio.Endpoints.find((Entry) => Entry.EndpointID === EndpointID);
-  const Existing = CriticalAudio.getForClient(UUID, false)?.get(EndpointID) || null;
-  const [ResolveErr, Entry] = resolveCriticalAudioEntry(
-    EndpointID,
-    Device,
-    Live || null,
-    Existing,
-    Target.ObservedAudio.Capabilities,
-    Date.now()
-  );
-  if (ResolveErr || !Entry) return Fail(ResolveErr || 'Failed to resolve monitored audio device');
-
-  return CommitCriticalMark(
-    CriticalAudio,
-    UUID,
-    Target,
-    Entry,
-    {
-      UUID,
-      EndpointID: Entry.EndpointID,
-      Direction: Entry.Direction,
-      Name: Entry.Name,
-      Channels: Entry.Channels,
-      SampleRate: Entry.SampleRate,
-      RequireDefault: Entry.RequireDefault ? 1 : 0,
-      RequireUnmuted: Entry.RequireUnmuted ? 1 : 0,
-      MinVolume: Entry.MinVolume,
-      MaxVolume: Entry.MaxVolume,
-      Timestamp: Entry.Timestamp ?? Date.now(),
-    },
-    !Existing
-  );
-};
-
-Manager.RemoveAudioDeviceCritical = (UUID: string, EndpointID: unknown) =>
-  RemoveCritical(CriticalAudio, UUID, EndpointID);
-
-Manager.MarkNetworkInterfaceCritical = async (
-  UUID: string,
-  Interface: CriticalNetworkInterfacePayload
-) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  const Name = normalizeInterfaceName(Interface && Interface.Name);
-  if (!Name) return Fail(NETWORK_KIND.Messages.KeyRequired);
-
-  const Live = Target.NetworkInterfaces.find((Entry) => Entry.name === Name) || null;
-  const Existing = CriticalNetwork.getForClient(UUID, false)?.get(Name) || null;
-  const [ResolveErr, Entry] = resolveCriticalNetworkEntry(
-    Name,
-    Interface,
-    Live,
-    Existing,
-    Target.NetworkStatus.Capabilities,
-    Date.now()
-  );
-  if (ResolveErr || !Entry) {
-    return Fail(ResolveErr || 'Failed to resolve monitored network interface');
-  }
-
-  return CommitCriticalMark(
-    CriticalNetwork,
-    UUID,
-    Target,
-    Entry,
-    {
-      UUID,
-      Name: Entry.Name,
-      MAC: Entry.MAC,
-      Family: Entry.Family,
-      RequirePresent: Entry.RequirePresent ? 1 : 0,
-      Address: Entry.Address,
-      RangeStart: Entry.RangeStart,
-      RangeEnd: Entry.RangeEnd,
-      Netmask: Entry.Netmask,
-      Gateway: Entry.Gateway,
-      Timestamp: Entry.Timestamp ?? Date.now(),
-    },
-    !Existing
-  );
-};
-
-Manager.RemoveNetworkInterfaceCritical = (UUID: string, Name: unknown) =>
-  RemoveCritical(CriticalNetwork, UUID, Name);
+Manager.MarkAudioDeviceCritical = ManagerMarks.MarkAudioDeviceCritical;
+Manager.RemoveAudioDeviceCritical = ManagerMarks.RemoveAudioDeviceCritical;
+Manager.MarkNetworkInterfaceCritical = ManagerMarks.MarkNetworkInterfaceCritical;
+Manager.RemoveNetworkInterfaceCritical = ManagerMarks.RemoveNetworkInterfaceCritical;
 
 Manager.SetStorageVolumes = async (UUID: string, Snapshot: ValidatedStorageVolumes) => {
   const [Err, Target] = await Manager.Get(UUID);
@@ -1096,94 +645,10 @@ Manager.SetStorageVolumes = async (UUID: string, Snapshot: ValidatedStorageVolum
   return Ok('Storage volumes updated successfully');
 };
 
-Manager.MarkStorageVolumeCritical = async (UUID: string, Volume: CriticalStorageVolumePayload) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  const MountPoint = normalizeMountPoint(Volume && Volume.MountPoint);
-  if (!MountPoint) return Fail(STORAGE_KIND.Messages.KeyRequired);
-
-  const Live =
-    Target.ObservedStorage.Volumes.find((Entry) => Entry.MountPoint === MountPoint) || null;
-  const Existing = CriticalStorage.getForClient(UUID, false)?.get(MountPoint) || null;
-  const [ResolveErr, Entry] = resolveCriticalStorageEntry(
-    MountPoint,
-    Volume,
-    Live,
-    Existing,
-    Date.now()
-  );
-  if (ResolveErr || !Entry) return Fail(ResolveErr || 'Failed to resolve monitored volume');
-
-  return CommitCriticalMark(
-    CriticalStorage,
-    UUID,
-    Target,
-    Entry,
-    {
-      UUID,
-      MountPoint: Entry.MountPoint,
-      Name: Entry.Name,
-      MinFreePercent: Entry.MinFreePercent,
-      MinFreeGB: Entry.MinFreeGB,
-      RequireWritable: Entry.RequireWritable ? 1 : 0,
-      RequireHealthy: Entry.RequireHealthy ? 1 : 0,
-      Timestamp: Entry.Timestamp ?? Date.now(),
-    },
-    !Existing
-  );
-};
-
-Manager.RemoveStorageVolumeCritical = (UUID: string, MountPoint: unknown) =>
-  RemoveCritical(CriticalStorage, UUID, MountPoint);
-
-Manager.MarkSystemCheck = async (UUID: string, Check: ClientSystemCheckPayload) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  const Key = Check.Key;
-  const Existing = CriticalSystemChecks.getForClient(UUID, false)?.get(Key) || null;
-  const Next = resolveSystemCheck(
-    Key,
-    Check as unknown as Record<string, unknown>,
-    Existing ? Existing.Check : null,
-    Target.PowerStatus,
-    Target.Temperatures
-  );
-  const Timestamp = Date.now();
-  const [WriteErr] = await CriticalRepo.SystemChecks.Mark(
-    SystemCheckToRow(UUID, Key, Next, Timestamp)
-  );
-  if (WriteErr) return Fail('Failed to save monitored system check');
-
-  CriticalSystemChecks.setForClient(UUID, Key, { Key, Check: Next });
-  Target.MarkSystemCheck(Key, Next);
-  BroadcastManager.emit('ClientUpdated', Target);
-  await RecordMonitoredMark<SystemCheckFields>(
-    Target,
-    SYSTEM_CHECK_NAMES[Key] || Key,
-    Existing ? Existing.Check : null,
-    Next,
-    SYSTEM_CHECK_CONDITIONS
-  );
-  return Ok(!Existing);
-};
-
-Manager.RemoveSystemCheck = async (UUID: string, Key: ClientSystemCheckKey) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-
-  const WasMonitored = !!CriticalSystemChecks.getForClient(UUID, false)?.get(Key);
-  const [WriteErr] = await CriticalRepo.SystemChecks.Remove(UUID, Key);
-  if (WriteErr) return Fail('Failed to stop monitoring system check');
-
-  CriticalSystemChecks.removeForClient(UUID, Key);
-  Target.UnmarkSystemCheck(Key);
-  BroadcastManager.emit('ClientUpdated', Target);
-  if (WasMonitored) await RecordMonitoredRemoval(Target, SYSTEM_CHECK_NAMES[Key] || Key);
-  return Ok(true);
-};
+Manager.MarkStorageVolumeCritical = ManagerMarks.MarkStorageVolumeCritical;
+Manager.RemoveStorageVolumeCritical = ManagerMarks.RemoveStorageVolumeCritical;
+Manager.MarkSystemCheck = ManagerMarks.MarkSystemCheck;
+Manager.RemoveSystemCheck = ManagerMarks.RemoveSystemCheck;
 
 // Record one MAC against a client, or refresh it if already on file.
 //
