@@ -351,26 +351,17 @@ class Client {
 
   /** Replace every system check (on load). */
   SetSystemChecks(Entries: Array<{ Key: ClientSystemCheckKey; Check: SystemCheck }>) {
-    const Next = EmptySystemChecks();
-    for (const Entry of Array.isArray(Entries) ? Entries : []) {
-      if (Entry && Entry.Key && Entry.Check) {
-        (Next as unknown as Record<string, SystemCheck>)[SystemCheckField(Entry.Key)] = Entry.Check;
-      }
-    }
-    this.SystemChecks = Next;
-    if (this._evaluateSystemChecks()) this._refreshClientHealthState();
+    ClientVitals.ReplaceSystemChecks(this, Entries);
   }
 
   /** Monitor a system check, or change its conditions. Judged at once against the last readings. */
   MarkSystemCheck(Key: ClientSystemCheckKey, Check: SystemCheck) {
-    this.SystemChecks = { ...this.SystemChecks, [SystemCheckField(Key)]: Check };
-    if (this._evaluateSystemChecks()) this._refreshClientHealthState();
+    ClientVitals.MarkSystemCheck(this, Key, Check);
   }
 
   /** Stop monitoring a system check; any alarm it held clears at once. */
   UnmarkSystemCheck(Key: ClientSystemCheckKey) {
-    this.SystemChecks = { ...this.SystemChecks, [SystemCheckField(Key)]: null };
-    if (this._evaluateSystemChecks()) this._refreshClientHealthState();
+    ClientVitals.UnmarkSystemCheck(this, Key);
   }
 
   /** The monitored check for one key, or null. */

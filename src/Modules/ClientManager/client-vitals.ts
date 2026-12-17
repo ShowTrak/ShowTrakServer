@@ -2,7 +2,7 @@
 // battery / mains / sleep and temperature reports, and the threshold alarms
 // judged against them. The Client's methods are thin wrappers over these.
 import type { ValidatedPowerStatus, ValidatedTemperatures } from '../SocketValidation';
-import type { ClientResourceAlarmKey } from '@showtrak/protocol';
+import type { ClientResourceAlarmKey, ClientSystemCheckKey } from '@showtrak/protocol';
 import { Manager as BroadcastManager } from '../Broadcast';
 import { TRIGGERS } from '../AlertsManager/triggers';
 import { AsRecord } from './normalizers';
@@ -17,12 +17,15 @@ import {
   normalizeTemperatures,
 } from './health';
 import {
+  EmptySystemChecks,
   HottestSensor,
   PowerBreaches,
   RESOURCE_ALARM_KEYS,
+  SystemCheckField,
   ThermalBreaches,
   UptimeBreach,
   UsageBreach,
+  type SystemCheck,
 } from './system-checks';
 import { ResourceAlarmStates } from './client-working-state';
 import type { Client } from './client';
@@ -114,6 +117,34 @@ export function EvaluateSystemChecks(Target: Client): boolean {
   );
   Target._publishResourceAlarms();
   return Changed !== 0;
+}
+
+export function ReplaceSystemChecks(
+  Target: Client,
+  Entries: Array<{ Key: ClientSystemCheckKey; Check: SystemCheck }>
+): void {
+  const Next = EmptySystemChecks();
+  for (const Entry of Array.isArray(Entries) ? Entries : []) {
+    if (Entry && Entry.Key && Entry.Check) {
+      (Next as unknown as Record<string, SystemCheck>)[SystemCheckField(Entry.Key)] = Entry.Check;
+    }
+  }
+  Target.SystemChecks = Next;
+  if (Target._evaluateSystemChecks()) Target._refreshClientHealthState();
+}
+
+export function MarkSystemCheck(
+  Target: Client,
+  Key: ClientSystemCheckKey,
+  Check: SystemCheck
+): void {
+  Target.SystemChecks = { ...Target.SystemChecks, [SystemCheckField(Key)]: Check };
+  if (Target._evaluateSystemChecks()) Target._refreshClientHealthState();
+}
+
+export function UnmarkSystemCheck(Target: Client, Key: ClientSystemCheckKey): void {
+  Target.SystemChecks = { ...Target.SystemChecks, [SystemCheckField(Key)]: null };
+  if (Target._evaluateSystemChecks()) Target._refreshClientHealthState();
 }
 
 /**
