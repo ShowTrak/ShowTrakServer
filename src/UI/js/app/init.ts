@@ -6,15 +6,14 @@
 // the final window.API.Loaded() handshake). The bootstrap orchestrator in
 // main.ts calls WireGlobalUI() then Init(), after every module's Init*()
 // subscriptions are registered; Loaded() must stay last so the main process
-// pushes initial state only once every subscriber is listening.
-import { CloseExecutionConsole } from './execution-console';
+// pushes initial state only once every subscriber is listening. WireGlobalUI()
+// lives in ./init-global-ui and is re-exported here.
 import { closeModal, openModal } from './lib/modal';
 import {
   Capabilities,
   Config,
   NetworkDiscoveryResults,
   NetworkDiscoveryScanning,
-  __LastGroups,
   setConfig,
   setMonitorHistoryTooltipHover,
   setUpdateManagerDownloadInProgress,
@@ -23,9 +22,6 @@ import { RenderMode } from './mode';
 import { HandleNonFatalError } from './utils';
 import {
   HideStatusTimelineTooltip,
-  OpenDummyClientHistory,
-  OpenFreeKioskTerminalHistory,
-  OpenMonitoringTargetHistory,
   RenderMonitoringHistoryModal,
   RestoreStatusTimelineTooltipAfterRender,
   SyncHistoryTooltipToPointer,
@@ -62,13 +58,7 @@ import {
   StopNetworkDiscoveryScan,
 } from './monitoring-editor';
 import { OpenAlertRuleManager, OpenCreateAlertRuleEditor } from './alert-rules';
-import {
-  GetIdentifyingUUIDs,
-  DismissExecutionToast,
-  StopIdentifyingForUUIDs,
-  UpdateIdentifyStatusBanner,
-} from './selection-init';
-import { OpenClientInfo } from './client-info-modal';
+import { UpdateIdentifyStatusBanner } from './selection-init';
 import { TestAllNotifications } from './lib/debug-notifications';
 import { OpenScriptManager } from './script-manager';
 import { OpenTagManager } from './tag-manager';
@@ -79,9 +69,8 @@ import {
   OpenUnassignedClientCreationModal,
   RefreshUnassignedClientMenuVisibility,
 } from './unassigned-clients';
-import { ClearSelection, SelectByGroup, ToggleSelection } from './selection';
-import { wireAppUpdates } from './wire-app-updates';
-import { wireContextMenu } from './wire-context-menu';
+
+export { WireGlobalUI } from './init-global-ui';
 
 /**
  * Guards the history tooltip's document-level dismiss listeners.
@@ -92,214 +81,8 @@ import { wireContextMenu } from './wire-context-menu';
  */
 let HistoryTooltipDismissBound = false;
 
-// Global UI wiring: context menu, tile clicks, group keybinds, app-update
-// modal and the identify banner. Body unchanged from the former jQuery
-// document-ready IIFE.
-export async function WireGlobalUI() {
-  // Copy-to-clipboard for readonly editor fields and inline values
-  $(document).on('click', '.copy-field-btn', async function (e) {
-    e.preventDefault();
-    e.stopPropagation();
-    const direct = $(this).attr('data-copy');
-    let value = null;
-    if (direct && String(direct).length > 0) {
-      value = String(direct);
-    } else {
-      const targetSel = $(this).attr('data-target');
-      const $input = targetSel ? $(targetSel) : null;
-      if (!$input || $input.length === 0) return false;
-      value = String($input.val() || '').trim();
-    }
-    if (!value) return false;
-    try {
-      await navigator.clipboard.writeText(value);
-      // quick feedback: icon swap
-      const $icon = $(this).find('i');
-      const prev = $icon.attr('class');
-      $icon.attr('class', 'bi bi-clipboard-check');
-      setTimeout(() => {
-        $icon.attr('class', prev || '');
-      }, 900);
-    } catch (e) {
-      HandleNonFatalError('Clipboard:CopyField', e);
-    }
-    return false;
-  });
-
-  $(document).on('click', '#SELECTION_STATUS, #MOBILE_CLEAR_SELECTION_BTN', function () {
-    ClearSelection();
-  });
-
-  $(document).on('click', '#IDENTIFY_STOP_ALL_BUTTON', async function (e) {
-    e.preventDefault();
-    try {
-      await StopIdentifyingForUUIDs(GetIdentifyingUUIDs());
-    } catch (err) {
-      HandleNonFatalError('SelectionInit:StopIdentifyAll', err);
-    } finally {
-      UpdateIdentifyStatusBanner();
-    }
-  });
-
-  $(document).on('click', '.GROUP_TITLE_CLICKABLE[data-groupid]', function (e) {
-    e.preventDefault();
-    const groupId = $(this).attr('data-groupid');
-    SelectByGroup(groupId);
-  });
-
-  // Global keybinds: toggle a group's selection when its assigned keyboard/numpad
-  // number is pressed. Ignored while typing in a field or while a modal is open.
-  $(document).on('keydown.groupKeybind', function (e) {
-    if (e.metaKey || e.ctrlKey || e.altKey || (e as unknown as KeyboardEvent).repeat) return;
-
-    const Target = e.target as unknown as HTMLElement | null;
-    if (Target) {
-      const Tag = String(Target.tagName || '').toUpperCase();
-      if (Tag === 'INPUT' || Tag === 'TEXTAREA' || Tag === 'SELECT' || Target.isContentEditable) {
-        return;
-      }
-    }
-
-    if (document.querySelector('.modal.show')) return;
-
-    const Groups = Array.isArray(__LastGroups) ? __LastGroups : [];
-    const Match = Groups.find((Group) => Group && Group.KeyBind === e.code);
-    if (!Match) return;
-
-    e.preventDefault();
-    SelectByGroup(Match.GroupID);
-  });
-
-  wireAppUpdates();
-
-  // Open client editor from cog without affecting selection
-  $(document).on('click', '.CLIENT_TILE_COG', function (e) {
-    e.preventDefault();
-    e.stopPropagation();
-    // Monitoring targets open their view modal on the Settings tab
-    if ($(this).hasClass('MONITOR_TILE_COG')) {
-      const tid = $(this).closest('.SHOWTRAK_PC').attr('data-target-id');
-      if (tid) OpenMonitoringTargetHistory(parseInt(tid, 10), { Tab: 'settings' });
-      return false;
-    }
-    // Dummy clients open their view modal on the Settings tab
-    if ($(this).hasClass('DUMMY_TILE_COG')) {
-      const duid = $(this).closest('.SHOWTRAK_PC').attr('data-dummy-uuid');
-      if (duid) OpenDummyClientHistory(duid, { Tab: 'settings' });
-      return false;
-    }
-    // FreeKiosk terminals use their own editor
-    if ($(this).hasClass('FREEKIOSK_TILE_COG')) {
-      const kuid = $(this).closest('.SHOWTRAK_PC').attr('data-kiosk-uuid');
-      if (kuid) OpenFreeKioskTerminalHistory(kuid, { Tab: 'settings' });
-      return false;
-    }
-    // Clients (ShowTrak and SDK alike) open their view modal on the Info tab
-    const uuid = $(this).closest('.SHOWTRAK_PC').attr('data-uuid');
-    if (uuid) OpenClientInfo(uuid, { Tab: 'info' });
-    return false;
-  });
-  $(document).on('click', '.SHOWTRAK_PC', function (e) {
-    e.preventDefault();
-    // A monitored-item row (list view) is read-only: nothing to select.
-    if ($(this).hasClass('CLIENT_ITEM')) return false;
-    // A check row whose target is selected is selected through it, and stays
-    // so until the target is deselected.
-    if ($(this).hasClass('PARENT_SELECTED')) return false;
-    // Monitoring, dummy and FreeKiosk tiles are selectable via their prefixed
-    // data-uuid (monitor:/dummy:/kiosk:), so the context menu can offer
-    // per-type actions.
-    if ($(this).hasClass('MONITOR') || $(this).hasClass('DUMMY') || $(this).hasClass('FREEKIOSK')) {
-      const TileUUID = $(this).attr('data-uuid');
-      if (TileUUID) ToggleSelection(TileUUID);
-      return false;
-    }
-    // Pending-adoption tiles are selectable (for Identify), but clicking the
-    // Adopt button must not toggle selection.
-    if ($(this).hasClass('PENDING')) {
-      if ($(e.target).closest('.ADOPT_BTN, [data-type="PENDING_ACTION"]').length) return false;
-      const PendingUUID = $(this).attr('data-uuid');
-      if (PendingUUID) ToggleSelection(PendingUUID);
-      return false;
-    }
-    const UUID = $(this).attr('data-uuid');
-    ToggleSelection(UUID);
-    return;
-  });
-  // Double-click opens read-only info/history views (not editors)
-  $(document).on('dblclick', '.SHOWTRAK_PC', function (e) {
-    e.preventDefault();
-    e.stopPropagation();
-    // Ignore dblclick on pending-adoption tiles
-    if ($(this).hasClass('PENDING')) return false;
-    // A monitored-item row (list view) opens its client's or terminal's view.
-    if ($(this).hasClass('CLIENT_ITEM')) {
-      const owner = String($(this).attr('data-owner-id') || '');
-      if (owner.startsWith('kiosk:')) OpenFreeKioskTerminalHistory(owner.slice('kiosk:'.length));
-      else if (owner) OpenClientInfo(owner);
-      return false;
-    }
-    // A check row (list view) opens its target's view, where its history is.
-    if ($(this).hasClass('MONITOR_CHECK')) {
-      const tid = $(this).attr('data-target-id');
-      if (tid) OpenMonitoringTargetHistory(parseInt(tid, 10));
-      return false;
-    }
-    // Monitoring tiles always open history on dblclick; edit mode uses the cog.
-    if ($(this).hasClass('MONITOR')) {
-      const tid = $(this).attr('data-target-id');
-      if (tid) {
-        OpenMonitoringTargetHistory(parseInt(tid, 10));
-      }
-      return false;
-    }
-    // Dummy tiles open uptime history on dblclick
-    if ($(this).hasClass('DUMMY')) {
-      const duid = $(this).attr('data-dummy-uuid');
-      if (duid) OpenDummyClientHistory(duid);
-      return false;
-    }
-    // FreeKiosk tiles open the full metric view on dblclick
-    if ($(this).hasClass('FREEKIOSK')) {
-      const kuid = $(this).attr('data-kiosk-uuid');
-      if (kuid) OpenFreeKioskTerminalHistory(kuid);
-      return false;
-    }
-    const uuid = $(this).attr('data-uuid');
-    if (uuid) OpenClientInfo(uuid);
-    return false;
-  });
-  wireContextMenu();
-
-  // Close execution toast on Escape
-  $(document).on('keydown.execToast', function (e) {
-    if (e.key === 'Escape') {
-      // Escape steps back out of an execution's console before closing the panel.
-      if (CloseExecutionConsole()) return;
-      DismissExecutionToast();
-    }
-  });
-
-  UpdateIdentifyStatusBanner();
-}
-
 export async function Init() {
-  window.API.OnAppMenuAction((ActionID) => {
-    const id = String(ActionID || '').trim();
-    if (!id) return;
-    const button = document.getElementById(id);
-    if (!button) return;
-    button.click();
-  });
-
-  const isMacOS =
-    (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ===
-      'macOS' || /Mac/i.test(navigator.platform || '');
-  if (isMacOS) {
-    window.API.OnWindowFullscreenChanged((IsFullscreen) => {
-      document.body.classList.toggle('macos-native-fullscreen', Boolean(IsFullscreen));
-    });
-  }
+  WireWindowEvents();
 
   setConfig(await window.API.GetConfig());
   $('#APPLICATION_NAVBAR_TITLE').text(`${Config.Application.Name}`);
@@ -338,25 +121,7 @@ export async function Init() {
     RenderShowFileName(CurrentShowFile);
     window.API.OnShowFileUpdated((Path) => RenderShowFileName(Path));
 
-    // When no show is open, prompt the user to open one or create a new show.
-    $('#NO_SHOW_OPEN').on('click', async () => {
-      await OpenShow();
-      const Opened = await window.API.GetCurrentShowFile();
-      if (Opened) closeModal('SHOWTRAK_MODAL_NO_SHOW');
-    });
-    // A new show must be saved somewhere: cancelling the location prompt
-    // leaves the operator here rather than with an untitled show.
-    $('#NO_SHOW_NEW').on('click', async () => {
-      if (await CreateNewShowFile()) closeModal('SHOWTRAK_MODAL_NO_SHOW');
-    });
-
-    // Legacy-data migration guard: force a Save As before continuing so data from
-    // a pre-show-file version is not lost.
-    $('#MIGRATE_SAVE').on('click', async () => {
-      await SaveShowAs();
-      const Saved = await window.API.GetCurrentShowFile();
-      if (Saved) closeModal('SHOWTRAK_MODAL_MIGRATE');
-    });
+    WireShowFilePrompts();
 
     if (Requested && Requested.Status === 'UpgradeRequired') {
       // Not awaited, as Loaded() below must not wait on the operator.
@@ -387,6 +152,90 @@ export async function Init() {
     closeModal('SHOWTRAK_MODAL_UPGRADE_SHOW');
   }
 
+  WireSettingsAndAboutButtons();
+
+  // The settings (cog) and show file menus both sit 10px higher than Popper
+  // places them.
+  NudgeDropdownMenuUp('SETTINGS_MENU_DROPDOWN', 'SETTINGS_MENU', 'settingsOffset');
+  NudgeDropdownMenuUp('FILE_MENU_DROPDOWN', 'FILE_MENU', 'settingsOffset');
+
+  WireAddMenuActions();
+  await RefreshUnassignedClientMenuVisibility();
+
+  WireAddMenuDialogs();
+  NudgeDropdownMenuUp(
+    'ADD_MONITORING_TARGET_DROPDOWN',
+    'ADD_MONITORING_TARGET_MENU',
+    'addTargetOffset'
+  );
+
+  WireNetworkDiscoveryModal();
+  WireMonitorHistoryModal();
+  window.API.OnNetworkDeviceScanEvent((Event) => {
+    HandleNetworkDiscoveryEvent(Event);
+  });
+  WireToolsMenu();
+  WireUpdateManagerDownloadProgress();
+
+  // Initialize application mode from backend and wire toggle
+  try {
+    const mode = await window.API.GetMode();
+    RenderMode(mode);
+  } catch (_) {
+    RenderMode('SHOW');
+  }
+
+  await window.API.Loaded();
+  UpdateIdentifyStatusBanner();
+  // A server identity file that started the app (double-clicked): now that the
+  // window is up, straight to importing it.
+  void OpenRequestedServerIdentityImport();
+}
+
+// The app menu's actions click their button, and on macOS the body follows
+// native fullscreen.
+function WireWindowEvents() {
+  window.API.OnAppMenuAction((ActionID) => {
+    const id = String(ActionID || '').trim();
+    if (!id) return;
+    const button = document.getElementById(id);
+    if (!button) return;
+    button.click();
+  });
+
+  const isMacOS =
+    (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ===
+      'macOS' || /Mac/i.test(navigator.platform || '');
+  if (isMacOS) {
+    window.API.OnWindowFullscreenChanged((IsFullscreen) => {
+      document.body.classList.toggle('macos-native-fullscreen', Boolean(IsFullscreen));
+    });
+  }
+}
+
+function WireShowFilePrompts() {
+  // When no show is open, prompt the user to open one or create a new show.
+  $('#NO_SHOW_OPEN').on('click', async () => {
+    await OpenShow();
+    const Opened = await window.API.GetCurrentShowFile();
+    if (Opened) closeModal('SHOWTRAK_MODAL_NO_SHOW');
+  });
+  // A new show must be saved somewhere: cancelling the location prompt
+  // leaves the operator here rather than with an untitled show.
+  $('#NO_SHOW_NEW').on('click', async () => {
+    if (await CreateNewShowFile()) closeModal('SHOWTRAK_MODAL_NO_SHOW');
+  });
+
+  // Legacy-data migration guard: force a Save As before continuing so data from
+  // a pre-show-file version is not lost.
+  $('#MIGRATE_SAVE').on('click', async () => {
+    await SaveShowAs();
+    const Saved = await window.API.GetCurrentShowFile();
+    if (Saved) closeModal('SHOWTRAK_MODAL_MIGRATE');
+  });
+}
+
+function WireSettingsAndAboutButtons() {
   $('#SHOWTRAK_MODEL_CORE_OPEN_SETTINGS').on('click', async () => {
     await CloseAllModals();
     openModal('SHOWTRAK_MODAL_SETTINGS');
@@ -413,32 +262,33 @@ export async function Init() {
       await window.API.OpenNpmPackageInBrowser(PackageName);
     }
   );
+}
 
-  // The settings (cog) and show file menus both sit 10px higher than Popper
-  // places them.
-  for (const [DropdownID, MenuID] of [
-    ['SETTINGS_MENU_DROPDOWN', 'SETTINGS_MENU'],
-    ['FILE_MENU_DROPDOWN', 'FILE_MENU'],
-  ] as const) {
-    const menu = document.getElementById(MenuID);
-    $(`#${DropdownID}`)
-      .off('shown.bs.dropdown.settingsOffset hidden.bs.dropdown.settingsOffset')
-      .on('shown.bs.dropdown.settingsOffset', () => {
-        if (!menu) return;
-        const currentTransform = menu.style.transform || '';
-        if (currentTransform.includes('translateY(-10px)')) return;
-        menu.style.transform = `${currentTransform} translateY(-10px)`.trim();
-      })
-      .on('hidden.bs.dropdown.settingsOffset', () => {
-        if (!menu) return;
-        const currentTransform = menu.style.transform || '';
-        menu.style.transform = currentTransform
-          .replace(' translateY(-10px)', '')
-          .replace('translateY(-10px)', '')
-          .trim();
-      });
-  }
+// Shift a dropdown's menu 10px up while it is open, as Popper places it 10px
+// lower than it sits. `Namespace` keys the handlers so a re-run replaces them.
+function NudgeDropdownMenuUp(DropdownID: string, MenuID: string, Namespace: string) {
+  const menu = document.getElementById(MenuID);
+  $(`#${DropdownID}`)
+    .off(`shown.bs.dropdown.${Namespace} hidden.bs.dropdown.${Namespace}`)
+    .on(`shown.bs.dropdown.${Namespace}`, () => {
+      if (!menu) return;
+      const currentTransform = menu.style.transform || '';
+      if (currentTransform.includes('translateY(-10px)')) return;
+      menu.style.transform = `${currentTransform} translateY(-10px)`.trim();
+    })
+    .on(`hidden.bs.dropdown.${Namespace}`, () => {
+      if (!menu) return;
+      const currentTransform = menu.style.transform || '';
+      menu.style.transform = currentTransform
+        .replace(' translateY(-10px)', '')
+        .replace('translateY(-10px)', '')
+        .trim();
+    });
+}
 
+// The Add menu's editors for a monitor, a FreeKiosk terminal, a dummy client
+// and unassigned clients.
+function WireAddMenuActions() {
   $('#ADD_TARGET_MANUAL_ACTION').on('click', async () => {
     await OpenMonitoringTargetEditor(null);
   });
@@ -453,8 +303,10 @@ export async function Init() {
   $('#ADD_UNASSIGNED_CLIENT_ACTION').on('click', async () => {
     await OpenUnassignedClientCreationModal();
   });
-  await RefreshUnassignedClientMenuVisibility();
+}
 
+// The Add menu's LAN discovery, group and alert rule dialogs.
+function WireAddMenuDialogs() {
   $('#ADD_TARGET_BROWSE_ACTION').on('click', async () => {
     await OpenNetworkDiscoveryModal();
   });
@@ -466,25 +318,9 @@ export async function Init() {
   $('#ADD_ALERT_ACTION').on('click', async () => {
     await OpenCreateAlertRuleEditor();
   });
+}
 
-  const addTargetMenu = document.getElementById('ADD_MONITORING_TARGET_MENU');
-  $('#ADD_MONITORING_TARGET_DROPDOWN')
-    .off('shown.bs.dropdown.addTargetOffset hidden.bs.dropdown.addTargetOffset')
-    .on('shown.bs.dropdown.addTargetOffset', () => {
-      if (!addTargetMenu) return;
-      const currentTransform = addTargetMenu.style.transform || '';
-      if (currentTransform.includes('translateY(-10px)')) return;
-      addTargetMenu.style.transform = `${currentTransform} translateY(-10px)`.trim();
-    })
-    .on('hidden.bs.dropdown.addTargetOffset', () => {
-      if (!addTargetMenu) return;
-      const currentTransform = addTargetMenu.style.transform || '';
-      addTargetMenu.style.transform = currentTransform
-        .replace(' translateY(-10px)', '')
-        .replace('translateY(-10px)', '')
-        .trim();
-    });
-
+function WireNetworkDiscoveryModal() {
   $('#NETWORK_DISCOVERY_TOGGLE_SCAN').on('click', async () => {
     if (NetworkDiscoveryScanning) {
       await StopNetworkDiscoveryScan();
@@ -531,7 +367,10 @@ export async function Init() {
       await StopNetworkDiscoveryScan();
       ResetNetworkDiscoveryState();
     });
+}
 
+// The view modal's history: rendered when shown, and its hover tooltip.
+function WireMonitorHistoryModal() {
   $('#SHOWTRAK_CLIENT_INFO')
     .off('shown.bs.modal.monitorHistory')
     .on('shown.bs.modal.monitorHistory', () => {
@@ -574,11 +413,11 @@ export async function Init() {
       HideStatusTimelineTooltip();
     });
   }
+}
 
-  window.API.OnNetworkDeviceScanEvent((Event) => {
-    HandleNetworkDiscoveryEvent(Event);
-  });
-
+// The cogs menu's tools, managers, folders, server identity, show file,
+// support and shutdown items.
+function WireToolsMenu() {
   $('#SHOWTRAK_MODEL_CORE_OSC_ROUTE_LIST_BUTTON').on('click', async () => {
     await OpenOSCDictionary();
   });
@@ -648,7 +487,9 @@ export async function Init() {
   $('#SHOWTRAK_MODEL_CORE_SHUTDOWN_BUTTON').on('click', async () => {
     await window.API.Shutdown();
   });
+}
 
+function WireUpdateManagerDownloadProgress() {
   window.API.OnUpdateManagerDownloadProgress((Progress) => {
     try {
       if (!Progress) return;
@@ -664,18 +505,4 @@ export async function Init() {
       HandleNonFatalError('UpdateManager:DownloadProgress', e);
     }
   });
-
-  // Initialize application mode from backend and wire toggle
-  try {
-    const mode = await window.API.GetMode();
-    RenderMode(mode);
-  } catch (_) {
-    RenderMode('SHOW');
-  }
-
-  await window.API.Loaded();
-  UpdateIdentifyStatusBanner();
-  // A server identity file that started the app (double-clicked): now that the
-  // window is up, straight to importing it.
-  void OpenRequestedServerIdentityImport();
 }

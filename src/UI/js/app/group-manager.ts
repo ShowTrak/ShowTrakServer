@@ -1,22 +1,40 @@
 // Group Manager modal (renderer). Extracted verbatim from modals.ts.
 //
-// Owns the group-manager overview + per-group editor: membership resolution,
-// drag-reorder persistence, inline rename, and delete. Depends only on shared
-// renderer modules (no back-reference into modals), so it carries the
-// group-manager editing state that was previously module-level in modals.
+// Owns the group-manager overview + per-group editor: membership resolution
+// (in ./group-manager-members), drag-reorder persistence, inline rename, and
+// delete. Depends only on shared renderer modules (no back-reference into
+// modals), so it carries the group-manager editing state that was previously
+// module-level in modals.
 import { closeAllModals, closeModal, openModal } from './lib/modal';
 import { buildModalHeader } from '@showtrak/protocol/ui/modal-header';
 import { Safe } from './utils';
 import { SCRIPT_COLOURS } from './lib/script-colours';
 import { EnableDragReorder } from './lib/drag-reorder';
 import { ConfirmationDialog, Notify, Wait } from './selection-init';
-import { DummyClients, GroupUUIDCache, MonitoringTargets, Settings, __LastClients } from './state';
+import { Settings } from './state';
 import {
   BuildGroupWidthOptions,
   GetGroupWidthValue,
   ParseGroupColumnCount,
 } from './lib/client-list-layout';
-import type { ClientView, GroupView } from '@showtrak/protocol';
+import type { GroupView } from '@showtrak/protocol';
+import {
+  GetGroupManagerMembers,
+  RenderGroupManagerEditorClientRows,
+  ResolveGroupManagerEntities,
+} from './group-manager-members';
+
+// Membership resolution and the editor's member rows live in
+// ./group-manager-members; re-exported because the rest of the renderer
+// (through modals) reaches them here.
+export {
+  GetGroupManagerClients,
+  GetGroupManagerMembers,
+  GroupManagerInGroup,
+  RenderGroupManagerEditorClientRows,
+  ResolveGroupManagerClients,
+  ResolveGroupManagerEntities,
+} from './group-manager-members';
 
 // Close every open modal, then wait for the CSS transition to settle. Inlined
 // from modals' CloseAllModals so this module has no back-reference into it.
@@ -55,262 +73,9 @@ export async function OpenGroupCreationModal() {
     });
 }
 
-/** A member row shown in the group-manager overview list. */
-interface GroupManagerMember {
-  Kind: string;
-  ID: string;
-  DisplayName: string;
-  Subtitle: string;
-}
-
-/** An entity row shown in the group-manager editor member list. */
-interface GroupManagerEntity {
-  Kind: string;
-  ID: string;
-  Name: string;
-  Hostname: string;
-  IP: string;
-}
-
 export let GroupManagerEditingGroupID: number | null = null;
 export let GroupManagerRenameDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 export let GroupManagerRenameLastSavedTitle = '';
-
-export function GroupManagerInGroup(
-  EntityGroupID: number | null | undefined,
-  GroupID: number | null
-) {
-  if (GroupID == null) return EntityGroupID == null;
-  if (EntityGroupID == null) return false;
-  return Number(EntityGroupID) === Number(GroupID);
-}
-
-export function GetGroupManagerMembers(GroupID: number | null) {
-  const Members: GroupManagerMember[] = [];
-
-  const Clients = Array.isArray(__LastClients) ? __LastClients : [];
-  for (const Client of Clients) {
-    if (!GroupManagerInGroup(Client.GroupID, GroupID)) continue;
-    const UUID = String(Client.UUID || '').trim();
-    if (!UUID) continue;
-    const DisplayName =
-      (Client.Nickname && String(Client.Nickname).trim()) ||
-      (Client.Hostname && String(Client.Hostname).trim()) ||
-      (Client.IP && String(Client.IP).trim()) ||
-      UUID;
-    Members.push({
-      Kind: 'client',
-      ID: UUID,
-      DisplayName,
-      Subtitle: UUID,
-    });
-  }
-
-  const Dummies = Array.isArray(DummyClients) ? DummyClients : [];
-  for (const Dummy of Dummies) {
-    if (!GroupManagerInGroup(Dummy.GroupID, GroupID)) continue;
-    const UUID = String(Dummy.UUID || '').trim();
-    if (!UUID) continue;
-    const DummyID = String(Dummy.DummyID || '').trim();
-    Members.push({
-      Kind: 'dummy',
-      ID: UUID,
-      DisplayName: String(Dummy.Nickname || DummyID || 'Dummy').trim(),
-      Subtitle: `Dummy: ${DummyID || UUID}`,
-    });
-  }
-
-  const Targets = Array.isArray(MonitoringTargets) ? MonitoringTargets : [];
-  for (const Target of Targets) {
-    if (!GroupManagerInGroup(Target.GroupID, GroupID)) continue;
-    const TargetID = Number(Target.TargetID);
-    if (!Number.isFinite(TargetID)) continue;
-    const Address = String(Target.Address || '').trim();
-    Members.push({
-      Kind: 'monitor',
-      ID: String(TargetID),
-      DisplayName: String(Target.Nickname || Address || `Monitor ${TargetID}`).trim(),
-      Subtitle: `Monitor: ${Address || `#${TargetID}`}`,
-    });
-  }
-
-  return Members;
-}
-
-export function GetGroupManagerClients(GroupID: number | null) {
-  const Clients = Array.isArray(__LastClients) ? __LastClients : [];
-  return Clients.filter((Client) => GroupManagerInGroup(Client.GroupID, GroupID)).sort(
-    (a, b) => (a.Weight || 0) - (b.Weight || 0)
-  );
-}
-
-export async function ResolveGroupManagerClients(GroupID: number | null) {
-  const CachedClients = GetGroupManagerClients(GroupID);
-  const CacheByUUID = new Map(
-    CachedClients.map((Client): [string, ClientView] => [
-      String(Client && Client.UUID ? Client.UUID : '').trim(),
-      Client,
-    ]).filter(([UUID]) => UUID.length > 0)
-  );
-
-  const CachedGroupUUIDs = GroupUUIDCache.get(`${GroupID}`);
-  const GroupUUIDs: unknown[] = Array.isArray(CachedGroupUUIDs) ? CachedGroupUUIDs : [];
-  const OrderedUUIDs = Array.from(
-    new Set(GroupUUIDs.map((UUID) => String(UUID || '').trim()).filter((UUID) => UUID.length > 0))
-  );
-
-  const MissingUUIDs = OrderedUUIDs.filter((UUID) => !CacheByUUID.has(UUID));
-  if (MissingUUIDs.length) {
-    const Loaded = await Promise.all(
-      MissingUUIDs.map(async (UUID) => {
-        try {
-          return await window.API.GetClient(UUID);
-        } catch {
-          return null;
-        }
-      })
-    );
-
-    for (const Client of Loaded) {
-      if (!Client || !Client.UUID) continue;
-      if (!GroupManagerInGroup(Client.GroupID, GroupID)) continue;
-      CacheByUUID.set(String(Client.UUID).trim(), Client);
-    }
-  }
-
-  const OrderedClients: ClientView[] = [];
-  const Seen = new Set<string>();
-  for (const UUID of OrderedUUIDs) {
-    const Client = CacheByUUID.get(UUID);
-    if (!Client) continue;
-    OrderedClients.push(Client);
-    Seen.add(UUID);
-  }
-
-  for (const Client of CachedClients) {
-    const UUID = String(Client && Client.UUID ? Client.UUID : '').trim();
-    if (!UUID || Seen.has(UUID)) continue;
-    OrderedClients.push(Client);
-  }
-
-  return OrderedClients;
-}
-
-export async function ResolveGroupManagerEntities(GroupID: number | null) {
-  const Entities: GroupManagerEntity[] = [];
-
-  const Clients = await ResolveGroupManagerClients(GroupID);
-  for (const Client of Clients) {
-    const UUID = String(Client && Client.UUID ? Client.UUID : '').trim();
-    if (!UUID) continue;
-    const Name =
-      (Client.Nickname && String(Client.Nickname).trim()) ||
-      (Client.Hostname && String(Client.Hostname).trim()) ||
-      (Client.IP && String(Client.IP).trim()) ||
-      UUID;
-    const Hostname = String(Client && Client.Hostname ? Client.Hostname : '-').trim() || '-';
-    const IP = String(Client && Client.IP ? Client.IP : '-').trim() || '-';
-    Entities.push({
-      Kind: 'client',
-      ID: UUID,
-      Name,
-      Hostname,
-      IP,
-    });
-  }
-
-  let Dummies = Array.isArray(DummyClients) ? DummyClients : [];
-  if (!Dummies.length) {
-    try {
-      Dummies = (await window.API.GetAllDummyClients()) || [];
-    } catch {
-      Dummies = [];
-    }
-  }
-  for (const Dummy of Dummies) {
-    if (!GroupManagerInGroup(Dummy.GroupID, GroupID)) continue;
-    const UUID = String(Dummy && Dummy.UUID ? Dummy.UUID : '').trim();
-    if (!UUID) continue;
-    const DummyID = String(Dummy && Dummy.DummyID ? Dummy.DummyID : '').trim();
-    const Name = String(Dummy && Dummy.Nickname ? Dummy.Nickname : DummyID || 'Dummy').trim();
-    const Hostname = DummyID || '-';
-    const IP = String(Dummy && Dummy.IP ? Dummy.IP : '-').trim() || '-';
-    Entities.push({
-      Kind: 'dummy',
-      ID: UUID,
-      Name,
-      Hostname,
-      IP,
-    });
-  }
-
-  let Targets = Array.isArray(MonitoringTargets) ? MonitoringTargets : [];
-  if (!Targets.length) {
-    try {
-      Targets = (await window.API.GetAllMonitoringTargets()) || [];
-    } catch {
-      Targets = [];
-    }
-  }
-  for (const Target of Targets) {
-    if (!GroupManagerInGroup(Target.GroupID, GroupID)) continue;
-    const TargetID = Number(Target && Target.TargetID);
-    if (!Number.isFinite(TargetID)) continue;
-    const Address = String(Target && Target.Address ? Target.Address : '').trim();
-    const Name = String((Target && Target.Nickname) || Address || `Monitor ${TargetID}`).trim();
-    Entities.push({
-      Kind: 'monitor',
-      ID: String(TargetID),
-      Name,
-      Hostname: Address || '-',
-      IP: Address || '-',
-    });
-  }
-
-  return Entities;
-}
-
-export function RenderGroupManagerEditorClientRows(
-  Entities: GroupManagerEntity[] = [],
-  GroupID: number
-) {
-  if (!Entities.length) {
-    return '<div class="text-muted text-sm">No members in this group.</div>';
-  }
-
-  return Entities.map(({ Kind, ID, Name, Hostname, IP }) => {
-    const EntityKind = String(Kind || 'client').toLowerCase();
-    const EntityID = String(ID || '').trim();
-    if (!EntityID) return '';
-
-    return `
-      <div class="group-manager-member-row group-manager-client-row d-flex align-items-center">
-        <span class="group-manager-client-col group-manager-client-col-name text-light text-truncate">${Safe(
-          Name
-        )}</span>
-        <span class="group-manager-client-col group-manager-client-col-hostname text-muted text-truncate">${Safe(
-          Hostname
-        )}</span>
-        <span class="group-manager-client-col group-manager-client-col-ip text-muted text-truncate">${Safe(
-          IP
-        )}</span>
-        <span class="group-manager-client-col group-manager-client-col-action text-end">
-          <button
-            type="button"
-            class="btn btn-sm group-manager-member-remove GROUP_MANAGER_MEMBER_REMOVE"
-            data-groupid="${GroupID}"
-            data-kind="${Safe(EntityKind)}"
-            data-id="${Safe(EntityID)}"
-            title="Remove from group"
-            aria-label="Remove from group"
-          >
-            <i class="bi bi-dash-lg"></i>
-          </button>
-        </span>
-      </div>
-    `;
-  }).join('');
-}
 
 export async function SaveGroupManagerName(
   Groups: GroupView[] = [],
@@ -375,6 +140,15 @@ export function BindGroupManagerEditorHandlers(Groups: GroupView[] = []) {
       }).$el
     );
 
+  BindGroupEditorName(Groups);
+  BindGroupEditorDelete(Groups);
+  BindGroupEditorWidth(Groups);
+  BindGroupEditorKeyBind(Groups);
+  BindGroupEditorSlug(Groups);
+  BindGroupEditorMemberRemoval(Groups);
+}
+
+function BindGroupEditorName(Groups: GroupView[]) {
   $('#GROUP_MANAGER_EDITOR_NAME')
     .off('input blur keydown')
     .on('input', function () {
@@ -398,7 +172,9 @@ export function BindGroupManagerEditorHandlers(Groups: GroupView[] = []) {
       Event.preventDefault();
       this.blur();
     });
+}
 
+function BindGroupEditorDelete(Groups: GroupView[]) {
   $('#GROUP_MANAGER_EDITOR_DELETE')
     .off('click')
     .on('click', async function () {
@@ -414,7 +190,9 @@ export function BindGroupManagerEditorHandlers(Groups: GroupView[] = []) {
       if (!Confirmed) return;
       await DeleteGroup(GroupID);
     });
+}
 
+function BindGroupEditorWidth(Groups: GroupView[]) {
   $('#GROUP_MANAGER_EDITOR_WIDTH')
     .off('change')
     .on('change', async function () {
@@ -440,7 +218,9 @@ export function BindGroupManagerEditorHandlers(Groups: GroupView[] = []) {
         'success'
       );
     });
+}
 
+function BindGroupEditorKeyBind(Groups: GroupView[]) {
   $('#GROUP_MANAGER_EDITOR_KEYBIND')
     .off('change')
     .on('change', async function () {
@@ -461,7 +241,9 @@ export function BindGroupManagerEditorHandlers(Groups: GroupView[] = []) {
         'success'
       );
     });
+}
 
+function BindGroupEditorSlug(Groups: GroupView[]) {
   // Slug: saved on blur / Enter. A slug never auto-changes from a rename, so it
   // is edited independently here. Reverts to the last-saved value on error or an
   // empty box.
@@ -491,7 +273,9 @@ export function BindGroupManagerEditorHandlers(Groups: GroupView[] = []) {
       Event.preventDefault();
       this.blur();
     });
+}
 
+function BindGroupEditorMemberRemoval(Groups: GroupView[]) {
   $('#GROUP_MANAGER_EDITOR_CLIENT_LIST')
     .off('click', '.GROUP_MANAGER_MEMBER_REMOVE')
     .on('click', '.GROUP_MANAGER_MEMBER_REMOVE', async function () {
