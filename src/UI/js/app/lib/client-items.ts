@@ -98,7 +98,17 @@ export function ClientMonitoredItems(Client: ClientView | null | undefined): Cli
   if (!Client) return [];
   const Online = !!Client.Online;
   const Items: ClientItem[] = [];
+  PushSystemCheckItems(Client, Items);
+  PushApplicationItems(Client, Online, Items);
+  PushUSBItems(Client, Online, Items);
+  PushDisplayItems(Client, Online, Items);
+  PushAudioItems(Client, Online, Items);
+  PushNetworkItems(Client, Online, Items);
+  PushVolumeItems(Client, Online, Items);
+  return Items;
+}
 
+function PushSystemCheckItems(Client: ClientView, Items: ClientItem[]): void {
   for (const Key of SYSTEM_CHECK_ORDER) {
     const Card = SystemCheckCardFor(Client, Key);
     if (!Card.Monitored) continue;
@@ -112,7 +122,9 @@ export function ClientMonitoredItems(Client: ClientView | null | undefined): Cli
       Label: Live.Label,
     });
   }
+}
 
+function PushApplicationItems(Client: ClientView, Online: boolean, Items: ClientItem[]): void {
   // Applications: judged only while the client's collector is reporting, as the
   // history recorder does; otherwise there is nothing to say either way.
   const Apps = Client.RunningApplications;
@@ -148,7 +160,9 @@ export function ClientMonitoredItems(Client: ClientView | null | undefined): Cli
       Label,
     });
   }
+}
 
+function PushUSBItems(Client: ClientView, Online: boolean, Items: ClientItem[]): void {
   const USB = Array.isArray(Client.USBDeviceList) ? Client.USBDeviceList : [];
   const SeenSerials = new Set<string>();
   for (const Device of USB) {
@@ -192,7 +206,9 @@ export function ClientMonitoredItems(Client: ClientView | null | undefined): Cli
       Label: Live.Label,
     });
   }
+}
 
+function PushDisplayItems(Client: ClientView, Online: boolean, Items: ClientItem[]): void {
   const SeenDisplays = new Set<string>();
   for (const Display of Array.isArray(Client.DisplayList) ? Client.DisplayList : []) {
     if (!Display || !Display.IsCritical) continue;
@@ -210,7 +226,9 @@ export function ClientMonitoredItems(Client: ClientView | null | undefined): Cli
       Label: Live.Label,
     });
   }
+}
 
+function PushAudioItems(Client: ClientView, Online: boolean, Items: ClientItem[]): void {
   const Endpoints = Array.isArray(Client.AudioDevices?.Endpoints)
     ? Client.AudioDevices.Endpoints
     : [];
@@ -226,7 +244,9 @@ export function ClientMonitoredItems(Client: ClientView | null | undefined): Cli
       Label: Live.Label,
     });
   }
+}
 
+function PushNetworkItems(Client: ClientView, Online: boolean, Items: ClientItem[]): void {
   const Interfaces = Array.isArray(Client.NetworkStatus?.Interfaces)
     ? Client.NetworkStatus.Interfaces
     : [];
@@ -243,7 +263,9 @@ export function ClientMonitoredItems(Client: ClientView | null | undefined): Cli
       Label: Live.Label,
     });
   }
+}
 
+function PushVolumeItems(Client: ClientView, Online: boolean, Items: ClientItem[]): void {
   const Volumes = Array.isArray(Client.StorageStatus?.Volumes) ? Client.StorageStatus.Volumes : [];
   for (const Volume of Volumes) {
     if (!Volume || !Volume.IsCritical || !Volume.MountPoint) continue;
@@ -258,8 +280,6 @@ export function ClientMonitoredItems(Client: ClientView | null | undefined): Cli
       Label: Live.Label,
     });
   }
-
-  return Items;
 }
 
 /**

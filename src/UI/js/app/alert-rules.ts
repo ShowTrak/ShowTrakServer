@@ -1,7 +1,6 @@
 import { openModal, closeModal } from './lib/modal';
 import { buildModalHeader } from '@showtrak/protocol/ui/modal-header';
 import {
-  AlertActionEditorIsCreating,
   AlertActionTypesCache,
   AlertEditingActionIndex,
   AlertRuleDraftActions,
@@ -11,10 +10,7 @@ import {
   AlertScopeSelected,
   AlertTriggerSelected,
   AlertTriggerTypesCache,
-  AllClients,
   AudioAssetsCache,
-  DummyClients,
-  MonitoringTargets,
   Tags,
   setAlertActionEditorIsCreating,
   setAlertActionTypesCache,
@@ -27,28 +23,66 @@ import {
   setAlertTriggerSelected,
   setAlertTriggerTypesCache,
 } from './state';
-import type { AlertScopeModel } from './state';
-import type {
-  AlertRuleActionView,
-  AlertRuleScope,
-  AlertRuleView,
-  AlertTriggerType,
-} from '@showtrak/protocol';
+import type { AlertRuleScope, AlertRuleView } from '@showtrak/protocol';
 import { PreviewSound } from './settings';
 import { Safe } from './utils';
-import {
-  buildScopeModel,
-  parseScopeSelection,
-  resolveScopeTargetValues,
-  scopeToSelectedValues,
-  scopeClientValueToScopedID,
-  summarizeScopeSelection,
-} from './lib/scope-model';
+import { buildScopeModel, parseScopeSelection } from './lib/scope-model';
 import { bindScopeButton, renderScopeButton } from './scope-picker';
 import type { ScopePickerConfig } from './scope-picker';
 import { CloseAllModals } from './modals';
 import { ConfirmationDialog, Notify } from './selection-init';
 import { LoadAudioAssets, PreviewAudioAsset } from './audio-assets';
+import {
+  DefaultAlertTriggerTypes,
+  NormalizeAlertTriggerTypes,
+  alertScopeToSelectedValues,
+  buildAlertScopeModel,
+  buildRuleSummary,
+  triggerNamesByIDs,
+} from './alert-rules-summary';
+import {
+  AddAlertActionAndEdit,
+  CloseAlertActionEditor,
+  RenderAlertActionSettingsFields,
+  RenderAlertActionsList,
+  ShowAlertRuleMainContent,
+  isAudioAssetActionMissing,
+} from './alert-rules-actions';
+
+// The trigger catalogue and rule summaries live in ./alert-rules-summary, and
+// the action editor in ./alert-rules-actions; both are exported from here as
+// well.
+export {
+  NormalizeAlertTriggerTypes,
+  DefaultAlertTriggerTypes,
+  buildAlertScopeModel,
+  alertClientValueToScopedID,
+  resolveAlertScopeTargetValues,
+  alertScopeToSelectedValues,
+  summarizeAlertScopeSelection,
+  actionTypeByID,
+  actionTypeNameByID,
+  triggerSummaryText,
+  triggersSummaryText,
+  summarizeActionType,
+  naturalJoin,
+  targetNameFromScopedID,
+  scopedTargetsInfo,
+  buildRuleSummary,
+} from './alert-rules-summary';
+export {
+  ShowAlertRuleMainContent,
+  ShowAlertActionEditorPanel,
+  isAudioAssetActionMissing,
+  RenderAlertActionSettingsFields,
+  RenderAlertActionTypeOptions,
+  RenderAlertActionsList,
+  CollectActionSettingsFromEditorHost,
+  CommitAlertActionFromEditor,
+  CloseAlertActionEditor,
+  OpenAlertActionEditor,
+  AddAlertActionAndEdit,
+} from './alert-rules-actions';
 
 /** Concrete scope shape produced by the editor (`Groups` numeric, `Clients` string IDs). */
 interface ParsedAlertScope {
@@ -57,12 +91,6 @@ interface ParsedAlertScope {
   Clients: string[];
 }
 
-/** Permissive scope shape accepted by read-only helpers (covers `{}`, rule scope, parsed scope). */
-type AlertScopeInput = {
-  Workspace?: boolean;
-  Groups?: unknown[];
-  Clients?: unknown[];
-};
 export async function EnsureAlertCatalogsLoaded() {
   if (!AlertTriggerTypesCache.length) {
     setAlertTriggerTypesCache(await window.API.GetAlertTriggers());
@@ -102,48 +130,6 @@ const AlertScopeConfig: ScopePickerConfig = {
 
 export function ParseAlertScopeSelection(): ParsedAlertScope {
   return parseScopeSelection(AlertScopeSelected);
-}
-
-// The server's trigger catalog (AlertsManager/triggers) is the allowlist: an ID
-// it does not offer is dropped rather than passed through, so a rule cannot be
-// made to fire on an arbitrary string and a stale rule naming a removed trigger
-// degrades to "no triggers" instead of matching everything.
-function catalogTrigger(ID: string): AlertTriggerType | undefined {
-  return (AlertTriggerTypesCache || []).find((T) => `${T.ID || ''}`.toUpperCase() === ID);
-}
-
-// Keep only allowed, deduped trigger IDs. Empty input yields an empty list; the
-// editor supplies a sensible default separately (see DefaultAlertTriggerTypes).
-export function NormalizeAlertTriggerTypes(TriggerTypes: unknown): string[] {
-  const List = Array.isArray(TriggerTypes)
-    ? TriggerTypes
-    : TriggerTypes == null
-      ? []
-      : [TriggerTypes];
-  const Out: string[] = [];
-  const Seen = new Set<string>();
-  for (const Raw of List) {
-    const Normalized = `${Raw == null ? '' : Raw}`.trim().toUpperCase();
-    if (!catalogTrigger(Normalized) || Seen.has(Normalized)) continue;
-    Seen.add(Normalized);
-    Out.push(Normalized);
-  }
-  return Out;
-}
-
-// First trigger in the catalog, falling back to CLIENT_OFFLINE. Used as the
-// default selection for a brand-new rule so a trigger is always chosen.
-export function DefaultAlertTriggerTypes(): string[] {
-  const First = (AlertTriggerTypesCache || []).find((T) => T && T.ID);
-  return [First ? `${First.ID}`.toUpperCase() : 'CLIENT_OFFLINE'];
-}
-
-// Human-readable trigger names (from the loaded catalog) for a list of IDs.
-function triggerNamesByIDs(TriggerTypes: string[]): string[] {
-  return TriggerTypes.map((ID) => {
-    const Match = catalogTrigger(ID);
-    return Match ? Match.Name : ID;
-  });
 }
 
 export function CloseAlertTriggerDropdown() {
@@ -225,49 +211,6 @@ export function BindAlertTriggerDropdown() {
     });
 }
 
-// The scope model/resolution/rendering now live in the shared ./lib/scope-model
-// module; these keep their historical names as thin adapters over it so the rest
-// of this file (and its editor flow) is unchanged.
-export function buildAlertScopeModel(): AlertScopeModel {
-  return buildScopeModel({ Groups: AlertScopeGroups });
-}
-
-export function alertClientValueToScopedID(Value: string) {
-  return scopeClientValueToScopedID(Value);
-}
-
-export function resolveAlertScopeTargetValues(
-  Scope: AlertScopeInput,
-  Model = buildAlertScopeModel()
-) {
-  return resolveScopeTargetValues(Scope, Model);
-}
-
-export function alertScopeToSelectedValues(Scope: AlertScopeInput) {
-  return scopeToSelectedValues(Scope);
-}
-
-export function summarizeAlertScopeSelection(
-  Model: AlertScopeModel,
-  Scope: AlertScopeInput,
-  Placeholder: string
-) {
-  return summarizeScopeSelection(Model, Scope, Placeholder);
-}
-
-// The action editor is a full-screen view: it replaces the entire rule-editor
-// body (title, scope, trigger, actions list) rather than sitting beneath it, so
-// only the action being edited is visible.
-export function ShowAlertRuleMainContent() {
-  $('#ALERT_RULE_EDITOR_BODY').removeClass('d-none');
-  $('#ALERT_ACTION_EDITOR_PANEL').addClass('d-none');
-}
-
-export function ShowAlertActionEditorPanel() {
-  $('#ALERT_RULE_EDITOR_BODY').addClass('d-none');
-  $('#ALERT_ACTION_EDITOR_PANEL').removeClass('d-none');
-}
-
 export function RenderScopeDropdowns() {
   renderScopeButton(AlertScopeConfig);
 }
@@ -288,269 +231,6 @@ export function RenderAlertRuleTriggerConfig(
 
 export function CollectAlertTriggerConfig() {
   return {};
-}
-
-export function actionTypeByID(ID: string) {
-  return AlertActionTypesCache.find((A) => A.ID === ID) || null;
-}
-
-// True when a play-custom-audio action points at an audio asset that no longer
-// exists (deleted file or unknown ID). Drives the yellow warning indicators.
-export function isAudioAssetActionMissing(Action: AlertRuleActionView) {
-  if (!Action || Action.Type !== 'play-custom-audio') return false;
-  const AssetID = Action.Settings && Action.Settings.AssetID ? Action.Settings.AssetID : '';
-  if (!AssetID) return true;
-  const Asset = (AudioAssetsCache || []).find((A) => A.ID === AssetID);
-  return !Asset || !!Asset.Missing;
-}
-
-export function RenderAlertActionSettingsFields(
-  ActionTypeID: string,
-  ExistingSettings: Record<string, unknown> = {}
-) {
-  const ActionType = actionTypeByID(ActionTypeID);
-  if (!ActionType) {
-    return '<small class="text-muted">Unknown action type.</small>';
-  }
-
-  let Html = '';
-  for (const Field of ActionType.Settings || []) {
-    const Key = Field.Key;
-    const Type = Field.Type || 'string';
-    const Value = Object.prototype.hasOwnProperty.call(ExistingSettings, Key)
-      ? ExistingSettings[Key]
-      : Field.Default;
-
-    if (Field.Hidden) {
-      const HiddenType = Type === 'number' ? 'number' : Type === 'boolean' ? 'boolean' : 'string';
-      Html += `<input type="hidden" data-key="${Safe(Key)}" data-type="${Safe(HiddenType)}" value="${Safe(String(Value == null ? '' : Value))}" />`;
-      continue;
-    }
-
-    if (Type === 'boolean') {
-      Html += `
-        <div class="form-check form-switch ps-0 d-flex align-items-center justify-content-between field-box p-2">
-          <label class="form-check-label mb-0 ms-2" for="alert-action-${Safe(Key)}-${Math.random().toString(36).slice(2)}">${Safe(Field.Label || Key)}</label>
-          <input class="form-check-input ms-2 me-2" type="checkbox" data-key="${Safe(Key)}" data-type="boolean" ${Value ? 'checked' : ''} />
-        </div>
-      `;
-    } else if (Type === 'number') {
-      Html += `
-        <div class="form-floating">
-          <input
-            type="number"
-            class="form-control"
-            data-key="${Safe(Key)}"
-            data-type="number"
-            value="${Safe(String(Value == null ? '' : Value))}"
-            ${typeof Field.Min === 'number' ? `min="${Field.Min}"` : ''}
-            ${typeof Field.Max === 'number' ? `max="${Field.Max}"` : ''}
-            placeholder="${Safe(Field.Label || Key)}"
-          />
-          <label>${Safe(Field.Label || Key)}</label>
-        </div>
-      `;
-    } else if (Type === 'select') {
-      let Options: unknown[];
-      if (Field.Source === 'audio-assets') {
-        let AudioOptions = (AudioAssetsCache || []).map<{ Value: unknown; Label: unknown }>(
-          (Asset) => ({
-            Value: Asset.ID,
-            Label: Asset.Missing ? `${Asset.Label} (missing)` : Asset.Label,
-          })
-        );
-        // Ensure a previously-selected asset still shows even if it was deleted.
-        if (Value && !AudioOptions.some((Option) => String(Option.Value) === String(Value))) {
-          const ExistingLabel =
-            ExistingSettings && ExistingSettings.AssetLabel ? ExistingSettings.AssetLabel : Value;
-          AudioOptions.unshift({ Value, Label: `${ExistingLabel} (missing)` });
-        }
-        if (!AudioOptions.length) {
-          AudioOptions = [{ Value: '', Label: 'No audio assets (import some first)' }];
-        }
-        Options = AudioOptions;
-      } else {
-        Options = Array.isArray(Field.Options) ? Field.Options : [];
-      }
-      const OptionsHtml = Options.map((Option) => {
-        const OptionRecord =
-          Option && typeof Option === 'object'
-            ? (Option as { Value?: unknown; Label?: unknown })
-            : null;
-        const OptionValue = OptionRecord ? OptionRecord.Value : Option;
-        const OptionLabel = OptionRecord ? OptionRecord.Label || OptionRecord.Value : Option;
-        const Selected = String(OptionValue) === String(Value) ? 'selected' : '';
-        return `<option value="${Safe(String(OptionValue))}" ${Selected}>${Safe(String(OptionLabel))}</option>`;
-      }).join('');
-      let PreviewButton = '';
-      if (Field.Preview === 'sound') {
-        PreviewButton = `<button type="button" class="btn bg-ghost text-white" data-sound-preview title="Preview sound">
-              <i class="bi bi-play"></i> Preview
-            </button>`;
-      } else if (Field.Preview === 'audio-asset') {
-        PreviewButton = `<button type="button" class="btn bg-ghost text-white" data-audio-asset-preview title="Preview audio asset">
-              <i class="bi bi-play"></i> Preview
-            </button>`;
-      }
-      Html += `
-        <div class="d-flex gap-2 align-items-stretch">
-          <div class="form-floating flex-grow-1">
-            <select class="form-select" data-key="${Safe(Key)}" data-type="select">${OptionsHtml}</select>
-            <label>${Safe(Field.Label || Key)}</label>
-          </div>
-          ${PreviewButton}
-        </div>
-      `;
-    } else {
-      Html += `
-        <div class="form-floating">
-          <input
-            type="text"
-            class="form-control"
-            data-key="${Safe(Key)}"
-            data-type="string"
-            value="${Safe(String(Value == null ? '' : Value))}"
-            placeholder="${Safe(Field.Label || Key)}"
-          />
-          <label>${Safe(Field.Label || Key)}</label>
-        </div>
-      `;
-    }
-  }
-  return Html || '<small class="text-muted">This action has no configurable settings.</small>';
-}
-
-export function RenderAlertActionTypeOptions(SelectedType: string | null = null) {
-  return (AlertActionTypesCache || [])
-    .map(
-      (ActionType) =>
-        `<option value="${Safe(ActionType.ID)}" ${ActionType.ID === SelectedType ? 'selected' : ''}>${Safe(ActionType.Name)}</option>`
-    )
-    .join('');
-}
-
-export function RenderAlertActionsList() {
-  const $host = $('#ALERT_RULE_ACTIONS_LIST');
-  if (!$host.length) return;
-  if (!Array.isArray(AlertRuleDraftActions) || !AlertRuleDraftActions.length) {
-    $host.html(
-      '<div class="rounded bg-ghost p-2 text-muted text-center">No actions configured.</div>'
-    );
-    return;
-  }
-
-  let Html = '';
-  AlertRuleDraftActions.forEach((Action, Index) => {
-    const ActionType = actionTypeByID(Action.Type);
-    const MissingAudio = isAudioAssetActionMissing(Action);
-    const WarningIcon = MissingAudio
-      ? '<i class="bi bi-exclamation-triangle text-warning ms-2" title="The audio file for this action is missing" aria-label="Audio file missing"></i>'
-      : '';
-    Html += `
-      <div class="rounded bg-ghost p-2 d-grid gap-1 text-start border-0 alert-action-open" data-action-index="${Index}" role="button" tabindex="0">
-        <div class="d-flex align-items-center">
-          <strong>${Safe(ActionType ? ActionType.Name : Action.Type || 'Action')}</strong>${WarningIcon}
-        </div>
-        <i class="bi bi-chevron-right alert-action-chevron" aria-hidden="true"></i>
-      </div>
-    `;
-  });
-
-  $host.html(Html);
-
-  $host
-    .find('.alert-action-open')
-    .off('click keydown')
-    .on('click', function () {
-      const Index = parseInt($(this).attr('data-action-index') || '', 10);
-      if (!Number.isFinite(Index)) return;
-      OpenAlertActionEditor(Index);
-    })
-    .on('keydown', function (Event) {
-      if (Event.key !== 'Enter' && Event.key !== ' ') return;
-      Event.preventDefault();
-      const Index = parseInt($(this).attr('data-action-index') || '', 10);
-      if (!Number.isFinite(Index)) return;
-      OpenAlertActionEditor(Index);
-    });
-}
-
-export function CollectActionSettingsFromEditorHost() {
-  const Settings: Record<string, unknown> = {};
-  $('#ALERT_ACTION_EDITOR_SETTINGS')
-    .find('[data-key]')
-    .each(function () {
-      const Key = ($(this).attr('data-key') || '').toString();
-      const Type = ($(this).attr('data-type') || 'string').toString();
-      if (!Key) return;
-      if (Type === 'boolean') {
-        Settings[Key] = $(this).is(':checked');
-      } else if (Type === 'number') {
-        const Parsed = Number($(this).val());
-        Settings[Key] = Number.isFinite(Parsed) ? Parsed : 0;
-      } else {
-        Settings[Key] = ($(this).val() || '').toString();
-      }
-    });
-  return Settings;
-}
-
-// Commit the action editor's current type + settings into the draft at the
-// index being edited. Returns false when there is nothing to commit (no action
-// type selected), leaving the draft untouched.
-export function CommitAlertActionFromEditor() {
-  if (!Number.isFinite(AlertEditingActionIndex)) return false;
-  const Type = ($('#ALERT_ACTION_EDITOR_TYPE').val() || '').toString();
-  if (!Type) return false;
-  AlertRuleDraftActions[AlertEditingActionIndex!] = {
-    Type,
-    Settings: CollectActionSettingsFromEditorHost(),
-  };
-  return true;
-}
-
-export function CloseAlertActionEditor() {
-  // "Back to Actions" commits the in-progress settings just like Save, so filling
-  // in an action and clicking back no longer silently discards it. A freshly-added
-  // action with no type selected has nothing to keep, so it is removed.
-  const Committed = CommitAlertActionFromEditor();
-  if (!Committed && AlertActionEditorIsCreating && Number.isFinite(AlertEditingActionIndex)) {
-    AlertRuleDraftActions.splice(AlertEditingActionIndex!, 1);
-  }
-  setAlertActionEditorIsCreating(false);
-  setAlertEditingActionIndex(null);
-  RenderAlertActionsList();
-  ShowAlertRuleMainContent();
-}
-
-export function OpenAlertActionEditor(Index: number, IsCreating = false) {
-  if (!Array.isArray(AlertRuleDraftActions) || !AlertRuleDraftActions[Index]) return;
-  setAlertEditingActionIndex(Index);
-  setAlertActionEditorIsCreating(!!IsCreating);
-  const Action = AlertRuleDraftActions[Index];
-  const TypeID = Action.Type || (AlertActionTypesCache[0] && AlertActionTypesCache[0].ID) || '';
-
-  ShowAlertActionEditorPanel();
-  $('#ALERT_ACTION_EDITOR_TITLE').text(
-    AlertActionEditorIsCreating ? `Create Action #${Index + 1}` : `Edit Action #${Index + 1}`
-  );
-  // There is no separate save button: the back button commits the action on the
-  // way out (see CloseAlertActionEditor), and the red "Delete Action" button is the
-  // explicit way to remove one. The back button's label/markup is static.
-  $('#ALERT_ACTION_EDITOR_TYPE').html(RenderAlertActionTypeOptions(TypeID));
-  $('#ALERT_ACTION_EDITOR_SETTINGS').html(
-    RenderAlertActionSettingsFields(TypeID, Action.Settings || {})
-  );
-}
-
-export function AddAlertActionAndEdit() {
-  const DefaultType = (AlertActionTypesCache[0] && AlertActionTypesCache[0].ID) || '';
-  AlertRuleDraftActions.push({
-    Type: DefaultType,
-    Settings: {},
-  });
-  RenderAlertActionsList();
-  OpenAlertActionEditor(AlertRuleDraftActions.length - 1, true);
 }
 
 export async function PopulateAlertScopeOptions(Rule: AlertRuleView | null = null) {
@@ -615,128 +295,6 @@ export function OpenAlertRuleEditor(Rule: AlertRuleView | null) {
   RenderAlertActionsList();
   ShowAlertRuleMainContent();
   ShowAlertEditorPanel();
-}
-
-export function actionTypeNameByID(ID: string) {
-  const ActionType = actionTypeByID(ID);
-  return ActionType && ActionType.Name ? ActionType.Name : String(ID || 'action');
-}
-
-export function triggerSummaryText(TriggerType: string) {
-  const Match = catalogTrigger(`${TriggerType || ''}`.toUpperCase());
-  return (Match && Match.Summary) || 'triggers';
-}
-
-// Join several trigger phrases with "or" so a multi-trigger rule reads naturally
-// (e.g. "is offline or is online"). Falls back to a generic phrase when empty.
-export function triggersSummaryText(TriggerTypes: string[]) {
-  const List = NormalizeAlertTriggerTypes(TriggerTypes);
-  if (!List.length) return 'triggers';
-  const Phrases = List.map((Type) => triggerSummaryText(Type));
-  if (Phrases.length === 1) return Phrases[0];
-  if (Phrases.length === 2) return `${Phrases[0]} or ${Phrases[1]}`;
-  return `${Phrases.slice(0, -1).join(', ')}, or ${Phrases[Phrases.length - 1]}`;
-}
-
-export function summarizeActionType(Type: string, Count: number) {
-  if (Type === 'osc-trigger') {
-    return Count > 1 ? `send ${Count} OSC messages` : 'send an OSC message';
-  }
-  if (Type === 'discord-webhook') {
-    return Count > 1 ? `send ${Count} messages on Discord` : 'send a message on Discord';
-  }
-  if (Type === 'slack-webhook') {
-    return Count > 1 ? `send ${Count} messages on Slack` : 'send a message on Slack';
-  }
-  if (Type === 'teams-webhook') {
-    return Count > 1 ? `send ${Count} messages on Teams` : 'send a message on Teams';
-  }
-  if (Type === 'telegram-bot') {
-    return Count > 1 ? `send ${Count} messages on Telegram` : 'send a message on Telegram';
-  }
-  if (Type === 'http-api') {
-    return Count > 1 ? `send ${Count} HTTP requests` : 'send an HTTP request';
-  }
-  if (Type === 'play-sound') {
-    return Count > 1 ? `play ${Count} alert sounds` : 'play an alert sound';
-  }
-  if (Type === 'play-custom-audio') {
-    return Count > 1 ? `play ${Count} custom audio assets` : 'play a custom audio asset';
-  }
-  if (Type === 'showtrak-alert') {
-    return Count > 1 ? `create ${Count} ShowTrak alerts` : 'create a ShowTrak alert';
-  }
-  const Name = actionTypeNameByID(Type);
-  return Count > 1 ? `run ${Count} ${Name} actions` : `run ${Name}`;
-}
-
-export function naturalJoin(Items: string[]) {
-  if (!Array.isArray(Items) || !Items.length) return '';
-  if (Items.length === 1) return Items[0];
-  if (Items.length === 2) return `${Items[0]} and ${Items[1]}`;
-  return `${Items.slice(0, -1).join(', ')}, and ${Items[Items.length - 1]}`;
-}
-
-export function targetNameFromScopedID(ScopedID: string) {
-  const ID = String(ScopedID || '');
-  if (!ID) return 'Target';
-
-  if (ID.startsWith('monitor:')) {
-    const TargetID = ID.slice('monitor:'.length);
-    const Monitor = (MonitoringTargets || []).find((T) => String(T.TargetID) === TargetID);
-    return Monitor
-      ? Monitor.Nickname || Monitor.Address || `Target ${TargetID}`
-      : `Target ${TargetID}`;
-  }
-
-  const Dummy = (DummyClients || []).find((Entry) => String(Entry.UUID) === ID);
-  if (Dummy) return Dummy.Nickname || Dummy.DummyID || Dummy.UUID;
-
-  const Client = (AllClients || []).find((C) => String(C.UUID) === ID);
-  return Client ? Client.Nickname || Client.Hostname || Client.UUID : ID;
-}
-
-export function scopedTargetsInfo(Rule: AlertRuleView) {
-  const Model = buildAlertScopeModel();
-  const Scope: AlertScopeInput = Rule && Rule.Scope ? Rule.Scope : {};
-  if (Scope.Workspace) {
-    const WorkspaceTargets = Model.AllClientValues.map((Value) =>
-      targetNameFromScopedID(alertClientValueToScopedID(Value))
-    );
-    return {
-      Count: WorkspaceTargets.length,
-      SingleName: WorkspaceTargets.length === 1 ? WorkspaceTargets[0] : null,
-    };
-  }
-
-  const IDs = Array.from(resolveAlertScopeTargetValues(Scope, Model)).map((Value) =>
-    alertClientValueToScopedID(Value)
-  );
-  return {
-    Count: IDs.length,
-    SingleName: IDs.length === 1 ? targetNameFromScopedID(IDs[0]!) : null, // length === 1
-  };
-}
-
-export function buildRuleSummary(Rule: AlertRuleView) {
-  const TriggerText = triggersSummaryText(Rule && Rule.TriggerTypes ? Rule.TriggerTypes : []);
-  const ScopeInfo = scopedTargetsInfo(Rule);
-  const Actions = Array.isArray(Rule && Rule.Actions) ? Rule.Actions : [];
-
-  const CountsByType = new Map<string, number>();
-  for (const Action of Actions) {
-    const Type = String((Action && Action.Type) || 'action');
-    CountsByType.set(Type, (CountsByType.get(Type) || 0) + 1);
-  }
-
-  const ActionPhrases: string[] = [];
-  for (const [Type, Count] of CountsByType.entries()) {
-    ActionPhrases.push(summarizeActionType(Type, Count));
-  }
-
-  const ActionText = ActionPhrases.length ? naturalJoin(ActionPhrases) : 'take no actions';
-  const Subject = ScopeInfo.SingleName ? ScopeInfo.SingleName : `one of ${ScopeInfo.Count} targets`;
-  return `When ${Subject} ${TriggerText}, ${ActionText}.`;
 }
 
 export function RenderAlertRuleManagerList() {
