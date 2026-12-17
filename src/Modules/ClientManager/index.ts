@@ -17,21 +17,12 @@ import type {
   ValidatedTemperatures,
   ValidatedUSBDevice,
 } from '../SocketValidation';
-import { CreateLogger } from '../Logger';
-import { IsArray } from '@showtrak/protocol/common';
-import { Manager as DB } from '../DB';
-import { CreateClientsRepository } from '../DB/repositories/clients';
-import { Manager as BroadcastManager } from '../Broadcast';
 import type {
   ClientElevationView,
   ClientEncryptionBlock,
   ClientTerminalView,
 } from '@showtrak/protocol';
-import { Ok, Fail } from '../Utils';
 import type { Client } from './client';
-import { RecordEdit } from '../AuditLog/edits';
-import { Line, Value } from '../AuditLog/message';
-import { AuditStep, GroupTitle } from '../Shared/audit-names';
 import type {
   ClientSystemCheckKey,
   USBDevice,
@@ -48,17 +39,12 @@ import type {
   CriticalApplicationPayloadResult,
 } from '../IPCValidation';
 import * as ManagerCache from './manager-cache';
-import { CachedClients } from './manager-cache';
 import * as ManagerConnection from './manager-connection';
 import * as ManagerTelemetry from './manager-telemetry';
 import * as ManagerMarks from './manager-marks';
 import * as ManagerMacAddresses from './manager-mac-addresses';
 import * as ManagerEdits from './manager-edits';
-import { ClientAuditBase } from './manager-audit';
-
-const Logger = CreateLogger('ClientManager');
-
-const ClientsRepo = CreateClientsRepository(DB);
+import * as ManagerGroups from './manager-groups';
 
 // Public surface of the ClientManager. Exported so consumers that must break an
 // import cycle with a lazy `require('../ClientManager')` can type the cast as
@@ -265,140 +251,11 @@ Manager.BackfillSlugs = ManagerCache.BackfillSlugs;
 Manager.Initialized = false;
 Manager.Init = ManagerCache.Init;
 Manager.GetAll = ManagerCache.GetAll;
-
-Manager.GetClientsInGroup = async (GroupID: unknown) => {
-  return CachedClients().filter((c) => c.GroupID === GroupID);
-};
-
-// Move all clients from a specific group into the default no-group bucket (null).
-Manager.MoveGroupToNoGroup = async (GroupID: unknown) => {
-  if (!Manager.Initialized) await Manager.Init();
-  const TargetGroupID = Number(GroupID);
-  if (!Number.isFinite(TargetGroupID)) return Fail('Invalid GroupID');
-
-  const [Err] = await ClientsRepo.MoveGroupToNoGroup(TargetGroupID);
-  if (Err) return Fail('Failed to move clients to no group');
-
-  let Changed = 0;
-  for (const Client of CachedClients()) {
-    if (Client.GroupID == null) continue;
-    if (Number(Client.GroupID) !== TargetGroupID) continue;
-    Client.GroupID = null;
-    Changed += 1;
-  }
-
-  if (Changed > 0) BroadcastManager.emit('ClientListChanged');
-  return Ok(Changed);
-};
-
-// Ensure all clients reference an existing group; unknown groups are reassigned to null.
-Manager.ReconcileOrphanedGroups = async (ValidGroupIDs: unknown) => {
-  if (!Manager.Initialized) await Manager.Init();
-  const Valid = new Set(
-    (Array.isArray(ValidGroupIDs) ? ValidGroupIDs : [])
-      .map((ID: unknown) => Number(ID))
-      .filter((ID: number) => Number.isFinite(ID))
-  );
-
-  let Changed = 0;
-  for (const Client of CachedClients()) {
-    if (Client.GroupID == null) continue;
-    const ClientGroupID = Number(Client.GroupID);
-    if (Valid.has(ClientGroupID)) continue;
-    await Client.SetGroupID(null, { Silent: true });
-    Changed += 1;
-  }
-  if (Changed > 0) BroadcastManager.emit('ClientListChanged');
-
-  return Ok(Changed);
-};
-
-// Run a reorder's writes as one transaction: one commit (and one WAL fsync)
-// for the whole drag, instead of one or two per client in the group. The
-// per-client setters are unchanged and still emit ClientUpdated for each client
-// (SDK consumers see those); their writes, issued inside the transaction's
-// context, join it. If a transaction cannot be opened at all, the writes run
-// on their own as they always did.
-async function InOneCommit(Apply: () => Promise<void>): Promise<void> {
-  let Applied = false;
-  const [Err] = await DB.WithTransaction(async () => {
-    Applied = true;
-    await Apply();
-  });
-  if (!Err) return;
-  Logger.error('Failed to commit the group order as one transaction:', Err);
-  if (!Applied) await Apply();
-}
-
-// Persist a specific order of clients in a group and optionally move clients into that group
-// orderedUUIDs: string[] in the desired order. Any client not in orderedUUIDs will retain existing weight.
-Manager.SetGroupOrder = async (GroupID: unknown, orderedUUIDs: readonly string[]) => {
-  if (!IsArray(orderedUUIDs)) return Fail('Invalid orderedUUIDs');
-  // normalize GroupID null
-  const TargetGroupID = (GroupID === undefined ? null : GroupID) as number | string | null;
-  const Moved: Client[] = [];
-  await InOneCommit(async () => {
-    let weight = 10;
-    for (const uuid of orderedUUIDs) {
-      const [err, client] = await Manager.Get(uuid);
-      if (err) continue;
-      if (!client) continue;
-      // move to target group if needed
-      if (client.GroupID !== TargetGroupID) {
-        const [MoveErr] = await client.SetGroupID(TargetGroupID, { Silent: true });
-        if (!MoveErr) Moved.push(client);
-      }
-      await client.SetWeight(weight);
-      weight += 10;
-    }
-  });
-  // Emit a single list changed after batch
-  BroadcastManager.emit('ClientListChanged');
-  await RecordGroupMoves(Moved, TargetGroupID);
-  return Ok(true);
-};
-
-// Like SetGroupOrder but accepts an explicit weight per UUID. Used when ordering
-// is shared across multiple entity types (e.g. clients + monitoring targets).
-Manager.SetGroupOrderWithWeights = async (
-  GroupID: unknown,
-  orderedUUIDs: readonly string[],
-  weights: readonly number[]
-) => {
-  if (!IsArray(orderedUUIDs) || !IsArray(weights)) return Fail('Invalid input');
-  if (orderedUUIDs.length !== weights.length) return Fail('Length mismatch');
-  const TargetGroupID = (GroupID === undefined ? null : GroupID) as number | string | null;
-  const Moved: Client[] = [];
-  await InOneCommit(async () => {
-    for (let i = 0; i < orderedUUIDs.length; i++) {
-      // i < length, so in bounds.
-      const uuid = orderedUUIDs[i]!;
-      const w = Number(weights[i]) || 0;
-      const [err, client] = await Manager.Get(uuid);
-      if (err || !client) continue;
-      if (client.GroupID !== TargetGroupID) {
-        const [MoveErr] = await client.SetGroupID(TargetGroupID, { Silent: true });
-        if (!MoveErr) Moved.push(client);
-      }
-      await client.SetWeight(w);
-    }
-  });
-  BroadcastManager.emit('ClientListChanged');
-  await RecordGroupMoves(Moved, TargetGroupID);
-  return Ok(true);
-};
-
-// A drag between groups. Reordering within a group is not an edit worth a line.
-async function RecordGroupMoves(Moved: Client[], GroupID: unknown): Promise<void> {
-  if (!Moved.length) return;
-  await AuditStep(async () => {
-    const Title = await GroupTitle(GroupID);
-    for (const Moving of Moved) {
-      RecordEdit({ ...ClientAuditBase(Moving), Summary: Line('Moved to ', Value(Title)) });
-    }
-  });
-}
-
+Manager.GetClientsInGroup = ManagerGroups.GetClientsInGroup;
+Manager.MoveGroupToNoGroup = ManagerGroups.MoveGroupToNoGroup;
+Manager.ReconcileOrphanedGroups = ManagerGroups.ReconcileOrphanedGroups;
+Manager.SetGroupOrder = ManagerGroups.SetGroupOrder;
+Manager.SetGroupOrderWithWeights = ManagerGroups.SetGroupOrderWithWeights;
 Manager.ClearCache = ManagerCache.ClearCache;
 
 export { Manager };
