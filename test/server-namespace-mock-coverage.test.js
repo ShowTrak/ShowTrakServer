@@ -101,6 +101,10 @@ const SPLIT_PARTS = {
     'test/server-webui-permissions.test.js',
     'test/server-webui-push.test.js',
   ],
+  'test/sdk-namespace.test.js': [
+    'test/sdk-namespace-push.test.js',
+    'test/sdk-namespace-commands.test.js',
+  ],
 };
 
 for (const [Module, Test] of CASES) {
