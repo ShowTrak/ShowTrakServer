@@ -3,7 +3,12 @@
 // command, all inside one budget.
 import { StringDecoder } from 'string_decoder';
 import { ReplyQueue, RunTcpSession, type TcpSession } from './_tcp-session';
-import { SessionEnded, SocketFailure, type SessionProbe } from './_dsp-console-shared';
+import {
+  FinishWithReadError,
+  SessionEnded,
+  SocketFailure,
+  type SessionProbe,
+} from './_dsp-console-shared';
 import { AttributeCommand, type HealthOptions, type TesiraConfig } from './_biamp-tesira-settings';
 import {
   AsString,
@@ -253,14 +258,7 @@ export function OpenTtpSession(Config: TesiraConfig, Work: TtpWork): Promise<Tes
         Stage = Next;
       })
         .then(() => Session.Finish(Reached(Session)))
-        .catch((Err) => {
-          if (Err instanceof SessionEnded) return; // already settled by timeout/close
-          Session.Finish({
-            Reachable: false,
-            Error: Err instanceof Error ? Err.message : String(Err),
-            Refused: false,
-          });
-        });
+        .catch((Err) => FinishWithReadError(Session, Err));
       return;
     }
     const Prompt = DetectLoginPrompt(PreBanner);

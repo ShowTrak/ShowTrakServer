@@ -3,7 +3,7 @@
 // an Active Core, and hands back what it found. The steps are described at the
 // top of qsys-core.ts.
 import { RunTcpSession, type TcpSession } from './_tcp-session';
-import { SessionEnded, SocketFailure, type SessionProbe } from './_dsp-console-shared';
+import { FinishWithReadError, SocketFailure, type SessionProbe } from './_dsp-console-shared';
 import type { DeviceCategory, DevicePlan, QsysConfig } from './_qsys-core-settings';
 import {
   DescribeError,
@@ -221,12 +221,7 @@ export function QueryCore(
           }
           Session.Finish(Reached(Session));
         } catch (Err) {
-          if (Err instanceof SessionEnded) return; // already settled by timeout/close
-          Session.Finish({
-            Reachable: false,
-            Error: Err instanceof Error ? Err.message : String(Err),
-            Refused: false,
-          });
+          FinishWithReadError(Session, Err);
         }
       })();
     },

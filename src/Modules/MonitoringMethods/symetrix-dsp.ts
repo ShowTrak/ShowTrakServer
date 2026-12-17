@@ -45,6 +45,7 @@ import type { MonitoringResult, MonitoringTargetLike } from './types';
 import { AddressPortError } from './_target-checks';
 import {
   DebugHead,
+  FinishWithReadError,
   HeadAndNote,
   ReachedResult,
   SessionEnded,
@@ -207,12 +208,7 @@ function QueryUnit(Config: TcpConfig, Numbers: number[]): Promise<SymetrixProbe>
           }
           Session.Finish(Reached(Session));
         } catch (Err) {
-          if (Err instanceof SessionEnded) return; // already settled by timeout/close
-          Session.Finish({
-            Reachable: false,
-            Error: Err instanceof Error ? Err.message : String(Err),
-            Refused: false,
-          });
+          FinishWithReadError(Session, Err);
         }
       })();
     },

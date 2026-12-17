@@ -6,6 +6,7 @@
 // device's result opens with the same fields, and its debug panel with the same
 // rows.
 import { FormatLatency, HealthPill, Note, Row, Rows, TextRow } from './debug';
+import type { TcpSession } from './_tcp-session';
 import type { MonitoringResult, MonitoringTargetLike } from './types';
 
 export interface TcpConfig {
@@ -47,6 +48,17 @@ export function SocketFailure(Message: string): ProbeFailure {
     Error: Message,
     Refused: Message.includes('ECONNREFUSED') || Message.includes('ECONNRESET'),
   };
+}
+
+// The probe's reads threw: the device counts as unreachable, with the error,
+// unless the session had already settled and the result is decided.
+export function FinishWithReadError<S>(Session: TcpSession<SessionProbe<S>>, Err: unknown): void {
+  if (Err instanceof SessionEnded) return; // already settled by timeout/close
+  Session.Finish({
+    Reachable: false,
+    Error: Err instanceof Error ? Err.message : String(Err),
+    Refused: false,
+  });
 }
 
 // The check's result for a probe that reached nothing: Degraded rather than

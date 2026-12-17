@@ -36,6 +36,7 @@ import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } f
 import { AddressPortError } from './_target-checks';
 import {
   DebugHead,
+  FinishWithReadError,
   HeadAndNote,
   ParseTcpConfig,
   ReachedResult,
@@ -457,12 +458,7 @@ function QueryConsole(
           }
           Session.Finish(Reached(Session.StartedAt));
         } catch (Err) {
-          if (Err instanceof SessionEnded) return; // already settled by timeout/close
-          Session.Finish({
-            Reachable: false,
-            Error: Err instanceof Error ? Err.message : String(Err),
-            Refused: false,
-          });
+          FinishWithReadError(Session, Err);
         }
       })();
     },
