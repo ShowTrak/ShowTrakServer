@@ -193,9 +193,15 @@ function RegisterStreamHandlers(socket: WebSocket): void {
 function RegisterRainbowHandlers(socket: WebSocket): void {
   // Rainbow Mode, toggled from the console. Same reasoning: kept off the rpc
   // bridge so it never appears in the documented surface.
-  socket.on('rainbow:get', (cb: AckOf<'rainbow:get'>) =>
-    AnswerAuthed(socket, cb, () => GetRainbowMode())
-  );
+  // Not AnswerAuthed: the flag is only read when there is an ack to answer.
+  socket.on('rainbow:get', async (cb: AckOf<'rainbow:get'>) => {
+    try {
+      if (!(await IsAuthed(socket))) return cb && cb({ error: 'unauthorized' });
+      if (cb) cb({ result: GetRainbowMode() });
+    } catch {
+      if (cb) cb({ error: 'failed' });
+    }
+  });
   socket.on('rainbow:set', (Enabled: unknown, cb: AckOf<'rainbow:set'>) =>
     AnswerAuthed(socket, cb, () => SetRainbowMode(Enabled))
   );
