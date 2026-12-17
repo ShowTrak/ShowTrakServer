@@ -22,6 +22,12 @@ import { Manager as NetworkInterfaces, type InterfaceChange } from '../NetworkIn
 import { SACN_PORT } from '../Config/constants';
 import { Esc, Pill, Rows, TextRow, Row, Note, FormatLatency } from './debug';
 import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
+import {
+  AddressesEqual,
+  NormalizeAddress,
+  OpenReceiverSocket,
+  ReconcileMemberships,
+} from './_udp-receiver-shared';
 
 const Logger = CreateLogger('sACN');
 
@@ -69,20 +75,7 @@ export function MulticastAddressForUniverse(Universe: number): string {
   return `239.255.${(U >> 8) & 0xff}.${U & 0xff}`;
 }
 
-// Strip the IPv4-mapped IPv6 prefix so comparisons against a user-entered IPv4
-// address work regardless of how the OS surfaced the sender address.
-export function NormalizeAddress(Address: unknown): string {
-  return String(Address == null ? '' : Address)
-    .trim()
-    .replace(/^::ffff:/i, '')
-    .toLowerCase();
-}
-
-function AddressesEqual(A: unknown, B: unknown): boolean {
-  const Na = NormalizeAddress(A);
-  const Nb = NormalizeAddress(B);
-  return Na !== '' && Na === Nb;
-}
+export { NormalizeAddress };
 
 export interface SacnSource {
   Address: string;
@@ -196,44 +189,21 @@ class SacnReceiverImpl {
     this.State = 'binding';
     this.LastError = null;
 
-    let Sock: dgram.Socket;
-    try {
-      Sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-    } catch (Err) {
-      this.Fail(Err);
-      return;
-    }
-    this.Socket = Sock;
-
-    Sock.on('error', (Err: Error) => {
-      if (this.Socket === Sock) this.Fail(Err);
-      try {
-        Sock.close();
-      } catch {
-        // already closing
-      }
+    const Opened = OpenReceiverSocket(SACN_PORT, {
+      Adopt: (Sock) => {
+        this.Socket = Sock;
+      },
+      Owns: (Sock) => this.Socket === Sock,
+      OnMessage: (Msg: Buffer, RInfo: dgram.RemoteInfo) => this.HandleMessage(Msg, RInfo),
+      OnListening: () => {
+        this.State = 'ready';
+        // Some universes may have been Observed while we were binding.
+        for (const Entry of this.Universes.values()) this.ReconcileEntry(Entry);
+        Logger.log(`sACN receiver listening on udp/${SACN_PORT}`);
+      },
+      OnFail: (Err) => this.Fail(Err),
     });
-    Sock.on('message', (Msg: Buffer, RInfo: dgram.RemoteInfo) => this.HandleMessage(Msg, RInfo));
-    Sock.on('listening', () => {
-      if (this.Socket !== Sock) return;
-      this.State = 'ready';
-      // Some universes may have been Observed while we were binding.
-      for (const Entry of this.Universes.values()) this.ReconcileEntry(Entry);
-      Logger.log(`sACN receiver listening on udp/${SACN_PORT}`);
-    });
-
-    try {
-      Sock.bind(SACN_PORT);
-      // Don't keep the event loop (or a test process) alive on our account.
-      Sock.unref();
-    } catch (Err) {
-      this.Fail(Err);
-      try {
-        Sock.close();
-      } catch {
-        // ignore
-      }
-    }
+    if (!Opened) return;
 
     // React to NICs coming and going: re-join newly present interfaces and drop
     // removed ones so a lighting VLAN that appears after boot is still covered.
@@ -276,31 +246,12 @@ class SacnReceiverImpl {
   // deltas.
   private ReconcileEntry(Entry: UniverseEntry): void {
     if (!this.Socket || this.State !== 'ready') return;
-
-    const Ifaces = NetworkInterfaces.Addresses();
-    // '' is the sentinel for the default interface, used only when the host has
-    // no external interfaces to target explicitly.
-    const Desired = new Set<string>(Ifaces.length ? Ifaces : ['']);
-
-    // Join everything desired we aren't already on.
-    for (const Ip of Desired) {
-      if (Entry.JoinedIfaces.has(Ip)) continue;
-      if (this.TryAddMembership(Entry.Group, Ip || undefined)) Entry.JoinedIfaces.add(Ip);
-    }
-
-    // Fall back to the default interface if we wanted specific NICs but every
-    // explicit join failed (e.g. a transient state during interface bring-up).
-    if (Ifaces.length && Entry.JoinedIfaces.size === 0) {
-      Desired.add('');
-      if (this.TryAddMembership(Entry.Group, undefined)) Entry.JoinedIfaces.add('');
-    }
-
-    // Drop memberships on interfaces that are no longer desired.
-    for (const Ip of Array.from(Entry.JoinedIfaces)) {
-      if (Desired.has(Ip)) continue;
-      this.TryDropMembership(Entry.Group, Ip || undefined);
-      Entry.JoinedIfaces.delete(Ip);
-    }
+    ReconcileMemberships(
+      NetworkInterfaces.Addresses(),
+      Entry.JoinedIfaces,
+      (Iface) => this.TryAddMembership(Entry.Group, Iface),
+      (Iface) => this.TryDropMembership(Entry.Group, Iface)
+    );
   }
 
   private TryAddMembership(Group: string, Iface?: string): boolean {

@@ -1,0 +1,124 @@
+// Plumbing shared by the process-wide passive UDP receivers (Art-Net, sACN,
+// Ableton Link, Millumin and Green-GO): matching a datagram's sender against a
+// configured address, opening the shared listening socket, and keeping a
+// multicast group joined on the right interfaces.
+//
+// Nothing here logs or keeps state; each receiver owns its socket, its state
+// machine and its log lines, and hands this module only the moving parts.
+import dgram from 'dgram';
+
+// --- Addresses -----------------------------------------------------------------
+
+// Strip the IPv4-mapped IPv6 prefix so comparisons against a user-entered IPv4
+// address work regardless of how the OS surfaced the sender address.
+export function NormalizeAddress(Address: unknown): string {
+  return String(Address == null ? '' : Address)
+    .trim()
+    .replace(/^::ffff:/i, '')
+    .toLowerCase();
+}
+
+export function AddressesEqual(A: unknown, B: unknown): boolean {
+  const Na = NormalizeAddress(A);
+  const Nb = NormalizeAddress(B);
+  return Na !== '' && Na === Nb;
+}
+
+// --- The listening socket --------------------------------------------------------
+
+// What a receiver does with the socket OpenReceiverSocket opens for it. Plain
+// functions (arrows), not methods: OnMessage is registered on the socket as is,
+// so a datagram costs no extra call.
+export interface ReceiverSocketHooks {
+  // Record the new socket as the receiver's own, before any event can fire.
+  Adopt: (Sock: dgram.Socket) => void;
+  // Whether the receiver still holds this socket. A socket it has since given
+  // up on must not touch its state with a late error or listening event.
+  Owns: (Sock: dgram.Socket) => boolean;
+  OnMessage: (Msg: Buffer, RInfo: dgram.RemoteInfo) => void;
+  // The socket is listening (and still the receiver's own).
+  OnListening: () => void;
+  OnFail: (Err: unknown) => void;
+}
+
+// Open a UDP socket bound to Port and shared with SO_REUSEADDR, so another
+// application on this host (a lighting console, a Link app) can bind the port
+// too. A failed bind is reported through OnFail and the socket closed. Returns
+// false only when no socket could be created at all (OnFail has run), which
+// callers treat as the end of their start-up.
+export function OpenReceiverSocket(Port: number, Hooks: ReceiverSocketHooks): boolean {
+  let Sock: dgram.Socket;
+  try {
+    Sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+  } catch (Err) {
+    Hooks.OnFail(Err);
+    return false;
+  }
+  Hooks.Adopt(Sock);
+
+  Sock.on('error', (Err: Error) => {
+    if (Hooks.Owns(Sock)) Hooks.OnFail(Err);
+    try {
+      Sock.close();
+    } catch {
+      // already closing
+    }
+  });
+  Sock.on('message', Hooks.OnMessage);
+  Sock.on('listening', () => {
+    if (!Hooks.Owns(Sock)) return;
+    Hooks.OnListening();
+  });
+
+  try {
+    Sock.bind(Port);
+    // Don't keep the event loop (or a test process) alive on our account.
+    Sock.unref();
+  } catch (Err) {
+    Hooks.OnFail(Err);
+    try {
+      Sock.close();
+    } catch {
+      // ignore
+    }
+  }
+  return true;
+}
+
+// --- Multicast memberships ---------------------------------------------------------
+
+// Bring one multicast group's memberships in line with the interfaces it should
+// be joined on: join the group on any interface it isn't yet joined on, and
+// drop it from interfaces that have gone away. Joined holds the interface
+// addresses the group is currently joined on; '' is the sentinel for the
+// default interface (addMembership with no IP), used only when the host has no
+// external interfaces to target explicitly or every explicit join failed. Safe
+// to call repeatedly; it only issues the deltas.
+export function ReconcileMemberships(
+  Ifaces: string[],
+  Joined: Set<string>,
+  Join: (Iface: string | undefined) => boolean,
+  Leave: (Iface: string | undefined) => void
+): void {
+  const Desired = new Set<string>(Ifaces.length ? Ifaces : ['']);
+
+  // Join everything desired we aren't already on.
+  for (const Ip of Desired) {
+    if (Joined.has(Ip)) continue;
+    if (Join(Ip || undefined)) Joined.add(Ip);
+  }
+
+  // Fall back to the default interface if we wanted specific NICs but every
+  // explicit join failed (e.g. a transient state during interface bring-up).
+  if (Ifaces.length && Joined.size === 0) {
+    Desired.add('');
+    if (Join(undefined)) Joined.add('');
+  }
+
+  // Drop memberships on interfaces that are no longer desired.
+  for (const Ip of Array.from(Joined)) {
+    if (Desired.has(Ip)) continue;
+    Leave(Ip || undefined);
+    Joined.delete(Ip);
+  }
+}

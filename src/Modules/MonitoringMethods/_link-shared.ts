@@ -67,6 +67,7 @@ import dgram from 'dgram';
 import { CreateLogger } from '../Logger';
 import { Manager as NetworkInterfaces, type InterfaceChange } from '../NetworkInterfaces';
 import { MONITORING_INTEREST_TTL_MS } from '../Config/constants';
+import { NormalizeAddress, OpenReceiverSocket, ReconcileMemberships } from './_udp-receiver-shared';
 
 const Logger = CreateLogger('Ableton Link');
 
@@ -222,14 +223,7 @@ export function ParseLinkMessage(Msg: unknown): LinkMessage | null {
 
 // --- Addresses -----------------------------------------------------------------
 
-// Strip the IPv4-mapped IPv6 prefix so comparisons against a user-entered IPv4
-// address work regardless of how the OS surfaced the sender address.
-export function NormalizeAddress(Address: unknown): string {
-  return String(Address == null ? '' : Address)
-    .trim()
-    .replace(/^::ffff:/i, '')
-    .toLowerCase();
-}
+export { NormalizeAddress };
 
 // --- The receiver ----------------------------------------------------------------
 
@@ -353,47 +347,23 @@ class LinkReceiverImpl {
     this.State = 'binding';
     this.LastError = null;
 
-    let Sock: dgram.Socket;
-    try {
-      Sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-    } catch (Err) {
-      this.Fail(Err);
-      return;
-    }
-    this.Socket = Sock;
-
-    Sock.on('error', (Err: Error) => {
-      if (this.Socket === Sock) this.Fail(Err);
-      try {
-        Sock.close();
-      } catch {
-        // already closing
-      }
+    const Opened = OpenReceiverSocket(LINK_PORT, {
+      Adopt: (Sock) => {
+        this.Socket = Sock;
+      },
+      Owns: (Sock) => this.Socket === Sock,
+      OnMessage: (Msg: Buffer, RInfo: dgram.RemoteInfo) =>
+        this.Ingest(Msg, RInfo && RInfo.address ? RInfo.address : ''),
+      OnListening: () => {
+        this.State = 'ready';
+        this.ReadyAt = Date.now();
+        this.Reconcile();
+        Logger.log(`Ableton Link listener on udp/${LINK_PORT} (${LINK_MULTICAST_GROUP})`);
+        this.FlushReadyWaiters(true);
+      },
+      OnFail: (Err) => this.Fail(Err),
     });
-    Sock.on('message', (Msg: Buffer, RInfo: dgram.RemoteInfo) =>
-      this.Ingest(Msg, RInfo && RInfo.address ? RInfo.address : '')
-    );
-    Sock.on('listening', () => {
-      if (this.Socket !== Sock) return;
-      this.State = 'ready';
-      this.ReadyAt = Date.now();
-      this.Reconcile();
-      Logger.log(`Ableton Link listener on udp/${LINK_PORT} (${LINK_MULTICAST_GROUP})`);
-      this.FlushReadyWaiters(true);
-    });
-
-    try {
-      Sock.bind(LINK_PORT);
-      // Don't keep the event loop (or a test process) alive on our account.
-      Sock.unref();
-    } catch (Err) {
-      this.Fail(Err);
-      try {
-        Sock.close();
-      } catch {
-        // ignore
-      }
-    }
+    if (!Opened) return;
 
     if (!this.IfaceUnsub) {
       this.IfaceUnsub = NetworkInterfaces.OnChange((Change) => this.OnInterfacesChanged(Change));
@@ -423,21 +393,12 @@ class LinkReceiverImpl {
   // that have gone. Safe to call repeatedly; it only issues the deltas.
   private Reconcile(): void {
     if (!this.Socket || this.State !== 'ready') return;
-    const Ifaces = this.DesiredInterfaces();
-    const Desired = new Set<string>(Ifaces.length ? Ifaces : ['']);
-    for (const Ip of Desired) {
-      if (this.JoinedIfaces.has(Ip)) continue;
-      if (this.TryAddMembership(Ip || undefined)) this.JoinedIfaces.add(Ip);
-    }
-    if (Ifaces.length && this.JoinedIfaces.size === 0) {
-      Desired.add('');
-      if (this.TryAddMembership(undefined)) this.JoinedIfaces.add('');
-    }
-    for (const Ip of Array.from(this.JoinedIfaces)) {
-      if (Desired.has(Ip)) continue;
-      this.TryDropMembership(Ip || undefined);
-      this.JoinedIfaces.delete(Ip);
-    }
+    ReconcileMemberships(
+      this.DesiredInterfaces(),
+      this.JoinedIfaces,
+      (Iface) => this.TryAddMembership(Iface),
+      (Iface) => this.TryDropMembership(Iface)
+    );
   }
 
   private TryAddMembership(Iface?: string): boolean {

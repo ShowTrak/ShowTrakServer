@@ -34,6 +34,7 @@
 import dgram from 'dgram';
 import { CreateLogger } from '../Logger';
 import { ARTNET_PORT, MONITORING_INTEREST_TTL_MS } from '../Config/constants';
+import { AddressesEqual, NormalizeAddress, OpenReceiverSocket } from './_udp-receiver-shared';
 
 const Logger = CreateLogger('Art-Net');
 
@@ -72,20 +73,7 @@ const MAX_TIMECODE_SOURCES = 256;
 
 // --- Addresses ---------------------------------------------------------------
 
-// Strip the IPv4-mapped IPv6 prefix so comparisons against a user-entered IPv4
-// address work regardless of how the OS surfaced the sender address.
-export function NormalizeAddress(Address: unknown): string {
-  return String(Address == null ? '' : Address)
-    .trim()
-    .replace(/^::ffff:/i, '')
-    .toLowerCase();
-}
-
-export function AddressesEqual(A: unknown, B: unknown): boolean {
-  const Na = NormalizeAddress(A);
-  const Nb = NormalizeAddress(B);
-  return Na !== '' && Na === Nb;
-}
+export { NormalizeAddress, AddressesEqual };
 
 // The OpCode of a datagram carrying the Art-Net identifier, or null for anything
 // else (other protocols, runts).
@@ -756,45 +744,21 @@ class ArtnetReceiverImpl {
     this.State = 'binding';
     this.LastError = null;
 
-    let Sock: dgram.Socket;
-    try {
-      Sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-    } catch (Err) {
-      this.Fail(Err);
-      return;
-    }
-    this.Socket = Sock;
-
-    Sock.on('error', (Err: Error) => {
-      if (this.Socket === Sock) this.Fail(Err);
-      try {
-        Sock.close();
-      } catch {
-        // already closing
-      }
+    const Opened = OpenReceiverSocket(ARTNET_PORT, {
+      Adopt: (Sock) => {
+        this.Socket = Sock;
+      },
+      Owns: (Sock) => this.Socket === Sock,
+      OnMessage: (Msg: Buffer, RInfo: dgram.RemoteInfo) =>
+        this.Ingest(Msg, RInfo && RInfo.address ? RInfo.address : ''),
+      OnListening: () => {
+        this.State = 'ready';
+        Logger.log(`Art-Net receiver listening on udp/${ARTNET_PORT}`);
+        this.FlushReadyWaiters(true);
+      },
+      OnFail: (Err) => this.Fail(Err),
     });
-    Sock.on('message', (Msg: Buffer, RInfo: dgram.RemoteInfo) =>
-      this.Ingest(Msg, RInfo && RInfo.address ? RInfo.address : '')
-    );
-    Sock.on('listening', () => {
-      if (this.Socket !== Sock) return;
-      this.State = 'ready';
-      Logger.log(`Art-Net receiver listening on udp/${ARTNET_PORT}`);
-      this.FlushReadyWaiters(true);
-    });
-
-    try {
-      Sock.bind(ARTNET_PORT);
-      // Don't keep the event loop (or a test process) alive on our account.
-      Sock.unref();
-    } catch (Err) {
-      this.Fail(Err);
-      try {
-        Sock.close();
-      } catch {
-        // ignore
-      }
-    }
+    if (!Opened) return;
 
     this.EnsureSweep();
   }

@@ -33,6 +33,7 @@ import type { OscMessage } from './_osc-shared';
 import { DEFAULT_MONITORING_INTERVAL_MS, MONITORING_INTEREST_TTL_MS } from '../Config/constants';
 import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
 import { AddressPortError } from './_target-checks';
+import { NormalizeAddress, OpenReceiverSocket } from './_udp-receiver-shared';
 
 const ID = 'greengo';
 
@@ -143,12 +144,7 @@ function ParseConfig(Target: MonitoringTargetLike): GreenGoConfig {
   };
 }
 
-export function NormalizeAddress(Address: unknown): string {
-  return String(Address == null ? '' : Address)
-    .trim()
-    .replace(/^::ffff:/i, '')
-    .toLowerCase();
-}
+export { NormalizeAddress };
 
 // --- State model --------------------------------------------------------------
 
@@ -281,46 +277,24 @@ class GreenGoReceiverImpl {
     Listener.State = 'binding';
     Listener.LastError = null;
 
-    let Sock: dgram.Socket;
-    try {
-      Sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-    } catch (Err) {
-      this.Fail(Listener, Err);
-      return;
-    }
-    Listener.Socket = Sock;
-    Sock.on('error', (Err: Error) => {
-      if (Listener.Socket === Sock) this.Fail(Listener, Err);
-      try {
-        Sock.close();
-      } catch {
-        // already closing
-      }
+    OpenReceiverSocket(Listener.Port, {
+      Adopt: (Sock) => {
+        Listener.Socket = Sock;
+      },
+      Owns: (Sock) => Listener.Socket === Sock,
+      OnMessage: (Msg: Buffer, RInfo: dgram.RemoteInfo) => {
+        try {
+          this.HandleMessage(Listener, Msg, RInfo);
+        } catch {
+          // A malformed datagram must never escape into the main process.
+        }
+      },
+      OnListening: () => {
+        Listener.State = 'ready';
+        this.WakeReady(Listener);
+      },
+      OnFail: (Err) => this.Fail(Listener, Err),
     });
-    Sock.on('message', (Msg: Buffer, RInfo: dgram.RemoteInfo) => {
-      try {
-        this.HandleMessage(Listener, Msg, RInfo);
-      } catch {
-        // A malformed datagram must never escape into the main process.
-      }
-    });
-    Sock.on('listening', () => {
-      if (Listener.Socket !== Sock) return;
-      Listener.State = 'ready';
-      this.WakeReady(Listener);
-    });
-    try {
-      Sock.bind(Listener.Port);
-      // Don't keep the event loop (or a test process) alive on our account.
-      Sock.unref();
-    } catch (Err) {
-      this.Fail(Listener, Err);
-      try {
-        Sock.close();
-      } catch {
-        // ignore
-      }
-    }
   }
 
   private WakeReady(Listener: PortListener): void {
