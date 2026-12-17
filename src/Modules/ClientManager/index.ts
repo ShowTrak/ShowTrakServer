@@ -37,20 +37,8 @@ import * as SlugService from '../Slug';
 import { Ok, Fail } from '../Utils';
 import { Client } from './client';
 import { AsRecord } from './normalizers';
-import { NormalizeIntegratedActions } from './integrated-actions';
-import {
-  ResolveOfflineGraceSeconds,
-  SchedulePendingTimeout,
-  CancelPendingTimeout,
-} from './offline-grace';
-import { RecordAction, RecordEdit, RecordUpdate } from '../AuditLog/edits';
-import { Manager as AuditLog } from '../AuditLog';
-import {
-  CreateRefusalTracker,
-  NormaliseAddress,
-  REFUSAL_HOLD_MS,
-} from '../SecureTransport/certificate-refusals';
-import { CreateDuplicateTracker, DUPLICATE_HOLD_MS } from './duplicate-identity';
+import { CancelPendingTimeout } from './offline-grace';
+import { RecordEdit, RecordUpdate } from '../AuditLog/edits';
 import { Entity, Line, Value } from '../AuditLog/message';
 import { DiffFields, type FieldSpec } from '../AuditLog/diff';
 import { ClientDisplayName } from '../AuditLog/status';
@@ -72,13 +60,12 @@ import type {
 } from '../IPCValidation';
 import * as ManagerCache from './manager-cache';
 import {
-  IsCacheAuthoritative,
-  adoptIntoCache,
   addClientToCache,
   removeClientFromCache,
   CachedClients,
   ClientIndex,
 } from './manager-cache';
+import * as ManagerConnection from './manager-connection';
 import * as ManagerMarks from './manager-marks';
 import * as ManagerMacAddresses from './manager-mac-addresses';
 import { CollectReportedMacAddresses, IngestReportedMacAddresses } from './manager-mac-addresses';
@@ -232,237 +219,17 @@ export interface ClientManagerType {
 // this order, and exports it.
 const Manager = ManagerCache.Manager;
 
-Manager.Timeout = async (UUID: string) => {
-  // Get answers a miss itself; a separate Exists first only doubled the lookup.
-  if (!ClientIndex.has(UUID) && !(await Manager.Exists(UUID))) return;
-  const [Err, TimedOutClient] = await Manager.Get(UUID);
-  if (Err) return Logger.error('Failed to get client for timeout:', Err);
-  if (!TimedOutClient) return Logger.warn(`Client ${UUID} not found for timeout.`);
-  TimedOutClient.SetOnline(false);
-  return;
-};
-
-// How the client's current connection stands with the client-encryption
-// setting (see Server/client-namespace). Runtime state only: nothing is stored.
-Manager.SetTransport = async (
-  UUID: string,
-  Transport: { Encrypted?: boolean | null; Block?: ClientEncryptionBlock | null }
-) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  // It is here, talking: whatever its address was seen doing before is over.
-  StopShowingCertificateRefusal(Target);
-  Target.SetTransport(Transport);
-  return Ok(true);
-};
-
-// Clients shown as refusing this server's certificate, and when each stops
-// being shown so unless it is seen doing it again.
-const CertificateRefusals = CreateRefusalTracker();
-const CertificateRefusalTimers = new Map<string, NodeJS.Timeout>();
-
-function StopShowingCertificateRefusal(Target: Client): void {
-  const Timer = CertificateRefusalTimers.get(Target.UUID);
-  if (Timer) clearTimeout(Timer);
-  CertificateRefusalTimers.delete(Target.UUID);
-  if (Target.IP) CertificateRefusals.Forget(Target.IP);
-}
-
-Manager.NoteAbandonedSecureConnection = (Address: string, Now: number = Date.now()) => {
-  const IP = NormaliseAddress(Address);
-  if (!IP) return;
-  // Only a client that is known at that address and is not connected. What
-  // anything else does to the port is not a client refusing this server.
-  const Residents = CachedClients().filter(
-    (Resident) =>
-      !Resident.Integrated &&
-      !Resident.Online &&
-      (Resident.EncryptionBlock === null || Resident.EncryptionBlock === 'certificate') &&
-      NormaliseAddress(Resident.IP) === IP
-  );
-  if (!Residents.length) return;
-  if (!CertificateRefusals.Note(IP, Now)) return;
-  for (const Resident of Residents) {
-    if (Resident.EncryptionBlock !== 'certificate') {
-      Logger.warn(
-        `Client ${Resident.UUID} at ${IP} keeps abandoning encrypted connections: ` +
-          "it trusts a different server's certificate"
-      );
-    }
-    Resident.SetTransport({ Block: 'certificate' });
-    const Previous = CertificateRefusalTimers.get(Resident.UUID);
-    if (Previous) clearTimeout(Previous);
-    const Timer = setTimeout(() => {
-      CertificateRefusalTimers.delete(Resident.UUID);
-      if (Resident.EncryptionBlock === 'certificate') Resident.SetTransport({ Block: null });
-    }, REFUSAL_HOLD_MS);
-    if (typeof Timer.unref === 'function') Timer.unref();
-    CertificateRefusalTimers.set(Resident.UUID, Timer);
-  }
-};
-
-// Clients shown as two machines at once, and when each stops being shown so
-// unless it is seen again.
-const Duplicates = CreateDuplicateTracker();
-const DuplicateTimers = new Map<string, NodeJS.Timeout>();
-
-Manager.NoteHeartbeatSource = (
-  UUID: string,
-  ConnectionID: string,
-  Address: string,
-  Now: number = Date.now()
-) => {
-  const Addresses = Duplicates.Note(UUID, ConnectionID, NormaliseAddress(Address) || Address, Now);
-  if (!Addresses) return;
-  // Only ever a client that is in the list: this follows its heartbeat.
-  const Target = ClientIndex.get(UUID);
-  if (!Target) return;
-  if (!Target.DuplicateIdentity) {
-    Logger.warn(
-      `Two machines are connected as client ${UUID} (${Addresses.join(', ')}): ` +
-        'one is a copy of the other, and everything sent to it reaches both'
-    );
-    // The operator hears of it wherever they are looking: until it is put
-    // right, anything they send this client runs on both machines.
-    BroadcastManager.emit(
-      'Notify',
-      `Two machines are connected as "${ClientDisplayName(Target)}". Its Info tab says more.`,
-      'error',
-      15000
-    );
-  }
-  Target.SetDuplicateIdentity({ Addresses });
-  const Previous = DuplicateTimers.get(UUID);
-  if (Previous) clearTimeout(Previous);
-  const Timer = setTimeout(() => {
-    DuplicateTimers.delete(UUID);
-    Target.SetDuplicateIdentity(null);
-  }, DUPLICATE_HOLD_MS);
-  if (typeof Timer.unref === 'function') Timer.unref();
-  DuplicateTimers.set(UUID, Timer);
-};
-
-Manager.ForgetHeartbeatSource = (UUID: string, ConnectionID: string) => {
-  Duplicates.Forget(UUID, ConnectionID);
-};
-
-Manager.NoteEncryptionKeyReplaced = async (UUID: string) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err || !Target) return;
-  // Nobody asked for this from any surface: it is something that happened.
-  AuditLog.Record({
-    ...ClientAuditBase(Target),
-    Category: 'status',
-    Severity: 'warning',
-    Summary: Line(Entity(ClientDisplayName(Target)), ' presented a new encryption key'),
-    Details: [
-      'The key on record was replaced. Expected after the client was reset or adopted again.',
-    ],
-  });
-};
-
-// Forget the key a client proves itself with, so the next one it presents is
-// taken on trust. For a client that was reset or reinstalled while the server
-// requires encryption, which would otherwise be refused for good.
-Manager.ResetEncryptionKey = async (UUID: string) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  SecureTransport.ForgetClientKey(UUID);
-  Logger.log(`Encryption key reset for client ${UUID}`);
-  await AuditStep(() =>
-    RecordAction({
-      ...ClientAuditBase(Target),
-      Summary: Line('Reset the encryption key of ', Entity(ClientDisplayName(Target))),
-      Details: ['The next key it presents is taken on trust.'],
-    })
-  );
-  // Its connections are dropped so it comes back and presents its key afresh.
-  BroadcastManager.emit('ClientEncryptionKeyReset', UUID);
-  return Ok(true);
-};
-
-// What the client's current connection offers for the Live Terminal (see
-// TerminalManager). Runtime state only: nothing is stored.
-Manager.SetTerminal = async (UUID: string, Terminal: ClientTerminalView | null) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  Target.SetTerminal(Terminal);
-  return Ok(true);
-};
-
-// Whether the client's current connection can run things as administrator (see
-// ElevationManager). Runtime state only: nothing is stored.
-Manager.SetElevation = async (UUID: string, Elevation: ClientElevationView | null) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  Target.SetElevation(Elevation);
-  return Ok(true);
-};
-
-Manager.Disconnected = async (UUID: string, Options: { MinGraceSeconds?: number } = {}) => {
-  const Cached = ClientIndex.get(UUID);
-  const Seconds = Math.max(
-    ResolveOfflineGraceSeconds(Cached ? Cached.OfflineGraceSeconds : null),
-    Number(Options.MinGraceSeconds) || 0
-  );
-  if (Seconds <= 0) return Manager.Timeout(UUID);
-  Logger.log(`Client ${UUID} disconnected; marking offline in ${Seconds}s unless it reconnects`);
-  SchedulePendingTimeout(UUID, Seconds, () => {
-    Manager.Timeout(UUID).catch((err) =>
-      Logger.error('Failed to time out client after its grace period:', err)
-    );
-  });
-};
-
-// Fast path for frequent telemetry: update cached client or hydrate from DB
-Manager.Heartbeat = async (UUID: string, Data: ValidatedHeartbeat, IP: string) => {
-  let CachedClient = ClientIndex.get(UUID) || null;
-  if (!CachedClient) {
-    if (IsCacheAuthoritative()) return Fail('Client Not Valid');
-    Logger.debug(`Client ${UUID} not found in memory, fetching from database.`);
-    const [Err, FetchedClient] = await ClientsRepo.GetByUUID(UUID);
-    if (Err) {
-      Logger.error('Failed to fetch client from database:', Err);
-      return Fail('Failed to fetch client');
-    }
-    if (!FetchedClient) {
-      return Fail('Client Not Valid');
-    } else {
-      const { client, added } = adoptIntoCache(applyCriticalState(new Client(FetchedClient)));
-      CachedClient = client;
-      if (added) {
-        BroadcastManager.emit('ClientListChanged');
-      }
-    }
-  }
-
-  // Back inside its grace period: the disconnect was a blip, not an outage.
-  if (CancelPendingTimeout(UUID)) {
-    Logger.log(`Client ${UUID} reconnected within its grace period`);
-  }
-
-  // Both are async (they persist a change), so they are only entered when the
-  // value actually moved; on an ordinary heartbeat neither does.
-  const Version = Data.Version || null;
-  if (CachedClient.Version !== Version) {
-    await CachedClient.SetVersion(Version, { markUnsaved: false });
-  }
-  if (CachedClient.IP !== (IP || null)) {
-    await CachedClient.SetIP(IP || null, { markUnsaved: false });
-  }
-  CachedClient.SetScriptsFingerprint(
-    Data && Data.ScriptsFingerprint ? Data.ScriptsFingerprint : null
-  );
-  CachedClient.SetOnline(true);
-  CachedClient.SetLastSeen(Date.now());
-  CachedClient.SetVitals(Data.Vitals);
-
-  return Ok('Heartbeat processed successfully');
-};
+Manager.Timeout = ManagerConnection.Timeout;
+Manager.SetTransport = ManagerConnection.SetTransport;
+Manager.NoteAbandonedSecureConnection = ManagerConnection.NoteAbandonedSecureConnection;
+Manager.NoteHeartbeatSource = ManagerConnection.NoteHeartbeatSource;
+Manager.ForgetHeartbeatSource = ManagerConnection.ForgetHeartbeatSource;
+Manager.NoteEncryptionKeyReplaced = ManagerConnection.NoteEncryptionKeyReplaced;
+Manager.ResetEncryptionKey = ManagerConnection.ResetEncryptionKey;
+Manager.SetTerminal = ManagerConnection.SetTerminal;
+Manager.SetElevation = ManagerConnection.SetElevation;
+Manager.Disconnected = ManagerConnection.Disconnected;
+Manager.Heartbeat = ManagerConnection.Heartbeat;
 
 Manager.SetUSBDeviceList = async (UUID: string, DeviceList: ValidatedUSBDevice[]) => {
   const [Err, Target] = await Manager.Get(UUID);
@@ -472,38 +239,9 @@ Manager.SetUSBDeviceList = async (UUID: string, DeviceList: ValidatedUSBDevice[]
   return Ok('USB Device List updated successfully');
 };
 
-// Register/replace the integrated action (event) catalog declared by an
-// integrated client over Socket.IO. The payload is normalized/sanitized before
-// being stored on the cached Client instance.
-Manager.SetIntegratedActions = async (UUID: string, Actions: unknown) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  const Normalized = NormalizeIntegratedActions(Actions);
-  Target.SetIntegratedActions(Normalized);
-  return Ok(Normalized);
-};
-
-// Apply a manual health state (ONLINE / DEGRADED) reported by an integrated
-// client over the SDK. OFFLINE is rejected (driven by the connection only).
-Manager.SetIntegratedState = async (UUID: string, State: unknown, Message: unknown) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  const Applied = Target.SetIntegratedState(State, Message);
-  if (!Applied) return Fail('Invalid integrated state');
-  return Ok(true);
-};
-
-// Toggle identify mode on a client. Ensures the client is cached so the
-// runtime flag survives until the next heartbeat re-render.
-Manager.SetIdentifying = async (UUID: string, Identifying: unknown) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  Target.SetIdentifying(Identifying);
-  return Ok(true);
-};
+Manager.SetIntegratedActions = ManagerConnection.SetIntegratedActions;
+Manager.SetIntegratedState = ManagerConnection.SetIntegratedState;
+Manager.SetIdentifying = ManagerConnection.SetIdentifying;
 
 Manager.SetNetworkInterfaces = async (UUID: string, Interfaces: ValidatedNetworkInterface[]) => {
   const [Err, Target] = await Manager.Get(UUID);
