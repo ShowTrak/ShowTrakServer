@@ -39,28 +39,43 @@
 //     not a sent frame), and naming which one is failing is the useful part.
 //     The first probe, an OBS restart or an output restart (a counter going
 //     backwards) and a window under 5 s or 60 frames give no verdict.
-import crypto from 'crypto';
-import net from 'net';
-import { ErrorMessage } from './_tcp-session';
 import { Esc, FormatLatency, Note, Pill, Row, Rows, TextRow, HealthPill } from './debug';
 import { DEFAULT_MONITORING_INTERVAL_MS } from '../Config/constants';
 import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
 import { AddressPortError } from './_target-checks';
+import {
+  BuildAuthString,
+  BuildUrl,
+  QueryObs,
+  SetWebSocketImpl,
+  type ObsConfig,
+} from './_obs-studio-session';
+import { ParseBatchResults, type ObsSnapshot } from './_obs-studio-snapshot';
+import {
+  AdvanceDropBaseline,
+  BaselineKey,
+  Baselines,
+  CountersOf,
+  GetRunCacheKeyExtra,
+  MIN_DROP_FRAMES,
+  MIN_DROP_WINDOW_MS,
+  ResetBaselines,
+  SetClock,
+  StepDropBaseline,
+  type DropDelta,
+  type DropDeltas,
+} from './_obs-studio-drops';
+
+export type { ObsConfig, WebSocketCtor, WebSocketLike } from './_obs-studio-session';
+export type { ObsCounters, ObsProbeOutcome, ObsSnapshot } from './_obs-studio-snapshot';
+export type { DropBaseline, DropDelta, DropDeltas } from './_obs-studio-drops';
+export { QueryObs };
 
 const ID = 'obs-studio';
 
 export const DEFAULT_OBS_PORT = 4455;
 const DEFAULT_TIMEOUT_MS = 4000;
 const DEFAULT_MAX_DROPPED_PERCENT = 1;
-const RPC_VERSION = 1;
-const BATCH_ID = 'showtrak-status';
-// Previous-sample memory for dropped-frame deltas. Bounded so a server that
-// probes many short-lived targets cannot grow it without limit.
-const MAX_REMEMBERED_TARGETS = 256;
-
-const CLOSE_AUTH_FAILED = 4009;
-const CLOSE_UNSUPPORTED_RPC = 4010;
-const CLOSE_SESSION_INVALIDATED = 4011;
 
 const Settings: MonitoringSettingField[] = [
   {
@@ -125,13 +140,6 @@ const Settings: MonitoringSettingField[] = [
 
 // --- Config -----------------------------------------------------------------
 
-export interface ObsConfig {
-  Address: string;
-  Port: number;
-  TimeoutMs: number;
-  Password: string;
-}
-
 function ParseConfig(Target: MonitoringTargetLike): ObsConfig {
   const Cfg = (Target && Target.Settings) || {};
   const Port = Number(Cfg.Port);
@@ -164,564 +172,6 @@ function ParseHealthOptions(Target: MonitoringTargetLike): HealthOptions {
         ? Math.max(0, Math.min(100, Max))
         : DEFAULT_MAX_DROPPED_PERCENT,
   };
-}
-
-// --- WebSocket plumbing -------------------------------------------------------
-
-// The subset of the WHATWG WebSocket this probe uses, so the global and a test
-// double (or the `ws` package) are interchangeable.
-export interface WebSocketLike {
-  readonly readyState: number;
-  send(Data: string): void;
-  close(Code?: number, Reason?: string): void;
-  addEventListener(Type: string, Listener: (Event: unknown) => void): void;
-}
-export type WebSocketCtor = new (Url: string) => WebSocketLike;
-
-function DefaultWebSocket(): WebSocketCtor | null {
-  const Ctor = (globalThis as { WebSocket?: unknown }).WebSocket;
-  return typeof Ctor === 'function' ? (Ctor as WebSocketCtor) : null;
-}
-
-let WebSocketImpl: WebSocketCtor | null = null;
-
-// Test hook: swap the WebSocket constructor; null restores the global.
-function SetWebSocketImpl(Ctor: WebSocketCtor | null): void {
-  WebSocketImpl = Ctor;
-}
-
-function BuildUrl(Address: string, Port: number): string {
-  const Host = net.isIPv6(Address) ? `[${Address}]` : Address;
-  return `ws://${Host}:${Port}`;
-}
-
-// base64(sha256(base64(sha256(password + salt)) + challenge)), per the spec.
-function BuildAuthString(Password: string, Salt: string, Challenge: string): string {
-  const Secret = crypto
-    .createHash('sha256')
-    .update(Password + Salt, 'utf8')
-    .digest('base64');
-  return crypto
-    .createHash('sha256')
-    .update(Secret + Challenge, 'utf8')
-    .digest('base64');
-}
-
-// --- Snapshot -----------------------------------------------------------------
-
-export interface ObsCounters {
-  StreamActive: boolean | null;
-  StreamSkipped: number | null;
-  StreamTotal: number | null;
-  EncodeSkipped: number | null;
-  EncodeTotal: number | null;
-  RenderSkipped: number | null;
-  RenderTotal: number | null;
-}
-
-export interface ObsSnapshot {
-  LatencyMs: number;
-  ObsVersion: string | null;
-  WebSocketVersion: string | null;
-  RpcVersion: number | null;
-  Platform: string | null;
-  PlatformDescription: string | null;
-  AuthRequired: boolean;
-  // Null when GetStreamStatus failed.
-  Stream: {
-    Active: boolean;
-    Reconnecting: boolean;
-    Timecode: string | null;
-    DurationMs: number | null;
-    Congestion: number | null;
-    Bytes: number | null;
-    SkippedFrames: number | null;
-    TotalFrames: number | null;
-  } | null;
-  Record: {
-    Active: boolean;
-    Paused: boolean;
-    Timecode: string | null;
-    DurationMs: number | null;
-    Bytes: number | null;
-  } | null;
-  Stats: {
-    CpuUsage: number | null;
-    MemoryUsage: number | null;
-    AvailableDiskSpace: number | null;
-    ActiveFps: number | null;
-    AverageFrameRenderTime: number | null;
-    RenderSkippedFrames: number | null;
-    RenderTotalFrames: number | null;
-    OutputSkippedFrames: number | null;
-    OutputTotalFrames: number | null;
-  } | null;
-  ProgramScene: string | null;
-  // requestType → failure comment, for requests OBS answered with result:false.
-  RequestErrors: Record<string, string>;
-}
-
-export type ObsProbeOutcome =
-  | { Kind: 'ok'; Snapshot: ObsSnapshot }
-  | { Kind: 'auth-failed'; Snapshot: Partial<ObsSnapshot>; Reason: string }
-  | { Kind: 'not-obs'; Reason: string; LatencyMs: number }
-  | { Kind: 'offline'; Error: string };
-
-type Json = Record<string, unknown>;
-
-function Obj(Value: unknown): Json | null {
-  return Value && typeof Value === 'object' && !Array.isArray(Value) ? (Value as Json) : null;
-}
-function Str(Value: unknown): string | null {
-  return typeof Value === 'string' ? Value : null;
-}
-function Num(Value: unknown): number | null {
-  return typeof Value === 'number' && Number.isFinite(Value) ? Value : null;
-}
-
-// Turn the batch results into the snapshot. Each request is read on its own,
-// so one failed request leaves the others intact. Pure; exported for tests.
-function ParseBatchResults(Results: unknown, Hello: Json, LatencyMs: number): ObsSnapshot {
-  const ByType = new Map<string, { Ok: boolean; Data: Json | null; Comment: string }>();
-  for (const Item of Array.isArray(Results) ? Results : []) {
-    const R = Obj(Item);
-    if (!R) continue;
-    const Type = Str(R.requestType) || Str(R.requestId);
-    if (!Type) continue;
-    const Status = Obj(R.requestStatus);
-    ByType.set(Type, {
-      Ok: !!(Status && Status.result === true),
-      Data: Obj(R.responseData),
-      Comment:
-        (Status && Str(Status.comment)) ||
-        (Status ? `code ${Num(Status.code) ?? '?'}` : 'no status'),
-    });
-  }
-  const Errors: Record<string, string> = {};
-  const Data = (Type: string): Json | null => {
-    const R = ByType.get(Type);
-    if (!R) {
-      Errors[Type] = 'no reply';
-      return null;
-    }
-    if (!R.Ok) {
-      Errors[Type] = R.Comment;
-      return null;
-    }
-    return R.Data || {};
-  };
-
-  const Version = Data('GetVersion');
-  const Stream = Data('GetStreamStatus');
-  const Record = Data('GetRecordStatus');
-  const Stats = Data('GetStats');
-  const Scene = Data('GetCurrentProgramScene');
-
-  return {
-    LatencyMs,
-    ObsVersion: (Version && Str(Version.obsVersion)) || Str(Hello.obsStudioVersion),
-    WebSocketVersion:
-      (Version && Str(Version.obsWebSocketVersion)) || Str(Hello.obsWebSocketVersion),
-    RpcVersion: (Version && Num(Version.rpcVersion)) ?? Num(Hello.rpcVersion),
-    Platform: Version ? Str(Version.platform) : null,
-    PlatformDescription: Version ? Str(Version.platformDescription) : null,
-    AuthRequired: !!Obj(Hello.authentication),
-    Stream: Stream
-      ? {
-          Active: Stream.outputActive === true,
-          Reconnecting: Stream.outputReconnecting === true,
-          Timecode: Str(Stream.outputTimecode),
-          DurationMs: Num(Stream.outputDuration),
-          Congestion: Num(Stream.outputCongestion),
-          Bytes: Num(Stream.outputBytes),
-          SkippedFrames: Num(Stream.outputSkippedFrames),
-          TotalFrames: Num(Stream.outputTotalFrames),
-        }
-      : null,
-    Record: Record
-      ? {
-          Active: Record.outputActive === true,
-          Paused: Record.outputPaused === true,
-          Timecode: Str(Record.outputTimecode),
-          DurationMs: Num(Record.outputDuration),
-          Bytes: Num(Record.outputBytes),
-        }
-      : null,
-    Stats: Stats
-      ? {
-          CpuUsage: Num(Stats.cpuUsage),
-          MemoryUsage: Num(Stats.memoryUsage),
-          AvailableDiskSpace: Num(Stats.availableDiskSpace),
-          ActiveFps: Num(Stats.activeFps),
-          AverageFrameRenderTime: Num(Stats.averageFrameRenderTime),
-          RenderSkippedFrames: Num(Stats.renderSkippedFrames),
-          RenderTotalFrames: Num(Stats.renderTotalFrames),
-          OutputSkippedFrames: Num(Stats.outputSkippedFrames),
-          OutputTotalFrames: Num(Stats.outputTotalFrames),
-        }
-      : null,
-    // sceneName is current; currentProgramSceneName is the deprecated alias
-    // older 5.x servers send.
-    ProgramScene: Scene ? Str(Scene.sceneName) || Str(Scene.currentProgramSceneName) : null,
-    RequestErrors: Errors,
-  };
-}
-
-export function QueryObs(Config: ObsConfig): Promise<ObsProbeOutcome> {
-  const BudgetMs = Math.max(500, Config.TimeoutMs | 0);
-  const Ctor = WebSocketImpl || DefaultWebSocket();
-  if (!Ctor) {
-    return Promise.resolve({
-      Kind: 'offline',
-      Error: 'WebSocket is not available in this runtime',
-    });
-  }
-
-  return new Promise<ObsProbeOutcome>((Resolve) => {
-    let Settled = false;
-    let Socket: WebSocketLike | null = null;
-    let Opened = false;
-    let Hello: Json | null = null;
-    let Identified = false;
-    const StartedAt = Date.now();
-    let HelloAt: number | null = null;
-
-    const Finish = (Outcome: ObsProbeOutcome): void => {
-      if (Settled) return;
-      Settled = true;
-      clearTimeout(Deadline);
-      try {
-        // 1000 = normal closure. A socket still CONNECTING is closed too, so a
-        // timed-out handshake does not linger.
-        if (Socket && Socket.readyState < 2) Socket.close(1000);
-      } catch {
-        // already closing
-      }
-      Resolve(Outcome);
-    };
-
-    const Latency = (): number => (HelloAt ?? Date.now()) - StartedAt;
-
-    const Deadline = setTimeout(() => {
-      if (Hello) {
-        Finish({
-          Kind: 'not-obs',
-          Reason: Identified
-            ? 'OBS did not answer the status requests in time'
-            : 'OBS did not complete the handshake in time',
-          LatencyMs: Latency(),
-        });
-      } else if (Opened) {
-        // A WebSocket that never says Hello is not obs-websocket 5; most
-        // likely the old 4.x plugin (port 4444), which waits for requests.
-        Finish({
-          Kind: 'not-obs',
-          Reason: 'Connected, but no obs-websocket 5 Hello (is this obs-websocket 4?)',
-          LatencyMs: Latency(),
-        });
-      } else {
-        Finish({ Kind: 'offline', Error: `Connection timed out after ${BudgetMs}ms` });
-      }
-    }, BudgetMs);
-
-    const SendJson = (Message: Json): void => {
-      try {
-        Socket?.send(JSON.stringify(Message));
-      } catch (Err) {
-        Finish({ Kind: 'offline', Error: ErrorMessage(Err) });
-      }
-    };
-
-    const OnMessage = (Raw: unknown): void => {
-      if (Settled) return;
-      let Message: Json | null = null;
-      if (typeof Raw === 'string') {
-        try {
-          Message = Obj(JSON.parse(Raw));
-        } catch {
-          Message = null;
-        }
-      }
-      const Op = Message ? Num(Message.op) : null;
-      const D = Message ? Obj(Message.d) : null;
-      if (!Message || Op == null || !D) {
-        if (!Hello) {
-          Finish({
-            Kind: 'not-obs',
-            Reason: 'Responded, but does not look like obs-websocket 5',
-            LatencyMs: Date.now() - StartedAt,
-          });
-        }
-        return;
-      }
-
-      if (Op === 0 && !Hello) {
-        if (Str(D.obsWebSocketVersion) == null || Num(D.rpcVersion) == null) {
-          Finish({
-            Kind: 'not-obs',
-            Reason: 'Responded, but does not look like obs-websocket 5',
-            LatencyMs: Date.now() - StartedAt,
-          });
-          return;
-        }
-        Hello = D;
-        HelloAt = Date.now();
-        const Auth = Obj(D.authentication);
-        const Identify: Json = { rpcVersion: RPC_VERSION, eventSubscriptions: 0 };
-        if (Auth) {
-          if (!Config.Password) {
-            Finish({
-              Kind: 'auth-failed',
-              Snapshot: PartialFromHello(D, Latency()),
-              Reason: 'OBS requires a password; none is set',
-            });
-            return;
-          }
-          Identify.authentication = BuildAuthString(
-            Config.Password,
-            Str(Auth.salt) ?? '',
-            Str(Auth.challenge) ?? ''
-          );
-        }
-        SendJson({ op: 1, d: Identify });
-        return;
-      }
-
-      if (Op === 2 && Hello && !Identified) {
-        Identified = true;
-        SendJson({
-          op: 8,
-          d: {
-            requestId: BATCH_ID,
-            haltOnFailure: false,
-            requests: [
-              { requestType: 'GetVersion', requestId: 'GetVersion' },
-              { requestType: 'GetStreamStatus', requestId: 'GetStreamStatus' },
-              { requestType: 'GetRecordStatus', requestId: 'GetRecordStatus' },
-              { requestType: 'GetStats', requestId: 'GetStats' },
-              { requestType: 'GetCurrentProgramScene', requestId: 'GetCurrentProgramScene' },
-            ],
-          },
-        });
-        return;
-      }
-
-      if (Op === 9 && Hello && D.requestId === BATCH_ID) {
-        Finish({ Kind: 'ok', Snapshot: ParseBatchResults(D.results, Hello, Latency()) });
-      }
-      // Anything else (an event despite subscriptions 0) is ignored.
-    };
-
-    try {
-      Socket = new Ctor(BuildUrl(Config.Address, Config.Port));
-    } catch (Err) {
-      Finish({ Kind: 'offline', Error: ErrorMessage(Err) });
-      return;
-    }
-
-    Socket.addEventListener('open', () => {
-      Opened = true;
-    });
-    Socket.addEventListener('message', (Event) => {
-      OnMessage(Obj(Event) ? (Event as { data?: unknown }).data : undefined);
-    });
-    // The WHATWG error event carries no detail; the close that always follows
-    // carries the code, so the verdict is made there.
-    Socket.addEventListener('error', () => {});
-    Socket.addEventListener('close', (Event) => {
-      if (Settled) return;
-      const E = Obj(Event) || {};
-      const Code = Num(E.code) ?? 1006;
-      const Reason = Str(E.reason) || '';
-      if (Code === CLOSE_AUTH_FAILED && Hello) {
-        Finish({
-          Kind: 'auth-failed',
-          Snapshot: PartialFromHello(Hello, Latency()),
-          Reason: 'Password rejected by OBS',
-        });
-      } else if (Code === CLOSE_UNSUPPORTED_RPC) {
-        Finish({
-          Kind: 'not-obs',
-          Reason: 'OBS refused the protocol version (obs-websocket too old?)',
-          LatencyMs: Latency(),
-        });
-      } else if (Code === CLOSE_SESSION_INVALIDATED) {
-        Finish({
-          Kind: 'not-obs',
-          Reason: 'OBS closed the session (kicked from the session list)',
-          LatencyMs: Latency(),
-        });
-      } else if (Hello) {
-        Finish({
-          Kind: 'not-obs',
-          Reason: `OBS closed the connection (${Code}${Reason ? ` ${Reason}` : ''})`,
-          LatencyMs: Latency(),
-        });
-      } else {
-        Finish({
-          Kind: 'offline',
-          Error: Opened
-            ? `Connection closed before OBS said Hello (${Code})`
-            : 'Failed to connect to the OBS WebSocket server',
-        });
-      }
-    });
-  });
-}
-
-function PartialFromHello(Hello: Json, LatencyMs: number): Partial<ObsSnapshot> {
-  return {
-    LatencyMs,
-    ObsVersion: Str(Hello.obsStudioVersion),
-    WebSocketVersion: Str(Hello.obsWebSocketVersion),
-    RpcVersion: Num(Hello.rpcVersion),
-    AuthRequired: !!Obj(Hello.authentication),
-  };
-}
-
-// --- Dropped-frame deltas ------------------------------------------------------
-//
-// Each counter keeps its own baseline sample. A verdict needs a real window:
-// at least MIN_DROP_WINDOW_MS since the baseline AND at least MIN_DROP_FRAMES
-// new frames. Until both hold the OLD baseline is kept and no verdict is given,
-// so a short window, two probes moments apart (a manual run just before a
-// tick), can never turn 1 skipped frame in 2 into "50%".
-//
-// Baselines are keyed per CHECK (the check instance passed to Run carries its
-// CheckID), so two checks on the same OBS with different settings, which the
-// target runs together, never measure against each other's sample. A probe
-// with no check id (the editor's test run) falls back to address:port.
-
-const MIN_DROP_WINDOW_MS = 5000;
-const MIN_DROP_FRAMES = 60;
-
-interface DropSample {
-  Skipped: number;
-  Total: number;
-  At: number;
-}
-
-export interface DropBaseline {
-  Network: DropSample | null;
-  Encoding: DropSample | null;
-  Rendering: DropSample | null;
-}
-
-const Baselines = new Map<string, DropBaseline>();
-
-// Swappable clock so tests can step past the minimum window without waiting.
-let Clock: () => number = () => Date.now();
-function SetClock(Fn: (() => number) | null): void {
-  Clock = Fn || (() => Date.now());
-}
-
-function CountersOf(Snapshot: ObsSnapshot): ObsCounters {
-  return {
-    StreamActive: Snapshot.Stream ? Snapshot.Stream.Active : null,
-    StreamSkipped: Snapshot.Stream ? Snapshot.Stream.SkippedFrames : null,
-    StreamTotal: Snapshot.Stream ? Snapshot.Stream.TotalFrames : null,
-    EncodeSkipped: Snapshot.Stats ? Snapshot.Stats.OutputSkippedFrames : null,
-    EncodeTotal: Snapshot.Stats ? Snapshot.Stats.OutputTotalFrames : null,
-    RenderSkipped: Snapshot.Stats ? Snapshot.Stats.RenderSkippedFrames : null,
-    RenderTotal: Snapshot.Stats ? Snapshot.Stats.RenderTotalFrames : null,
-  };
-}
-
-export interface DropDelta {
-  Skipped: number;
-  Total: number;
-  Percent: number;
-  WindowMs: number;
-}
-
-export interface DropDeltas {
-  Network: DropDelta | null;
-  Encoding: DropDelta | null;
-  Rendering: DropDelta | null;
-}
-
-// One counter's step: the delta (if the window qualifies) and the baseline to
-// keep for next time.
-function StepCounter(
-  Prev: DropSample | null,
-  Skipped: number | null,
-  Total: number | null,
-  Now: number
-): { Delta: DropDelta | null; Next: DropSample | null } {
-  if (Skipped == null || Total == null) return { Delta: null, Next: null };
-  const Fresh: DropSample = { Skipped, Total, At: Now };
-  // First sample, or a counter going backwards (OBS / the output restarted):
-  // start a new baseline here.
-  if (!Prev || Total < Prev.Total || Skipped < Prev.Skipped) return { Delta: null, Next: Fresh };
-  const Frames = Total - Prev.Total;
-  const WindowMs = Now - Prev.At;
-  if (WindowMs < MIN_DROP_WINDOW_MS || Frames < MIN_DROP_FRAMES) return { Delta: null, Next: Prev };
-  const Dropped = Skipped - Prev.Skipped;
-  return {
-    Delta: { Skipped: Dropped, Total: Frames, Percent: (Dropped / Frames) * 100, WindowMs },
-    Next: Fresh,
-  };
-}
-
-// Advance a check's baseline with a new sample. Pure; exported for tests.
-function AdvanceDropBaseline(
-  Prev: DropBaseline | null,
-  Cur: ObsCounters,
-  Now: number
-): { Deltas: DropDeltas; Next: DropBaseline } {
-  // The stream counters belong to one stream session; while no stream is live
-  // there is nothing to compare and the baseline is dropped.
-  const Network =
-    Cur.StreamActive === true
-      ? StepCounter(Prev ? Prev.Network : null, Cur.StreamSkipped, Cur.StreamTotal, Now)
-      : { Delta: null, Next: null };
-  const Encoding = StepCounter(
-    Prev ? Prev.Encoding : null,
-    Cur.EncodeSkipped,
-    Cur.EncodeTotal,
-    Now
-  );
-  const Rendering = StepCounter(
-    Prev ? Prev.Rendering : null,
-    Cur.RenderSkipped,
-    Cur.RenderTotal,
-    Now
-  );
-  return {
-    Deltas: { Network: Network.Delta, Encoding: Encoding.Delta, Rendering: Rendering.Delta },
-    Next: { Network: Network.Next, Encoding: Encoding.Next, Rendering: Rendering.Next },
-  };
-}
-
-function CheckIdOf(Target: MonitoringTargetLike): number | null {
-  const Raw = Target ? (Target as { CheckID?: unknown }).CheckID : null;
-  return typeof Raw === 'number' && Number.isInteger(Raw) && Raw > 0 ? Raw : null;
-}
-
-function BaselineKey(Target: MonitoringTargetLike, Config: ObsConfig): string {
-  const CheckID = CheckIdOf(Target);
-  return CheckID != null ? `check:${CheckID}` : `addr:${Config.Address}:${Config.Port}`;
-}
-
-function RememberBaseline(Key: string, Baseline: DropBaseline): void {
-  Baselines.delete(Key); // re-insert so the Map's order is least-recent first
-  Baselines.set(Key, Baseline);
-  while (Baselines.size > MAX_REMEMBERED_TARGETS) {
-    const Oldest = Baselines.keys().next();
-    if (Oldest.done) break;
-    Baselines.delete(Oldest.value);
-  }
-}
-
-function ResetBaselines(): void {
-  Baselines.clear();
-}
-
-// The registry caches a probe result by Address + Settings. Run's result now
-// also depends on the check's own baseline, so the check id joins the key and
-// two identical checks each keep their own window.
-function GetRunCacheKeyExtra(Target: MonitoringTargetLike): unknown {
-  return CheckIdOf(Target);
 }
 
 // --- Evaluation -------------------------------------------------------------
@@ -795,10 +245,7 @@ async function Run(Target: MonitoringTargetLike): Promise<MonitoringResult> {
   }
 
   const Snap = Outcome.Snapshot;
-  const Key = BaselineKey(Target, Config);
-  const Step = AdvanceDropBaseline(Baselines.get(Key) || null, CountersOf(Snap), Clock());
-  RememberBaseline(Key, Step.Next);
-  const Deltas = Step.Deltas;
+  const Deltas = StepDropBaseline(BaselineKey(Target, Config), Snap);
   const Reasons = EvaluateHealth(Snap, Deltas, Options);
 
   return {
