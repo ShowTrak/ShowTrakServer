@@ -3,7 +3,8 @@
 // device answers JSON over HTTP, the managed switches (./_switch-shared)
 // among them. Each probe makes one to a handful of requests, so the transport,
 // the whole-probe deadline and the address parsing live here, while each
-// method owns its own endpoints and verdicts. The operator actions use the
+// method owns its own endpoints and verdicts (bar the input-format comparison
+// the Tessera and Fx4 checks share, at the end). The operator actions use the
 // same transport with their own short deadline.
 //
 // Nothing here logs. A request URL can carry a credential (LivePremier's
@@ -270,4 +271,36 @@ export function DeviceErrorText(Json: unknown, Body?: string): string | null {
 export function TimeoutOf(Cfg: Record<string, unknown>, Default: number): number {
   const N = Number(Cfg.Timeout);
   return Number.isFinite(N) && N > 0 ? Math.max(500, N | 0) : Default;
+}
+
+// --- Input format (Tessera and Fx4 verdicts) --------------------------------
+
+// "1920x1080" (also with ×, * or spaces) -> width and height; null otherwise.
+export function ParseResolution(Value: unknown): { W: number; H: number } | null {
+  const Match = String(Value == null ? '' : Value)
+    .trim()
+    .match(/^(\d+)\s*[x×*]\s*(\d+)$/i);
+  return Match ? { W: Number(Match[1]), H: Number(Match[2]) } : null;
+}
+
+// The measured input format against the ExpectedResolution and
+// ExpectedRefreshRate settings, each judged only when set.
+export function PushInputFormatReasons(
+  Reasons: string[],
+  Cfg: Record<string, unknown>,
+  Width: number,
+  Height: number,
+  RefreshHz: number | null
+): void {
+  const Want = ParseResolution(Cfg.ExpectedResolution);
+  if (Want && (Want.W !== Width || Want.H !== Height)) {
+    Reasons.push(`Input ${Width}x${Height} (expected ${Want.W}x${Want.H})`);
+  }
+  const WantRate = Number(Cfg.ExpectedRefreshRate);
+  if (Number.isFinite(WantRate) && WantRate > 0) {
+    if (RefreshHz == null) Reasons.push('Input refresh rate not reported');
+    else if (Math.abs(RefreshHz - WantRate) > 0.1) {
+      Reasons.push(`Input ${RefreshHz} Hz (expected ${WantRate} Hz)`);
+    }
+  }
 }
