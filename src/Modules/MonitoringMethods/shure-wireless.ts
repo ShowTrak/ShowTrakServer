@@ -42,29 +42,50 @@
 // required transmitter, mute and RF warnings are opt-in. Battery readings are
 // only judged while a transmitter is present; a switched-off spare pack is not
 // a flat battery, and that is what Require transmitter is for.
-import { RunTcpSession } from './_tcp-session';
-import { Card, FormatLatency, Note, Pill, Row, Rows, TextRow, HealthPill } from './debug';
+//
+// The command-string parsing and the probe session are in
+// ./_shure-command-strings, and the parts shared with the Sennheiser check in
+// ./_wireless-receiver-shared.
 import { DEFAULT_MONITORING_INTERVAL_MS } from '../Config/constants';
 import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
 import { AddressPortError } from './_target-checks';
+import {
+  ParseCapture,
+  ParseReport,
+  ProbeShure,
+  QUIET_MS,
+  SplitMessages,
+  Tokenise,
+  type ShureReport,
+  type ShureSnapshot,
+} from './_shure-command-strings';
+import {
+  ChannelsResult,
+  ClampSetting,
+  EvaluateChannels,
+  ParseChannelList,
+  ParseReceiverConfig,
+  ReceiverChannelCard,
+  ReceiverDebug,
+  RuntimeLeft,
+  TransmitterIssues,
+  type Evaluation,
+  type ReceiverConfig,
+} from './_wireless-receiver-shared';
 
 const ID = 'shure-wireless';
 
 const DEFAULT_PORT = 2202;
 const DEFAULT_TIMEOUT_MS = 4000;
-// Silence after the last REP that counts as "the GET ALL burst is over". The
-// receiver writes the whole group back-to-back, so a gap this long means done.
-const QUIET_MS = 500;
-// Guard rails against a misbehaving peer streaming junk at the socket.
-const MAX_BUFFER_CHARS = 256 * 1024;
-const MAX_MESSAGE_CHARS = 512;
-// Quad receivers are the largest current models; anything above is noise.
-const MAX_CHANNEL = 8;
 
 const DEFAULTS = {
   LowBatteryBars: 1,
   LowBatteryMinutes: 60,
 };
+
+// Re-exported from the modules they moved to, so importers of this module keep
+// working.
+export type { ShureReport, ShureSnapshot, Evaluation };
 
 const Settings: MonitoringSettingField[] = [
   {
@@ -146,41 +167,8 @@ const Settings: MonitoringSettingField[] = [
 
 // --- Config -----------------------------------------------------------------
 
-interface ShureConfig {
-  Address: string;
-  Port: number;
-  TimeoutMs: number;
-}
-
-function ParseConfig(Target: MonitoringTargetLike): ShureConfig {
-  const Cfg = (Target && Target.Settings) || {};
-  const Port = Number(Cfg.Port);
-  const Timeout = Number(Cfg.Timeout);
-  return {
-    Address: Target && Target.Address ? String(Target.Address).trim() : '',
-    Port: Number.isFinite(Port) && Port > 0 ? Math.trunc(Port) : DEFAULT_PORT,
-    TimeoutMs:
-      Number.isFinite(Timeout) && Timeout > 0 ? Math.max(500, Timeout) : DEFAULT_TIMEOUT_MS,
-  };
-}
-
-// Parse the Channels list setting. The editor stores a list as an array of
-// strings or numbers; a comma-separated string is accepted too. Invalid entries
-// are dropped, and the result is sorted and de-duplicated.
-function ParseChannelList(Value: unknown): number[] {
-  const Raw: unknown[] = Array.isArray(Value)
-    ? Value
-    : typeof Value === 'string'
-      ? Value.split(/[\s,;]+/)
-      : typeof Value === 'number'
-        ? [Value]
-        : [];
-  const Out = new Set<number>();
-  for (const Item of Raw) {
-    const N = Number(typeof Item === 'string' ? Item.trim() : Item);
-    if (Number.isInteger(N) && N >= 1 && N <= 99) Out.add(N);
-  }
-  return [...Out].sort((A, B) => A - B);
+function ParseConfig(Target: MonitoringTargetLike): ReceiverConfig {
+  return ParseReceiverConfig(Target, DEFAULT_PORT, DEFAULT_TIMEOUT_MS);
 }
 
 export interface EvaluateOptions {
@@ -195,157 +183,16 @@ export interface EvaluateOptions {
 
 function ParseOptions(Target: MonitoringTargetLike): EvaluateOptions {
   const Cfg = (Target && Target.Settings) || {};
-  const Clamp = (Value: unknown, Min: number, Max: number, Fallback: number): number => {
-    const N = Number(Value);
-    return Number.isFinite(N) ? Math.min(Max, Math.max(Min, Math.trunc(N))) : Fallback;
-  };
   return {
     Channels: ParseChannelList(Cfg.Channels),
     // Battery is the reason this check exists, so an unset toggle counts as on.
     CheckBattery: Cfg.CheckBattery !== false,
-    LowBatteryBars: Clamp(Cfg.LowBatteryBars, 0, 5, DEFAULTS.LowBatteryBars),
-    LowBatteryMinutes: Clamp(Cfg.LowBatteryMinutes, 0, 1440, DEFAULTS.LowBatteryMinutes),
+    LowBatteryBars: ClampSetting(Cfg.LowBatteryBars, 0, 5, DEFAULTS.LowBatteryBars),
+    LowBatteryMinutes: ClampSetting(Cfg.LowBatteryMinutes, 0, 1440, DEFAULTS.LowBatteryMinutes),
     RequireTransmitter: Cfg.RequireTransmitter === true,
     CheckMute: Cfg.CheckMute === true,
     CheckWarnings: Cfg.CheckWarnings === true,
   };
-}
-
-// --- Wire parsing -----------------------------------------------------------
-
-// Split buffered text into complete `< ... >` messages. Brace-quoted strings
-// may legally contain `<` and `>` (channel names accept any printable ASCII),
-// so a closing bracket only ends a message outside braces. Text before a `<`
-// is discarded; an incomplete trailing message is returned as Rest for the next
-// chunk. An unterminated message longer than MAX_MESSAGE_CHARS is junk and is
-// skipped so it cannot wedge the buffer.
-function SplitMessages(Buffer: string): { Messages: string[]; Rest: string } {
-  const Messages: string[] = [];
-  let Pos = 0;
-  while (Pos < Buffer.length) {
-    const Start = Buffer.indexOf('<', Pos);
-    if (Start === -1) return { Messages, Rest: '' };
-    let Depth = 0;
-    let End = -1;
-    // Bounded: a frame longer than MAX_MESSAGE_CHARS is junk anyway, and an
-    // unbounded scan per `<` makes a hostile `<{<{...` buffer quadratic.
-    const Limit = Math.min(Buffer.length, Start + 1 + MAX_MESSAGE_CHARS);
-    for (let I = Start + 1; I < Limit; I++) {
-      const C = Buffer[I];
-      if (C === '{') Depth++;
-      else if (C === '}') Depth = Math.max(0, Depth - 1);
-      else if (C === '>' && Depth === 0) {
-        End = I;
-        break;
-      }
-    }
-    if (End === -1) {
-      // Reached the end of the buffer within the bound: wait for more data.
-      if (Limit === Buffer.length && Buffer.length - Start <= MAX_MESSAGE_CHARS) {
-        return { Messages, Rest: Buffer.slice(Start) };
-      }
-      Pos = Start + 1;
-      continue;
-    }
-    Messages.push(Buffer.slice(Start + 1, End).trim());
-    Pos = End + 1;
-  }
-  return { Messages, Rest: '' };
-}
-
-// Tokenise a message body on whitespace, keeping a `{...}` string as one token
-// (braces included, so callers can tell a quoted value from a bare one).
-function Tokenise(Body: string): string[] {
-  const Tokens: string[] = [];
-  let I = 0;
-  while (I < Body.length) {
-    const C = Body[I] as string;
-    if (/\s/.test(C)) {
-      I++;
-      continue;
-    }
-    if (C === '{') {
-      const Close = Body.indexOf('}', I + 1);
-      const End = Close === -1 ? Body.length : Close + 1;
-      Tokens.push(Body.slice(I, End));
-      I = End;
-      continue;
-    }
-    let J = I;
-    while (J < Body.length && !/\s/.test(Body[J] as string)) J++;
-    Tokens.push(Body.slice(I, J));
-    I = J;
-  }
-  return Tokens;
-}
-
-export interface ShureReport {
-  // null for a device-level property (`< REP MODEL {...} >`).
-  Channel: number | null;
-  Key: string;
-  Args: string[];
-}
-
-// Parse one message body into a report. Returns null for anything that is not
-// a usable REP: SAMPLE metering, `REP ERR`, or junk.
-function ParseReport(Body: string): ShureReport | null {
-  const Tokens = Tokenise(Body);
-  if (Tokens[0] !== 'REP' || Tokens.length < 3) return null;
-  const Second = Tokens[1] as string;
-  if (/^\d+$/.test(Second)) {
-    const Key = Tokens[2] as string;
-    if (!/^[A-Z][A-Z0-9_]*$/.test(Key)) return null;
-    return { Channel: Number(Second), Key, Args: Tokens.slice(3) };
-  }
-  if (!/^[A-Z][A-Z0-9_]*$/.test(Second) || Second === 'ERR') return null;
-  return { Channel: null, Key: Second, Args: Tokens.slice(2) };
-}
-
-// Raw reported values, keyed exactly as the receiver sent them. Later reports
-// overwrite earlier ones, matching how the receiver pushes changes.
-export interface ShureSnapshot {
-  Device: Record<string, string>;
-  Channels: Record<number, Record<string, string>>;
-  // Per channel, per antenna index (1–4): raw RSSI value.
-  Rssi: Record<number, Record<number, string>>;
-  ReportCount: number;
-}
-
-function EmptySnapshot(): ShureSnapshot {
-  return { Device: {}, Channels: {}, Rssi: {}, ReportCount: 0 };
-}
-
-function ApplyReport(Snapshot: ShureSnapshot, Report: ShureReport): void {
-  Snapshot.ReportCount++;
-  if (Report.Channel == null) {
-    Snapshot.Device[Report.Key] = Report.Args.join(' ');
-    return;
-  }
-  const Ch = Report.Channel;
-  if (Ch < 1 || Ch > MAX_CHANNEL) return; // channel 0 / out-of-range: nothing per-channel
-  // Axient transmitter slots: the channel-level TX_* values already describe the
-  // active transmitter, so the eight registered slots are not needed here.
-  if (Report.Key.startsWith('SLOT_')) return;
-  if (Report.Key === 'RSSI') {
-    const Antenna = Number(Report.Args[0]);
-    const Value = Report.Args[1];
-    if (Number.isInteger(Antenna) && Antenna >= 1 && Antenna <= 4 && Value != null) {
-      (Snapshot.Rssi[Ch] ??= {})[Antenna] = Value;
-    }
-    (Snapshot.Channels[Ch] ??= {}).RSSI = '';
-    return;
-  }
-  (Snapshot.Channels[Ch] ??= {})[Report.Key] = Report.Args.join(' ');
-}
-
-// Parse a complete text capture (tests and the probe share this path).
-function ParseCapture(Text: string): ShureSnapshot {
-  const Snapshot = EmptySnapshot();
-  for (const Body of SplitMessages(Text).Messages) {
-    const Report = ParseReport(Body);
-    if (Report) ApplyReport(Snapshot, Report);
-  }
-  return Snapshot;
 }
 
 // --- Interpretation ---------------------------------------------------------
@@ -541,10 +388,6 @@ function InterpretSnapshot(Snapshot: ShureSnapshot): ShureDevice {
 
 // --- Evaluation -------------------------------------------------------------
 
-function ChannelLabel(Number_: number, Name: string): string {
-  return Name ? `Ch ${Number_} (${Name})` : `Ch ${Number_}`;
-}
-
 // The battery part of a channel's reason, or null when the battery is fine (or
 // unknown; unknown is never treated as low).
 function BatteryIssue(Ch: ShureChannel, Options: EvaluateOptions): string | null {
@@ -570,17 +413,7 @@ function BatteryIssue(Ch: ShureChannel, Options: EvaluateOptions): string | null
 
 // Issues for one channel, per the enabled options. Pure.
 function ChannelIssues(Ch: ShureChannel, Options: EvaluateOptions): string[] {
-  const Issues: string[] = [];
-  if (Ch.TxPresent === false) {
-    if (Options.RequireTransmitter) Issues.push('no transmitter');
-  } else if (Ch.TxPresent === true) {
-    if (Options.CheckBattery) {
-      const Battery = BatteryIssue(Ch, Options);
-      if (Battery) Issues.push(Battery);
-    }
-    if (Options.CheckMute && Ch.TxMuted === true) Issues.push('transmitter muted');
-  }
-  if (Options.CheckMute && Ch.RxMuted === true) Issues.push('receiver output muted');
+  const Issues = TransmitterIssues(Ch, Options, BatteryIssue);
   if (Options.CheckWarnings) {
     if (Ch.Interference === true) Issues.push('RF interference detected');
     if (Ch.EncryptionError === true) Issues.push('encryption mismatch');
@@ -589,123 +422,9 @@ function ChannelIssues(Ch: ShureChannel, Options: EvaluateOptions): string[] {
   return Issues;
 }
 
-export interface Evaluation {
-  Reasons: string[];
-  Monitored: number[];
-  Missing: number[];
-  Issues: Record<number, string[]>;
-}
-
-// Turn an interpreted receiver into reasons. Monitors the configured channels
-// (or all reported ones); a configured channel the receiver does not report is
-// itself a reason, since it means the check is watching nothing. Pure.
+// Turn an interpreted receiver into reasons (see EvaluateChannels). Pure.
 function EvaluateShure(Device: ShureDevice, Options: EvaluateOptions): Evaluation {
-  const Reported = new Map(Device.Channels.map((Ch) => [Ch.Number, Ch]));
-  const Monitored = Options.Channels.length ? Options.Channels : [...Reported.keys()];
-  const Reasons: string[] = [];
-  const Missing: number[] = [];
-  const Issues: Record<number, string[]> = {};
-  for (const N of Monitored) {
-    const Ch = Reported.get(N);
-    if (!Ch) {
-      Missing.push(N);
-      Reasons.push(`Ch ${N}: not reported by this receiver`);
-      continue;
-    }
-    const List = ChannelIssues(Ch, Options);
-    Issues[N] = List;
-    if (List.length) Reasons.push(`${ChannelLabel(N, Ch.Name)}: ${List.join(', ')}`);
-  }
-  return { Reasons, Monitored, Missing, Issues };
-}
-
-// --- Probe ------------------------------------------------------------------
-
-type ProbeOutcome =
-  | {
-      Ok: true;
-      Snapshot: ShureSnapshot;
-      LatencyMs: number | null;
-      Partial: boolean;
-      Connected: true;
-    }
-  | { Ok: false; Error: string; Refused: boolean };
-
-// One short session: connect, `< GET 0 ALL >`, read REPs until quiet or the
-// budget ends, close.
-function ProbeShure(Config: ShureConfig): Promise<ProbeOutcome> {
-  const Budget = Config.TimeoutMs;
-  const Snapshot = EmptySnapshot();
-  let Text = '';
-  let Connected = false;
-  let FirstReportAt: number | null = null;
-  let QuietTimer: ReturnType<typeof setTimeout> | null = null;
-
-  const Done = (StartedAt: number, Partial: boolean): ProbeOutcome => ({
-    Ok: true,
-    Snapshot,
-    LatencyMs: FirstReportAt != null ? FirstReportAt - StartedAt : null,
-    Partial,
-    Connected: true,
-  });
-
-  return RunTcpSession<ProbeOutcome>({
-    Address: Config.Address,
-    Port: Config.Port,
-    IdleMs: Budget,
-    DeadlineMs: Budget,
-    NoDelay: true,
-    OnSettle: () => {
-      if (QuietTimer) clearTimeout(QuietTimer);
-      QuietTimer = null;
-    },
-    OnConnect: (Session) => {
-      Connected = true;
-      try {
-        Session.Socket.write('< GET 0 ALL >');
-      } catch (Err) {
-        Session.Finish({
-          Ok: false,
-          Error: Err instanceof Error ? Err.message : String(Err),
-          Refused: false,
-        });
-      }
-    },
-    OnData: (Chunk, Session) => {
-      Text += Chunk.toString('latin1');
-      if (Text.length > MAX_BUFFER_CHARS) {
-        Session.Finish({ Ok: false, Error: 'Reply too large', Refused: false });
-        return;
-      }
-      const Split = SplitMessages(Text);
-      Text = Split.Rest;
-      let SawReport = false;
-      for (const Body of Split.Messages) {
-        const Report = ParseReport(Body);
-        if (!Report) continue;
-        ApplyReport(Snapshot, Report);
-        SawReport = true;
-      }
-      if (!SawReport) return;
-      if (FirstReportAt == null) FirstReportAt = Date.now();
-      if (QuietTimer) clearTimeout(QuietTimer);
-      QuietTimer = setTimeout(() => Session.Finish(Done(Session.StartedAt, false)), QUIET_MS);
-    },
-    OnTimeout: (Session) => {
-      if (Snapshot.ReportCount > 0) return Done(Session.StartedAt, true);
-      if (Connected) return Done(Session.StartedAt, false);
-      return { Ok: false, Error: `Connection timed out after ${Budget}ms`, Refused: false };
-    },
-    OnError: (Message) => ({
-      Ok: false,
-      Error: Message,
-      Refused: Message.includes('ECONNREFUSED') || Message.includes('ECONNRESET'),
-    }),
-    OnClose: (Session) => {
-      if (Snapshot.ReportCount > 0) return Done(Session.StartedAt, false);
-      return { Ok: false, Error: 'Connection closed before the receiver replied', Refused: false };
-    },
-  });
+  return EvaluateChannels(Device.Channels, Options, ChannelIssues);
 }
 
 // --- Run --------------------------------------------------------------------
@@ -754,19 +473,7 @@ async function Run(Target: MonitoringTargetLike): Promise<MonitoringResult> {
 
   const Options = ParseOptions(Target);
   const Eval = EvaluateShure(Device, Options);
-  const MonitoredSet = new Set(Eval.Monitored);
-  const Channels: ShureChannelResult[] = Device.Channels.map((Ch) => ({
-    ...Ch,
-    Monitored: MonitoredSet.has(Ch.Number),
-    Issues: Eval.Issues[Ch.Number] ?? [],
-  }));
-
-  return {
-    ...Base,
-    Channels,
-    MissingChannels: Eval.Missing,
-    ...(Eval.Reasons.length ? { Degraded: true, DegradedReason: Eval.Reasons.join('; ') } : {}),
-  };
+  return ChannelsResult(Base, Device.Channels, Eval);
 }
 
 // --- Debug ------------------------------------------------------------------
@@ -775,27 +482,14 @@ function FormatBattery(Ch: ShureChannelResult): string {
   const Parts: string[] = [];
   if (Ch.BatteryBars != null) Parts.push(`${Ch.BatteryBars}/5 bars`);
   if (Ch.BatteryPercent != null) Parts.push(`${Ch.BatteryPercent}%`);
-  if (Ch.BatteryMinutes != null) {
-    Parts.push(
-      `${Math.floor(Ch.BatteryMinutes / 60)}:${String(Ch.BatteryMinutes % 60).padStart(2, '0')} left`
-    );
-  } else if (Ch.BatteryCalculating) Parts.push('runtime calculating...');
+  if (Ch.BatteryMinutes != null) Parts.push(RuntimeLeft(Ch.BatteryMinutes));
+  else if (Ch.BatteryCalculating) Parts.push('runtime calculating...');
   else if (Ch.BatteryCommWarning) Parts.push('communication warning');
   if (Ch.BatteryType) Parts.push(Ch.BatteryType);
   return Parts.length ? Parts.join(' · ') : '-';
 }
 
-function ChannelBadge(Ch: ShureChannelResult): string {
-  if (!Ch.Monitored) return Pill('muted', 'Not monitored');
-  if (Ch.Issues.length) return Pill('warning', Ch.Issues[0] ?? 'Issue');
-  if (Ch.TxPresent === false) return Pill('muted', 'No transmitter');
-  return Pill('success', 'OK');
-}
-
 function ChannelCard(Ch: ShureChannelResult): string {
-  const Mute: string[] = [];
-  if (Ch.TxMuted != null) Mute.push(`TX ${Ch.TxMuted ? 'muted' : 'on'}`);
-  if (Ch.RxMuted != null) Mute.push(`RX ${Ch.RxMuted ? 'muted' : 'on'}`);
   const Rf: string[] = [];
   if (Ch.RfLevelsDbm.length) Rf.push(Ch.RfLevelsDbm.map((V) => `${V} dBm`).join(' / '));
   if (Ch.Antenna) Rf.push(`antenna ${Ch.Antenna}`);
@@ -804,77 +498,26 @@ function ChannelCard(Ch: ShureChannelResult): string {
   if (Ch.Interference) Warnings.push('interference');
   if (Ch.EncryptionError) Warnings.push('encryption mismatch');
   if (Ch.UnregisteredTx) Warnings.push('unregistered transmitter');
-
-  const Body = Rows([
-    TextRow('Frequency', Ch.FrequencyMHz != null ? `${Ch.FrequencyMHz.toFixed(3)} MHz` : '-'),
-    TextRow(
-      'Transmitter',
+  return ReceiverChannelCard(Ch, {
+    Transmitter:
       Ch.TxPresent === false
         ? 'None'
-        : [Ch.TxType, Ch.TxDeviceId].filter(Boolean).join(' · ') || (Ch.TxPresent ? 'Present' : '-')
-    ),
-    Ch.TxPresent !== false ? TextRow('Battery', FormatBattery(Ch)) : null,
-    Rf.length ? TextRow('RF', Rf.join(' · ')) : null,
-    Mute.length ? TextRow('Mute', Mute.join(' · ')) : null,
-    Warnings.length ? TextRow('Warnings', Warnings.join(', ')) : null,
-    Ch.Issues.length > 1 ? TextRow('Issues', Ch.Issues.join(', ')) : null,
-  ]);
-  return Card({
-    Title: Ch.Name ? `Ch ${Ch.Number} · ${Ch.Name}` : `Ch ${Ch.Number}`,
-    Badge: ChannelBadge(Ch),
-    BodyHtml: `<div class="mt-1">${Body}</div>`,
+        : [Ch.TxType, Ch.TxDeviceId].filter(Boolean).join(' · ') ||
+          (Ch.TxPresent ? 'Present' : '-'),
+    Battery: FormatBattery,
+    Rf,
+    Warnings,
   });
 }
 
 function Debug(Result: MonitoringResult, Target: MonitoringTargetLike): string {
-  const Config = ParseConfig(Target);
-  const Online = !!(Result && Result.Success === true);
-  const Degraded = !!(Result && Result.Degraded);
-  const StatusPill = HealthPill(Result, 'Healthy', false);
-  const Str = (Value: unknown): string => (Value == null || Value === '' ? '' : String(Value));
-
-  const Head = Rows([
-    TextRow('Host', `${Config.Address || '-'}:${Config.Port}`),
-    Row('Status', StatusPill),
-    Online && Str(Result.Model || Result.Family)
-      ? TextRow('Receiver', [Str(Result.Model), Str(Result.Family)].filter(Boolean).join(' · '))
-      : null,
-    Online && Str(Result.DeviceId) ? TextRow('Device ID', Str(Result.DeviceId)) : null,
-    Online && Str(Result.Firmware) ? TextRow('Firmware', Str(Result.Firmware)) : null,
-    Online && Result.LatencyMs != null
-      ? Row('Reply time', `<span class="font-monospace">${FormatLatency(Result.LatencyMs)}</span>`)
-      : null,
-    Online && Degraded && Result.DegradedReason
-      ? TextRow('Reason', Str(Result.DegradedReason))
-      : null,
-    !Online
-      ? TextRow('Error', Str(Result && Result.Error) || 'Failed to reach the receiver')
-      : null,
-  ]);
-
-  if (!Online) return Head;
-  const Channels = Array.isArray(Result.Channels) ? (Result.Channels as ShureChannelResult[]) : [];
-  if (!Channels.length)
-    return Head + '<div class="mt-2">' + Note('No channels reported') + '</div>';
-
-  const Missing = Array.isArray(Result.MissingChannels) ? (Result.MissingChannels as number[]) : [];
-  return (
-    Head +
-    (Result.Partial
-      ? '<div class="mt-2">' +
-        Note(
-          'The receiver was still reporting when the timeout ended; readings may be incomplete.'
-        ) +
-        '</div>'
-      : '') +
-    `<div class="text-muted small mt-2 mb-1">Channels (${Channels.length})</div>` +
-    `<div class="d-grid gap-1">${Channels.map(ChannelCard).join('')}</div>` +
-    (Missing.length
-      ? '<div class="mt-2">' +
-        Note(`Not reported by this receiver: ${Missing.map((N) => `Ch ${N}`).join(', ')}`) +
-        '</div>'
-      : '')
-  );
+  return ReceiverDebug(Result, ParseConfig(Target), {
+    HostSuffix: '',
+    DeviceIdLabel: 'Device ID',
+    PartialNote:
+      'The receiver was still reporting when the timeout ended; readings may be incomplete.',
+    ChannelCard,
+  });
 }
 
 export const Name = 'Wireless Receiver (Shure)';

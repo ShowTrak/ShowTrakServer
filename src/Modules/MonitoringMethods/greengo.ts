@@ -39,6 +39,7 @@ import {
   OpenReceiverSocket,
   SweepPortListeners,
 } from './_udp-receiver-shared';
+import { ParseChannelList as ParseChannelNumbers } from './_wireless-receiver-shared';
 
 const ID = 'greengo';
 
@@ -115,20 +116,9 @@ interface GreenGoConfig {
   TimeoutMs: number;
 }
 
+// Channels 1 to MAX_CHANNEL, as the wireless receiver checks read theirs.
 function ParseChannelList(Value: unknown): number[] {
-  const Raw: unknown[] = Array.isArray(Value)
-    ? Value
-    : typeof Value === 'string'
-      ? Value.split(/[\s,;]+/)
-      : typeof Value === 'number'
-        ? [Value]
-        : [];
-  const Out = new Set<number>();
-  for (const Item of Raw) {
-    const N = Number(typeof Item === 'string' ? Item.trim() : Item);
-    if (Number.isInteger(N) && N >= 1 && N <= MAX_CHANNEL) Out.add(N);
-  }
-  return [...Out].sort((A, B) => A - B);
+  return ParseChannelNumbers(Value, MAX_CHANNEL);
 }
 
 function ParseConfig(Target: MonitoringTargetLike): GreenGoConfig {
