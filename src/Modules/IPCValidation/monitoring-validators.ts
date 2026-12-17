@@ -36,7 +36,77 @@ function normalizeMonitoringSettings(value: unknown): Record<string, unknown> {
   return value;
 }
 
-export = function registerMonitoringValidators(Manager: IPCValidationManager): void {
+// Normalize a single check within a monitoring target. `allowCheckID` permits
+// an existing CheckID (used on update to distinguish edits from inserts).
+function normalizeCheck(
+  Manager: IPCValidationManager,
+  value: unknown,
+  index: number,
+  allowCheckID: boolean
+) {
+  if (!isPlainObject(value)) fail(`Check ${index + 1} must be an object`);
+  const out: Record<string, unknown> = {};
+  if (
+    allowCheckID &&
+    Object.prototype.hasOwnProperty.call(value, 'CheckID') &&
+    value.CheckID != null
+  ) {
+    out.CheckID = Manager.MonitoringTargetID(value.CheckID, 'CheckID');
+  }
+  if (
+    Object.prototype.hasOwnProperty.call(value, 'Name') &&
+    value.Name != null &&
+    value.Name !== ''
+  ) {
+    out.Name = normalizeNonEmptyString(value.Name, `Check ${index + 1} name`, {
+      minLength: 1,
+      maxLength: 64,
+    });
+  } else {
+    out.Name = '';
+  }
+  out.Method = normalizeNonEmptyString(value.Method, `Check ${index + 1} method`, {
+    minLength: 1,
+    maxLength: 64,
+  });
+  // Methods that ignore the Address field (e.g. network-wide NDI discovery) may
+  // be saved without one; every other method requires a non-empty address.
+  const MethodDef = MonitoringMethods.Get(out.Method as string);
+  if (MethodDef && MethodDef.UsesAddress === false) {
+    out.Address = value.Address == null ? '' : String(value.Address).trim().slice(0, 253);
+  } else {
+    out.Address = normalizeNonEmptyString(value.Address, `Check ${index + 1} address`, {
+      minLength: 1,
+      maxLength: 253,
+    });
+  }
+  if (Object.prototype.hasOwnProperty.call(value, 'DegradedThresholdMs')) {
+    const Threshold = Number(value.DegradedThresholdMs);
+    if (!Number.isFinite(Threshold)) {
+      fail(`Check ${index + 1} DegradedThresholdMs must be a number`);
+    }
+    out.DegradedThresholdMs = Threshold;
+  }
+  if (Object.prototype.hasOwnProperty.call(value, 'FailureThreshold')) {
+    out.FailureThreshold = normalizeFailureThreshold(
+      value.FailureThreshold,
+      `Check ${index + 1} FailureThreshold`
+    );
+  }
+  out.Settings = normalizeMonitoringSettings(value.Settings);
+  return out;
+}
+
+function normalizeChecks(Manager: IPCValidationManager, value: unknown, allowCheckID: boolean) {
+  if (!Array.isArray(value)) fail('Checks must be an array');
+  // A target is allowed to have zero checks (it renders as degraded).
+  return value.map((Check: unknown, Index: number) =>
+    normalizeCheck(Manager, Check, Index, allowCheckID)
+  );
+}
+
+// Target and method identifiers, and the check-action allowlist built on them.
+function registerMonitoringActionValidators(Manager: IPCValidationManager): void {
   Manager.MonitoringTargetID = (value: unknown, fieldName = 'TargetID') =>
     normalizeNumericID(value, fieldName);
 
@@ -79,69 +149,10 @@ export = function registerMonitoringValidators(Manager: IPCValidationManager): v
     // set it has already agreed to.
     return MonitoringMethods.NormalizeActionParams(methodID, actionID, value ?? {});
   };
+}
 
-  // Normalize a single check within a monitoring target. `allowCheckID` permits
-  // an existing CheckID (used on update to distinguish edits from inserts).
-  function normalizeCheck(value: unknown, index: number, allowCheckID: boolean) {
-    if (!isPlainObject(value)) fail(`Check ${index + 1} must be an object`);
-    const out: Record<string, unknown> = {};
-    if (
-      allowCheckID &&
-      Object.prototype.hasOwnProperty.call(value, 'CheckID') &&
-      value.CheckID != null
-    ) {
-      out.CheckID = Manager.MonitoringTargetID(value.CheckID, 'CheckID');
-    }
-    if (
-      Object.prototype.hasOwnProperty.call(value, 'Name') &&
-      value.Name != null &&
-      value.Name !== ''
-    ) {
-      out.Name = normalizeNonEmptyString(value.Name, `Check ${index + 1} name`, {
-        minLength: 1,
-        maxLength: 64,
-      });
-    } else {
-      out.Name = '';
-    }
-    out.Method = normalizeNonEmptyString(value.Method, `Check ${index + 1} method`, {
-      minLength: 1,
-      maxLength: 64,
-    });
-    // Methods that ignore the Address field (e.g. network-wide NDI discovery) may
-    // be saved without one; every other method requires a non-empty address.
-    const MethodDef = MonitoringMethods.Get(out.Method as string);
-    if (MethodDef && MethodDef.UsesAddress === false) {
-      out.Address = value.Address == null ? '' : String(value.Address).trim().slice(0, 253);
-    } else {
-      out.Address = normalizeNonEmptyString(value.Address, `Check ${index + 1} address`, {
-        minLength: 1,
-        maxLength: 253,
-      });
-    }
-    if (Object.prototype.hasOwnProperty.call(value, 'DegradedThresholdMs')) {
-      const Threshold = Number(value.DegradedThresholdMs);
-      if (!Number.isFinite(Threshold)) {
-        fail(`Check ${index + 1} DegradedThresholdMs must be a number`);
-      }
-      out.DegradedThresholdMs = Threshold;
-    }
-    if (Object.prototype.hasOwnProperty.call(value, 'FailureThreshold')) {
-      out.FailureThreshold = normalizeFailureThreshold(
-        value.FailureThreshold,
-        `Check ${index + 1} FailureThreshold`
-      );
-    }
-    out.Settings = normalizeMonitoringSettings(value.Settings);
-    return out;
-  }
-
-  function normalizeChecks(value: unknown, allowCheckID: boolean) {
-    if (!Array.isArray(value)) fail('Checks must be an array');
-    // A target is allowed to have zero checks (it renders as degraded).
-    return value.map((Check: unknown, Index: number) => normalizeCheck(Check, Index, allowCheckID));
-  }
-
+// Target create and update payloads, checks included.
+function registerMonitoringTargetPayloadValidators(Manager: IPCValidationManager): void {
   Manager.MonitoringTargetCreatePayload = (value: unknown) => {
     if (!isPlainObject(value)) fail('Monitor payload must be an object');
     const Nickname = normalizeNonEmptyString(value.Nickname, 'Nickname', {
@@ -162,7 +173,7 @@ export = function registerMonitoringValidators(Manager: IPCValidationManager): v
             FailureThreshold: normalizeFailureThreshold(value.FailureThreshold, 'FailureThreshold'),
           }
         : {}),
-      Checks: normalizeChecks(value.Checks == null ? [] : value.Checks, false),
+      Checks: normalizeChecks(Manager, value.Checks == null ? [] : value.Checks, false),
     };
   };
 
@@ -177,8 +188,13 @@ export = function registerMonitoringValidators(Manager: IPCValidationManager): v
       out.FailureThreshold = normalizeFailureThreshold(value.FailureThreshold, 'FailureThreshold');
     }
     if (Object.prototype.hasOwnProperty.call(value, 'Checks')) {
-      out.Checks = normalizeChecks(value.Checks, true);
+      out.Checks = normalizeChecks(Manager, value.Checks, true);
     }
     return out;
   };
+}
+
+export = function registerMonitoringValidators(Manager: IPCValidationManager): void {
+  registerMonitoringActionValidators(Manager);
+  registerMonitoringTargetPayloadValidators(Manager);
 };
