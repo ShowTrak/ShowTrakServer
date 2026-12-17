@@ -8,9 +8,11 @@
 // answered. Nothing in the diff looks wrong and the local run is green.
 //
 // It has now happened three times: TagManager first (see the comment in
-// server.test.js), then FreeKioskManager across six modules and four test files
-// during the FreeKiosk work. A comment saying "any manager added here needs a
-// stub" was already in place and was still missed, so this asserts it.
+// test-support/webui-namespace-harness.js, which holds the Web UI stubs that
+// were in server.test.js), then FreeKioskManager across six modules and four
+// test files during the FreeKiosk work. A comment saying "any manager added
+// here needs a stub" was already in place and was still missed, so this
+// asserts it.
 //
 // `npm test` reproduces CI locally: it points HOME at an
 // empty directory, so the managers find no database, exactly the condition that
@@ -34,7 +36,26 @@ function ManagersRequiredBy(RelativePath) {
 }
 
 /**
- * Every manager a test file stubs anywhere in it.
+ * A test file plus every test-support helper it requires, directly or through
+ * another helper. Shared mock maps live in those helpers, so a stub there counts
+ * for each test file that loads its module through them.
+ */
+function WithSupportHelpers(RelativePath) {
+  const Files = [RelativePath];
+  for (let Index = 0; Index < Files.length; Index++) {
+    const Source = fs.readFileSync(path.join(ROOT, Files[Index]), 'utf8');
+    for (const Match of Source.matchAll(/require\(\s*["'](\.{1,2}\/[^"']+)["']\s*\)/g)) {
+      let Helper = path.posix.join(path.posix.dirname(Files[Index]), Match[1]);
+      if (!Helper.endsWith('.js')) Helper += '.js';
+      if (Helper.startsWith('test-support/') && !Files.includes(Helper)) Files.push(Helper);
+    }
+  }
+  return Files;
+}
+
+/**
+ * Every manager a test file stubs anywhere in it or in the test-support helpers
+ * it requires (see WithSupportHelpers).
  *
  * Matches both mock styles in this suite: loadWithMocks keys like
  * `'../FreeKioskManager':` and installModuleMocks matchers like
@@ -47,10 +68,12 @@ function ManagersRequiredBy(RelativePath) {
  * one missed in a single call site among several.
  */
 function ManagersStubbedBy(RelativePath) {
-  const Source = fs.readFileSync(path.join(ROOT, RelativePath), 'utf8');
   const Found = new Set();
-  for (const Match of Source.matchAll(/["'][^"']*?[/]([A-Za-z]+Manager)["']/g)) {
-    Found.add(Match[1]);
+  for (const File of WithSupportHelpers(RelativePath)) {
+    const Source = fs.readFileSync(path.join(ROOT, File), 'utf8');
+    for (const Match of Source.matchAll(/["'][^"']*?[/]([A-Za-z]+Manager)["']/g)) {
+      Found.add(Match[1]);
+    }
   }
   return Found;
 }
@@ -70,21 +93,42 @@ const CASES = [
   ['dist/Modules/RemoteAccess/index.js', 'test/remote-access-capabilities.test.js'],
 ];
 
+// Test files split out of a paired test above that load the same module, so
+// each is held to the same check. They run under the original pairing's test
+// name, and the original file stays one of the files checked.
+const SPLIT_PARTS = {
+  'test/server.test.js': [
+    'test/server-webui-permissions.test.js',
+    'test/server-webui-push.test.js',
+  ],
+  'test/sdk-namespace.test.js': [
+    'test/sdk-namespace-push.test.js',
+    'test/sdk-namespace-commands.test.js',
+  ],
+  'test/main-broadcast-bridge.test.js': [
+    'test/main-broadcast-bridge-clients.test.js',
+    'test/main-broadcast-bridge-monitoring.test.js',
+  ],
+  'test/main-shutdown-coordinator.test.js': ['test/main-shutdown-coordinator-cleanup.test.js'],
+};
+
 for (const [Module, Test] of CASES) {
   test(`${Test} stubs every manager ${Module.split('/').slice(-2).join('/')} requires`, () => {
     const Required = ManagersRequiredBy(Module);
     assert.ok(Required.length > 0, `found no manager imports in ${Module}; has it moved?`);
 
-    const Stubbed = ManagersStubbedBy(Test);
-    const Missing = Required.filter((Name) => !Stubbed.has(Name));
+    for (const File of [Test, ...(SPLIT_PARTS[Test] || [])]) {
+      const Stubbed = ManagersStubbedBy(File);
+      const Missing = Required.filter((Name) => !Stubbed.has(Name));
 
-    assert.deepEqual(
-      Missing,
-      [],
-      `${Test} never stubs: ${Missing.join(', ')}.\n` +
-        `Add a stub for each to its mock map. Unstubbed, the real manager opens a ` +
-        `live sqlite connection at module load: green locally, broken on CI. ` +
-        `Reproduce with: npm test`
-    );
+      assert.deepEqual(
+        Missing,
+        [],
+        `${File} never stubs: ${Missing.join(', ')}.\n` +
+          `Add a stub for each to its mock map. Unstubbed, the real manager opens a ` +
+          `live sqlite connection at module load: green locally, broken on CI. ` +
+          `Reproduce with: npm test`
+      );
+    }
   });
 }

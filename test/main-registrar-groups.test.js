@@ -33,8 +33,9 @@ const restore = installModuleMocks([
   { match: matchesModule('electron'), value: electronStub },
   { match: matchesModule('/Modules/GroupManager'), value: { Manager: groupMgr } },
   { match: matchesModule('/Modules/MonitoringTargetManager'), value: { Manager: monitorMgr } },
-  // See the note in main-broadcast-bridge.test.js. This registrar reorders
-  // terminals alongside the other types, so it calls SetGroupAndWeight.
+  // See the FreeKioskManager note in test-support/broadcast-bridge-harness.js.
+  // This registrar reorders terminals alongside the other types, so it calls
+  // SetGroupAndWeight.
   {
     match: matchesModule('/Modules/FreeKioskManager'),
     value: { Manager: { SetGroupAndWeight: async () => [null, true] } },
