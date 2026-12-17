@@ -21,7 +21,6 @@ import { CreateLogger } from '../Logger';
 import { IsArray } from '@showtrak/protocol/common';
 import { Manager as DB } from '../DB';
 import { CreateClientsRepository } from '../DB/repositories/clients';
-import { NormalizeMacAddress } from '../MacAddress';
 import { Manager as BroadcastManager } from '../Broadcast';
 import { Manager as UUIDManager } from '../UUID';
 import { Manager as SecureTransport } from '../SecureTransport';
@@ -66,9 +65,9 @@ import {
   ClientIndex,
 } from './manager-cache';
 import * as ManagerConnection from './manager-connection';
+import * as ManagerTelemetry from './manager-telemetry';
 import * as ManagerMarks from './manager-marks';
 import * as ManagerMacAddresses from './manager-mac-addresses';
-import { CollectReportedMacAddresses, IngestReportedMacAddresses } from './manager-mac-addresses';
 import { CLIENT_SIDE_INDEXES, applyCriticalState } from './manager-monitored';
 import { ClientAuditBase, PendingHostname } from './manager-audit';
 
@@ -230,192 +229,45 @@ Manager.SetTerminal = ManagerConnection.SetTerminal;
 Manager.SetElevation = ManagerConnection.SetElevation;
 Manager.Disconnected = ManagerConnection.Disconnected;
 Manager.Heartbeat = ManagerConnection.Heartbeat;
-
-Manager.SetUSBDeviceList = async (UUID: string, DeviceList: ValidatedUSBDevice[]) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  Target.SetUSBDeviceList(DeviceList);
-  return Ok('USB Device List updated successfully');
-};
-
+Manager.SetUSBDeviceList = ManagerTelemetry.SetUSBDeviceList;
 Manager.SetIntegratedActions = ManagerConnection.SetIntegratedActions;
 Manager.SetIntegratedState = ManagerConnection.SetIntegratedState;
 Manager.SetIdentifying = ManagerConnection.SetIdentifying;
-
-Manager.SetNetworkInterfaces = async (UUID: string, Interfaces: ValidatedNetworkInterface[]) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  Target.SetNetworkInterfaces(Interfaces);
-  // Richer than the SystemInfo MAC map: this payload carries the OS `internal`
-  // flag per address, so loopback is excluded on the OS's own say-so rather than
-  // inferred. The bit-level filter in AddMacAddress still runs on top, since
-  // `internal` does not catch virtual adapters or randomized Wi-Fi addresses.
-  await IngestReportedMacAddresses(UUID, CollectReportedMacAddresses(Target.NetworkInterfaces));
-  return Ok('Network Interfaces updated successfully');
-};
-
-// --- Incremental telemetry -------------------------------------------------
-// Each of these merges a client-reported change into the cached client. The
-// corresponding Set* method above remains the authority and replaces the state
-// outright on connect and on the periodic resync, so a delta that lands against
-// a stale baseline self-corrects within one resync interval.
-
-Manager.ApplyNetworkInterfaceDelta = async (
-  UUID: string,
-  Delta: ValidatedNetworkInterfaceDelta
-) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  Target.ApplyNetworkInterfaceDelta(Delta);
-  // Same reason as SetNetworkInterfaces: this payload carries the per-address
-  // `internal` flag, and a newly appeared interface may be the only place a
-  // usable MAC (a Wi-Fi adapter's, typically) is ever reported.
-  await IngestReportedMacAddresses(UUID, CollectReportedMacAddresses(Target.NetworkInterfaces));
-  return Ok('Network interface delta applied successfully');
-};
-
-Manager.ApplyDisplayDelta = async (UUID: string, Delta: ValidatedDisplayDelta) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  Target.ApplyDisplayDelta(Delta);
-  return Ok('Display delta applied successfully');
-};
-
-Manager.ApplyApplicationDelta = async (UUID: string, Delta: ValidatedApplicationDelta) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  Target.ApplyApplicationDelta(Delta);
-  return Ok('Application delta applied successfully');
-};
-
-Manager.SetRunningApplications = async (UUID: string, Snapshot: ValidatedRunningApplications) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  Target.SetRunningApplications(Snapshot || {});
-  return Ok('Running applications updated successfully');
-};
-
+Manager.SetNetworkInterfaces = ManagerTelemetry.SetNetworkInterfaces;
+Manager.ApplyNetworkInterfaceDelta = ManagerTelemetry.ApplyNetworkInterfaceDelta;
+Manager.ApplyDisplayDelta = ManagerTelemetry.ApplyDisplayDelta;
+Manager.ApplyApplicationDelta = ManagerTelemetry.ApplyApplicationDelta;
+Manager.SetRunningApplications = ManagerTelemetry.SetRunningApplications;
 Manager.MarkApplicationCritical = ManagerMarks.MarkApplicationCritical;
 Manager.RemoveApplicationCritical = ManagerMarks.RemoveApplicationCritical;
 Manager.IsApplicationCritical = ManagerMarks.IsApplicationCritical;
-
-Manager.USBDeviceAdded = async (UUID: string, Device: USBDevice) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  Target.USBDeviceAdded(Device);
-  return Ok('Updated');
-};
-
-Manager.USBDeviceRemoved = async (UUID: string, Device: USBDevice) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  Target.USBDeviceRemoved(Device);
-  return Ok('Updated');
-};
-
+Manager.USBDeviceAdded = ManagerTelemetry.USBDeviceAdded;
+Manager.USBDeviceRemoved = ManagerTelemetry.USBDeviceRemoved;
 Manager.MarkUSBDeviceCritical = ManagerMarks.MarkUSBDeviceCritical;
 Manager.RemoveUSBDeviceCritical = ManagerMarks.RemoveUSBDeviceCritical;
 Manager.IsUSBDeviceCritical = ManagerMarks.IsUSBDeviceCritical;
 Manager.MarkUSBNameCritical = ManagerMarks.MarkUSBNameCritical;
 Manager.RemoveUSBNameCritical = ManagerMarks.RemoveUSBNameCritical;
 Manager.IsUSBNameCritical = ManagerMarks.IsUSBNameCritical;
-
-Manager.SetDisplayList = async (UUID: string, DisplayList: ValidatedDisplay[]) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  Target.SetDisplayList(DisplayList);
-  return Ok('Display List updated successfully');
-};
-
+Manager.SetDisplayList = ManagerTelemetry.SetDisplayList;
 Manager.MarkDisplayCritical = ManagerMarks.MarkDisplayCritical;
 Manager.RemoveDisplayCritical = ManagerMarks.RemoveDisplayCritical;
 Manager.IsDisplayCritical = ManagerMarks.IsDisplayCritical;
-
-Manager.SetAudioDevices = async (UUID: string, Snapshot: ValidatedAudioDevices) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  Target.SetAudioDevices(Snapshot);
-  return Ok('Audio devices updated successfully');
-};
-
-Manager.SetPowerStatus = async (UUID: string, Snapshot: ValidatedPowerStatus) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  Target.SetPowerStatus(Snapshot);
-  return Ok('Power status updated successfully');
-};
-
-Manager.SetTemperatures = async (UUID: string, Snapshot: ValidatedTemperatures) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  Target.SetTemperatures(Snapshot);
-  return Ok('Temperatures updated successfully');
-};
-
+Manager.SetAudioDevices = ManagerTelemetry.SetAudioDevices;
+Manager.SetPowerStatus = ManagerTelemetry.SetPowerStatus;
+Manager.SetTemperatures = ManagerTelemetry.SetTemperatures;
 Manager.MarkAudioDeviceCritical = ManagerMarks.MarkAudioDeviceCritical;
 Manager.RemoveAudioDeviceCritical = ManagerMarks.RemoveAudioDeviceCritical;
 Manager.MarkNetworkInterfaceCritical = ManagerMarks.MarkNetworkInterfaceCritical;
 Manager.RemoveNetworkInterfaceCritical = ManagerMarks.RemoveNetworkInterfaceCritical;
-
-Manager.SetStorageVolumes = async (UUID: string, Snapshot: ValidatedStorageVolumes) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-  Target.SetStorageVolumes(Snapshot);
-  return Ok('Storage volumes updated successfully');
-};
-
+Manager.SetStorageVolumes = ManagerTelemetry.SetStorageVolumes;
 Manager.MarkStorageVolumeCritical = ManagerMarks.MarkStorageVolumeCritical;
 Manager.RemoveStorageVolumeCritical = ManagerMarks.RemoveStorageVolumeCritical;
 Manager.MarkSystemCheck = ManagerMarks.MarkSystemCheck;
 Manager.RemoveSystemCheck = ManagerMarks.RemoveSystemCheck;
 Manager.AddMacAddress = ManagerMacAddresses.AddMacAddress;
 Manager.RemoveMacAddress = ManagerMacAddresses.RemoveMacAddress;
-
-// One-shot richer payload: hostname + NICs. Every reported interface is stored
-// (Wake-on-LAN fans out across all of them); the interface serving the active
-// socket IP additionally becomes the client's primary MacAddress, which is what
-// the editor shows as the current address.
-Manager.SystemInfo = async (UUID: string, Data: ValidatedSystemInfo, IP: string) => {
-  const [Err, Target] = await Manager.Get(UUID);
-  if (Err) return Fail(Err);
-  if (!Target) return Fail('Client Not Found');
-
-  await Target.SetHostname(Data.Hostname || null, { markUnsaved: false });
-  await Target.SetOperatingSystem(Data.OperatingSystem || null, { markUnsaved: false });
-
-  const Interfaces = Object.entries(Data.MacAddresses || {});
-  await IngestReportedMacAddresses(
-    UUID,
-    Interfaces.map(([Name, Interface]) => ({
-      MacAddress: Interface && Interface.mac,
-      InterfaceName: Name,
-    }))
-  );
-  for (const [, Interface] of Interfaces) {
-    if (Interface && Interface.ipv4 === IP) {
-      // Normalized so it compares equal to the matching ClientMacAddresses row
-      // without every reader having to re-massage the format.
-      await Target.SetMacAddress(NormalizeMacAddress(Interface.mac) || Interface.mac, {
-        markUnsaved: false,
-      });
-    }
-  }
-
-  return Ok('Heartbeat processed successfully');
-};
+Manager.SystemInfo = ManagerTelemetry.SystemInfo;
 
 // The editor fields an update reports, as the editor names them.
 interface ClientAuditFields {
