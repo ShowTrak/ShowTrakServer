@@ -1,0 +1,182 @@
+// Per-connection plumbing for the client namespace (./client-namespace): the
+// socket and server types bound to the client wire contract, the validated and
+// exception-guarded registration every inbound event goes through, and the
+// context each group of handlers is registered with.
+import type { Server, Socket } from 'socket.io';
+import type { ClientToServerEvents, ServerToClientEvents } from '@showtrak/protocol';
+import { CreateLogger } from '../Logger';
+import type { RejectionBackoff } from './rejection-backoff';
+import type { ClientEncryptionMode } from '../SecureTransport/policy';
+
+// The connection handler stamps per-connection state directly onto the socket.
+// Augment the socket.io Socket type so those properties are typed everywhere the
+// default namespace touches them.
+declare module 'socket.io' {
+  interface Socket {
+    UUID: string;
+    Adopted: boolean;
+    ExpectedServerIdentity: string;
+    IP: string;
+    /** The connection arrived over TLS. */
+    Encrypted: boolean;
+    /** Refused by the client-encryption setting: only the capability reply is served. */
+    Blocked: boolean;
+    /** When the client said it is about to reconnect over TLS (ms since epoch). */
+    SecureHandoffAt: number;
+  }
+}
+
+// The default-namespace socket, bound to the shared client wire contract.
+type ClientSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
+// What the server acknowledges a client's request with, as the contract declares
+// it: the payload of the event's callback (GetScripts' catalog, and so on).
+type AckPayloadOf<Event extends keyof ClientToServerEvents> =
+  Parameters<ClientToServerEvents[Event]> extends [(payload: infer Payload) => void]
+    ? Payload
+    : never;
+// The Socket.IO server bound to the same contract.
+type ClientNamespaceServer = Server<ClientToServerEvents, ServerToClientEvents>;
+
+const Logger = CreateLogger('WebServer');
+
+// Log the first few validation failures per event per socket, then sample, so
+// a misbehaving client cannot flood the log.
+const VALIDATION_LOG_LIMIT = 3;
+const VALIDATION_LOG_SAMPLE_EVERY = 100;
+
+function makeValidationFailureLogger(socket: ClientSocket) {
+  const counts = new Map<string, number>();
+  return (event: string, error: unknown) => {
+    const count = (counts.get(event) || 0) + 1;
+    counts.set(event, count);
+    if (count <= VALIDATION_LOG_LIMIT || count % VALIDATION_LOG_SAMPLE_EVERY === 0) {
+      const message = error instanceof Error ? error.message : String(error);
+      Logger.warn(
+        `Dropped invalid '${event}' payload from ${socket.UUID || socket.id}: ${message}` +
+          (count > VALIDATION_LOG_LIMIT ? ` (${count} total)` : '')
+      );
+    }
+  };
+}
+
+// Register an exception-guarded, validated event handler.
+// `validate` receives the raw event args and returns the normalized argument
+// array for `handler` (throwing drops the event). Passing null skips
+// validation for events that carry no payload.
+function makeGuardedOn(
+  socket: ClientSocket,
+  logValidationFailure: (event: string, error: unknown) => void
+) {
+  /**
+   * Tail of the serialized telemetry chain for this socket.
+   *
+   * Socket.IO dispatches a connection's events in arrival order, but it does not
+   * await the listener, so two async handlers dispatched back to back can both
+   * begin, suspend at their first `await ClientManager.Get(...)`, and then apply
+   * their mutations in either order. That is harmless while every event replaces
+   * the whole list, and not harmless at all once incremental deltas are in play:
+   * a full-list resync overtaking the delta that followed it would silently undo
+   * the newer change until the next resync.
+   *
+   * Handlers registered with `{ serial: true }` are chained here so their bodies
+   * run strictly in the order the events arrived. Everything else (script
+   * responses, identify, launch config) is unaffected.
+   */
+  let telemetryTail: Promise<unknown> = Promise.resolve();
+
+  // The handler's parameters and the validator's result are one type (`| []`
+  // makes the validator's array literal infer as a tuple), so a handler cannot
+  // annotate its payload as a shape the validator never produced.
+  return function GuardedOn<Args extends unknown[] | []>(
+    // A client event the contract declares ('disconnect' is Socket.IO's own).
+    event: keyof ClientToServerEvents | 'disconnect',
+    validate: ((...args: unknown[]) => Args) | null,
+    handler: (...args: Args) => unknown,
+    options: { serial?: boolean } = {}
+  ) {
+    // Events are registered dynamically by name (some are reserved, e.g.
+    // 'disconnect'), so the strictly-typed `on` is widened to a string-keyed
+    // registrar for this single dispatch point. `.bind(socket)` is REQUIRED:
+    // extracting the method reference alone detaches `this`, and Socket.IO's
+    // `on` dereferences `this._events` internally (crashes on an unbound call).
+    const register = socket.on.bind(socket) as (
+      event: string,
+      listener: (...args: unknown[]) => void
+    ) => void;
+    register(event, async (...args: unknown[]) => {
+      let normalized: unknown[] = args;
+      if (validate) {
+        try {
+          normalized = validate(...args);
+        } catch (error) {
+          logValidationFailure(event, error);
+          return;
+        }
+      }
+      const run = async () => {
+        try {
+          await (handler as (...args: unknown[]) => unknown)(...normalized);
+        } catch (e) {
+          Logger.error(`${event} handler error for`, socket.UUID || socket.id, e);
+        }
+      };
+      if (!options.serial) return run();
+      // `run` swallows its own failures, so the chain can never be poisoned;
+      // the second argument is belt-and-braces against an unexpected rejection.
+      telemetryTail = telemetryTail.then(run, run);
+      await telemetryTail;
+    });
+  };
+}
+
+type GuardedOn = ReturnType<typeof makeGuardedOn>;
+
+/** State the whole namespace shares, set up once by SetupClientNamespace. */
+interface ClientNamespaceState {
+  readonly io: ClientNamespaceServer;
+  /** This server's identity token, as an adopted client expects it. */
+  readonly LocalServerIdentity: string;
+  readonly IdentityRejections: RejectionBackoff;
+  readonly EncryptionRejections: RejectionBackoff;
+  // The client-encryption setting, kept here so a new connection can be judged
+  // without waiting on anything (its first events arrive straight away).
+  EncryptionMode: ClientEncryptionMode;
+  RequiredSwitchTimer: NodeJS.Timeout | null;
+}
+
+/** One client connection: what each group of its handlers is registered with. */
+interface ClientConnection {
+  readonly Namespace: ClientNamespaceState;
+  readonly socket: ClientSocket;
+  readonly GuardedOn: GuardedOn;
+  readonly WarnVitals: (Message: string) => void;
+}
+
+function CreateClientConnection(
+  Namespace: ClientNamespaceState,
+  socket: ClientSocket
+): ClientConnection {
+  const logValidationFailure = makeValidationFailureLogger(socket);
+  const GuardedOn = makeGuardedOn(socket, logValidationFailure);
+
+  // A malformed vital is dropped rather than failing the heartbeat, but the
+  // client is still wrong and we want to know. Heartbeats arrive every
+  // second, so each distinct problem is reported once per connection.
+  const WarnedVitals = new Set<string>();
+  const WarnVitals = (Message: string) => {
+    if (WarnedVitals.has(Message)) return;
+    WarnedVitals.add(Message);
+    Logger.warn(`Dropped vitals from ${socket.UUID}: ${Message}`);
+  };
+
+  return { Namespace, socket, GuardedOn, WarnVitals };
+}
+
+export { CreateClientConnection };
+export type {
+  AckPayloadOf,
+  ClientConnection,
+  ClientNamespaceServer,
+  ClientNamespaceState,
+  ClientSocket,
+};

@@ -1,0 +1,116 @@
+// What a client tells the client namespace (./client-namespace) about the
+// operations an operator runs on it: the Live Terminal and administrator rights
+// it can offer on this connection, identify mode ending, and script executions
+// finishing, printing and progressing.
+import { CreateLogger } from '../Logger';
+import { Manager as ScriptExecutionManager } from '../ScriptExecutionManager';
+import { Manager as IdentifyManager } from '../IdentifyManager';
+import { Manager as SocketValidation } from '../SocketValidation';
+import { Manager as TerminalManager } from '../TerminalManager';
+import { Manager as ElevationManager } from '../ElevationManager';
+import type { ClientConnection } from './client-namespace-context';
+
+const Logger = CreateLogger('WebServer');
+
+function RegisterTerminalAndElevationHandlers({ socket, GuardedOn }: ClientConnection): void {
+  // --- Live Terminal (see TerminalManager) ------------------------------------
+  // What this client can offer; then, for a session the operator opened on
+  // this connection, its output and its end.
+  GuardedOn(
+    'TerminalAvailability',
+    (Availability) => [SocketValidation.TerminalAvailability(Availability)],
+    (Availability: ReturnType<typeof SocketValidation.TerminalAvailability>) => {
+      if (!socket.Adopted) return;
+      TerminalManager.SetAvailability(socket, Availability);
+    }
+  );
+  // --- Administrator rights (see ElevationManager) ------------------------------
+  // Whether this client can run a script as administrator on this connection.
+  GuardedOn(
+    'ElevationAvailability',
+    (Availability) => [SocketValidation.ElevationAvailability(Availability)],
+    (Availability: ReturnType<typeof SocketValidation.ElevationAvailability>) => {
+      if (!socket.Adopted) return;
+      ElevationManager.SetAvailability(socket, Availability);
+    }
+  );
+
+  GuardedOn(
+    'TerminalOutput',
+    (SessionID, Data) => [
+      SocketValidation.TerminalSessionID(SessionID),
+      SocketValidation.TerminalOutput(Data),
+    ],
+    (SessionID: string, Data: string) => {
+      TerminalManager.HandleOutput(socket, SessionID, Data);
+    }
+  );
+  GuardedOn(
+    'TerminalExit',
+    (SessionID, Info) => [
+      SocketValidation.TerminalSessionID(SessionID),
+      SocketValidation.TerminalExit(Info),
+    ],
+    (SessionID: string, Info: ReturnType<typeof SocketValidation.TerminalExit>) => {
+      TerminalManager.HandleExit(socket, SessionID, Info);
+    }
+  );
+}
+
+function RegisterExecutionHandlers({ socket, GuardedOn }: ClientConnection): void {
+  // Client-initiated stop of identify mode (esc pressed or overlay clicked).
+  GuardedOn('IdentifyStopped', null, async () => {
+    await IdentifyManager.HandleClientStopped(socket.UUID);
+  });
+
+  // The third argument (ScriptExecutionResult: true or null, ExecuteScript only)
+  // is not read: the error alone says how the task ended, null meaning success.
+  GuardedOn(
+    'ScriptExecutionResponse',
+    (RequestID, Error) => [
+      SocketValidation.RequestID(RequestID),
+      SocketValidation.ExecutionError(Error),
+    ],
+    (RequestID: string, Error: string | null) => {
+      Logger.log(`Received Script Execution Response for RequestID: ${RequestID}`);
+      ScriptExecutionManager.Complete(RequestID, Error).catch((err) =>
+        Logger.error('Failed to complete script execution:', err)
+      );
+    }
+  );
+
+  // A running script's console output (newer clients, only after we have
+  // advertised ExecutionOutput). Recorded against the execution for the
+  // panel's console view; output for a request that is not this client's,
+  // or that has already settled, is dropped by the manager.
+  GuardedOn(
+    'ScriptExecutionOutput',
+    (RequestID, Chunks, Truncated) => [
+      SocketValidation.RequestID(RequestID),
+      ...SocketValidation.ExecutionOutput(Chunks, Truncated),
+    ],
+    (
+      RequestID: string,
+      Chunks: Array<{ Stream: 'stdout' | 'stderr'; Text: string }>,
+      Truncated: boolean
+    ) => {
+      if (!socket.UUID) return;
+      ScriptExecutionManager.AppendOutput(RequestID, socket.UUID, Chunks, Truncated);
+    }
+  );
+
+  GuardedOn(
+    'ScriptExecutionProgress',
+    (RequestID, Progress, StatusText) => [
+      SocketValidation.RequestID(RequestID),
+      ...SocketValidation.ExecutionProgress(Progress, StatusText),
+    ],
+    (RequestID: string, Progress: number, StatusText: string | null) => {
+      ScriptExecutionManager.UpdateProgress(RequestID, Progress, StatusText).catch((err) =>
+        Logger.error('Failed to update script execution progress:', err)
+      );
+    }
+  );
+}
+
+export { RegisterExecutionHandlers, RegisterTerminalAndElevationHandlers };
