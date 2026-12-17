@@ -21,7 +21,6 @@ import type {
 } from '../SocketValidation';
 import { CreateLogger } from '../Logger';
 import { Manager as BroadcastManager } from '../Broadcast';
-import { CLIENT_STARTUP_GRACE_MS } from '../Config/constants';
 import {
   AsRecord,
   normalizeSerialNumber,
@@ -86,19 +85,12 @@ import {
   type ObservedStorage,
 } from './storage';
 import {
-  APPLICATION_NOT_FOREGROUND_WARNING,
-  APPLICATION_NOT_RESPONDING_WARNING,
   diffDisplays,
   diffNetworkInterfaces,
   trackUSBDevices,
   type ClientHealthEvent,
 } from './health';
-import {
-  EmptySystemChecks,
-  SYSTEM_CHECK_WARNINGS,
-  SystemCheckField,
-  type SystemCheck,
-} from './system-checks';
+import { EmptySystemChecks, SystemCheckField, type SystemCheck } from './system-checks';
 import { TRIGGERS } from '../AlertsManager/triggers';
 import {
   AnnounceGroupChange,
@@ -127,7 +119,13 @@ import {
   PublishResourceAlarms,
   ResetResourceAlarms,
 } from './client-vitals';
-import { ReportSignatures, StartupGraceTimers, USBMemories } from './client-working-state';
+import {
+  ClearStartupGraceTimer,
+  IsWithinStartupGrace,
+  RefreshClientHealthState,
+  SyncStartupGraceTimer,
+} from './client-health-state';
+import { ReportSignatures, USBMemories } from './client-working-state';
 import type {
   ClientConstructorInput,
   ClientRunningApplicationsView,
@@ -173,13 +171,6 @@ function normalizeNetworkInterfaces(Interfaces: unknown): NormalizedNetworkInter
         : {}),
     };
   });
-}
-
-function SameStrings(A: readonly string[], B: readonly string[]): boolean {
-  if (A === B) return true;
-  if (!Array.isArray(A) || !Array.isArray(B) || A.length !== B.length) return false;
-  for (let Index = 0; Index < A.length; Index++) if (A[Index] !== B[Index]) return false;
-  return true;
 }
 
 // A cheap fingerprint of a telemetry report, ignoring when it was sampled. The
@@ -916,117 +907,19 @@ class Client {
   }
 
   _refreshClientHealthState() {
-    // Each domain is only judged once the client has reported it on this
-    // connection. Until then its "missing" list is an artefact of having no
-    // data rather than a fault; see HasUSBTelemetry above.
-    const ProcessStatusState = String(
-      this.RunningApplications &&
-        this.RunningApplications.Status &&
-        this.RunningApplications.Status.State
-        ? this.RunningApplications.Status.State
-        : 'unknown'
-    ).toLowerCase();
-    const CanEvaluateCriticalApplications = ProcessStatusState === 'ok';
-    const MissingApplicationCount =
-      CanEvaluateCriticalApplications && Array.isArray(this.MissingCriticalApplications)
-        ? this.MissingCriticalApplications.length
-        : 0;
-    const Warnings: string[] = [];
-    if (MissingApplicationCount > 0) Warnings.push('Monitored Application Issue');
-    if (CanEvaluateCriticalApplications) {
-      const CriticalRunning = (this.RunningApplications.Items || []).filter(
-        (Entry) => Entry.IsCritical && Entry.IsRunning
-      );
-      if (CriticalRunning.some((Entry) => Entry.RequireResponding && Entry.Responding === false)) {
-        Warnings.push(APPLICATION_NOT_RESPONDING_WARNING);
-      }
-      if (CriticalRunning.some((Entry) => this._isOutOfForeground(Entry))) {
-        Warnings.push(APPLICATION_NOT_FOREGROUND_WARNING);
-      }
-    }
-    // Threshold alarms already waited out their sustain window, and are only
-    // ever raised while online, so they are published like any other fault.
-    for (const Alarm of this.ResourceAlarms) Warnings.push(SYSTEM_CHECK_WARNINGS[Alarm.Key]);
-    if (this.HasUSBTelemetry && Array.isArray(this.USBWarnings)) {
-      Warnings.push(...this.USBWarnings);
-    }
-    if (this.HasDisplayTelemetry && Array.isArray(this.DisplayWarnings)) {
-      Warnings.push(...this.DisplayWarnings);
-    }
-    if (this.HasAudioTelemetry && Array.isArray(this.AudioWarnings)) {
-      Warnings.push(...this.AudioWarnings);
-    }
-    if (this.HasNetworkTelemetry && Array.isArray(this.NetworkWarnings)) {
-      Warnings.push(...this.NetworkWarnings);
-    }
-    if (this.HasStorageTelemetry && Array.isArray(this.StorageWarnings)) {
-      Warnings.push(...this.StorageWarnings);
-    }
-
-    // Everything above is INFERRED: the client reported what it has, and we
-    // concluded something expected is absent. That conclusion is sound but
-    // premature on a machine that is still booting, so inside the start-up
-    // window it is held rather than published (see CLIENT_STARTUP_GRACE_MS).
-    //
-    // The integrated reason below is not inferred: an SDK client saying "I am
-    // degraded, here is why" is a statement of fact from the thing itself, so
-    // it is never held and a self-reporting client stays instantly alertable.
-    const HoldingStartupWarnings = Warnings.length > 0 && this._isWithinStartupGrace();
-    const Published = HoldingStartupWarnings ? [] : [...Warnings];
-    if (this.IntegratedDegradedReason) Published.push(this.IntegratedDegradedReason);
-
-    this.Initialising = !!this.Online && HoldingStartupWarnings;
-    this.Degraded = !!this.Online && Published.length > 0;
-    // Kept by reference when the list reads the same, so the push pipeline sees
-    // an unchanged field rather than a fresh array on every re-judgement.
-    const NextWarnings = this.Degraded ? Published : [];
-    if (!SameStrings(this.DegradedWarnings, NextWarnings)) this.DegradedWarnings = NextWarnings;
-    // Arm (or stand down) the timer that publishes whatever is still missing
-    // when the window closes.
-    this._syncStartupGraceTimer();
+    RefreshClientHealthState(this);
   }
 
-  // Whether this connection is still inside its start-up allowance.
   _isWithinStartupGrace(): boolean {
-    if (!this.Online || this.OnlineSince == null) return false;
-    return Date.now() - this.OnlineSince < CLIENT_STARTUP_GRACE_MS;
+    return IsWithinStartupGrace(this);
   }
 
   _clearStartupGraceTimer() {
-    const Timer = StartupGraceTimers.get(this);
-    if (!Timer) return;
-    clearTimeout(Timer);
-    StartupGraceTimers.delete(this);
+    ClearStartupGraceTimer(this);
   }
 
-  // Keep exactly one timer alive while warnings are being held, firing when the
-  // window closes. Re-running the health state then either publishes the fault
-  // (and broadcasts it, so the tile and the alert rules both see it) or finds it
-  // resolved itself, which is the whole point of waiting.
   _syncStartupGraceTimer() {
-    if (!this.Initialising) {
-      this._clearStartupGraceTimer();
-      return;
-    }
-    if (StartupGraceTimers.has(this)) return;
-    const Remaining = Math.max(
-      0,
-      CLIENT_STARTUP_GRACE_MS - (Date.now() - (this.OnlineSince ?? Date.now()))
-    );
-    const Timer = setTimeout(() => {
-      StartupGraceTimers.delete(this);
-      const WasDegraded = this.Degraded;
-      const WasInitialising = this.Initialising;
-      this._refreshClientHealthState();
-      // Only speak up if the verdict actually moved: this timer can outlive a
-      // client dropped from the cache, and a redundant broadcast would re-render
-      // every tile for nothing.
-      if (this.Degraded !== WasDegraded || this.Initialising !== WasInitialising) {
-        BroadcastManager.emit('ClientUpdated', this);
-      }
-    }, Remaining);
-    if (typeof Timer.unref === 'function') Timer.unref();
-    StartupGraceTimers.set(this, Timer);
+    SyncStartupGraceTimer(this);
   }
   // Moved, re-flashed or failing devices, judged against what was last seen of
   // each (see trackUSBDevices). An untrusted pass only records the baseline.
