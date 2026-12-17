@@ -16,13 +16,6 @@ import {
   IsManualUpdatePlatform,
   MANUAL_UPDATE_PLATFORM_MESSAGE,
 } from '../../common/client-platform';
-
-// The server's update channel (SYSTEM_UPDATE_CHANNEL). It also governs client
-// deployment: pre-release client builds can only be downloaded and deployed
-// from a server on the beta channel.
-async function CurrentUpdateChannel(): Promise<UpdateChannel> {
-  return NormalizeUpdateChannel(await SettingsManager.GetValue('SYSTEM_UPDATE_CHANNEL'));
-}
 import { Manager as ClientManager } from '../../Modules/ClientManager';
 import { Manager as ServerManager } from '../../Modules/Server';
 import { Manager as IPCValidation } from '../../Modules/IPCValidation';
@@ -32,6 +25,13 @@ import { ClientDisplayName } from '../../Modules/AuditLog/status';
 import { AuditStep } from '../../Modules/Shared/audit-names';
 
 const Logger = CreateLogger('Main');
+
+// The server's update channel (SYSTEM_UPDATE_CHANNEL). It also governs client
+// deployment: pre-release client builds can only be downloaded and deployed
+// from a server on the beta channel.
+async function CurrentUpdateChannel(): Promise<UpdateChannel> {
+  return NormalizeUpdateChannel(await SettingsManager.GetValue('SYSTEM_UPDATE_CHANNEL'));
+}
 
 // Ask one client to check for a software update itself.
 function registerClientUpdateCheck(): void {
