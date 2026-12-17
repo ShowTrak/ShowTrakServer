@@ -78,6 +78,15 @@ function Round(Value: number, Decimals = 2): number {
   return Math.round(Value * Factor) / Factor;
 }
 
+/** The plot area values are scaled into, and the width of one bucket. */
+interface MetricPlot {
+  YMin: number;
+  YMax: number;
+  Top: number;
+  Height: number;
+  BucketWidth: number;
+}
+
 /**
  * Bucket samples and derive the geometry.
  *
@@ -104,6 +113,55 @@ export function BuildMetricChartModel(
   const BucketMs = WindowMs / BucketCount;
   const BucketWidth = Width / BucketCount;
 
+  const Buckets = BucketMetricSamples(Samples, WindowStart, BucketMs, BucketCount, Decimals);
+  const Readings = Buckets.filter((B) => B.ok);
+  const Empty = Readings.length === 0;
+
+  const { YMin, YMax } = ResolveMetricYRange(Readings, Options, Decimals);
+  const Plot: MetricPlot = {
+    YMin,
+    YMax,
+    Top: PadTop,
+    Height: Math.max(1, Height - PadTop - PadBottom),
+    BucketWidth,
+  };
+
+  const Paths = BuildMetricPaths(Buckets, Plot);
+  const Threshold = BuildMetricThreshold(Options.threshold, Plot);
+
+  const GridY = [
+    { y: MetricY(YMax, Plot), value: Round(YMax, Math.max(1, Decimals)) },
+    {
+      y: MetricY((YMax + YMin) / 2, Plot),
+      value: Round((YMax + YMin) / 2, Math.max(1, Decimals)),
+    },
+    { y: MetricY(YMin, Plot), value: Round(YMin, Math.max(1, Decimals)) },
+  ];
+
+  return {
+    buckets: Buckets,
+    yMin: YMin,
+    yMax: YMax,
+    linePath: Paths.Line,
+    areaPath: Paths.Area,
+    gridY: GridY,
+    bands: Threshold.Bands,
+    thresholdLines: Threshold.Lines,
+    gaps: Paths.Gaps,
+    width: Width,
+    height: Height,
+    empty: Empty,
+  };
+}
+
+/** Sort the samples and gather them into the chart's buckets, oldest first. */
+function BucketMetricSamples(
+  Samples: readonly FreeKioskMetricSample[] | null | undefined,
+  WindowStart: number,
+  BucketMs: number,
+  BucketCount: number,
+  Decimals: number
+): MetricChartBucket[] {
   const Sorted = ArrayOrEmpty(Samples)
     .filter((S) => S && Number.isFinite(Number(S.ts)))
     .sort((a, b) => a.ts - b.ts);
@@ -149,12 +207,18 @@ export function BuildMetricChartModel(
       breach: Breach,
     });
   }
+  return Buckets;
+}
 
-  const Readings = Buckets.filter((B) => B.ok);
-  const Empty = Readings.length === 0;
-
-  // Scale. A declared domain wins: a battery pinned at 100% must draw as a flat
-  // line at the top, not as amplified noise across the full height.
+/**
+ * The y-axis range. A declared domain wins: a battery pinned at 100% must draw
+ * as a flat line at the top, not as amplified noise across the full height.
+ */
+function ResolveMetricYRange(
+  Readings: MetricChartBucket[],
+  Options: MetricChartOptions,
+  Decimals: number
+): { YMin: number; YMax: number } {
   let YMin = Options.min ?? null;
   let YMax = Options.max ?? null;
   if (YMin == null || YMax == null) {
@@ -188,18 +252,28 @@ export function BuildMetricChartModel(
     YMin = Centre - 0.5;
     YMax = Centre + 0.5;
   }
+  return { YMin, YMax };
+}
 
-  const PlotTop = PadTop;
-  const PlotHeight = Math.max(1, Height - PadTop - PadBottom);
-  const YFor = (Value: number): number => {
-    const Ratio = (Value - YMin!) / (YMax! - YMin!);
-    const Clamped = Math.min(1, Math.max(0, Ratio));
-    return Round(PlotTop + (1 - Clamped) * PlotHeight, 2);
-  };
-  const XFor = (Index: number): number => Round(Index * BucketWidth + BucketWidth / 2, 2);
+function MetricY(Value: number, Plot: MetricPlot): number {
+  const Ratio = (Value - Plot.YMin) / (Plot.YMax - Plot.YMin);
+  const Clamped = Math.min(1, Math.max(0, Ratio));
+  return Round(Plot.Top + (1 - Clamped) * Plot.Height, 2);
+}
 
-  // Path. A bucket with no reading BREAKS the line rather than interpolating
-  // across it: a straight line over an outage is a claim about data nobody has.
+function MetricX(Index: number, Plot: MetricPlot): number {
+  return Round(Index * Plot.BucketWidth + Plot.BucketWidth / 2, 2);
+}
+
+/**
+ * The line and area paths, and the gaps in them. A bucket with no reading
+ * BREAKS the line rather than interpolating across it: a straight line over an
+ * outage is a claim about data nobody has.
+ */
+function BuildMetricPaths(
+  Buckets: MetricChartBucket[],
+  Plot: MetricPlot
+): { Line: string; Area: string; Gaps: Array<{ x: number; width: number }> } {
   const LineSegments: string[] = [];
   const AreaSegments: string[] = [];
   const Gaps: Array<{ x: number; width: number }> = [];
@@ -213,8 +287,8 @@ export function BuildMetricChartModel(
       if (CurrentArea.length) {
         const LastX = Current[Current.length - 1]!.split(',')[0]!.replace(/^[ML]/, '');
         AreaSegments.push(
-          `M${SegmentStartX},${Round(PlotTop + PlotHeight, 2)} ${CurrentArea.join(' ')} L${LastX},${Round(
-            PlotTop + PlotHeight,
+          `M${SegmentStartX},${Round(Plot.Top + Plot.Height, 2)} ${CurrentArea.join(' ')} L${LastX},${Round(
+            Plot.Top + Plot.Height,
             2
           )} Z`
         );
@@ -228,11 +302,14 @@ export function BuildMetricChartModel(
     const Value = Bucket.avg ?? Bucket.last;
     if (!Bucket.ok || Value == null) {
       FlushSegment();
-      Gaps.push({ x: Round(Bucket.index * BucketWidth, 2), width: Round(BucketWidth, 2) });
+      Gaps.push({
+        x: Round(Bucket.index * Plot.BucketWidth, 2),
+        width: Round(Plot.BucketWidth, 2),
+      });
       continue;
     }
-    const X = XFor(Bucket.index);
-    const Y = YFor(Value);
+    const X = MetricX(Bucket.index, Plot);
+    const Y = MetricY(Value, Plot);
     if (!Current.length) {
       SegmentStartX = X;
       Current.push(`M${X},${Y}`);
@@ -243,21 +320,30 @@ export function BuildMetricChartModel(
     }
   }
   FlushSegment();
+  return { Line: LineSegments.join(' '), Area: AreaSegments.join(' '), Gaps };
+}
 
-  // Threshold shading covers the region that would be in breach.
+/** Threshold shading covers the region that would be in breach. */
+function BuildMetricThreshold(
+  Threshold: MetricChartThreshold | null | undefined,
+  Plot: MetricPlot
+): {
+  Bands: Array<{ y: number; height: number }>;
+  Lines: Array<{ y: number; value: number }>;
+} {
   const Bands: Array<{ y: number; height: number }> = [];
   const ThresholdLines: Array<{ y: number; value: number }> = [];
-  const Threshold = Options.threshold;
   if (Threshold && Number.isFinite(Threshold.value)) {
-    const PlotBottom = PlotTop + PlotHeight;
-    const Y1 = YFor(Threshold.value);
+    const PlotTop = Plot.Top;
+    const PlotBottom = Plot.Top + Plot.Height;
+    const Y1 = MetricY(Threshold.value, Plot);
     ThresholdLines.push({ y: Y1, value: Threshold.value });
     if (Threshold.operator === 'above') {
       Bands.push({ y: PlotTop, height: Round(Y1 - PlotTop, 2) });
     } else if (Threshold.operator === 'below') {
       Bands.push({ y: Y1, height: Round(PlotBottom - Y1, 2) });
     } else if (Threshold.value2 != null && Number.isFinite(Threshold.value2)) {
-      const Y2 = YFor(Threshold.value2);
+      const Y2 = MetricY(Threshold.value2, Plot);
       ThresholdLines.push({ y: Y2, value: Threshold.value2 });
       const Upper = Math.min(Y1, Y2);
       const Lower = Math.max(Y1, Y2);
@@ -269,27 +355,7 @@ export function BuildMetricChartModel(
       }
     }
   }
-
-  const GridY = [
-    { y: YFor(YMax), value: Round(YMax, Math.max(1, Decimals)) },
-    { y: YFor((YMax + YMin) / 2), value: Round((YMax + YMin) / 2, Math.max(1, Decimals)) },
-    { y: YFor(YMin), value: Round(YMin, Math.max(1, Decimals)) },
-  ];
-
-  return {
-    buckets: Buckets,
-    yMin: YMin,
-    yMax: YMax,
-    linePath: LineSegments.join(' '),
-    areaPath: AreaSegments.join(' '),
-    gridY: GridY,
-    bands: Bands,
-    thresholdLines: ThresholdLines,
-    gaps: Gaps,
-    width: Width,
-    height: Height,
-    empty: Empty,
-  };
+  return { Bands, Lines: ThresholdLines };
 }
 
 function Escape(Value: unknown): string {
