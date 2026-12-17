@@ -1,5 +1,6 @@
 // The Client's per-instance working state (used by ./client and its client-*
-// siblings), held in WeakMaps beside the instance rather than on it.
+// siblings), held in WeakMaps beside the instance rather than on it, and the
+// record of each domain's last full report kept in one of them.
 import type { Client } from './client';
 import type { ResourceAlarmState, USBMemory } from './health';
 
@@ -23,3 +24,30 @@ export const USBMemories = new WeakMap<Client, USBMemory>();
 // the client. Cleared on disconnect, and per domain by any delta, so a resync
 // after either is always applied in full.
 export const ReportSignatures = new WeakMap<Client, Map<string, string>>();
+
+// A cheap fingerprint of a telemetry report, ignoring when it was sampled. The
+// client re-sends every list on a fixed resync interval (and the power and
+// temperature collectors on a keepalive) whether or not anything changed, so
+// an identical report is the common case and is recognised by this alone.
+function ReportSignature(Report: unknown): string {
+  return JSON.stringify(Report, (Key: string, Value: unknown) =>
+    Key === 'SampledAt' ? undefined : Value
+  );
+}
+
+export function IsRepeatReport(Target: Client, Domain: string, Report: unknown): boolean {
+  let Signatures = ReportSignatures.get(Target);
+  if (!Signatures) {
+    Signatures = new Map();
+    ReportSignatures.set(Target, Signatures);
+  }
+  const Signature = ReportSignature(Report);
+  if (Signatures.get(Domain) === Signature) return true;
+  Signatures.set(Domain, Signature);
+  return false;
+}
+
+export function ForgetReport(Target: Client, Domain: string) {
+  const Signatures = ReportSignatures.get(Target);
+  if (Signatures) Signatures.delete(Domain);
+}

@@ -75,21 +75,11 @@ import * as ClientNetwork from './client-network';
 import * as ClientStorage from './client-storage';
 import * as ClientCritical from './client-critical';
 import * as ClientConnection from './client-connection';
-import { ReportSignatures } from './client-working-state';
+import * as ClientWorkingState from './client-working-state';
 import type * as ClientShapes from './client-shapes';
 
 // One MAC a client is known by, as carried in RAM and serialized to the UI, is
 // the protocol's ClientMacAddressView.
-
-// A cheap fingerprint of a telemetry report, ignoring when it was sampled. The
-// client re-sends every list on a fixed resync interval (and the power and
-// temperature collectors on a keepalive) whether or not anything changed, so
-// an identical report is the common case and is recognised by this alone.
-function ReportSignature(Report: unknown): string {
-  return JSON.stringify(Report, (Key: string, Value: unknown) =>
-    Key === 'SampledAt' ? undefined : Value
-  );
-}
 
 class Client {
   // Persisted identity + ordering (mirrors DB/rows.ts ClientRow).
@@ -427,21 +417,12 @@ class Client {
    * the caller rebuilds once and every identical resync after that is skipped.
    */
   _isRepeatReport(Domain: string, Report: unknown): boolean {
-    let Signatures = ReportSignatures.get(this);
-    if (!Signatures) {
-      Signatures = new Map();
-      ReportSignatures.set(this, Signatures);
-    }
-    const Signature = ReportSignature(Report);
-    if (Signatures.get(Domain) === Signature) return true;
-    Signatures.set(Domain, Signature);
-    return false;
+    return ClientWorkingState.IsRepeatReport(this, Domain, Report);
   }
 
   /** Forget a domain's last report, so the next full one is applied whatever it says. */
   _forgetReport(Domain: string) {
-    const Signatures = ReportSignatures.get(this);
-    if (Signatures) Signatures.delete(Domain);
+    ClientWorkingState.ForgetReport(this, Domain);
   }
 
   SetPowerStatus(Snapshot: ValidatedPowerStatus) {
