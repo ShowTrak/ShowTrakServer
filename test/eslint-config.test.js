@@ -74,3 +74,17 @@ test('the JavaScript left in the repo is linted as before', async () => {
     assert.equal(config.rules['@typescript-eslint/no-unsafe-assignment'], undefined, file);
   }
 });
+
+test('functions over 150 lines and files over 750 are lint errors in the source, tests and scripts', async () => {
+  for (const file of [
+    'src/main.ts',
+    'src/UI/js/app/init.ts',
+    'test/eslint-config.test.js',
+    'test-support/load-with-mocks.js',
+    'scripts/build-renderer.js',
+  ]) {
+    const config = await configFor(file);
+    assert.deepEqual(config.rules['max-lines-per-function'], [2, { max: 150, IIFEs: true }], file);
+    assert.deepEqual(config.rules['max-lines'], [2, { max: 750 }], file);
+  }
+});

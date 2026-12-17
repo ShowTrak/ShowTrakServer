@@ -143,6 +143,17 @@ export default defineConfig([
     },
   },
   {
+    // Size limits, so a function or file that grows too long is split before
+    // it lands: no function over 150 lines (nested functions and IIFEs count
+    // toward it) and no file over 750. Generated files (src/UI/index.html,
+    // main.css) are not linted. shared/ has its own repo and lint.
+    files: ['src/**/*.ts', 'test/**/*.js', 'test-support/**/*.js', 'scripts/**/*.js'],
+    rules: {
+      'max-lines-per-function': ['error', { max: 150, IIFEs: true }],
+      'max-lines': ['error', { max: 750 }],
+    },
+  },
+  {
     files: ['**/*.md'],
     extends: [markdown.configs.recommended],
   },
