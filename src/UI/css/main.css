@@ -2918,7 +2918,6 @@ body.compact-mode .group-column-grid {
   width: 18px;
   height: 18px;
 }
-
 .modal-dialog {
   padding-top: 2rem !important;
 }
@@ -3564,7 +3563,6 @@ small,
 .text-sm {
   font-size: var(--fs-2xs);
 }
-
 /* Custom Scrollbar Styles: the app's own surfaces, not a neutral grey. */
 ::-webkit-scrollbar {
   width: 8px;

@@ -1,0 +1,643 @@
+/* Custom Scrollbar Styles: the app's own surfaces, not a neutral grey. */
+::-webkit-scrollbar {
+  width: 8px;
+  background: var(--surface-0);
+  border-radius: var(--radius-xl);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--surface-3);
+  border-radius: var(--radius-lg);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--surface-3) 82%, #ffffff);
+}
+
+::-webkit-scrollbar-corner {
+  background: var(--surface-0);
+}
+
+/* Firefox */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-3) var(--surface-0);
+}
+
+/* No visual overlay change for EDIT mode */
+body.mode-edit #APPLICATION_CONTAINER {
+  background: var(--app-bg-gradient) !important;
+}
+
+/* Fields: solid, borderless, a shade per state (tokens in 01-base.css). The
+   !importants outrank the bg-* / border-0 utilities fields still carry. */
+.form-control,
+.form-select {
+  background-color: var(--field-bg) !important;
+  color: white !important;
+  border: none !important;
+  border-radius: var(--ctl-r) !important;
+  box-shadow: none !important;
+  transition: background-color 150ms ease;
+}
+
+.form-control:hover,
+.form-select:hover {
+  background-color: var(--field-bg-hover) !important;
+}
+
+.form-control:focus,
+.form-select:focus {
+  color: white !important;
+  background-color: var(--field-bg-focus) !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+
+.form-control.is-invalid,
+.form-select.is-invalid {
+  background-color: var(--field-bg-invalid) !important;
+}
+
+.form-control:disabled,
+.form-control.disabled,
+.form-control[readonly],
+.form-select:disabled {
+  background-color: var(--field-bg-disabled) !important;
+  color: var(--text-soft) !important;
+  opacity: 1;
+}
+
+.form-control::placeholder {
+  color: var(--text-faint);
+}
+
+/* A control that is not itself a field (a range slider under its label, a
+   toggle row) boxed to sit among fields: the same radius and the same shade
+   per state, so it reads as one of them in Edit mode and in Show mode alike. */
+.field-box {
+  background-color: var(--field-bg);
+  border-radius: var(--ctl-r);
+  transition: background-color 150ms ease;
+}
+
+.field-box:hover {
+  background-color: var(--field-bg-hover);
+}
+
+.field-box:focus-within {
+  background-color: var(--field-bg-focus);
+}
+
+.field-box:has(input:disabled) {
+  background-color: var(--field-bg-disabled);
+  color: var(--text-soft);
+}
+
+/* 3D keyboard key styling for <kbd> elements */
+kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 0.12rem 0.4rem;
+  margin: 0 0.05rem;
+  text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+  font-size: 0.85em;
+  line-height: 1.1;
+  color: #fff;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02));
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: var(--radius-sm);
+  box-shadow:
+    inset 0 -1px 0 rgba(0, 0, 0, 0.35),
+    0 1px 0 rgba(255, 255, 255, 0.05),
+    0 2px 6px rgba(0, 0, 0, 0.3);
+}
+.key-plus,
+.key-sep {
+  color: var(--text-muted);
+  padding: 0 0.15rem;
+}
+
+/* Enhanced select styling to match dark UI and increase padding */
+.form-select {
+  -webkit-appearance: none;
+  appearance: none;
+  /* keep Bootstrap's default vertical/left padding to avoid clipping; only expand right for the arrow */
+  padding-right: 2rem !important;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='%23ffffff' viewBox='0 0 16 16'><path d='M1.5 5.5 8 12l6.5-6.5-1-1L8 10 2.5 4.5z'/></svg>");
+  background-repeat: no-repeat !important;
+  background-position: right 0.6rem center !important;
+  background-size: 0.9rem !important;
+}
+.form-select.form-select-sm {
+  /* small size: only reserve arrow space on the right */
+  padding-right: 1.8rem !important;
+  background-position: right 0.5rem center !important;
+  background-size: 0.85rem !important;
+}
+
+/* Dropdown list colors (Chromium/Electron supports styling option background) */
+select.form-select option,
+select.form-select optgroup {
+  background-color: var(--surface-2);
+  color: #ffffff;
+}
+
+/* Remove outlines/shadows from buttons everywhere (including Bootstrap btn-check patterns) */
+.btn,
+.btn:hover,
+.btn:focus,
+.btn:focus-visible,
+.btn:active,
+.btn:active:focus,
+.modal .btn,
+.modal .btn:hover,
+.modal .btn:focus,
+.modal .btn:focus-visible,
+.modal .btn:active,
+.modal .btn:active:focus,
+.btn-check:focus + .btn,
+.btn-check:active + .btn,
+.btn-check:checked + .btn,
+.btn-check:checked + .btn:focus,
+a.btn,
+a.btn:focus,
+button.btn,
+button.btn:focus {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* Copy buttons inside form-floating fields */
+.form-floating.has-copy {
+  position: relative;
+}
+.form-floating.has-copy .copy-field-btn,
+.form-floating.has-copy .field-reset-btn {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 0;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+}
+.form-floating.has-copy .copy-field-btn:hover,
+.form-floating.has-copy .field-reset-btn:hover:not(:disabled) {
+  color: var(--text-strong);
+}
+.form-floating.has-copy .field-reset-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.form-floating.has-copy .copy-field-btn i,
+.form-floating.has-copy .field-reset-btn i {
+  font-size: var(--fs-xl);
+  line-height: 1;
+}
+
+.SHOWTRAK_TOGGLE_CRITICAL_USB {
+  position: absolute;
+  right: 0.6rem;
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 98px;
+  height: 30px;
+  padding: 0 0.65rem;
+  border: 0;
+  /* Sits in its card's corner padding, so a control's corners, not a pill's. */
+  border-radius: var(--ctl-r);
+  background: transparent;
+  color: rgba(220, 220, 220, 0.6);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  transition:
+    color 120ms ease,
+    background-color 120ms ease;
+}
+
+.SHOWTRAK_TOGGLE_CRITICAL_USB .bi {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.SHOWTRAK_TOGGLE_CRITICAL_USB:hover {
+  color: rgba(255, 214, 102, 0.9);
+  background-color: rgb(var(--warning-rgb) / 0.12);
+}
+
+.SHOWTRAK_TOGGLE_CRITICAL_USB.is-critical {
+  color: var(--warning);
+  background-color: rgb(var(--warning-rgb) / 0.2);
+}
+
+.SHOWTRAK_TOGGLE_CRITICAL_USB.is-critical:hover {
+  color: #ffd54a;
+  background-color: rgb(var(--warning-rgb) / 0.24);
+}
+
+/* A monitored item that is missing or failing a condition: the one failing
+   colour (see --condition-failing), whichever kind of item it is. */
+.SHOWTRAK_TOGGLE_CRITICAL_USB.is-disconnected-critical,
+.SHOWTRAK_TOGGLE_CRITICAL_USB.is-disconnected-critical:focus,
+.SHOWTRAK_TOGGLE_CRITICAL_USB.is-mismatch-critical,
+.SHOWTRAK_TOGGLE_CRITICAL_USB.is-mismatch-critical:focus,
+.SHOWTRAK_TOGGLE_CRITICAL_USB.st-condition-failing,
+.SHOWTRAK_TOGGLE_CRITICAL_USB.st-condition-failing:focus {
+  color: var(--condition-failing);
+  background-color: rgb(var(--condition-failing-rgb) / 0.24);
+  cursor: pointer;
+}
+
+.SHOWTRAK_TOGGLE_CRITICAL_USB.is-disconnected-critical:hover,
+.SHOWTRAK_TOGGLE_CRITICAL_USB.is-mismatch-critical:hover,
+.SHOWTRAK_TOGGLE_CRITICAL_USB.st-condition-failing:hover {
+  color: var(--condition-failing);
+  background-color: rgb(var(--condition-failing-rgb) / 0.28);
+}
+
+.SHOWTRAK_TOGGLE_CRITICAL_USB.is-unavailable,
+.SHOWTRAK_TOGGLE_CRITICAL_USB.is-unavailable:hover,
+.SHOWTRAK_TOGGLE_CRITICAL_USB.is-unavailable:focus,
+.SHOWTRAK_TOGGLE_CRITICAL_USB.is-unavailable:active {
+  cursor: not-allowed;
+  color: rgba(190, 190, 190, 0.5);
+  background-color: rgba(255, 255, 255, 0.05);
+}
+
+.SHOWTRAK_DISPLAY_NUMBER {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 0.35rem;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font-size: var(--fs-2xs);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+/* --- Audio devices (client info modal) ----------------------------------- */
+/* Taller than a USB card (level row, conditions), so the critical pill sits in
+   the header row rather than floating at the card's vertical centre. */
+.SHOWTRAK_AUDIO_CARD {
+  display: grid;
+  /* Not the default auto column: the card stays as wide as its list however
+     long a device's name, serial number or error text is. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.15rem;
+  overflow-wrap: anywhere;
+}
+
+.SHOWTRAK_AUDIO_CARD_HEADER {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.SHOWTRAK_AUDIO_TITLE {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.SHOWTRAK_AUDIO_TITLE h6 {
+  overflow-wrap: anywhere;
+}
+
+.SHOWTRAK_AUDIO_CARD .SHOWTRAK_TOGGLE_CRITICAL_AUDIO {
+  position: static;
+  transform: none;
+  flex: 0 0 auto;
+}
+
+.SHOWTRAK_AUDIO_DEFAULT_BADGE {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: var(--radius-pill);
+  background: rgb(var(--info-cyan-rgb) / 0.2);
+  color: var(--info-cyan-soft);
+  font-size: var(--fs-2xs);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+
+.SHOWTRAK_AUDIO_LEVEL_ROW {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+}
+
+/* The level bar itself is the app-wide slider (02-controls.css). */
+input[type='range'].SHOWTRAK_AUDIO_LEVEL {
+  flex: 1 1 auto;
+}
+
+.SHOWTRAK_AUDIO_LEVEL_VALUE {
+  flex: 0 0 2.75rem;
+  text-align: right;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A volume's usage: a read-only pill in the audio level bar's style, filled to
+   how full the volume is, with what that leaves beside it. A monitored volume
+   short of free space fills in the failing-condition colour. */
+.SHOWTRAK_STORAGE_USAGE {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+}
+
+.SHOWTRAK_STORAGE_BAR {
+  flex: 1 1 auto;
+  height: 0.6rem;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.SHOWTRAK_STORAGE_BAR > span {
+  display: block;
+  height: 100%;
+  min-width: 0.6rem;
+  border-radius: var(--radius-pill);
+  background: #e2e2ea;
+}
+
+.SHOWTRAK_STORAGE_USAGE.is-low .SHOWTRAK_STORAGE_BAR > span {
+  background: var(--condition-failing);
+}
+
+.SHOWTRAK_STORAGE_USAGE_TEXT {
+  flex: 0 0 auto;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.SHOWTRAK_AUDIO_MUTE {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-soft);
+}
+
+.SHOWTRAK_AUDIO_MUTE:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.SHOWTRAK_AUDIO_MUTE.is-muted {
+  color: var(--danger-text);
+  background: rgb(var(--danger-rgb) / 0.24);
+}
+
+/* Power & Thermal readings (and similar key/value health lists): label and
+   value, rules between rows only, matching the conditions tables below. */
+.SHOWTRAK_HEALTH_TABLE {
+  width: 100%;
+  text-align: left;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+
+.SHOWTRAK_HEALTH_TABLE tr + tr > * {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.SHOWTRAK_HEALTH_TABLE th,
+.SHOWTRAK_HEALTH_TABLE td {
+  padding: 0.35rem 0.25rem;
+  vertical-align: middle;
+}
+
+.SHOWTRAK_HEALTH_TABLE th {
+  width: 45%;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.SHOWTRAK_HEALTH_TABLE td {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.SHOWTRAK_HEALTH_TABLE tr.is-failing td,
+.SHOWTRAK_HEALTH_TABLE tr.st-condition-failing td {
+  color: var(--condition-failing);
+}
+
+.SHOWTRAK_HEALTH_TABLE tr.is-healthy td {
+  color: var(--success-text);
+}
+
+/* Conditions of a critical endpoint: key, value, tick. Rules between rows
+   only, never between columns. */
+.SHOWTRAK_AUDIO_CONDITIONS {
+  width: 100%;
+  /* #APPLICATION centres text, and th inherits it. */
+  text-align: left;
+  margin-top: 0.4rem;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+
+.SHOWTRAK_AUDIO_CONDITIONS tr + tr > * {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.SHOWTRAK_AUDIO_CONDITIONS th,
+.SHOWTRAK_AUDIO_CONDITIONS td {
+  padding: 0.35rem 0.25rem;
+  vertical-align: middle;
+}
+
+.SHOWTRAK_AUDIO_CONDITIONS th {
+  width: 45%;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.SHOWTRAK_AUDIO_CONDITIONS td {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.SHOWTRAK_AUDIO_CONDITIONS .SHOWTRAK_AUDIO_COND_CHECK {
+  width: 1%;
+  text-align: right;
+}
+
+.SHOWTRAK_AUDIO_CONDITIONS .form-check-input {
+  display: block;
+  margin: 0 0 0 auto;
+  float: none;
+  cursor: pointer;
+}
+
+.SHOWTRAK_AUDIO_CONDITIONS tr.is-unsupported td {
+  font-weight: 500;
+  color: var(--text-subtle);
+}
+
+.SHOWTRAK_AUDIO_CONDITIONS tr.is-failing td,
+.SHOWTRAK_AUDIO_CONDITIONS tr.st-condition-failing td {
+  color: var(--condition-failing);
+}
+
+.SHOWTRAK_AUDIO_COND_BOUND {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.SHOWTRAK_AUDIO_COND_BOUND input,
+.SHOWTRAK_NET_COND_ADDRESS input {
+  width: 3.75rem;
+  padding: 0.1rem 0.4rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--field-bg);
+  color: #ffffff;
+  font-weight: 700;
+  transition: background-color 150ms ease;
+}
+
+/* Room for the stepper chevrons (number-steppers.ts) beside a 3-digit value. */
+.SHOWTRAK_AUDIO_COND_BOUND input.st-number-input {
+  width: 4.75rem;
+}
+
+.SHOWTRAK_AUDIO_COND_BOUND input:hover,
+.SHOWTRAK_NET_COND_ADDRESS input:hover {
+  background: var(--field-bg-hover);
+}
+
+.SHOWTRAK_AUDIO_COND_BOUND input:focus,
+.SHOWTRAK_NET_COND_ADDRESS input:focus {
+  outline: none;
+  background: var(--field-bg-focus);
+}
+
+.SHOWTRAK_AUDIO_COND_BOUND input:disabled,
+.SHOWTRAK_NET_COND_ADDRESS input:disabled {
+  background: var(--field-bg-disabled);
+}
+
+.SHOWTRAK_AUDIO_COND_BOUND input::placeholder,
+.SHOWTRAK_NET_COND_ADDRESS input::placeholder {
+  color: var(--text-faint);
+}
+
+/* --- Network interfaces (client info modal) ------------------------------ */
+/* Cards and conditions reuse the audio card's classes; only what an address
+   needs differently lives here. */
+.SHOWTRAK_NET_ADDRESS {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* Addresses need more room than a level, so the key column gives some up. */
+.SHOWTRAK_NET_CONDITIONS th {
+  width: 30%;
+}
+
+.SHOWTRAK_NET_COND_ADDRESS {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.SHOWTRAK_NET_COND_ADDRESS input {
+  width: 9.5rem;
+  max-width: 100%;
+}
+
+.SHOWTRAK_NET_COND_ADDRESS.is-range input {
+  width: 7.75rem;
+}
+
+/* Where the critical pill would be: internal interfaces cannot be monitored. */
+.SHOWTRAK_NET_INTERNAL_BADGE {
+  flex: 0 0 auto;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgb(var(--warning-rgb) / 0.35);
+  background: rgb(var(--warning-rgb) / 0.15);
+  color: var(--warning-text);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  padding: 0.2rem 0.5rem;
+  cursor: default;
+}
+
+/* --- System checks (client info modal) ----------------------------------- */
+/* CPU, memory, uptime, power and thermal cards reuse the audio card and
+   conditions-table classes; only the chart and the thermal-state picker need
+   anything of their own. */
+.SHOWTRAK_SYSTEM_CHART {
+  margin-top: 0.5rem;
+}
+
+.SHOWTRAK_SYSTEM_COND_SELECT select {
+  padding: 0.1rem 0.4rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.SHOWTRAK_SYSTEM_COND_SELECT select:focus {
+  outline: none;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.SHOWTRAK_SYSTEM_COND_SELECT option {
+  background: var(--surface-2);
+  color: #ffffff;
+}
+
+/* Server identity dialogs (server-identity.ts). A fingerprint is 95 characters
+   with no spaces and a file name can be any length: both wrap inside the box
+   rather than widen the dialog. */
+.identity-fingerprint {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  user-select: text;
+}
+
+.identity-file-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
