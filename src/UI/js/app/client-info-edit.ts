@@ -21,35 +21,53 @@
 //
 // The whole modal carries `.is-editing` while editable, which the CSS
 // uses to swap each `.ci-view-only` element for its `.ci-edit-only` twin.
-import type {
-  ClientVariableView,
-  ClientView,
-  FogHostView,
-  FogTaskTypeView,
-  GroupView,
-} from '@showtrak/protocol';
-import { AppMode, Capabilities, PendingAdoption, ScriptList } from './state';
+import type { ClientView } from '@showtrak/protocol';
+import { AppMode, Capabilities, ScriptList } from './state';
 import { IsIntegratedClientEntity } from './state/client-labels';
-import { HandleNonFatalError, Safe } from './utils';
-import { ConfirmationDialog, Notify, ShowExecutionToastIfActive } from './selection-init';
+import { Safe } from './utils';
+import { ConfirmationDialog, Notify } from './selection-init';
 import { ClearTagPicker, RenderReadOnlyTagChips, RenderTagPicker } from './tag-picker';
 import type { TagPickerMount } from './tag-picker';
-import { IsFogAvailable, OpenFogTaskModal } from './fog';
-import type { ContextMenuOption } from './context-menu-options';
+import {
+  Editing,
+  LinkedFogHost,
+  LoadFogState,
+  LoadGroups,
+  LoadInheritedGrace,
+  LoadVariables,
+  MountToken,
+  Mounted,
+  NextMountToken,
+  ReloadClient,
+  setBusy,
+  setEditing,
+  setMounted,
+} from './client-info-edit-state';
 import { GetActiveClientInfoTab, OnClientInfoTabShown } from './client-info-nav';
-import { CloseAllModals, OpenClientReplacementModal } from './modals';
 import {
   BuildClientUpdatePayload,
   ClientSettingsDraftChanged,
-  CollectClientMacCandidates,
   IsClientInfoEditable,
   MAX_OFFLINE_GRACE_SECONDS,
   MIN_LAUNCH_DELAY_SECONDS,
-  MissingMacAddresses,
   OfflineGraceLabel,
   OfflineGraceSummary,
 } from './lib/client-info-edit';
 import type { ClientSettingsDraft } from './lib/client-info-edit';
+import {
+  AddMacsFromClient,
+  AddMacsFromFog,
+  AddTypedMac,
+  RemoveMac,
+  RenderFogMacButton,
+  RenderMacList,
+} from './client-info-edit-wol';
+import {
+  RenderActions,
+  ResetActionRows,
+  ResetActionsSignature,
+  RunActionRef,
+} from './client-info-edit-actions';
 
 const MODAL_ID = 'SHOWTRAK_CLIENT_INFO';
 // Shared with the monitor's Settings tab (monitor-info-edit.ts): whichever
@@ -67,56 +85,7 @@ const CLIENT_INFO_TAG_PICKER: TagPickerMount = {
   HasUnsavedChanges: () => HasUnsavedChanges(),
 };
 
-interface FogState {
-  Available: boolean;
-  LinkedID: number | null;
-  LinkedName: string | null;
-  Hosts: FogHostView[];
-  TaskTypes: FogTaskTypeView[];
-}
-
-const NO_FOG: FogState = {
-  Available: false,
-  LinkedID: null,
-  LinkedName: null,
-  Hosts: [],
-  TaskTypes: [],
-};
-
-interface MountedClient {
-  UUID: string;
-  Client: ClientView;
-  Integrated: boolean;
-  Groups: GroupView[];
-  /** The Preferences disconnect grace a client with no override inherits;
-   *  null where settings cannot be read (the Web UI). */
-  InheritedGrace: number | null;
-  Variables: ClientVariableView[];
-  Fog: FogState;
-  /** The form as it was last populated; Save is offered once it differs. */
-  Baseline: ClientSettingsDraft | null;
-}
-
-interface ActionRow {
-  Kind: 'action' | 'divider';
-  Title?: string;
-  Class?: string;
-  Icon?: string;
-  IconColour?: string;
-  Run?: () => unknown;
-}
-
-let Mounted: MountedClient | null = null;
-let Editing = false;
 let Bound = false;
-// One in-flight MAC or action operation at a time; buttons disable meanwhile.
-let Busy = false;
-// Bumped on every mount so an async render for a client that has since been
-// replaced (or closed) drops its result instead of drawing it.
-let MountToken = 0;
-let ActionRows: ActionRow[] = [];
-let ManageRows: ActionRow[] = [];
-let ActionsSignature = '';
 
 function CanEdit(): boolean {
   return (
@@ -129,10 +98,6 @@ function CanEdit(): boolean {
   );
 }
 
-function ClientLabel(Client: ClientView): string {
-  return Client.Nickname || Client.Hostname || String(Client.UUID);
-}
-
 // --- Mounting ----------------------------------------------------------------
 
 /**
@@ -142,7 +107,7 @@ function ClientLabel(Client: ClientView): string {
  */
 export async function MountClientInfoEditor(Client: ClientView): Promise<void> {
   EnsureBound();
-  const Token = ++MountToken;
+  const Token = NextMountToken();
   const UUID = String(Client.UUID);
   const Integrated = IsIntegratedClientEntity(Client);
 
@@ -154,10 +119,10 @@ export async function MountClientInfoEditor(Client: ClientView): Promise<void> {
   ]);
   if (Token !== MountToken) return;
 
-  Mounted = { UUID, Client, Integrated, Groups, InheritedGrace, Variables, Fog, Baseline: null };
-  Editing = CanEdit();
-  Busy = false;
-  ActionsSignature = '';
+  setMounted({ UUID, Client, Integrated, Groups, InheritedGrace, Variables, Fog, Baseline: null });
+  setEditing(CanEdit());
+  setBusy(false);
+  ResetActionsSignature();
   $('#CLIENT_INFO_MAC_INPUT').val('');
   $(`#${MODAL_ID}`).toggleClass(EDITING_CLASS, Editing);
   // Monitors autosave, so the Save button belongs to a mounted client alone.
@@ -172,14 +137,12 @@ export async function MountClientInfoEditor(Client: ClientView): Promise<void> {
 
 /** Forget the mounted client; the modal reverts to plain read-only. */
 export function UnmountClientInfoEditor(): void {
-  MountToken++;
+  NextMountToken();
   if (Mounted) ClearTagPicker();
-  Mounted = null;
-  Editing = false;
-  Busy = false;
-  ActionRows = [];
-  ManageRows = [];
-  ActionsSignature = '';
+  setMounted(null);
+  setEditing(false);
+  setBusy(false);
+  ResetActionRows();
   $(`#${MODAL_ID}`).removeClass(EDITING_CLASS);
   $('#CLIENT_INFO_SAVE').prop('disabled', true).addClass('d-none');
 }
@@ -197,7 +160,7 @@ export function ApplyClientInfoEditMode(): void {
   if (!Next && HasUnsavedChanges()) {
     void Notify('Discarded unsaved changes to this client.', 'warning');
   }
-  Editing = Next;
+  setEditing(Next);
   $(`#${MODAL_ID}`).toggleClass(EDITING_CLASS, Editing);
   PopulateForm();
   RenderReadOnlyFields();
@@ -294,72 +257,12 @@ function EnsureBound(): void {
   $('#CLIENT_INFO_MAC_FROM_FOG').on('click', () => void AddMacsFromFog());
 
   $('#CLIENT_INFO_ACTIONS').on('click', '[data-client-action]', function () {
-    const [List, Index] = String($(this).attr('data-client-action') || '').split(':');
-    const Row = (List === 'manage' ? ManageRows : ActionRows)[Number(Index)];
-    if (Row) void RunAction(Row);
+    RunActionRef(String($(this).attr('data-client-action') || ''));
   });
 
   OnClientInfoTabShown((Key) => {
     if (Key === 'actions') void RenderActions();
   });
-}
-
-// --- Loading -----------------------------------------------------------------
-
-async function LoadGroups(): Promise<GroupView[]> {
-  try {
-    const Groups = await window.API.GetAllGroups();
-    return Array.isArray(Groups) ? Groups : [];
-  } catch (err) {
-    HandleNonFatalError('ClientInfoEdit:LoadGroups', err);
-    return [];
-  }
-}
-
-async function LoadInheritedGrace(): Promise<number | null> {
-  // The Web UI cannot read settings, so it shows the default without its value.
-  if (Capabilities.isWeb) return null;
-  try {
-    // Imported lazily: ./settings pulls in the audio stack at module load.
-    const { GetSettingValue } = await import('./settings');
-    const Raw = Number(await GetSettingValue('CLIENT_OFFLINE_GRACE_SECONDS'));
-    return Number.isInteger(Raw) && Raw >= 0 ? Raw : 0;
-  } catch (err) {
-    HandleNonFatalError('ClientInfoEdit:LoadOfflineGrace', err);
-    return 0;
-  }
-}
-
-async function LoadVariables(UUID: string): Promise<ClientVariableView[]> {
-  try {
-    return (await window.API.GetClientVariables(UUID)) || [];
-  } catch {
-    return [];
-  }
-}
-
-// FOG degrades rather than fails: disabled or unreachable hides everything FOG,
-// and a host-list failure falls back to the backend's cached list, so opening a
-// client never depends on a FOG server being up.
-async function LoadFogState(UUID: string): Promise<FogState> {
-  if (!IsFogAvailable()) return NO_FOG;
-  try {
-    const [[LinkErr, Link], [HostsErr, Hosts], TaskTypes] = await Promise.all([
-      window.API.GetFogHostLink(UUID),
-      window.API.GetFogHosts(),
-      window.API.GetFogTaskTypes(),
-    ]);
-    return {
-      Available: true,
-      LinkedID: !LinkErr && Link ? Link.FogHostID : null,
-      LinkedName: !LinkErr && Link ? Link.FogHostName : null,
-      Hosts: !HostsErr && Array.isArray(Hosts) ? Hosts : [],
-      TaskTypes: Array.isArray(TaskTypes) ? TaskTypes : [],
-    };
-  } catch (err) {
-    HandleNonFatalError('ClientInfoEdit:LoadFog', err);
-    return NO_FOG;
-  }
 }
 
 async function ReloadFog(): Promise<void> {
@@ -371,15 +274,6 @@ async function ReloadFog(): Promise<void> {
   RenderFogField();
   RenderFogMacButton();
   void RenderActions();
-}
-
-async function ReloadClient(): Promise<ClientView | null> {
-  if (!Mounted) return null;
-  const UUID = Mounted.UUID;
-  const Fresh = await window.API.GetClient(UUID);
-  if (!Fresh || !Mounted || Mounted.UUID !== UUID) return null;
-  Mounted.Client = Fresh;
-  return Fresh;
 }
 
 // --- Info + Variables form ----------------------------------------------------
@@ -675,12 +569,6 @@ function RenderFogField(): void {
   );
 }
 
-function LinkedFogHost(): FogHostView | null {
-  if (!Mounted || !Mounted.Fog.LinkedID) return null;
-  const ID = Mounted.Fog.LinkedID;
-  return Mounted.Fog.Hosts.find((Host) => Host.FogHostID === ID) || null;
-}
-
 // Persisted on change rather than on Save: FOG data lives in its own table and
 // has no business travelling through the client update payload.
 async function ChangeFogLink(Raw: string): Promise<void> {
@@ -690,178 +578,6 @@ async function ChangeFogLink(Raw: string): Promise<void> {
   if (Err) await Notify(String(Err), 'error');
   else await Notify(NextID ? 'Linked to FOG host.' : 'Unlinked from FOG.', 'success');
   await ReloadFog();
-}
-
-// --- Wake on LAN ---------------------------------------------------------------
-
-function RenderMacList(): void {
-  if (!Mounted) return;
-  const Client = Mounted.Client;
-  const Entries = Array.isArray(Client.MacAddresses) ? Client.MacAddresses : [];
-  const ActiveMac = String(Client.MacAddress || '')
-    .toUpperCase()
-    .replace(/-/g, ':');
-
-  if (!Entries.length) {
-    $('#CLIENT_INFO_MAC_LIST').html(
-      '<div class="mac-address-empty">No MAC addresses on record.</div>'
-    );
-  } else {
-    let Html = '';
-    for (const Entry of Entries) {
-      const Mac = String(Entry.MacAddress || '');
-      const IsActive = !!ActiveMac && Mac === ActiveMac;
-      // Manual entries are labelled so typed addresses can be told from reported
-      // ones: the two behave differently on removal (a reported address the
-      // client still has comes back on its next report).
-      const Tag = IsActive
-        ? '<span class="mac-address-tag is-active">Active</span>'
-        : Entry.Source === 'Manual'
-          ? '<span class="mac-address-tag">Manual</span>'
-          : '';
-      const Interface = Entry.InterfaceName
-        ? `<span class="mac-address-iface">${Safe(Entry.InterfaceName)}</span>`
-        : '';
-      const Remove = Editing
-        ? `<button type="button" class="mac-address-remove" data-mac="${Safe(Mac)}" title="Remove ${Safe(Mac)}" ${Busy ? 'disabled' : ''}><i class="bi bi-x-lg"></i></button>`
-        : '';
-      Html += `
-        <div class="mac-address-item">
-          <span class="mac-address-value">${Safe(Mac)}</span>
-          ${Interface}
-          ${Tag}
-          ${Remove}
-        </div>`;
-    }
-    $('#CLIENT_INFO_MAC_LIST').html(Html);
-  }
-
-  $('#CLIENT_INFO_MAC_ADD, #CLIENT_INFO_MAC_FROM_CLIENT').prop('disabled', Busy);
-}
-
-function RenderFogMacButton(): void {
-  if (!Mounted) return;
-  const { Fog } = Mounted;
-  const $Button = $('#CLIENT_INFO_MAC_FROM_FOG').toggleClass('d-none', !Fog.Available);
-  const $Hint = $('#CLIENT_INFO_MAC_FOG_HINT');
-  if (!Fog.Available) {
-    $Hint.addClass('d-none');
-    return;
-  }
-  $Button.prop('disabled', Busy || !Fog.LinkedID);
-  $Hint
-    .toggleClass('d-none', !!Fog.LinkedID)
-    .text('Link this client to a FOG host on the Info tab to fetch its addresses.');
-}
-
-async function WithBusy(Work: () => Promise<void>): Promise<void> {
-  if (Busy || !Mounted || !Editing) return;
-  Busy = true;
-  RenderMacList();
-  RenderFogMacButton();
-  try {
-    await Work();
-  } catch (err) {
-    HandleNonFatalError('ClientInfoEdit:MacAddresses', err);
-    await Notify('Failed to update MAC addresses.', 'error');
-  } finally {
-    Busy = false;
-    await ReloadClient();
-    RenderMacList();
-    RenderFogMacButton();
-  }
-}
-
-async function RemoveMac(Mac: string): Promise<void> {
-  if (!Mac) return;
-  await WithBusy(async () => {
-    const [Err] = await window.API.RemoveClientMacAddress(Mounted!.UUID, Mac);
-    if (Err) await Notify(String(Err), 'error');
-  });
-}
-
-async function AddTypedMac(): Promise<void> {
-  const $Input = $('#CLIENT_INFO_MAC_INPUT');
-  const Raw = String($Input.val() || '').trim();
-  if (!Raw) return;
-  await WithBusy(async () => {
-    const [Err] = await window.API.AddClientMacAddress(Mounted!.UUID, Raw);
-    if (Err) {
-      await Notify(String(Err), 'error');
-      return;
-    }
-    $Input.val('');
-  });
-}
-
-// Add each address one by one, through the same channel as a typed address, and
-// report how many landed. Returns early on the first refusal.
-async function AddMacs(Macs: string[], Source: string): Promise<void> {
-  let Added = 0;
-  for (const Mac of Macs) {
-    const [Err] = await window.API.AddClientMacAddress(Mounted!.UUID, Mac);
-    if (Err) {
-      await Notify(`Failed to add ${Mac}: ${Err}`, 'error');
-      break;
-    }
-    Added += 1;
-  }
-  if (Added) {
-    await Notify(`Added ${Added} MAC address${Added === 1 ? '' : 'es'} from ${Source}.`, 'success');
-  }
-}
-
-async function AddMacsFromClient(): Promise<void> {
-  await WithBusy(async () => {
-    const Client = (await ReloadClient()) || Mounted!.Client;
-    const Interfaces = Array.isArray(Client.NetworkInterfaces) ? Client.NetworkInterfaces : [];
-    if (!Interfaces.length) {
-      await Notify('This client has not reported its network interfaces yet.', 'info');
-      return;
-    }
-    const Candidates = CollectClientMacCandidates(Interfaces).map((Entry) => Entry.MacAddress);
-    const Missing = MissingMacAddresses(Candidates, Client.MacAddresses);
-    if (!Missing.length) {
-      await Notify('Every address this client reports is already listed.', 'info');
-      return;
-    }
-    await AddMacs(Missing, 'the client');
-  });
-}
-
-async function AddMacsFromFog(): Promise<void> {
-  await WithBusy(async () => {
-    const LinkedID = Mounted!.Fog.LinkedID;
-    if (!LinkedID) return;
-    // Asked fresh, not from the list loaded when the modal opened: the point is
-    // to pick up whatever FOG holds now.
-    const [Err, Hosts] = await window.API.GetFogHosts();
-    if (Err) {
-      await Notify(String(Err), 'error');
-      return;
-    }
-    const Host = (Array.isArray(Hosts) ? Hosts : []).find((Entry) => Entry.FogHostID === LinkedID);
-    if (!Host) {
-      await Notify('The linked FOG host is unavailable.', 'error');
-      return;
-    }
-    const FromFog =
-      Array.isArray(Host.MacAddresses) && Host.MacAddresses.length
-        ? Host.MacAddresses
-        : Host.MacAddress
-          ? [Host.MacAddress]
-          : [];
-    if (!FromFog.length) {
-      await Notify('FOG holds no MAC addresses for this host.', 'info');
-      return;
-    }
-    const Missing = MissingMacAddresses(FromFog, Mounted!.Client.MacAddresses);
-    if (!Missing.length) {
-      await Notify('Every address FOG holds for this host is already listed.', 'info');
-      return;
-    }
-    await AddMacs(Missing, 'FOG');
-  });
 }
 
 // --- Tags ----------------------------------------------------------------------
@@ -888,176 +604,4 @@ function RenderTags(): void {
   const Chips = RenderReadOnlyTagChips({ ScopedID, GroupID: Mounted.Client.GroupID ?? null });
   $('#CLIENT_INFO_TAGS_SECTION').toggleClass('d-none', Chips.Count === 0);
   $('#CLIENT_INFO_TAGS').html(Chips.Html);
-}
-
-// --- Actions -------------------------------------------------------------------
-
-// The context menu's rows for just this client, minus the selection management.
-// Dividers are kept between sections but never doubled or left at an end.
-function ToActionRows(Options: ContextMenuOption[]): ActionRow[] {
-  const Rows: ActionRow[] = [];
-  for (const Option of Options) {
-    if (Option.Type === 'Divider') {
-      if (Rows.length && Rows[Rows.length - 1]!.Kind !== 'divider') Rows.push({ Kind: 'divider' });
-      continue;
-    }
-    if (Option.Type !== 'Action' || !Option.Action) continue;
-    Rows.push({
-      Kind: 'action',
-      Title: Option.Title,
-      Class: Option.Class,
-      Icon: Option.Icon,
-      IconColour: Option.IconColour,
-      Run: Option.Action,
-    });
-  }
-  while (Rows.length && Rows[Rows.length - 1]!.Kind === 'divider') Rows.pop();
-  return Rows;
-}
-
-function BuildManageRows(Client: ClientView, Fog: FogState, Integrated: boolean): ActionRow[] {
-  const UUID = String(Client.UUID);
-  const Rows: ActionRow[] = [];
-
-  // Asks the ShowTrak Client agent to update itself; an SDK client has none.
-  if (!Integrated) {
-    Rows.push({
-      Kind: 'action',
-      Title: 'Check for Updates',
-      Class: 'text-light',
-      Icon: 'bi-cloud-arrow-down',
-      IconColour: '#3498db',
-      Run: async () => {
-        await window.API.CheckForUpdatesOnClient(UUID);
-        ShowExecutionToastIfActive();
-      },
-    });
-  }
-
-  // Only when FOG is up, this client is linked, and some task type is allowed.
-  if (Fog.Available && Fog.LinkedID && Fog.TaskTypes.length) {
-    Rows.push({
-      Kind: 'action',
-      Title: 'Schedule FOG Task',
-      Class: 'text-info',
-      Icon: 'bi-hdd-network',
-      IconColour: '#3498db',
-      Run: async () => {
-        const Host = LinkedFogHost();
-        await OpenFogTaskModal(UUID, ClientLabel(Client), Host ? Host.ImageName : null);
-      },
-    });
-  }
-
-  // Replacing swaps an offline client's identity onto a device awaiting adoption.
-  if (!Client.Online) {
-    const Candidates = (Array.isArray(PendingAdoption) ? PendingAdoption : []).filter(
-      (Device) => Device && Device.UUID && String(Device.UUID) !== UUID
-    );
-    if (Candidates.length) {
-      Rows.push({
-        Kind: 'action',
-        Title: 'Replace Client',
-        Class: 'text-warning',
-        Icon: 'bi-arrow-left-right',
-        IconColour: '#e67e22',
-        Run: async () => OpenClientReplacementModal(Client),
-      });
-    }
-  }
-  return Rows;
-}
-
-async function RenderActions(): Promise<void> {
-  if (!Mounted) return;
-  const Token = MountToken;
-  const { UUID, Client, Fog, Integrated } = Mounted;
-
-  let Options: ContextMenuOption[] = [];
-  try {
-    // Imported lazily: the menu builder pulls in ./settings and the audio stack.
-    const { BuildContextMenuOptions } = await import('./context-menu-options');
-    Options = await BuildContextMenuOptions([UUID], {
-      IncludeSelectionRows: false,
-      IncludeTerminalRow: false,
-    });
-  } catch (err) {
-    HandleNonFatalError('ClientInfoEdit:BuildActions', err);
-  }
-  if (Token !== MountToken || !Mounted) return;
-
-  ActionRows = ToActionRows(Options);
-  ManageRows = BuildManageRows(Client, Fog, Integrated);
-
-  // Redrawn only when something visible changed: the refresh runs every few
-  // seconds, and replacing the buttons under the pointer would eat clicks.
-  const Signature = JSON.stringify([
-    Editing,
-    Busy,
-    ActionRows.map((Row) => [Row.Kind, Row.Title, Row.Class, Row.Icon, Row.IconColour]),
-    ManageRows.map((Row) => Row.Title),
-  ]);
-  if (Signature === ActionsSignature) return;
-  ActionsSignature = Signature;
-
-  const Disabled = !Editing || Busy ? 'disabled' : '';
-  const Button = (Row: ActionRow, Ref: string) =>
-    Row.Kind === 'divider'
-      ? '<div class="client-info-action-divider" role="separator"></div>'
-      : `<button type="button" class="client-info-action ${Safe(Row.Class || '')}" data-client-action="${Ref}" ${Disabled}>
-          <i class="bi ${Safe(Row.Icon || 'bi-lightning')}" style="color: ${Safe(Row.IconColour || 'inherit')}" aria-hidden="true"></i>
-          <span>${Safe(Row.Title || '')}</span>
-        </button>`;
-
-  const ActionsHtml = ActionRows.length
-    ? ActionRows.map((Row, Index) => Button(Row, `run:${Index}`)).join('')
-    : '<div class="mac-address-empty">No actions are available for this client.</div>';
-
-  $('#CLIENT_INFO_ACTIONS').html(`
-    <div class="rounded-3 p-2 bg-ghost-light"><h6 class="mb-0">Actions</h6></div>
-    <div class="client-info-action-list">${ActionsHtml}</div>
-    <div class="rounded-3 p-2 bg-ghost-light"><h6 class="mb-0">Manage</h6></div>
-    <div class="client-info-action-list">
-      ${ManageRows.map((Row, Index) => Button(Row, `manage:${Index}`)).join('')}
-    </div>
-    <button type="button" class="btn btn-delete" id="CLIENT_INFO_DELETE" ${Disabled}>Delete Client</button>
-  `);
-  $('#CLIENT_INFO_DELETE')
-    .off('click')
-    .on('click', () => void DeleteClient());
-}
-
-async function RunAction(Row: ActionRow): Promise<void> {
-  if (!Row.Run || Busy || !Mounted || !Editing) return;
-  Busy = true;
-  await RenderActions();
-  try {
-    await Row.Run();
-  } catch (err) {
-    HandleNonFatalError('ClientInfoEdit:RunAction', err);
-  } finally {
-    Busy = false;
-    // Identify flips to Stop Identifying, and so on.
-    await ReloadClient();
-    await RenderActions();
-  }
-}
-
-async function DeleteClient(): Promise<void> {
-  if (!Mounted || !Editing) return;
-  const { UUID, Client } = Mounted;
-  const Label = Client.Nickname || Client.Hostname || 'this client';
-  // Confirmed over the open modal, so Cancel leaves the operator where they were.
-  const Confirmed = await ConfirmationDialog(
-    `Delete ${Label}? It will need to be adopted again to come back.`,
-    { ConfirmLabel: 'Delete Client' }
-  );
-  if (!Confirmed) return;
-  const [Err] = ((await window.API.UnadoptClient(UUID)) || []) as [unknown, unknown];
-  if (Err) {
-    await Notify(`Failed to delete client: ${Err}`, 'error');
-    return;
-  }
-  await CloseAllModals();
-  await Notify(`Deleted ${Label}.`, 'success');
 }
