@@ -21,10 +21,7 @@ import { CreateLogger } from '../Logger';
 import { IsArray } from '@showtrak/protocol/common';
 import { Manager as DB } from '../DB';
 import { CreateClientsRepository } from '../DB/repositories/clients';
-import {
-  CreateCriticalEntitiesRepository,
-  type CriticalTable,
-} from '../DB/repositories/critical-entities';
+import { CreateCriticalEntitiesRepository } from '../DB/repositories/critical-entities';
 import { CreateClientMacAddressesRepository } from '../DB/repositories/client-mac-addresses';
 import { NormalizeMacAddress, IsExternalMacAddress } from '../MacAddress';
 import { Manager as BroadcastManager } from '../Broadcast';
@@ -49,31 +46,18 @@ import {
   normalizeDisplayID,
 } from './normalizers';
 import { NormalizeIntegratedActions } from './integrated-actions';
-import { makeCriticalIndex, type CriticalIndex } from './critical-index';
-import { ProjectCriticalRow, type CriticalKind } from './critical-kind';
 import { APPLICATION_KIND, type CriticalApplicationEntry } from './applications';
-import {
-  normalizeSystemCheckRow,
-  resolveSystemCheck,
-  SystemCheckToRow,
-  type SystemCheck,
-} from './system-checks';
+import { resolveSystemCheck, SystemCheckToRow } from './system-checks';
 import {
   ResolveOfflineGraceSeconds,
   SchedulePendingTimeout,
   CancelPendingTimeout,
 } from './offline-grace';
 import { AUDIO_KIND, normalizeEndpointID, resolveCriticalAudioEntry } from './audio';
-import { DescribeUSBLocation, USB_NAME_KIND, USB_SERIAL_KIND, resolveUSBConditions } from './usb';
+import { USB_NAME_KIND, USB_SERIAL_KIND, resolveUSBConditions } from './usb';
 import { DISPLAY_KIND, IsWeakDisplayID, resolveCriticalDisplayEntry } from './display';
 import { NETWORK_KIND, normalizeInterfaceName, resolveCriticalNetworkEntry } from './network';
-import {
-  STORAGE_KIND,
-  StorageVolumeLabel,
-  normalizeMountPoint,
-  resolveCriticalStorageEntry,
-} from './storage';
-import type { ClientMacAddressRow, SystemCheckRow } from '../DB/rows';
+import { STORAGE_KIND, normalizeMountPoint, resolveCriticalStorageEntry } from './storage';
 import { RecordAction, RecordEdit, RecordUpdate } from '../AuditLog/edits';
 import { Manager as AuditLog } from '../AuditLog';
 import {
@@ -87,21 +71,12 @@ import { DiffFields, type FieldSpec } from '../AuditLog/diff';
 import { ClientDisplayName } from '../AuditLog/status';
 import { AuditBefore, AuditStep, GroupTitle, ScriptName, Seconds } from '../Shared/audit-names';
 import type {
-  ClientPowerCheck,
   ClientSystemCheckKey,
-  ClientThermalCheck,
-  ClientUptimeCheck,
-  ClientUsageCheck,
-  CriticalAudioDevice,
-  CriticalDisplay,
-  CriticalNetworkInterface,
-  CriticalStorageVolume,
   CriticalUSBConditions,
   CriticalUSBDevice,
   CriticalUSBName,
   USBDevice,
   Result,
-  ClientMacAddressView,
   CriticalDisplayPayload,
   CriticalAudioDevicePayload,
   CriticalNetworkInterfacePayload,
@@ -113,6 +88,27 @@ import type {
   CriticalUSBNamePayloadResult,
   CriticalApplicationPayloadResult,
 } from '../IPCValidation';
+import {
+  type ManagedCriticalKind,
+  type SystemCheckFields,
+  SYSTEM_CHECK_NAMES,
+  SYSTEM_CHECK_CONDITIONS,
+  RecordMonitoredMark,
+  RecordMonitoredRemoval,
+  CriticalUSB,
+  CriticalUSBNames,
+  CriticalApplications,
+  CriticalDisplays,
+  CriticalAudio,
+  CriticalNetwork,
+  CriticalStorage,
+  MacAddresses,
+  CriticalSystemChecks,
+  CRITICAL_INDEXES,
+  CLIENT_SIDE_INDEXES,
+  applyCriticalState,
+} from './manager-monitored';
+import { ClientAuditBase, PendingHostname } from './manager-audit';
 
 const Logger = CreateLogger('ClientManager');
 
@@ -292,16 +288,6 @@ function rebuildClientIndex() {
   }
 }
 
-// Apply the current per-client side-table state (USB serials, USB names, apps,
-// displays, MAC addresses) onto a freshly built Client. Every hydration path
-// funnels through here so the applyState calls stay in one place instead of
-// being copied at each `new Client(...)` site. Returns the same instance for
-// chaining.
-function applyCriticalState(Entity: Client): Client {
-  for (const Index of CLIENT_SIDE_INDEXES) Index.applyState(Entity);
-  return Entity;
-}
-
 // Insert TargetClient into the cache, or (if an instance for its UUID already
 // resides) return that resident instance and discard the newcomer. `added`
 // reports whether an insert happened (drives the ClientListChanged emit);
@@ -348,288 +334,6 @@ function replaceUUIDInValue(Value: unknown, OldUUID: string, NewUUID: string): u
   }
   return Value;
 }
-
-// --- Monitored kinds --------------------------------------------------------------
-// USB devices (by serial and by name), applications, displays, audio endpoints
-// and network interfaces are each a per-client list of monitored entries, kept
-// in three places that must agree: the side table, the warm index below and the
-// Client's own list. A ManagedCriticalKind binds a kind (./critical-kind) to its
-// table and index and to the Client calls that hold its list, so the plumbing
-// every request shares (persist, index, update the client, broadcast; remove;
-// look up) is written once. Each Mark* below only works out what its entry
-// should be, which is where the kinds genuinely differ.
-interface ManagedCriticalKind<Row, Entry> extends CriticalIndex<Entry> {
-  Kind: CriticalKind<Entry>;
-  Table: CriticalTable<Row>;
-  /** Put one entry on the Client. */
-  MarkOn(Target: Client, Entry: Entry): void;
-  /** Take the entry under a key off the Client. */
-  UnmarkOn(Target: Client, Key: string): void;
-  Audit: CriticalAudit<Entry>;
-}
-
-// How a monitored entry reads in the audit log: its name, and the conditions an
-// edit to it reports, labelled as its conditions table labels them. Presence is
-// locked on for every kind, so it is never reported.
-interface CriticalAudit<Entry> {
-  Name(Entry: Entry): string;
-  Conditions: readonly FieldSpec<Entry>[];
-}
-
-function ManageCriticalKind<Row extends { UUID: string }, Entry>(Spec: {
-  Kind: CriticalKind<Entry>;
-  Table: CriticalTable<Row>;
-  /** Replace the Client's whole list (hydration). */
-  SetOn(Target: Client, Entries: Entry[]): void;
-  MarkOn(Target: Client, Entry: Entry): void;
-  UnmarkOn(Target: Client, Key: string): void;
-  Audit: CriticalAudit<Entry>;
-}): ManagedCriticalKind<Row, Entry> {
-  const Index = makeCriticalIndex<Row, Entry>({
-    loadAll: () => Spec.Table.LoadAll(),
-    fromRow: (Row) => ProjectCriticalRow(Spec.Kind, Row),
-    apply: Spec.SetOn,
-  });
-  return Object.assign(Index, {
-    Kind: Spec.Kind,
-    Table: Spec.Table,
-    MarkOn: Spec.MarkOn,
-    UnmarkOn: Spec.UnmarkOn,
-    Audit: Spec.Audit,
-  });
-}
-
-const WithUnit =
-  (Suffix: string) =>
-  (Value: unknown): string | null =>
-    Value === null || Value === undefined || Value === '' ? null : `${Value}${Suffix}`;
-
-const USBLocationText = (Value: unknown) =>
-  typeof Value === 'string' && Value ? DescribeUSBLocation(Value) : null;
-
-function USBConditionSpecs(PortLabel: string): FieldSpec<CriticalUSBConditions>[] {
-  return [
-    { Key: 'Location', Label: PortLabel, Format: USBLocationText },
-    { Key: 'FirmwareVersion', Label: 'Firmware version' },
-    { Key: 'RequireNoError', Label: 'No device error' },
-  ];
-}
-
-const USB_SERIAL_AUDIT: CriticalAudit<CriticalUSBDevice> = {
-  Name: (Entry) => Entry.ProductName || Entry.ManufacturerName || Entry.SerialNumber,
-  Conditions: USBConditionSpecs('Port'),
-};
-
-const USB_NAME_AUDIT: CriticalAudit<CriticalUSBName> = {
-  Name: (Entry) => Entry.ProductName || Entry.ManufacturerName || Entry.NameKey,
-  Conditions: USBConditionSpecs('Ports'),
-};
-
-const APPLICATION_AUDIT: CriticalAudit<CriticalApplicationEntry> = {
-  Name: (Entry) => Entry.Name,
-  Conditions: [
-    { Key: 'RequireResponding', Label: 'Is responding' },
-    { Key: 'RequireForeground', Label: 'Is in foreground' },
-  ],
-};
-
-const DISPLAY_AUDIT: CriticalAudit<CriticalDisplay> = {
-  Name: (Entry) => Entry.Label || 'Display',
-  Conditions: [
-    {
-      Key: 'Width',
-      Label: 'Resolution',
-      Format: (_Value, Entry) =>
-        Entry.Width !== null && Entry.Height !== null ? `${Entry.Width}×${Entry.Height}` : null,
-    },
-    { Key: 'RefreshRate', Label: 'Refresh rate', Format: WithUnit(' Hz') },
-    { Key: 'ScaleFactor', Label: 'Scaling', Format: WithUnit('×') },
-    { Key: 'Rotation', Label: 'Rotation', Format: WithUnit('°') },
-    { Key: 'RequirePrimary', Label: 'Is primary display' },
-    {
-      Key: 'PositionX',
-      Label: 'Position',
-      Format: (_Value, Entry) =>
-        Entry.PositionX !== null && Entry.PositionY !== null
-          ? `${Entry.PositionX},${Entry.PositionY}`
-          : null,
-    },
-  ],
-};
-
-const AUDIO_AUDIT: CriticalAudit<CriticalAudioDevice> = {
-  Name: (Entry) => Entry.Name || 'Audio Device',
-  Conditions: [
-    { Key: 'RequireDefault', Label: 'Is default device' },
-    { Key: 'Channels', Label: 'Channels' },
-    { Key: 'SampleRate', Label: 'Sample rate', Format: WithUnit(' Hz') },
-    { Key: 'RequireUnmuted', Label: 'Is unmuted' },
-    { Key: 'MinVolume', Label: 'Minimum level', Format: WithUnit('%') },
-    { Key: 'MaxVolume', Label: 'Maximum level', Format: WithUnit('%') },
-  ],
-};
-
-const NETWORK_AUDIT: CriticalAudit<CriticalNetworkInterface> = {
-  Name: (Entry) => Entry.Name,
-  Conditions: [
-    { Key: 'Address', Label: 'IP address' },
-    {
-      Key: 'RangeStart',
-      Label: 'IP range',
-      Format: (_Value, Entry) =>
-        Entry.RangeStart && Entry.RangeEnd ? `${Entry.RangeStart} – ${Entry.RangeEnd}` : null,
-    },
-    { Key: 'Netmask', Label: 'Subnet mask' },
-    { Key: 'Gateway', Label: 'Router' },
-  ],
-};
-
-const STORAGE_AUDIT: CriticalAudit<CriticalStorageVolume> = {
-  Name: (Entry) => StorageVolumeLabel(Entry),
-  Conditions: [
-    { Key: 'MinFreePercent', Label: 'Minimum free space', Format: WithUnit('%') },
-    { Key: 'MinFreeGB', Label: 'Minimum free space', Format: WithUnit(' GB') },
-    { Key: 'RequireWritable', Label: 'Is writable' },
-    { Key: 'RequireHealthy', Label: 'Is healthy' },
-  ],
-};
-
-// System checks share no entry type, so their conditions are read off the
-// union of every check's fields (a field a check lacks reads as unchanged).
-type SystemCheckFields = Partial<
-  ClientUsageCheck & ClientUptimeCheck & ClientPowerCheck & ClientThermalCheck
->;
-
-const SYSTEM_CHECK_NAMES: Record<ClientSystemCheckKey, string> = {
-  cpu: 'CPU usage',
-  ram: 'Memory usage',
-  uptime: 'Uptime',
-  power: 'Power',
-  thermal: 'Temperature',
-};
-
-const THERMAL_STATE_NAMES: Record<string, string> = {
-  nominal: 'Normal',
-  fair: 'Fair',
-  serious: 'Serious',
-};
-
-const SYSTEM_CHECK_CONDITIONS: readonly FieldSpec<SystemCheckFields>[] = [
-  { Key: 'MaxPercent', Label: 'Maximum usage', Format: WithUnit('%') },
-  { Key: 'SustainSeconds', Label: 'For at least', Format: Seconds },
-  { Key: 'MaxDays', Label: 'Maximum uptime', Format: WithUnit(' days') },
-  { Key: 'RequireMains', Label: 'On mains power' },
-  { Key: 'MinBatteryPercent', Label: 'Minimum battery', Format: WithUnit('%') },
-  { Key: 'ChargingBelowPercent', Label: 'Charging when below', Format: WithUnit('%') },
-  { Key: 'MaxCelsius', Label: 'Maximum temperature', Format: WithUnit('°C') },
-  {
-    Key: 'MaxThermalState',
-    Label: 'Maximum thermal state',
-    Format: (Value) => (typeof Value === 'string' ? THERMAL_STATE_NAMES[Value] || Value : null),
-  },
-];
-
-function ClientAuditBase(Target: Client) {
-  return {
-    EntityType: 'client' as const,
-    EntityID: Target.UUID,
-    EntityName: ClientDisplayName(Target),
-  };
-}
-
-// A mark is a new monitored item, or a change to the conditions of one already
-// monitored (only what actually changed is reported).
-function RecordMonitoredMark<Entry>(
-  Target: Client,
-  Name: string,
-  Previous: Entry | null,
-  Next: Entry,
-  Conditions: readonly FieldSpec<Entry>[]
-): Promise<void> {
-  return AuditStep(() => {
-    if (!Previous) {
-      RecordEdit({
-        ...ClientAuditBase(Target),
-        Summary: Line('Started monitoring ', Device(Name)),
-      });
-      return;
-    }
-    RecordUpdate({
-      ...ClientAuditBase(Target),
-      Summary: Line('Changed monitored conditions for ', Device(Name)),
-      Changes: DiffFields(Previous, Next, Conditions),
-    });
-  });
-}
-
-function RecordMonitoredRemoval(Target: Client, Name: string): Promise<void> {
-  return AuditStep(() =>
-    RecordEdit({ ...ClientAuditBase(Target), Summary: Line('Stopped monitoring ', Device(Name)) })
-  );
-}
-
-const CriticalUSB = ManageCriticalKind({
-  Kind: USB_SERIAL_KIND,
-  Table: CriticalRepo.USB,
-  SetOn: (Target, Entries) => Target.SetCriticalUSBDevices(Entries),
-  MarkOn: (Target, Entry) => Target.MarkCriticalUSBDevice(Entry),
-  UnmarkOn: (Target, Key) => Target.UnmarkCriticalUSBSerial(Key),
-  Audit: USB_SERIAL_AUDIT,
-});
-
-const CriticalUSBNames = ManageCriticalKind({
-  Kind: USB_NAME_KIND,
-  Table: CriticalRepo.USBNames,
-  SetOn: (Target, Entries) => Target.SetCriticalUSBNames(Entries),
-  MarkOn: (Target, Entry) => Target.MarkCriticalUSBName(Entry),
-  UnmarkOn: (Target, Key) => Target.UnmarkCriticalUSBName(Key),
-  Audit: USB_NAME_AUDIT,
-});
-
-const CriticalApplications = ManageCriticalKind({
-  Kind: APPLICATION_KIND,
-  Table: CriticalRepo.Applications,
-  SetOn: (Target, Entries) => Target.SetCriticalApplications(Entries),
-  MarkOn: (Target, Entry) => Target.MarkCriticalApplication(Entry),
-  UnmarkOn: (Target, Key) => Target.UnmarkCriticalApplication(Key),
-  Audit: APPLICATION_AUDIT,
-});
-
-const CriticalDisplays = ManageCriticalKind({
-  Kind: DISPLAY_KIND,
-  Table: CriticalRepo.Displays,
-  SetOn: (Target, Entries) => Target.SetCriticalDisplays(Entries),
-  MarkOn: (Target, Entry) => Target.MarkCriticalDisplay(Entry),
-  UnmarkOn: (Target, Key) => Target.UnmarkCriticalDisplay(Key),
-  Audit: DISPLAY_AUDIT,
-});
-
-const CriticalAudio = ManageCriticalKind({
-  Kind: AUDIO_KIND,
-  Table: CriticalRepo.Audio,
-  SetOn: (Target, Entries) => Target.SetCriticalAudioDevices(Entries),
-  MarkOn: (Target, Entry) => Target.MarkCriticalAudioDevice(Entry),
-  UnmarkOn: (Target, Key) => Target.UnmarkCriticalAudioDevice(Key),
-  Audit: AUDIO_AUDIT,
-});
-
-const CriticalNetwork = ManageCriticalKind({
-  Kind: NETWORK_KIND,
-  Table: CriticalRepo.Network,
-  SetOn: (Target, Entries) => Target.SetCriticalNetworkInterfaces(Entries),
-  MarkOn: (Target, Entry) => Target.MarkCriticalNetworkInterface(Entry),
-  UnmarkOn: (Target, Key) => Target.UnmarkCriticalNetworkInterface(Key),
-  Audit: NETWORK_AUDIT,
-});
-
-const CriticalStorage = ManageCriticalKind({
-  Kind: STORAGE_KIND,
-  Table: CriticalRepo.Storage,
-  SetOn: (Target, Entries) => Target.SetCriticalStorageVolumes(Entries),
-  MarkOn: (Target, Entry) => Target.MarkCriticalStorageVolume(Entry),
-  UnmarkOn: (Target, Key) => Target.UnmarkCriticalStorageVolume(Key),
-  Audit: STORAGE_AUDIT,
-});
 
 // Index, put on the client and announce an entry that has been persisted.
 // Previous is the entry it replaces, for the audit log; by default whatever the
@@ -709,68 +413,6 @@ async function IsCritical<Row, Entry>(
   if (Err) return Fail(Managed.Kind.Messages.LookupFailed);
   return Ok(!!Row);
 }
-
-// Per-client MAC addresses. Structurally identical to the critical-entity
-// indexes (per-client keyed rows in a side table, projected onto the Client on
-// every hydration), so it reuses the same factory. Keyed by the normalized MAC.
-const MacAddresses = makeCriticalIndex<ClientMacAddressRow, ClientMacAddressView>({
-  loadAll: () => MacAddressesRepo.LoadAll(),
-  fromRow: (Row) => {
-    const UUID = Row && Row.UUID ? String(Row.UUID) : '';
-    const MacAddress = NormalizeMacAddress(Row && Row.MacAddress);
-    if (!UUID || !MacAddress) return null;
-    return {
-      UUID,
-      Key: MacAddress,
-      Entry: {
-        MacAddress,
-        Source: Row.Source === 'Manual' ? 'Manual' : 'Reported',
-        InterfaceName: Row.InterfaceName || null,
-        FirstSeen: Row.FirstSeen || 0,
-        LastSeen: Row.LastSeen || 0,
-      },
-    };
-  },
-  apply: (client, entries) => client.SetMacAddresses(entries),
-});
-
-// Monitored system checks: keyed by a fixed set of check names, each holding its
-// own thresholds, so they share the index but not the kind plumbing.
-const CriticalSystemChecks = makeCriticalIndex<
-  SystemCheckRow,
-  { Key: ClientSystemCheckKey; Check: SystemCheck }
->({
-  loadAll: () => CriticalRepo.SystemChecks.LoadAll(),
-  fromRow: (Row) => {
-    const UUID = Row && Row.UUID ? String(Row.UUID) : '';
-    const Entry = normalizeSystemCheckRow(Row);
-    if (!UUID || !Entry) return null;
-    return { UUID, Key: Entry.Key, Entry };
-  },
-  apply: (client, entries) => client.SetSystemChecks(entries),
-});
-
-// The operations that touch every per-client index at once never look inside an
-// entry, so the lists below hold just those (which any index satisfies).
-type ClientSideIndex = Pick<
-  CriticalIndex<unknown>,
-  'applyState' | 'clearForClient' | 'rekeyClient' | 'load' | 'clear'
->;
-
-// The monitored-entry indexes, which move with a client when it is replaced.
-const CRITICAL_INDEXES: readonly ClientSideIndex[] = [
-  CriticalUSB,
-  CriticalUSBNames,
-  CriticalApplications,
-  CriticalDisplays,
-  CriticalAudio,
-  CriticalNetwork,
-  CriticalStorage,
-  CriticalSystemChecks,
-];
-
-// Every per-client side table, for hydration, delete, start-up load and reset.
-const CLIENT_SIDE_INDEXES: readonly ClientSideIndex[] = [...CRITICAL_INDEXES, MacAddresses];
 
 Manager.Timeout = async (UUID: string) => {
   // Get answers a miss itself; a separate Exists first only doubled the lookup.
@@ -1978,16 +1620,6 @@ Manager.Create = async (UUID: string) => {
   });
   return Ok(true);
 };
-
-function PendingHostname(UUID: string): string | null {
-  // Lazy: AdoptionManager imports this module.
-  const { Manager: AdoptionManager } =
-    require('../AdoptionManager') as typeof import('../AdoptionManager');
-  const Pending = AdoptionManager.GetClientsPendingAdoption().find(
-    (Device) => Device.UUID === UUID
-  );
-  return Pending && Pending.Hostname !== 'No Hostname Found' ? Pending.Hostname : null;
-}
 
 // Operating system every reserved slot starts as. Matches the canonical value
 // the first-party client reports, so platform-gated scripts resolve the same
