@@ -165,12 +165,19 @@
 /* The CPU/RAM bars. Every client heartbeats each second, and animating
    Bootstrap's progress width meant a layout pass every frame for as long as any
    tile was moving, which with dozens of clients was always. The fill is full
-   width and scaled instead, which the compositor animates without layout. */
+   width and scaled instead, which the compositor animates without layout.
+
+   Any animation still makes the window draw a frame at the display's refresh
+   rate while it runs: at 10 clients, bars sliding at random moments kept that
+   going all the time and were three quarters of the server's CPU. The tiles'
+   readings are now drawn together once a second (js/app/lib/tile-update-queue.ts),
+   so every bar slides at once, and the slide is short, so the window is still
+   for most of each second: about half the CPU of before. */
 .SHOWTRAK_PC .progress-bar[data-type='CPU'],
 .SHOWTRAK_PC .progress-bar[data-type='RAM'] {
   width: 100%;
   transform-origin: left center;
-  transition: transform 0.6s ease;
+  transition: transform 0.3s ease;
 }
 
 @media (prefers-reduced-motion: reduce) {

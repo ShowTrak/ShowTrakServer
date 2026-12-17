@@ -18,6 +18,7 @@ import {
 import { HandleNonFatalError, Safe } from './utils';
 import { GetCachedClient, ScheduleFullRender, UpdateClientTile } from './client-list';
 import { ApplyClientPatch } from './lib/client-patches';
+import { CreateTileUpdateQueue, IsRoutinePatch } from './lib/tile-update-queue';
 import {
   IsMonitorHistoryContextFor,
   LoadHistorySamplesForContext,
@@ -210,17 +211,21 @@ export async function OpenOscHttpDebugTerminal() {
 //
 // Each patch is merged into the client's one cached object straight away, so
 // every reader sees current state, and the online/offline alert bookkeeping
-// runs at once. The DOM work (tiles, the list search, open modals) waits for
-// the next animation frame and runs once for everything that changed in
-// between; while the window is hidden no frame comes, so none of it runs until
-// there is something to see.
-const PendingTileUpdates = new Set<string>();
-let TileFlushScheduled = false;
-
-function RequestFrame(Callback: () => void): void {
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(Callback);
-  else setTimeout(Callback, 16);
-}
+// runs at once. The DOM work (tiles, the list search, open modals) is queued:
+// see lib/tile-update-queue.ts for when it runs.
+const TileUpdates = CreateTileUpdateQueue({
+  RequestFrame: (Callback) => {
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(Callback);
+    else setTimeout(Callback, 16);
+  },
+  SetTimer: (Callback, Ms) => {
+    setTimeout(Callback, Ms);
+  },
+  Now: () => performance.now(),
+  Flush: (UUIDs) => {
+    FlushClientTileUpdates(UUIDs).catch((err) => HandleNonFatalError('ClientPatches:Flush', err));
+  },
+});
 
 export function HandleClientPatches(Patches: readonly ClientPatch[]): void {
   if (!IsArray(Patches)) return;
@@ -231,12 +236,7 @@ export function HandleClientPatches(Patches: readonly ClientPatch[]): void {
       HandleNonFatalError('ClientPatches:Apply', err);
     }
   }
-  if (PendingTileUpdates.size && !TileFlushScheduled) {
-    TileFlushScheduled = true;
-    RequestFrame(() => {
-      FlushClientTileUpdates().catch((err) => HandleNonFatalError('ClientPatches:Flush', err));
-    });
-  }
+  TileUpdates.Schedule();
 }
 
 function ApplyLiveClientPatch(Patch: ClientPatch): void {
@@ -270,13 +270,10 @@ function ApplyLiveClientPatch(Patch: ClientPatch): void {
     }
   }
   ClientOnlineState.set(UUID, Online);
-  PendingTileUpdates.add(UUID);
+  TileUpdates.Mark(UUID, IsRoutinePatch(Patch));
 }
 
-async function FlushClientTileUpdates(): Promise<void> {
-  TileFlushScheduled = false;
-  const UUIDs = Array.from(PendingTileUpdates);
-  PendingTileUpdates.clear();
+async function FlushClientTileUpdates(UUIDs: string[]): Promise<void> {
   for (const UUID of UUIDs) {
     const Client = GetCachedClient(UUID);
     if (!Client) continue;
