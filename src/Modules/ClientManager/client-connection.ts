@@ -1,8 +1,9 @@
 // The Client's (./client) connection: going online or offline (and the evidence
 // going offline retires), the transport it is connected over, and what the
-// current connection has said about itself. The Client's methods are thin
-// wrappers over these.
-import type { ClientEncryptionBlock } from '@showtrak/protocol';
+// current connection has said about itself, including an integrated (SDK)
+// client's own state and actions. The Client's methods are thin wrappers over
+// these.
+import type { ClientEncryptionBlock, IntegratedAction } from '@showtrak/protocol';
 import { CreateLogger } from '../Logger';
 import { Manager as BroadcastManager } from '../Broadcast';
 import { ReportSignatures } from './client-working-state';
@@ -81,4 +82,37 @@ export function ApplyIdentifying(Target: Client, Identifying: unknown) {
   Logger.debug(`Client ${Target.UUID} Identifying updated to ${Next}`);
   BroadcastManager.emit('ClientUpdated', Target);
   return;
+}
+
+export function ApplyIntegratedState(Target: Client, State: unknown, Message: unknown) {
+  const Normalized = String(State || '')
+    .trim()
+    .toUpperCase();
+  if (Normalized === 'DEGRADED') {
+    const Reason = typeof Message === 'string' && Message.trim() ? Message.trim() : 'Degraded';
+    Target.IntegratedDegradedReason = Reason.slice(0, 120);
+  } else if (Normalized === 'ONLINE') {
+    Target.IntegratedDegradedReason = null;
+  } else {
+    return false;
+  }
+  Target._refreshClientHealthState();
+  BroadcastManager.emit('ClientUpdated', Target);
+  return true;
+}
+
+export function ApplyScriptsFingerprint(Target: Client, ScriptsFingerprint: unknown) {
+  const NextValue =
+    typeof ScriptsFingerprint === 'string' && ScriptsFingerprint.trim().length > 0
+      ? ScriptsFingerprint.trim()
+      : null;
+  if (Target.ScriptsFingerprint === NextValue) return;
+  Target.ScriptsFingerprint = NextValue;
+  BroadcastManager.emit('ClientUpdated', Target);
+}
+
+export function ApplyIntegratedActions(Target: Client, Actions: IntegratedAction[]) {
+  Target.Integrated = true;
+  Target.IntegratedActions = Array.isArray(Actions) ? Actions : [];
+  BroadcastManager.emit('ClientUpdated', Target);
 }

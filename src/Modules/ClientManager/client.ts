@@ -433,20 +433,7 @@ class Client {
     ClientVitals.ApplyTemperatures(this, Snapshot);
   }
   SetIntegratedState(State: unknown, Message: unknown) {
-    const Normalized = String(State || '')
-      .trim()
-      .toUpperCase();
-    if (Normalized === 'DEGRADED') {
-      const Reason = typeof Message === 'string' && Message.trim() ? Message.trim() : 'Degraded';
-      this.IntegratedDegradedReason = Reason.slice(0, 120);
-    } else if (Normalized === 'ONLINE') {
-      this.IntegratedDegradedReason = null;
-    } else {
-      return false;
-    }
-    this._refreshClientHealthState();
-    BroadcastManager.emit('ClientUpdated', this);
-    return true;
+    return ClientConnection.ApplyIntegratedState(this, State, Message);
   }
   SetUSBDeviceList(USBDeviceList: ValidatedUSBDevice[]) {
     ClientUSB.ApplyUSBDeviceList(this, USBDeviceList);
@@ -616,18 +603,10 @@ class Client {
     ClientStorage.RebuildStorageView(this, Refresh);
   }
   SetScriptsFingerprint(ScriptsFingerprint: unknown) {
-    const NextValue =
-      typeof ScriptsFingerprint === 'string' && ScriptsFingerprint.trim().length > 0
-        ? ScriptsFingerprint.trim()
-        : null;
-    if (this.ScriptsFingerprint === NextValue) return;
-    this.ScriptsFingerprint = NextValue;
-    BroadcastManager.emit('ClientUpdated', this);
+    ClientConnection.ApplyScriptsFingerprint(this, ScriptsFingerprint);
   }
   SetIntegratedActions(Actions: IntegratedAction[]) {
-    this.Integrated = true;
-    this.IntegratedActions = Array.isArray(Actions) ? Actions : [];
-    BroadcastManager.emit('ClientUpdated', this);
+    ClientConnection.ApplyIntegratedActions(this, Actions);
   }
   SetRunningApplications(Snapshot: ValidatedRunningApplications) {
     ClientApplications.ApplyApplicationsSnapshot(this, Snapshot);
