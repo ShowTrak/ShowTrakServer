@@ -71,8 +71,8 @@ interface StatusEntityLike {
   Degraded?: unknown;
 }
 
-// Named per-entity timeline entry shared by the per-application / per-USB /
-// per-display history stores (the shape is identical across all three).
+// Named per-entity timeline entry shared by every named history store below
+// (createNamedHistoryStore); the shape is identical across all of them.
 interface NamedHistoryEntry extends HistorySeries {
   Name: string;
   // The record() call that last reported this entity (see record()).
@@ -323,16 +323,17 @@ function getClientHistorySamples(uuid: unknown): HistorySample[] {
 }
 
 // Per-critical-entity status history for real ShowTrak clients. Each critical
-// application / USB device / display gets its own online / offline timeline so
-// the client info modal can render them the same way monitoring targets render
-// individual checks. This data is RAM-only (never persisted to the DB or show
-// file) and is sampled on a fixed cadence that mirrors the ShowTrakClient
-// telemetry poll interval (20s).
+// application, USB device, display, audio endpoint, network interface and
+// storage volume, and each system check, gets its own online / offline
+// timeline so the client info modal can render them the same way monitoring
+// targets render individual checks. This data is RAM-only (never persisted to
+// the DB or show file) and is sampled on a fixed cadence that mirrors the
+// ShowTrakClient telemetry poll interval (20s).
 //
-// Store shape: Map<UUID, Map<entityKey, { Name, Points: [] }>>. The three
-// domains differ only in how the current state is extracted from client
+// Store shape: Map<UUID, Map<entityKey, { Name, Points: [] }>>. The kinds of
+// entity differ only in how the current state is extracted from client
 // telemetry and which stable identifier field the getter emits, so a single
-// factory drives all three.
+// factory drives them all.
 /** One entity's series as the renderer receives it, its id under `KeyField`. */
 type NamedHistorySeries<KeyField extends string> = { [Field in KeyField]: string } & {
   Name: string;
