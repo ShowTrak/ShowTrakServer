@@ -4413,7 +4413,6 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
     opacity: 0;
   }
 }
-
 /* Centered script execution panel */
 #EXECUTION_TOAST.exec-toast {
   position: fixed;
@@ -4909,7 +4908,6 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
   align-self: center;
   line-height: 1;
 }
-
 #NETWORK_DISCOVERY_RESULTS {
   border-radius: var(--inner-r);
   background: rgba(255, 255, 255, 0.02);
@@ -5402,7 +5400,6 @@ body.st-rainbow-leaving .SHOWTRAK_PC.ONLINE:not(.DEGRADED, .IDLE, .IDENTIFYING):
     display: none;
   }
 }
-
 #ALERTS_TOAST_HOST {
   position: fixed;
   top: 56px; /* below dragbar */

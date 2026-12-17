@@ -1,0 +1,492 @@
+#NETWORK_DISCOVERY_RESULTS {
+  border-radius: var(--inner-r);
+  background: rgba(255, 255, 255, 0.02);
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.NETWORK_DISCOVERY_TABLE_WRAP {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  border-radius: var(--inner-r);
+}
+.NETWORK_DISCOVERY_TABLE {
+  color: #fff;
+  border-collapse: collapse;
+}
+.NETWORK_DISCOVERY_TABLE thead th {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-float);
+  background-color: var(--surface-3);
+  color: var(--text-soft);
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid var(--border-subtle);
+  padding-top: 0.45rem;
+  padding-bottom: 0.45rem;
+}
+.NETWORK_DISCOVERY_TABLE tbody td {
+  border-top: 0;
+  font-size: var(--fs-sm);
+  vertical-align: middle;
+  background: transparent;
+  padding-top: 0.55rem;
+  padding-bottom: 0.55rem;
+}
+.NETWORK_DISCOVERY_TABLE thead th:first-child,
+.NETWORK_DISCOVERY_TABLE tbody td:first-child {
+  padding-left: 0.75rem;
+}
+.NETWORK_DISCOVERY_TABLE thead th:last-child,
+.NETWORK_DISCOVERY_TABLE tbody td:last-child {
+  padding-right: 0.75rem;
+}
+.NETWORK_DISCOVERY_TABLE tbody tr:nth-child(odd) td {
+  background: var(--surface-ghost);
+}
+.NETWORK_DISCOVERY_TABLE tbody tr:nth-child(even) td {
+  background: rgba(255, 255, 255, 0.075);
+}
+.NETWORK_DISCOVERY_TABLE tbody tr:hover td {
+  background: rgba(255, 255, 255, 0.12);
+}
+.NETWORK_DISCOVERY_TABLE .nd-name {
+  font-weight: 600;
+  font-size: var(--fs-md);
+  line-height: 1.2;
+}
+.NETWORK_DISCOVERY_TABLE .nd-address {
+  color: var(--text-soft);
+  font-size: var(--fs-sm);
+}
+.NETWORK_DISCOVERY_TABLE .nd-details {
+  color: var(--text-secondary);
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+  word-break: break-word;
+}
+.NETWORK_DISCOVERY_TABLE .NETWORK_DISCOVERY_METHOD {
+  min-width: 10rem;
+}
+.NETWORK_DISCOVERY_TABLE .nd-reason {
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+  margin-top: 0.15rem;
+}
+#NETWORK_DISCOVERY_TOGGLE_SCAN {
+  width: 100%;
+  position: relative;
+  overflow: hidden;
+  border: 0 !important;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.24) 0,
+    rgba(255, 255, 255, 0.24) var(--scan-progress, 0%),
+    rgba(255, 255, 255, 0.1) var(--scan-progress, 0%),
+    rgba(255, 255, 255, 0.1) 100%
+  ) !important;
+}
+
+#SHOWTRAK_MODAL_NETWORK_DISCOVERY .modal-dialog {
+  position: fixed;
+  top: calc(2rem + 12px);
+  bottom: calc(var(--bottom-bar-height) + 20px);
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding-top: 0 !important;
+  height: auto;
+  width: min(800px, calc(100vw - 24px));
+  max-width: none;
+}
+
+#SHOWTRAK_MODAL_NETWORK_DISCOVERY .modal-content {
+  height: 100%;
+}
+
+#SHOWTRAK_MODAL_NETWORK_DISCOVERY .modal-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* OSC/HTTP debug modal inherits the shared .modal-content surface; only its
+   body needs a flex column layout. */
+.osc-http-debug-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-height: 0;
+}
+
+.osc-http-debug-terminal {
+  min-height: min(60vh, 540px);
+  max-height: min(60vh, 540px);
+  overflow: auto;
+  padding: 0.9rem;
+  border-radius: var(--inner-r);
+  border: 1px solid rgba(148, 211, 255, 0.16);
+  background:
+    linear-gradient(180deg, rgba(6, 10, 17, 0.98), rgba(11, 18, 29, 0.98)),
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.03) 0,
+      rgba(255, 255, 255, 0.03) 1px,
+      transparent 1px,
+      transparent 28px
+    );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 12px 30px rgba(0, 0, 0, 0.32);
+  font-family: 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', monospace;
+}
+
+.osc-http-debug-empty {
+  color: rgba(199, 216, 237, 0.6);
+  font-size: var(--fs-lg);
+}
+
+.osc-http-debug-line {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  gap: 0.65rem;
+  align-items: start;
+  padding: 0.2rem 0;
+  color: rgba(238, 245, 255, 0.92);
+  font-size: var(--fs-lg);
+  line-height: 1.45;
+}
+
+.osc-http-debug-line + .osc-http-debug-line {
+  border-top: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.osc-http-debug-status {
+  width: 1.2rem;
+  text-align: center;
+  font-weight: 700;
+}
+
+.osc-http-debug-line.is-valid .osc-http-debug-status {
+  color: var(--success-text);
+}
+
+.osc-http-debug-line.is-invalid .osc-http-debug-status {
+  color: var(--danger-text);
+}
+
+.osc-http-debug-meta {
+  color: rgba(154, 176, 202, 0.78);
+  white-space: nowrap;
+}
+
+.osc-http-debug-text {
+  min-width: 0;
+  word-break: break-word;
+}
+
+.osc-http-debug-summary {
+  color: rgba(244, 249, 255, 0.95);
+}
+
+.osc-http-debug-detail {
+  color: rgba(132, 220, 255, 0.82);
+  margin-left: 0.45rem;
+}
+
+/* Hidden log console: shares the debug terminal surface, one row per log line. */
+.log-console-terminal {
+  min-height: min(70vh, 720px);
+  max-height: min(70vh, 720px);
+}
+
+.log-console-line {
+  display: grid;
+  grid-template-columns: auto 5.5rem minmax(0, 10rem) minmax(0, 1fr);
+  gap: 0.65rem;
+  align-items: start;
+  padding: 0.1rem 0;
+  color: rgba(238, 245, 255, 0.92);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+
+.log-console-time {
+  color: rgba(154, 176, 202, 0.78);
+  white-space: nowrap;
+}
+
+.log-console-type {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.log-console-alias {
+  color: rgba(132, 220, 255, 0.82);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log-console-message {
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.log-console-line.is-info .log-console-type {
+  color: rgba(132, 220, 255, 0.9);
+}
+
+.log-console-line.is-success .log-console-type {
+  color: var(--success-text);
+}
+
+.log-console-line.is-warn .log-console-type,
+.log-console-line.is-trace .log-console-type {
+  color: var(--warning-text);
+}
+
+.log-console-line.is-error .log-console-type,
+.log-console-line.is-error .log-console-message {
+  color: var(--danger-text);
+}
+
+.log-console-line.is-debug,
+.log-console-line.is-database {
+  color: rgba(199, 216, 237, 0.62);
+}
+
+.log-console-line.is-debug .log-console-type,
+.log-console-line.is-database .log-console-type {
+  color: rgba(199, 216, 237, 0.62);
+}
+
+/* Rainbow Mode: healthy online tiles and list rows show one rainbow, and
+   nothing else on the page changes. Degraded, offline, idle, pending and
+   identifying tiles keep their normal colours, so a problem still stands out
+   (DEGRADED is excluded by name: a tile can carry ONLINE and DEGRADED together
+   mid-update).
+   - Each tile carries a rainbow overlay in `color` blend mode: only hue and
+     saturation change, each pixel keeps its own brightness, so text keeps its
+     contrast and stays readable. `isolation` on the tile confines the blend to
+     that tile.
+   - The gradient is fixed to the window, not the tile, so the tiles read as
+     windows onto a single rainbow behind them.
+   - The colours cycle through hue-rotate, which the compositor animates without
+     repainting; moving the gradient instead would repaint every tile every
+     frame. rainbow-mode.ts keeps every tile's cycle on one shared clock. */
+body.st-rainbow .SHOWTRAK_PC.ONLINE:not(.DEGRADED, .IDLE, .IDENTIFYING) {
+  isolation: isolate;
+}
+
+body.st-rainbow .SHOWTRAK_PC.ONLINE:not(.DEGRADED, .IDLE, .IDENTIFYING)::after {
+  content: '';
+  position: absolute;
+  /* Out over the 2px border, which the tile's background also fills. */
+  inset: -2px;
+  border-radius: inherit;
+  z-index: 100;
+  pointer-events: none;
+  background: fixed
+    repeating-linear-gradient(
+      115deg,
+      #ff4d4d 0,
+      #ffa53d 14vmax,
+      #ffe94d 28vmax,
+      #4dff88 43vmax,
+      #3dd8ff 57vmax,
+      #5a6bff 71vmax,
+      #d65aff 86vmax,
+      #ff4d4d 100vmax
+    );
+  mix-blend-mode: color;
+  opacity: 0.65;
+  transition: opacity 1.2s ease;
+  animation: st-rainbow-hue 12s linear infinite;
+  will-change: filter;
+}
+
+/* Fade in only when the mode is switched on, not every time a tile is
+   re-rendered; the hue animation keeps its place in the list so it carries on
+   when this class is removed. */
+body.st-rainbow-entering .SHOWTRAK_PC.ONLINE:not(.DEGRADED, .IDLE, .IDENTIFYING)::after {
+  animation:
+    st-rainbow-hue 12s linear infinite,
+    st-rainbow-in 1.2s ease backwards;
+}
+
+body.st-rainbow-leaving .SHOWTRAK_PC.ONLINE:not(.DEGRADED, .IDLE, .IDENTIFYING)::after {
+  opacity: 0;
+}
+
+@keyframes st-rainbow-hue {
+  from {
+    filter: hue-rotate(0deg);
+  }
+  to {
+    filter: hue-rotate(360deg);
+  }
+}
+
+@keyframes st-rainbow-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.st-rainbow .SHOWTRAK_PC.ONLINE:not(.DEGRADED, .IDLE, .IDENTIFYING)::after,
+  body.st-rainbow-entering .SHOWTRAK_PC.ONLINE:not(.DEGRADED, .IDLE, .IDENTIFYING)::after {
+    animation: none;
+  }
+}
+
+.osc-action-card {
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+
+.osc-route-section-header {
+  margin-top: 0.5rem;
+  padding: 0.1rem 0.15rem 0.35rem;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.osc-route-section-header:first-child {
+  margin-top: 0;
+}
+
+.osc-action-title {
+  line-height: 1.2;
+}
+
+.osc-reference-intro-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.osc-action-route-methods {
+  color: rgba(177, 196, 221, 0.85);
+  font-size: var(--fs-sm);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+
+.osc-action-route-unavailable {
+  color: rgba(211, 190, 190, 0.74);
+  font-size: var(--fs-md);
+  padding: 0.55rem;
+  border-radius: var(--item-r);
+  background: rgb(var(--danger-text-rgb) / 0.07);
+  border: 1px dashed rgb(var(--danger-text-rgb) / 0.25);
+}
+
+.osc-route-path {
+  display: block;
+  overflow-x: auto;
+  white-space: nowrap;
+  padding: 0.55rem;
+  border-radius: var(--item-r);
+  background: var(--surface-ghost);
+}
+
+.osc-route-query-wrap {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.15rem;
+  padding: 0.55rem;
+  border-radius: var(--item-r);
+  background: var(--surface-ghost);
+  border: 1px solid var(--border-subtle);
+}
+
+.osc-route-query-grid {
+  display: grid;
+  grid-template-columns: minmax(110px, 1fr) minmax(110px, 0.8fr) minmax(200px, 1.8fr);
+  gap: 0.5rem;
+  align-items: center;
+  font-size: var(--fs-md);
+}
+
+.osc-route-query-header {
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  font-size: var(--fs-sm);
+}
+
+.osc-route-query-row {
+  color: rgba(238, 245, 255, 0.92);
+}
+
+.osc-route-query-key {
+  color: rgba(132, 220, 255, 0.9);
+  font-family: 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', monospace;
+}
+
+.osc-route-query-type {
+  color: rgba(255, 214, 133, 0.92);
+}
+
+.osc-route-query-example {
+  color: rgba(211, 226, 246, 0.88);
+  font-family: 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', monospace;
+}
+
+.osc-route-value-header {
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  font-size: var(--fs-sm);
+}
+
+.osc-route-value-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.9fr) minmax(200px, 2fr);
+  gap: 0.5rem;
+  align-items: baseline;
+  font-size: var(--fs-md);
+}
+
+.osc-route-value {
+  color: rgba(132, 220, 255, 0.9);
+  white-space: nowrap;
+  overflow-x: auto;
+}
+
+.osc-route-value-label {
+  color: rgba(238, 245, 255, 0.92);
+}
+
+.osc-route-value-note {
+  display: block;
+  margin-top: 0.1rem;
+  color: rgba(211, 226, 246, 0.6);
+  font-size: var(--fs-sm);
+}
+
+@media (max-width: 720px) {
+  .osc-route-query-grid,
+  .osc-route-value-row {
+    grid-template-columns: 1fr;
+    gap: 0.2rem;
+  }
+
+  .osc-route-query-header {
+    display: none;
+  }
+}
