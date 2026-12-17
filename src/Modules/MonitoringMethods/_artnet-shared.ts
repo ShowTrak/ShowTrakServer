@@ -34,7 +34,12 @@
 import dgram from 'dgram';
 import { CreateLogger } from '../Logger';
 import { ARTNET_PORT, MONITORING_INTEREST_TTL_MS } from '../Config/constants';
-import { AddressesEqual, NormalizeAddress, OpenReceiverSocket } from './_udp-receiver-shared';
+import {
+  AddressesEqual,
+  NormalizeAddress,
+  OpenReceiverSocket,
+  ReadyWaiterList,
+} from './_udp-receiver-shared';
 import {
   ARTNET_PACKET_IDENTIFIER,
   OP_POLL,
@@ -159,7 +164,7 @@ class ArtnetReceiverImpl {
   private ReplyListeners = new Set<(Reply: ArtPollReply) => void>();
   private InFlightPolls = new Map<string, Promise<PollOutcome>>();
   private RecentPolls = new Map<string, { At: number; Outcome: PollOutcome }>();
-  private ReadyWaiters: Array<(Ready: boolean) => void> = [];
+  private ReadyWaiters = new ReadyWaiterList();
   private Socket: dgram.Socket | null = null;
   private State: 'idle' | 'binding' | 'ready' | 'failed' = 'idle';
   private LastError: string | null = null;
@@ -225,23 +230,7 @@ class ArtnetReceiverImpl {
     this.EnsureStarted();
     if (this.State === 'ready') return Promise.resolve(true);
     if (this.State !== 'binding') return Promise.resolve(false);
-    return new Promise((Resolve) => {
-      let Settled = false;
-      const Waiter = (Ready: boolean): void => {
-        if (Settled) return;
-        Settled = true;
-        clearTimeout(Timer);
-        Resolve(Ready);
-      };
-      const Timer = setTimeout(
-        () => {
-          this.ReadyWaiters = this.ReadyWaiters.filter((W) => W !== Waiter);
-          Waiter(false);
-        },
-        Math.max(0, TimeoutMs)
-      );
-      this.ReadyWaiters.push(Waiter);
-    });
+    return this.ReadyWaiters.Wait(Math.max(0, TimeoutMs));
   }
 
   // Send a datagram from the shared 6454 socket.
@@ -421,7 +410,7 @@ class ArtnetReceiverImpl {
       OnListening: () => {
         this.State = 'ready';
         Logger.log(`Art-Net receiver listening on udp/${ARTNET_PORT}`);
-        this.FlushReadyWaiters(true);
+        this.ReadyWaiters.Flush(true);
       },
       OnFail: (Err) => this.Fail(Err),
     });
@@ -430,19 +419,13 @@ class ArtnetReceiverImpl {
     this.EnsureSweep();
   }
 
-  private FlushReadyWaiters(Ready: boolean): void {
-    const Waiters = this.ReadyWaiters;
-    this.ReadyWaiters = [];
-    for (const Waiter of Waiters) Waiter(Ready);
-  }
-
   private Fail(Err: unknown): void {
     this.LastError = Err && (Err as Error).message ? (Err as Error).message : String(Err);
     this.LastFailAt = Date.now();
     this.State = 'failed';
     this.Socket = null;
     Logger.warn(`Art-Net receiver unavailable: ${this.LastError}`);
-    this.FlushReadyWaiters(false);
+    this.ReadyWaiters.Flush(false);
   }
 
   private EnsureSweep(): void {
@@ -500,7 +483,7 @@ class ArtnetReceiverImpl {
     this.TimecodeInterestAt = 0;
     this.InFlightPolls.clear();
     this.RecentPolls.clear();
-    this.FlushReadyWaiters(false);
+    this.ReadyWaiters.Flush(false);
   }
 }
 

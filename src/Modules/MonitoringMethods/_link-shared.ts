@@ -67,7 +67,12 @@ import dgram from 'dgram';
 import { CreateLogger } from '../Logger';
 import { Manager as NetworkInterfaces, type InterfaceChange } from '../NetworkInterfaces';
 import { MONITORING_INTEREST_TTL_MS } from '../Config/constants';
-import { NormalizeAddress, OpenReceiverSocket, ReconcileMemberships } from './_udp-receiver-shared';
+import {
+  NormalizeAddress,
+  OpenReceiverSocket,
+  ReadyWaiterList,
+  ReconcileMemberships,
+} from './_udp-receiver-shared';
 
 const Logger = CreateLogger('Ableton Link');
 
@@ -254,7 +259,7 @@ class LinkReceiverImpl {
   // Interface addresses the group is currently joined on. '' is the default
   // interface, used only when no explicit join succeeded.
   private JoinedIfaces = new Set<string>();
-  private ReadyWaiters: Array<(Ready: boolean) => void> = [];
+  private ReadyWaiters = new ReadyWaiterList();
 
   // Register interest: start the socket if needed and keep it open for another
   // INTEREST_TTL_MS. Cheap to call on every Run().
@@ -318,26 +323,7 @@ class LinkReceiverImpl {
     this.EnsureStarted();
     if (this.State === 'ready') return Promise.resolve(true);
     if (this.State !== 'binding') return Promise.resolve(false);
-    return new Promise((Resolve) => {
-      let Settled = false;
-      const Waiter = (Ready: boolean): void => {
-        if (Settled) return;
-        Settled = true;
-        clearTimeout(Timer);
-        Resolve(Ready);
-      };
-      const Timer = setTimeout(() => {
-        this.ReadyWaiters = this.ReadyWaiters.filter((W) => W !== Waiter);
-        Waiter(false);
-      }, TimeoutMs);
-      this.ReadyWaiters.push(Waiter);
-    });
-  }
-
-  private FlushReadyWaiters(Ready: boolean): void {
-    const Waiters = this.ReadyWaiters;
-    this.ReadyWaiters = [];
-    for (const Waiter of Waiters) Waiter(Ready);
+    return this.ReadyWaiters.Wait(TimeoutMs);
   }
 
   private EnsureStarted(): void {
@@ -359,7 +345,7 @@ class LinkReceiverImpl {
         this.ReadyAt = Date.now();
         this.Reconcile();
         Logger.log(`Ableton Link listener on udp/${LINK_PORT} (${LINK_MULTICAST_GROUP})`);
-        this.FlushReadyWaiters(true);
+        this.ReadyWaiters.Flush(true);
       },
       OnFail: (Err) => this.Fail(Err),
     });
@@ -440,7 +426,7 @@ class LinkReceiverImpl {
       this.IfaceUnsub = null;
     }
     Logger.warn(`Ableton Link listener unavailable: ${this.LastError}`);
-    this.FlushReadyWaiters(false);
+    this.ReadyWaiters.Flush(false);
   }
 
   private EnsureSweep(): void {
@@ -483,7 +469,7 @@ class LinkReceiverImpl {
     this.ReadyAt = 0;
     this.JoinedIfaces.clear();
     this.Peers.clear();
-    this.FlushReadyWaiters(false);
+    this.ReadyWaiters.Flush(false);
   }
 
   // Test-only: whether the socket is open (or opening).

@@ -34,7 +34,13 @@ import { CreateLogger } from '../Logger';
 import { Esc, Pill, Rows, TextRow, Row, Note, FormatLatency, Card } from './debug';
 import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
 import { MONITORING_INTEREST_TTL_MS } from '../Config/constants';
-import { AddressesEqual, NormalizeAddress, OpenReceiverSocket } from './_udp-receiver-shared';
+import {
+  AddressesEqual,
+  ClosePortListeners,
+  NormalizeAddress,
+  OpenReceiverSocket,
+  SweepPortListeners,
+} from './_udp-receiver-shared';
 
 const Logger = CreateLogger('Millumin');
 
@@ -246,22 +252,7 @@ class MilluminReceiverImpl {
 
   private Sweep(): void {
     const Now = Date.now();
-    for (const [Port, Listener] of this.Ports) {
-      if (Now - Listener.LastInterestAt > INTEREST_TTL_MS) {
-        if (Listener.Socket) {
-          try {
-            Listener.Socket.close();
-          } catch {
-            // ignore
-          }
-        }
-        this.Ports.delete(Port);
-        continue;
-      }
-      for (const [Addr, Src] of Listener.Sources) {
-        if (Now - Src.LastSeenAt > SOURCE_RETENTION_MS) Listener.Sources.delete(Addr);
-      }
-    }
+    SweepPortListeners(this.Ports, Now, INTEREST_TTL_MS, SOURCE_RETENTION_MS);
     // Nothing left to watch: stop until the next interest re-arms it.
     if (!this.Ports.size && this.SweepTimer) {
       clearInterval(this.SweepTimer);
@@ -275,16 +266,7 @@ class MilluminReceiverImpl {
       clearInterval(this.SweepTimer);
       this.SweepTimer = null;
     }
-    for (const Listener of this.Ports.values()) {
-      if (Listener.Socket) {
-        try {
-          Listener.Socket.close();
-        } catch {
-          // ignore
-        }
-      }
-    }
-    this.Ports.clear();
+    ClosePortListeners(this.Ports);
   }
 }
 

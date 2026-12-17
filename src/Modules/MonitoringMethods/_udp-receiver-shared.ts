@@ -1,10 +1,11 @@
 // Plumbing shared by the process-wide passive UDP receivers (Art-Net, sACN,
 // Ableton Link, Millumin and Green-GO): matching a datagram's sender against a
-// configured address, opening the shared listening socket, and keeping a
-// multicast group joined on the right interfaces.
+// configured address, opening the shared listening socket, waiting for it to
+// come up, keeping a multicast group joined on the right interfaces, and
+// sweeping per-port listeners.
 //
-// Nothing here logs or keeps state; each receiver owns its socket, its state
-// machine and its log lines, and hands this module only the moving parts.
+// Nothing here logs or keeps module state; each receiver owns its socket, its
+// state machine and its log lines, and hands this module only the moving parts.
 import dgram from 'dgram';
 
 // --- Addresses -----------------------------------------------------------------
@@ -85,6 +86,40 @@ export function OpenReceiverSocket(Port: number, Hooks: ReceiverSocketHooks): bo
   return true;
 }
 
+// --- Waiting for the socket ----------------------------------------------------------
+
+// Callers waiting for a receiver's socket to start listening. Each waiter
+// settles once: true when the socket comes up, false on a bind failure or a
+// Stop(), or when its own timer runs out first.
+export class ReadyWaiterList {
+  private Waiters: Array<(Ready: boolean) => void> = [];
+
+  // DelayMs goes to setTimeout as given.
+  Wait(DelayMs: number): Promise<boolean> {
+    return new Promise((Resolve) => {
+      let Settled = false;
+      const Waiter = (Ready: boolean): void => {
+        if (Settled) return;
+        Settled = true;
+        clearTimeout(Timer);
+        Resolve(Ready);
+      };
+      const Timer = setTimeout(() => {
+        this.Waiters = this.Waiters.filter((W) => W !== Waiter);
+        Waiter(false);
+      }, DelayMs);
+      this.Waiters.push(Waiter);
+    });
+  }
+
+  // Settle every waiter so far with Ready.
+  Flush(Ready: boolean): void {
+    const Waiters = this.Waiters;
+    this.Waiters = [];
+    for (const Waiter of Waiters) Waiter(Ready);
+  }
+}
+
 // --- Multicast memberships ---------------------------------------------------------
 
 // Bring one multicast group's memberships in line with the interfaces it should
@@ -121,4 +156,51 @@ export function ReconcileMemberships(
     Leave(Ip || undefined);
     Joined.delete(Ip);
   }
+}
+
+// --- Per-port listeners -------------------------------------------------------------
+
+// What SweepPortListeners and ClosePortListeners need of a receiver that keeps
+// one listener per UDP port (Millumin, Green-GO).
+export interface PortListenerLike {
+  Socket: dgram.Socket | null;
+  LastInterestAt: number;
+  Sources: Map<string, { LastSeenAt: number }>;
+}
+
+function CloseListenerSocket(Listener: PortListenerLike): void {
+  if (Listener.Socket) {
+    try {
+      Listener.Socket.close();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+// Close and drop the listeners nothing has asked about for longer than
+// InterestTtlMs, and forget the sources each remaining listener has not heard
+// from for longer than RetentionMs.
+export function SweepPortListeners<L extends PortListenerLike>(
+  Ports: Map<number, L>,
+  Now: number,
+  InterestTtlMs: number,
+  RetentionMs: number
+): void {
+  for (const [Port, Listener] of Ports) {
+    if (Now - Listener.LastInterestAt > InterestTtlMs) {
+      CloseListenerSocket(Listener);
+      Ports.delete(Port);
+      continue;
+    }
+    for (const [Addr, Src] of Listener.Sources) {
+      if (Now - Src.LastSeenAt > RetentionMs) Listener.Sources.delete(Addr);
+    }
+  }
+}
+
+// Close every listener's socket and forget them all.
+export function ClosePortListeners<L extends PortListenerLike>(Ports: Map<number, L>): void {
+  for (const Listener of Ports.values()) CloseListenerSocket(Listener);
+  Ports.clear();
 }

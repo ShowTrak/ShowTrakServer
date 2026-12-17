@@ -33,7 +33,12 @@ import type { OscMessage } from './_osc-shared';
 import { DEFAULT_MONITORING_INTERVAL_MS, MONITORING_INTEREST_TTL_MS } from '../Config/constants';
 import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
 import { AddressPortError } from './_target-checks';
-import { NormalizeAddress, OpenReceiverSocket } from './_udp-receiver-shared';
+import {
+  ClosePortListeners,
+  NormalizeAddress,
+  OpenReceiverSocket,
+  SweepPortListeners,
+} from './_udp-receiver-shared';
 
 const ID = 'greengo';
 
@@ -378,22 +383,7 @@ class GreenGoReceiverImpl {
   }
 
   Sweep(Now = Date.now()): void {
-    for (const [Port, Listener] of this.Ports) {
-      if (Now - Listener.LastInterestAt > MONITORING_INTEREST_TTL_MS) {
-        if (Listener.Socket) {
-          try {
-            Listener.Socket.close();
-          } catch {
-            // ignore
-          }
-        }
-        this.Ports.delete(Port);
-        continue;
-      }
-      for (const [Addr, Src] of Listener.Sources) {
-        if (Now - Src.LastSeenAt > SOURCE_RETENTION_MS) Listener.Sources.delete(Addr);
-      }
-    }
+    SweepPortListeners(this.Ports, Now, MONITORING_INTEREST_TTL_MS, SOURCE_RETENTION_MS);
     if (!this.Ports.size && this.SweepTimer) {
       clearInterval(this.SweepTimer);
       this.SweepTimer = null;
@@ -411,16 +401,7 @@ class GreenGoReceiverImpl {
       clearInterval(this.SweepTimer);
       this.SweepTimer = null;
     }
-    for (const Listener of this.Ports.values()) {
-      if (Listener.Socket) {
-        try {
-          Listener.Socket.close();
-        } catch {
-          // ignore
-        }
-      }
-    }
-    this.Ports.clear();
+    ClosePortListeners(this.Ports);
   }
 }
 
