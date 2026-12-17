@@ -16,13 +16,6 @@ import {
   IsManualUpdatePlatform,
   MANUAL_UPDATE_PLATFORM_MESSAGE,
 } from '../../common/client-platform';
-
-// The server's update channel (SYSTEM_UPDATE_CHANNEL). It also governs client
-// deployment: pre-release client builds can only be downloaded and deployed
-// from a server on the beta channel.
-async function CurrentUpdateChannel(): Promise<UpdateChannel> {
-  return NormalizeUpdateChannel(await SettingsManager.GetValue('SYSTEM_UPDATE_CHANNEL'));
-}
 import { Manager as ClientManager } from '../../Modules/ClientManager';
 import { Manager as ServerManager } from '../../Modules/Server';
 import { Manager as IPCValidation } from '../../Modules/IPCValidation';
@@ -33,11 +26,15 @@ import { AuditStep } from '../../Modules/Shared/audit-names';
 
 const Logger = CreateLogger('Main');
 
-function register(): void {
-  // App self-update flows (dev simulation, Squirrel, electron-updater) are
-  // encapsulated in the AppUpdater module.
-  AppUpdater.Register(RPC, { getMainWindow });
+// The server's update channel (SYSTEM_UPDATE_CHANNEL). It also governs client
+// deployment: pre-release client builds can only be downloaded and deployed
+// from a server on the beta channel.
+async function CurrentUpdateChannel(): Promise<UpdateChannel> {
+  return NormalizeUpdateChannel(await SettingsManager.GetValue('SYSTEM_UPDATE_CHANNEL'));
+}
 
+// Ask one client to check for a software update itself.
+function registerClientUpdateCheck(): void {
   RPC.handle('CheckForUpdatesOnClient', async (_Event: unknown, UUID: unknown) => {
     let ValidUUID;
     try {
@@ -63,7 +60,11 @@ function register(): void {
     });
     return [null, true];
   });
+}
 
+// The Update Manager's client releases: what is downloaded, what is on offer,
+// and downloading one.
+function registerClientReleases(): void {
   RPC.handle('UpdateManager:GetStatus', async () => {
     try {
       const Status = await UpdateManager.GetStatus();
@@ -116,7 +117,10 @@ function register(): void {
       return validationErrorTuple(error);
     }
   });
+}
 
+// Deploying the downloaded client release to the selected clients.
+function registerClientDeployment(): void {
   RPC.handle(
     'UpdateManager:DeployRelease',
     async (_Event: unknown, Tag: unknown, Targets: unknown, ConfirmPrerelease: unknown) => {
@@ -242,6 +246,16 @@ function register(): void {
       }
     }
   );
+}
+
+function register(): void {
+  // App self-update flows (dev simulation, Squirrel, electron-updater) are
+  // encapsulated in the AppUpdater module.
+  AppUpdater.Register(RPC, { getMainWindow });
+
+  registerClientUpdateCheck();
+  registerClientReleases();
+  registerClientDeployment();
 }
 
 export { register };

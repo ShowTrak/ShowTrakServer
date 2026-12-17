@@ -8,20 +8,7 @@ import { RPC } from '../rpc';
 import { createTupleHandler, validationErrorTuple } from '../ipc/create-handler';
 import { UpdateFullClientList } from '../broadcast-bridge';
 import { TriggerScriptDeployment } from '../deployment';
-import type {
-  CriticalUSBDevicePayloadResult,
-  CriticalUSBNamePayloadResult,
-  CriticalApplicationPayloadResult,
-} from '../../Modules/IPCValidation';
-import type {
-  ClientSystemCheckKey,
-  CriticalDisplayPayload,
-  CriticalAudioDevicePayload,
-  CriticalNetworkInterfacePayload,
-  CriticalStorageVolumePayload,
-  ClientSystemCheckPayload,
-  AudioLevelRequest,
-} from '@showtrak/protocol';
+import type { Result } from '@showtrak/protocol';
 import { Manager as ClientManager } from '../../Modules/ClientManager';
 import { Manager as AdoptionManager } from '../../Modules/AdoptionManager';
 import { Manager as ServerManager } from '../../Modules/Server';
@@ -43,7 +30,20 @@ import { AuditStep } from '../../Modules/Shared/audit-names';
 
 const Logger = CreateLogger('Main');
 
-function register(): void {
+// The shape of most per-client mutations: the client's UUID and one more
+// argument, validated in that order (so a bad UUID is the error reported), then
+// handed to `Run`.
+function ClientArgHandler<T, R>(
+  Validate: (Raw: unknown) => T,
+  Run: (UUID: string, Value: T) => Promise<Result<R>> | Result<R>
+) {
+  return createTupleHandler<[string, T], R>(
+    (UUID: unknown, Raw: unknown) => [IPCValidation.UUID(UUID), Validate(Raw)],
+    Run
+  );
+}
+
+function registerClientRecords(): void {
   RPC.handle('GetClient', async (_Event: unknown, UUID: unknown) => {
     let ValidUUID: string;
     try {
@@ -67,205 +67,150 @@ function register(): void {
       (UUID: string, Data: Record<string, unknown>) => ClientManager.Update(UUID, Data)
     )
   );
+}
 
+// What a client must keep connected, running or healthy: marking an entity
+// critical, or taking that back.
+function registerCriticalEntities(): void {
   RPC.handle(
     'MarkClientUSBDeviceCritical',
-    createTupleHandler<[string, CriticalUSBDevicePayloadResult], unknown>(
-      (UUID: unknown, Device: unknown) => [
-        IPCValidation.UUID(UUID),
-        IPCValidation.CriticalUSBDevicePayload(Device),
-      ],
-      (UUID: string, Device: CriticalUSBDevicePayloadResult) =>
-        ClientManager.MarkUSBDeviceCritical(UUID, Device)
+    ClientArgHandler(
+      (Device) => IPCValidation.CriticalUSBDevicePayload(Device),
+      (UUID, Device) => ClientManager.MarkUSBDeviceCritical(UUID, Device)
     )
   );
 
   RPC.handle(
     'RemoveClientUSBDeviceCritical',
-    createTupleHandler<[string, string], unknown>(
-      (UUID: unknown, SerialNumber: unknown) => [
-        IPCValidation.UUID(UUID),
-        IPCValidation.USBSerialNumber(SerialNumber),
-      ],
-      (UUID: string, SerialNumber: string) =>
-        ClientManager.RemoveUSBDeviceCritical(UUID, SerialNumber)
+    ClientArgHandler(
+      (SerialNumber) => IPCValidation.USBSerialNumber(SerialNumber),
+      (UUID, SerialNumber) => ClientManager.RemoveUSBDeviceCritical(UUID, SerialNumber)
     )
   );
 
   RPC.handle(
     'MarkClientUSBNameCritical',
-    createTupleHandler<[string, CriticalUSBNamePayloadResult], unknown>(
-      (UUID: unknown, Device: unknown) => [
-        IPCValidation.UUID(UUID),
-        IPCValidation.CriticalUSBNamePayload(Device),
-      ],
-      (UUID: string, Device: CriticalUSBNamePayloadResult) =>
-        ClientManager.MarkUSBNameCritical(UUID, Device)
+    ClientArgHandler(
+      (Device) => IPCValidation.CriticalUSBNamePayload(Device),
+      (UUID, Device) => ClientManager.MarkUSBNameCritical(UUID, Device)
     )
   );
 
   RPC.handle(
     'RemoveClientUSBNameCritical',
-    createTupleHandler<[string, CriticalUSBNamePayloadResult], unknown>(
-      (UUID: unknown, Device: unknown) => [
-        IPCValidation.UUID(UUID),
-        IPCValidation.CriticalUSBNamePayload(Device),
-      ],
-      (UUID: string, Device: CriticalUSBNamePayloadResult) =>
-        ClientManager.RemoveUSBNameCritical(UUID, Device)
+    ClientArgHandler(
+      (Device) => IPCValidation.CriticalUSBNamePayload(Device),
+      (UUID, Device) => ClientManager.RemoveUSBNameCritical(UUID, Device)
     )
   );
 
   RPC.handle(
     'MarkClientApplicationCritical',
-    createTupleHandler<[string, CriticalApplicationPayloadResult], unknown>(
-      (UUID: unknown, Application: unknown) => [
-        IPCValidation.UUID(UUID),
-        IPCValidation.CriticalApplicationPayload(Application),
-      ],
-      (UUID: string, Application: CriticalApplicationPayloadResult) =>
-        ClientManager.MarkApplicationCritical(UUID, Application)
+    ClientArgHandler(
+      (Application) => IPCValidation.CriticalApplicationPayload(Application),
+      (UUID, Application) => ClientManager.MarkApplicationCritical(UUID, Application)
     )
   );
 
   RPC.handle(
     'RemoveClientApplicationCritical',
-    createTupleHandler<[string, string], unknown>(
-      (UUID: unknown, ApplicationName: unknown) => [
-        IPCValidation.UUID(UUID),
-        IPCValidation.CriticalApplicationPayload({ Name: ApplicationName }).Name,
-      ],
-      (UUID: string, ApplicationName: string) =>
-        ClientManager.RemoveApplicationCritical(UUID, ApplicationName)
+    ClientArgHandler(
+      (ApplicationName) => IPCValidation.CriticalApplicationPayload({ Name: ApplicationName }).Name,
+      (UUID, ApplicationName) => ClientManager.RemoveApplicationCritical(UUID, ApplicationName)
     )
   );
 
   RPC.handle(
     'MarkClientDisplayCritical',
-    createTupleHandler<[string, CriticalDisplayPayload], unknown>(
-      (UUID: unknown, Display: unknown) => [
-        IPCValidation.UUID(UUID),
-        IPCValidation.CriticalDisplayPayload(Display),
-      ],
-      (UUID: string, Display: CriticalDisplayPayload) =>
-        ClientManager.MarkDisplayCritical(UUID, Display)
+    ClientArgHandler(
+      (Display) => IPCValidation.CriticalDisplayPayload(Display),
+      (UUID, Display) => ClientManager.MarkDisplayCritical(UUID, Display)
     )
   );
 
   RPC.handle(
     'RemoveClientDisplayCritical',
-    createTupleHandler<[string, string], unknown>(
-      (UUID: unknown, DisplayID: unknown) => [
-        IPCValidation.UUID(UUID),
-        IPCValidation.DisplayID(DisplayID),
-      ],
-      (UUID: string, DisplayID: string) => ClientManager.RemoveDisplayCritical(UUID, DisplayID)
+    ClientArgHandler(
+      (DisplayID) => IPCValidation.DisplayID(DisplayID),
+      (UUID, DisplayID) => ClientManager.RemoveDisplayCritical(UUID, DisplayID)
     )
   );
 
   RPC.handle(
     'MarkClientAudioDeviceCritical',
-    createTupleHandler<[string, CriticalAudioDevicePayload], unknown>(
-      (UUID: unknown, Device: unknown) => [
-        IPCValidation.UUID(UUID),
-        IPCValidation.CriticalAudioDevicePayload(Device),
-      ],
-      (UUID: string, Device: CriticalAudioDevicePayload) =>
-        ClientManager.MarkAudioDeviceCritical(UUID, Device)
+    ClientArgHandler(
+      (Device) => IPCValidation.CriticalAudioDevicePayload(Device),
+      (UUID, Device) => ClientManager.MarkAudioDeviceCritical(UUID, Device)
     )
   );
 
   RPC.handle(
     'RemoveClientAudioDeviceCritical',
-    createTupleHandler<[string, string], unknown>(
-      (UUID: unknown, EndpointID: unknown) => [
-        IPCValidation.UUID(UUID),
-        IPCValidation.AudioEndpointID(EndpointID),
-      ],
-      (UUID: string, EndpointID: string) =>
-        ClientManager.RemoveAudioDeviceCritical(UUID, EndpointID)
+    ClientArgHandler(
+      (EndpointID) => IPCValidation.AudioEndpointID(EndpointID),
+      (UUID, EndpointID) => ClientManager.RemoveAudioDeviceCritical(UUID, EndpointID)
     )
   );
 
   RPC.handle(
     'MarkClientNetworkInterfaceCritical',
-    createTupleHandler<[string, CriticalNetworkInterfacePayload], unknown>(
-      (UUID: unknown, Interface: unknown) => [
-        IPCValidation.UUID(UUID),
-        IPCValidation.CriticalNetworkInterfacePayload(Interface),
-      ],
-      (UUID: string, Interface: CriticalNetworkInterfacePayload) =>
-        ClientManager.MarkNetworkInterfaceCritical(UUID, Interface)
+    ClientArgHandler(
+      (Interface) => IPCValidation.CriticalNetworkInterfacePayload(Interface),
+      (UUID, Interface) => ClientManager.MarkNetworkInterfaceCritical(UUID, Interface)
     )
   );
 
   RPC.handle(
     'RemoveClientNetworkInterfaceCritical',
-    createTupleHandler<[string, string], unknown>(
-      (UUID: unknown, Name: unknown) => [
-        IPCValidation.UUID(UUID),
-        IPCValidation.NetworkInterfaceName(Name),
-      ],
-      (UUID: string, Name: string) => ClientManager.RemoveNetworkInterfaceCritical(UUID, Name)
+    ClientArgHandler(
+      (Name) => IPCValidation.NetworkInterfaceName(Name),
+      (UUID, Name) => ClientManager.RemoveNetworkInterfaceCritical(UUID, Name)
     )
   );
 
   RPC.handle(
     'MarkClientStorageVolumeCritical',
-    createTupleHandler<[string, CriticalStorageVolumePayload], unknown>(
-      (UUID: unknown, Volume: unknown) => [
-        IPCValidation.UUID(UUID),
-        IPCValidation.CriticalStorageVolumePayload(Volume),
-      ],
-      (UUID: string, Volume: CriticalStorageVolumePayload) =>
-        ClientManager.MarkStorageVolumeCritical(UUID, Volume)
+    ClientArgHandler(
+      (Volume) => IPCValidation.CriticalStorageVolumePayload(Volume),
+      (UUID, Volume) => ClientManager.MarkStorageVolumeCritical(UUID, Volume)
     )
   );
 
   RPC.handle(
     'RemoveClientStorageVolumeCritical',
-    createTupleHandler<[string, string], unknown>(
-      (UUID: unknown, MountPoint: unknown) => [
-        IPCValidation.UUID(UUID),
-        IPCValidation.StorageMountPoint(MountPoint),
-      ],
-      (UUID: string, MountPoint: string) =>
-        ClientManager.RemoveStorageVolumeCritical(UUID, MountPoint)
+    ClientArgHandler(
+      (MountPoint) => IPCValidation.StorageMountPoint(MountPoint),
+      (UUID, MountPoint) => ClientManager.RemoveStorageVolumeCritical(UUID, MountPoint)
     )
   );
 
   RPC.handle(
     'MarkClientSystemCheck',
-    createTupleHandler<[string, ClientSystemCheckPayload], unknown>(
-      (UUID: unknown, Check: unknown) => [
-        IPCValidation.UUID(UUID),
-        IPCValidation.ClientSystemCheckPayload(Check),
-      ],
-      (UUID: string, Check: ClientSystemCheckPayload) => ClientManager.MarkSystemCheck(UUID, Check)
+    ClientArgHandler(
+      (Check) => IPCValidation.ClientSystemCheckPayload(Check),
+      (UUID, Check) => ClientManager.MarkSystemCheck(UUID, Check)
     )
   );
 
   RPC.handle(
     'RemoveClientSystemCheck',
-    createTupleHandler<[string, ClientSystemCheckKey], unknown>(
-      (UUID: unknown, Key: unknown) => [
-        IPCValidation.UUID(UUID),
-        IPCValidation.SystemCheckKey(Key),
-      ],
-      (UUID: string, Key: ClientSystemCheckKey) => ClientManager.RemoveSystemCheck(UUID, Key)
+    ClientArgHandler(
+      (Key) => IPCValidation.SystemCheckKey(Key),
+      (UUID, Key) => ClientManager.RemoveSystemCheck(UUID, Key)
     )
   );
+}
 
+// Actions on one client that leave its adoption alone: audio level, MAC
+// addresses, identify mode and its encryption key.
+function registerClientControls(): void {
   // Change a live machine's audio level or mute. Not a management mutation: it
   // works in SHOW mode, and remote surfaces gate it with the script permission.
   RPC.handle(
     'SetClientAudioLevel',
-    createTupleHandler<[string, AudioLevelRequest], boolean>(
-      (UUID: unknown, Request: unknown) => [
-        IPCValidation.UUID(UUID),
-        IPCValidation.AudioLevelRequest(Request),
-      ],
-      (UUID: string, Request: AudioLevelRequest) => ServerManager.SetClientAudioLevel(UUID, Request)
+    ClientArgHandler(
+      (Request) => IPCValidation.AudioLevelRequest(Request),
+      (UUID, Request) => ServerManager.SetClientAudioLevel(UUID, Request)
     )
   );
 
@@ -274,13 +219,9 @@ function register(): void {
   // network the server cannot see) but which still need waking.
   RPC.handle(
     'AddClientMacAddress',
-    createTupleHandler<[string, string], boolean>(
-      (UUID: unknown, MacAddress: unknown) => [
-        IPCValidation.UUID(UUID),
-        IPCValidation.MacAddress(MacAddress),
-      ],
-      (UUID: string, MacAddress: string) =>
-        ClientManager.AddMacAddress(UUID, MacAddress, { Source: 'Manual' })
+    ClientArgHandler(
+      (MacAddress) => IPCValidation.MacAddress(MacAddress),
+      (UUID, MacAddress) => ClientManager.AddMacAddress(UUID, MacAddress, { Source: 'Manual' })
     )
   );
 
@@ -288,12 +229,9 @@ function register(): void {
   // report by design; removal is for retiring addresses the machine no longer has.
   RPC.handle(
     'RemoveClientMacAddress',
-    createTupleHandler<[string, string], boolean>(
-      (UUID: unknown, MacAddress: unknown) => [
-        IPCValidation.UUID(UUID),
-        IPCValidation.MacAddress(MacAddress),
-      ],
-      (UUID: string, MacAddress: string) => ClientManager.RemoveMacAddress(UUID, MacAddress)
+    ClientArgHandler(
+      (MacAddress) => IPCValidation.MacAddress(MacAddress),
+      (UUID, MacAddress) => ClientManager.RemoveMacAddress(UUID, MacAddress)
     )
   );
 
@@ -324,7 +262,9 @@ function register(): void {
       (UUID: string) => ClientManager.ResetEncryptionKey(UUID)
     )
   );
+}
 
+function registerAdoption(): void {
   RPC.handle(
     'AdoptDevice',
     createTupleHandler<[string], boolean>(
@@ -434,7 +374,9 @@ function register(): void {
       { invalidFallback: false }
     )
   );
+}
 
+function registerWakeOnLan(): void {
   RPC.handle('WakeOnLan', async (_Event: unknown, List: unknown) => {
     let Targets: string[];
     try {
@@ -501,6 +443,14 @@ function register(): void {
     await Promise.allSettled(tasks);
     return [null, true];
   });
+}
+
+function register(): void {
+  registerClientRecords();
+  registerCriticalEntities();
+  registerClientControls();
+  registerAdoption();
+  registerWakeOnLan();
 }
 
 export { register };

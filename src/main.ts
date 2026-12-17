@@ -273,7 +273,172 @@ function FocusMainWindow() {
   Window.focus();
 }
 
+// The splash appears only if the main window is not ready shortly after the
+// splash is (a fast start goes straight to the main window), and once shown it
+// stays for its minimum so it never flickers. PreloaderShownAt is null until
+// it has appeared; MainWindowRevealed stops a late timer from showing it.
 let PreloaderWindow!: ElectronBrowserWindow;
+let PreloaderShownAt: number | null = null;
+let MainWindowRevealed = false;
+let PreloaderShowTimer: ReturnType<typeof setTimeout> | null = null;
+
+// Lightweight splash that keeps the app responsive while heavy init finishes
+function CreatePreloaderWindow(): void {
+  PreloaderWindow = new BrowserWindow({
+    show: false,
+    backgroundColor: '#161618',
+    width: 400,
+    height: 500,
+    resizable: false,
+    webPreferences: {
+      ...BASE_WEB_PREFERENCES,
+      preload: path.join(__dirname, 'bridge_preloader.js'),
+      devTools: !app.isPackaged,
+    },
+    icon: getWindowIconPath(),
+    ...WINDOW_CHROME_OPTIONS,
+  });
+
+  PreloaderWindow.once('ready-to-show', () => {
+    PreloaderShowTimer = setTimeout(() => {
+      PreloaderShowTimer = null;
+      if (MainWindowRevealed || PreloaderWindow.isDestroyed()) return;
+      PreloaderWindow.show();
+      PreloaderShownAt = Date.now();
+      Logger.debug('[startup] splash shown');
+    }, PRELOADER_SHOW_DELAY_MS);
+  });
+
+  PreloaderWindow.loadFile(path.join(__dirname, 'UI', 'preloader.html'));
+  applyWindowSecurityGuards(PreloaderWindow);
+}
+
+// Primary UI window. Defer showing until UI is loaded to avoid white flash.
+function CreateMainWindow(): ElectronBrowserWindow {
+  const MainWindow: ElectronBrowserWindow = new BrowserWindow({
+    show: false,
+    backgroundColor: '#161618',
+    width: 1600,
+    height: 940,
+    minWidth: 1108,
+    minHeight: 600,
+    webPreferences: {
+      ...BASE_WEB_PREFERENCES,
+      preload: path.join(__dirname, 'bridge_main.js'),
+      devTools: !app.isPackaged,
+    },
+    icon: getWindowIconPath(),
+    ...WINDOW_CHROME_OPTIONS,
+  });
+  setMainWindow(MainWindow);
+  // Development only (npm start): reload the window when the built renderer
+  // changes, keeping the main process and everything connected to it.
+  StartDevReload({
+    Root: path.join(DIST_ROOT, 'UI'),
+    GetWindow: getMainWindow,
+    Logger: CreateLogger('DevReload'),
+  });
+  return MainWindow;
+}
+
+// Started once the main window has loaded its page, none of them awaited: the
+// managers that wait for the database, the slug back-fill, the audio assets
+// and the FOG poller.
+function StartManagersAfterLoad(): void {
+  // Boot monitoring loops once the DB schema is ready
+  MonitoringTargetManager.Init().catch((Err: unknown) =>
+    Logger.error('Failed to init MonitoringTargetManager:', Err)
+  );
+  MonitoringActionFavourites.Init().catch((Err: unknown) =>
+    Logger.error('Failed to init MonitoringActionFavourites:', Err)
+  );
+  DummyClientManager.Init().catch((Err: unknown) =>
+    Logger.error('Failed to init DummyClientManager:', Err)
+  );
+  FreeKioskManager.Init().catch((Err: unknown) =>
+    Logger.error('Failed to init FreeKioskManager:', Err)
+  );
+  AlertsManager.Init().catch((Err: unknown) => Logger.error('Failed to init AlertsManager:', Err));
+  // Ensure every client / monitoring target / group has a non-null slug. Rows
+  // created before slugs existed are back-filled with generated unique values.
+  // Run sequentially so the shared client namespace never hands out the same
+  // slug to two entities in the same pass.
+  (async () => {
+    try {
+      await ClientManager.BackfillSlugs();
+      await MonitoringTargetManager.BackfillSlugs();
+      await FreeKioskManager.BackfillSlugs();
+      await GroupManager.BackfillSlugs();
+      await TagManager.BackfillSlugs();
+    } catch (Err: unknown) {
+      Logger.error('Failed to back-fill slugs:', Err);
+    }
+  })();
+  AudioAssetManager.Init()
+    .then(() => ValidateAlertAudioAssets())
+    .catch((Err: unknown) => Logger.error('Failed to init AudioAssetManager:', Err));
+  // The FOG poller always starts; while the integration is disabled it polls
+  // once and stops, and turning the setting on starts it without a restart.
+  // Deliberately not awaited: a slow or unreachable FOG server must not hold up
+  // the main window appearing.
+  FogManager.Start().catch((Err: unknown) => Logger.error('Failed to start FogManager:', Err));
+}
+
+// The main window has loaded its page: hydrate the renderer, start the
+// managers above, and show the window once the renderer has its initial state.
+async function OnMainWindowLoaded(MainWindow: ElectronBrowserWindow): Promise<void> {
+  Logger.log('MainWindow finished loading UI');
+  sendMainWindowFullscreenChanged(MainWindow.isFullScreen());
+  // Initial payloads to hydrate renderer stores
+  UpdateAdoptionList();
+  StartManagersAfterLoad();
+  // Reveal once the renderer has initialised and received its data, rather
+  // than a fixed 800 ms after the page loaded (which on a fast machine was most
+  // of the startup time). Capped, so a broken renderer is still shown.
+  await whenInitialStateDelivered(MAIN_WINDOW_READY_TIMEOUT_MS);
+  // A splash that did appear stays up for its minimum, counting the time it
+  // has already been showing; one that never appeared never will.
+  if (PreloaderShownAt !== null) {
+    await Wait(Math.max(0, PRELOADER_MIN_DISPLAY_MS - (Date.now() - PreloaderShownAt)));
+  }
+  MainWindowRevealed = true;
+  if (PreloaderShowTimer) clearTimeout(PreloaderShowTimer);
+  if (!PreloaderWindow.isDestroyed()) PreloaderWindow.close();
+  if (await SettingsManager.GetValue('SYSTEM_AUTO_MAXIMIZE_ON_BOOT')) {
+    MainWindow.maximize();
+  }
+  MainWindow.show();
+  Logger.debug('[startup] main window shown');
+  // Housekeeping that must not compete with startup: compact the working
+  // database if a past session left it mostly free space (./main/db-maintenance).
+  StartDatabaseMaintenance();
+  // Write the compile cache now that startup has loaded everything it needs:
+  // Node only writes it at a clean exit otherwise, which a hard stop skips.
+  try {
+    (require('node:module') as typeof import('node:module')).flushCompileCache?.();
+  } catch {
+    /* intentional: best-effort, like enabling it */
+  }
+}
+
+// The main window's guards and lifecycle events; closing it and the session
+// ending go through ./main/shutdown-coordinator.
+function WireMainWindow(MainWindow: ElectronBrowserWindow): void {
+  applyWindowSecurityGuards(MainWindow);
+  applyWindowZoomShortcuts(MainWindow);
+  MainWindow.on('close', (event) => handleMainWindowClose(MainWindow, event));
+  // Windows: a shutdown, restart or log-off. powerMonitor's 'shutdown' is macOS
+  // and Linux only, so on Windows the show was never saved on the way out. Held
+  // (preventDefault) and routed through the same graceful path; Windows carries
+  // on once the app has quit.
+  MainWindow.on('query-session-end', (event) => handlePowerMonitorShutdown(event));
+  MainWindow.on('closed', () => {
+    handleMainWindowClosed();
+    setMainWindow(null);
+  });
+  MainWindow.on('enter-full-screen', () => sendMainWindowFullscreenChanged(true));
+  MainWindow.on('leave-full-screen', () => sendMainWindowFullscreenChanged(false));
+}
 
 app.whenReady().then(async () => {
   Logger.debug('[startup] electron ready');
@@ -329,153 +494,13 @@ app.whenReady().then(async () => {
     .then((Enabled) => setAccidentalShutdownProtection(!!Enabled))
     .catch((Err: unknown) => Logger.error('Failed to apply shutdown protection:', Err));
 
-  // Lightweight splash that keeps the app responsive while heavy init finishes
-  PreloaderWindow = new BrowserWindow({
-    show: false,
-    backgroundColor: '#161618',
-    width: 400,
-    height: 500,
-    resizable: false,
-    webPreferences: {
-      ...BASE_WEB_PREFERENCES,
-      preload: path.join(__dirname, 'bridge_preloader.js'),
-      devTools: !app.isPackaged,
-    },
-    icon: getWindowIconPath(),
-    ...WINDOW_CHROME_OPTIONS,
-  });
+  CreatePreloaderWindow();
 
-  // The splash appears only if the main window is not ready shortly after the
-  // splash is (a fast start goes straight to the main window), and once shown it
-  // stays for its minimum so it never flickers. PreloaderShownAt is null until
-  // it has appeared; MainWindowRevealed stops a late timer from showing it.
-  let PreloaderShownAt: number | null = null;
-  let MainWindowRevealed = false;
-  let PreloaderShowTimer: ReturnType<typeof setTimeout> | null = null;
-  PreloaderWindow.once('ready-to-show', () => {
-    PreloaderShowTimer = setTimeout(() => {
-      PreloaderShowTimer = null;
-      if (MainWindowRevealed || PreloaderWindow.isDestroyed()) return;
-      PreloaderWindow.show();
-      PreloaderShownAt = Date.now();
-      Logger.debug('[startup] splash shown');
-    }, PRELOADER_SHOW_DELAY_MS);
-  });
-
-  PreloaderWindow.loadFile(path.join(__dirname, 'UI', 'preloader.html'));
-  applyWindowSecurityGuards(PreloaderWindow);
-
-  // Primary UI window. Defer showing until UI is loaded to avoid white flash.
-  const MainWindow: ElectronBrowserWindow = new BrowserWindow({
-    show: false,
-    backgroundColor: '#161618',
-    width: 1600,
-    height: 940,
-    minWidth: 1108,
-    minHeight: 600,
-    webPreferences: {
-      ...BASE_WEB_PREFERENCES,
-      preload: path.join(__dirname, 'bridge_main.js'),
-      devTools: !app.isPackaged,
-    },
-    icon: getWindowIconPath(),
-    ...WINDOW_CHROME_OPTIONS,
-  });
-  setMainWindow(MainWindow);
-  // Development only (npm start): reload the window when the built renderer
-  // changes, keeping the main process and everything connected to it.
-  StartDevReload({
-    Root: path.join(DIST_ROOT, 'UI'),
-    GetWindow: getMainWindow,
-    Logger: CreateLogger('DevReload'),
-  });
-
-  MainWindow.loadFile(path.join(__dirname, 'UI', 'index.html')).then(async () => {
-    Logger.log('MainWindow finished loading UI');
-    sendMainWindowFullscreenChanged(MainWindow.isFullScreen());
-    // Initial payloads to hydrate renderer stores
-    UpdateAdoptionList();
-    // Boot monitoring loops once the DB schema is ready
-    MonitoringTargetManager.Init().catch((Err: unknown) =>
-      Logger.error('Failed to init MonitoringTargetManager:', Err)
-    );
-    MonitoringActionFavourites.Init().catch((Err: unknown) =>
-      Logger.error('Failed to init MonitoringActionFavourites:', Err)
-    );
-    DummyClientManager.Init().catch((Err: unknown) =>
-      Logger.error('Failed to init DummyClientManager:', Err)
-    );
-    FreeKioskManager.Init().catch((Err: unknown) =>
-      Logger.error('Failed to init FreeKioskManager:', Err)
-    );
-    AlertsManager.Init().catch((Err: unknown) =>
-      Logger.error('Failed to init AlertsManager:', Err)
-    );
-    // Ensure every client / monitoring target / group has a non-null slug. Rows
-    // created before slugs existed are back-filled with generated unique values.
-    // Run sequentially so the shared client namespace never hands out the same
-    // slug to two entities in the same pass.
-    (async () => {
-      try {
-        await ClientManager.BackfillSlugs();
-        await MonitoringTargetManager.BackfillSlugs();
-        await FreeKioskManager.BackfillSlugs();
-        await GroupManager.BackfillSlugs();
-        await TagManager.BackfillSlugs();
-      } catch (Err: unknown) {
-        Logger.error('Failed to back-fill slugs:', Err);
-      }
-    })();
-    AudioAssetManager.Init()
-      .then(() => ValidateAlertAudioAssets())
-      .catch((Err: unknown) => Logger.error('Failed to init AudioAssetManager:', Err));
-    // The FOG poller always starts; while the integration is disabled it polls
-    // once and stops, and turning the setting on starts it without a restart.
-    // Deliberately not awaited: a slow or unreachable FOG server must not hold up
-    // the main window appearing.
-    FogManager.Start().catch((Err: unknown) => Logger.error('Failed to start FogManager:', Err));
-    // Reveal once the renderer has initialised and received its data, rather
-    // than a fixed 800 ms after the page loaded (which on a fast machine was most
-    // of the startup time). Capped, so a broken renderer is still shown.
-    await whenInitialStateDelivered(MAIN_WINDOW_READY_TIMEOUT_MS);
-    // A splash that did appear stays up for its minimum, counting the time it
-    // has already been showing; one that never appeared never will.
-    if (PreloaderShownAt !== null) {
-      await Wait(Math.max(0, PRELOADER_MIN_DISPLAY_MS - (Date.now() - PreloaderShownAt)));
-    }
-    MainWindowRevealed = true;
-    if (PreloaderShowTimer) clearTimeout(PreloaderShowTimer);
-    if (!PreloaderWindow.isDestroyed()) PreloaderWindow.close();
-    if (await SettingsManager.GetValue('SYSTEM_AUTO_MAXIMIZE_ON_BOOT')) {
-      MainWindow.maximize();
-    }
-    MainWindow.show();
-    Logger.debug('[startup] main window shown');
-    // Housekeeping that must not compete with startup: compact the working
-    // database if a past session left it mostly free space (./main/db-maintenance).
-    StartDatabaseMaintenance();
-    // Write the compile cache now that startup has loaded everything it needs:
-    // Node only writes it at a clean exit otherwise, which a hard stop skips.
-    try {
-      (require('node:module') as typeof import('node:module')).flushCompileCache?.();
-    } catch {
-      /* intentional: best-effort, like enabling it */
-    }
-  });
-  applyWindowSecurityGuards(MainWindow);
-  applyWindowZoomShortcuts(MainWindow);
-  MainWindow.on('close', (event) => handleMainWindowClose(MainWindow, event));
-  // Windows: a shutdown, restart or log-off. powerMonitor's 'shutdown' is macOS
-  // and Linux only, so on Windows the show was never saved on the way out. Held
-  // (preventDefault) and routed through the same graceful path; Windows carries
-  // on once the app has quit.
-  MainWindow.on('query-session-end', (event) => handlePowerMonitorShutdown(event));
-  MainWindow.on('closed', () => {
-    handleMainWindowClosed();
-    setMainWindow(null);
-  });
-  MainWindow.on('enter-full-screen', () => sendMainWindowFullscreenChanged(true));
-  MainWindow.on('leave-full-screen', () => sendMainWindowFullscreenChanged(false));
+  const MainWindow = CreateMainWindow();
+  MainWindow.loadFile(path.join(__dirname, 'UI', 'index.html')).then(() =>
+    OnMainWindowLoaded(MainWindow)
+  );
+  WireMainWindow(MainWindow);
 
   // Register every IPC handler (grouped by domain under ./main/registrars).
   RegisterAllHandlers();

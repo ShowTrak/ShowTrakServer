@@ -64,7 +64,21 @@ function SeriesSince<T extends { samples?: unknown }>(List: T[], Cutoff: number 
   );
 }
 
-function register(): void {
+// A reader for the client histories kept as one series per critical entity:
+// [] for an invalid UUID, otherwise each series from the requested window on.
+function ClientSeriesReader<T extends { samples?: unknown }>(Read: (UUID: unknown) => T[]) {
+  return async (_Event: unknown, UUID: unknown, WindowMs?: unknown) => {
+    try {
+      UUID = IPCValidation.UUID(UUID);
+    } catch {
+      return [];
+    }
+    return SeriesSince(Read(UUID), HistoryCutoff(WindowMs));
+  };
+}
+
+// Monitoring methods, targets and their checks: reads, and running checks now.
+function registerMonitoringTargets(): void {
   RPC.handle('GetMonitoringMethods', async () => {
     return MonitoringMethods.GetAll();
   });
@@ -130,7 +144,9 @@ function register(): void {
     if (Err) return null;
     return Target;
   });
+}
 
+function registerMonitoringActions(): void {
   // Check actions. One channel for every action of every method: the method +
   // action pair is resolved against the registry by the validators below, so a
   // channel each would add registry/bridge/shim entries without adding safety.
@@ -187,7 +203,11 @@ function register(): void {
         MonitoringActionFavourites.Set(Method, ActionID, Params, Favourite)
     )
   );
+}
 
+// Status history: dummy and real clients, the list view's overview, and the
+// per-entity and vitals series of one client.
+function registerStatusHistory(): void {
   RPC.handle(
     'GetDummyClientHistory',
     async (_Event: unknown, UUID: unknown, WindowMs?: unknown) => {
@@ -218,83 +238,37 @@ function register(): void {
 
   RPC.handle(
     'GetClientApplicationHistory',
-    async (_Event: unknown, UUID: unknown, WindowMs?: unknown) => {
-      try {
-        UUID = IPCValidation.UUID(UUID);
-      } catch {
-        return [];
-      }
-      return SeriesSince(getClientApplicationHistorySamples(UUID), HistoryCutoff(WindowMs));
-    }
+    ClientSeriesReader((UUID) => getClientApplicationHistorySamples(UUID))
   );
 
-  RPC.handle('GetClientUSBHistory', async (_Event: unknown, UUID: unknown, WindowMs?: unknown) => {
-    try {
-      UUID = IPCValidation.UUID(UUID);
-    } catch {
-      return [];
-    }
-    return SeriesSince(getClientUSBHistorySamples(UUID), HistoryCutoff(WindowMs));
-  });
+  RPC.handle(
+    'GetClientUSBHistory',
+    ClientSeriesReader((UUID) => getClientUSBHistorySamples(UUID))
+  );
 
   RPC.handle(
     'GetClientDisplayHistory',
-    async (_Event: unknown, UUID: unknown, WindowMs?: unknown) => {
-      try {
-        UUID = IPCValidation.UUID(UUID);
-      } catch {
-        return [];
-      }
-      return SeriesSince(getClientDisplayHistorySamples(UUID), HistoryCutoff(WindowMs));
-    }
+    ClientSeriesReader((UUID) => getClientDisplayHistorySamples(UUID))
   );
 
   RPC.handle(
     'GetClientAudioHistory',
-    async (_Event: unknown, UUID: unknown, WindowMs?: unknown) => {
-      try {
-        UUID = IPCValidation.UUID(UUID);
-      } catch {
-        return [];
-      }
-      return SeriesSince(getClientAudioHistorySamples(UUID), HistoryCutoff(WindowMs));
-    }
+    ClientSeriesReader((UUID) => getClientAudioHistorySamples(UUID))
   );
 
   RPC.handle(
     'GetClientNetworkHistory',
-    async (_Event: unknown, UUID: unknown, WindowMs?: unknown) => {
-      try {
-        UUID = IPCValidation.UUID(UUID);
-      } catch {
-        return [];
-      }
-      return SeriesSince(getClientNetworkHistorySamples(UUID), HistoryCutoff(WindowMs));
-    }
+    ClientSeriesReader((UUID) => getClientNetworkHistorySamples(UUID))
   );
 
   RPC.handle(
     'GetClientStorageHistory',
-    async (_Event: unknown, UUID: unknown, WindowMs?: unknown) => {
-      try {
-        UUID = IPCValidation.UUID(UUID);
-      } catch {
-        return [];
-      }
-      return SeriesSince(getClientStorageHistorySamples(UUID), HistoryCutoff(WindowMs));
-    }
+    ClientSeriesReader((UUID) => getClientStorageHistorySamples(UUID))
   );
 
   RPC.handle(
     'GetClientSystemCheckHistory',
-    async (_Event: unknown, UUID: unknown, WindowMs?: unknown) => {
-      try {
-        UUID = IPCValidation.UUID(UUID);
-      } catch {
-        return [];
-      }
-      return SeriesSince(getClientSystemCheckHistorySamples(UUID), HistoryCutoff(WindowMs));
-    }
+    ClientSeriesReader((UUID) => getClientSystemCheckHistorySamples(UUID))
   );
 
   RPC.handle('GetClientVitalsHistory', async (_Event: unknown, UUID: unknown) => {
@@ -305,7 +279,9 @@ function register(): void {
     }
     return getClientVitalsHistory(UUID);
   });
+}
 
+function registerMonitoringTargetEdits(): void {
   RPC.handle(
     'CreateMonitoringTarget',
     createTupleHandler<[MonitoringTargetCreatePayload], unknown>(
@@ -345,6 +321,13 @@ function register(): void {
         MonitoringTargetManager.MoveCheck(CheckID, ToTargetID)
     )
   );
+}
+
+function register(): void {
+  registerMonitoringTargets();
+  registerMonitoringActions();
+  registerStatusHistory();
+  registerMonitoringTargetEdits();
 }
 
 export { register };
