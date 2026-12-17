@@ -21,7 +21,21 @@ import { Manager as IPCValidation } from '../../Modules/IPCValidation';
 
 const Logger = CreateLogger('Main');
 
-function register(): void {
+// The app's own copy of a file shipped with it: in the app directory, or the
+// one above it.
+function FindBundledFile(Name: string): string | null {
+  const CandidatePaths = [
+    path.join(app.getAppPath(), Name),
+    path.resolve(app.getAppPath(), '..', Name),
+  ];
+  for (const CandidatePath of CandidatePaths) {
+    if (fs.existsSync(CandidatePath)) return CandidatePath;
+  }
+  return null;
+}
+
+// What the renderer is told about the app and where to reach the Web UI.
+function registerAppInfo(): void {
   RPC.handle('Config:Get', async () => {
     // Surface the packaged/dev distinction to the renderer so dev-only UI (the
     // Settings > Debug section) can reveal itself on uncompiled builds
@@ -67,7 +81,11 @@ function register(): void {
       };
     }
   });
+}
 
+// The application mode, the settings, and the state a (re)loaded renderer is
+// sent.
+function registerAppState(): void {
   // Application Mode IPC
   RPC.handle('Mode:Get', async () => {
     return ModeManager.Get();
@@ -95,7 +113,10 @@ function register(): void {
     }
     return;
   });
+}
 
+// Folders opened in the system's file manager, and links opened in its browser.
+function registerFoldersAndLinks(): void {
   RPC.handle('OpenLogsFolder', async (_event: unknown) => {
     const LogsPath = AppDataManager.GetLogsDirectory();
     Logger.log('Opening logs folder:', LogsPath);
@@ -157,21 +178,14 @@ function register(): void {
     await shell.openExternal(url);
     return;
   });
+}
 
+// The About panel's dependency list and licence, read from the files shipped
+// with the app.
+function registerBundledFiles(): void {
   RPC.handle('GetProjectDependencies', async (_event: unknown) => {
     try {
-      const CandidatePaths = [
-        path.join(app.getAppPath(), 'package.json'),
-        path.resolve(app.getAppPath(), '..', 'package.json'),
-      ];
-
-      let PackageJsonPath = null;
-      for (const CandidatePath of CandidatePaths) {
-        if (fs.existsSync(CandidatePath)) {
-          PackageJsonPath = CandidatePath;
-          break;
-        }
-      }
+      const PackageJsonPath = FindBundledFile('package.json');
 
       if (!PackageJsonPath) {
         return ['Failed to locate package.json', null];
@@ -204,18 +218,7 @@ function register(): void {
 
   RPC.handle('GetLicense', async (_event: unknown) => {
     try {
-      const CandidatePaths = [
-        path.join(app.getAppPath(), 'LICENSE'),
-        path.resolve(app.getAppPath(), '..', 'LICENSE'),
-      ];
-
-      let LicensePath = null;
-      for (const CandidatePath of CandidatePaths) {
-        if (fs.existsSync(CandidatePath)) {
-          LicensePath = CandidatePath;
-          break;
-        }
-      }
+      const LicensePath = FindBundledFile('LICENSE');
 
       if (!LicensePath) {
         return ['Failed to locate LICENSE file', null];
@@ -229,7 +232,9 @@ function register(): void {
       return [String(error), null];
     }
   });
+}
 
+function registerSettingUpdates(): void {
   RPC.handle('SetSetting', async (_event: unknown, Key: unknown, Value: unknown) => {
     let ValidKey, ValidValue;
     try {
@@ -241,6 +246,14 @@ function register(): void {
     if (Err) return [Err, null];
     return [null, Setting];
   });
+}
+
+function register(): void {
+  registerAppInfo();
+  registerAppState();
+  registerFoldersAndLinks();
+  registerBundledFiles();
+  registerSettingUpdates();
 }
 
 export { register };
