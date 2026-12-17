@@ -20,11 +20,8 @@ import type {
   ValidatedUSBDevice,
 } from '../SocketValidation';
 import { CreateLogger } from '../Logger';
-import { Manager as DB } from '../DB';
-import { CreateClientsRepository } from '../DB/repositories/clients';
 import { Manager as BroadcastManager } from '../Broadcast';
 import { CLIENT_STARTUP_GRACE_MS } from '../Config/constants';
-import { Ok, Fail } from '../Utils';
 import {
   AsRecord,
   normalizeSerialNumber,
@@ -125,10 +122,15 @@ import {
   type SystemCheck,
 } from './system-checks';
 import { TRIGGERS } from '../AlertsManager/triggers';
+import {
+  AnnounceGroupChange,
+  AnnounceVersionChange,
+  PersistColumn,
+  SetPersistedField,
+  type PersistOptions,
+} from './client-persist';
 
 const Logger = CreateLogger('ClientManager');
-
-const ClientsRepo = CreateClientsRepository(DB);
 
 // One MAC a client is known by, as carried in RAM and serialized to the UI, is
 // the protocol's ClientMacAddressView.
@@ -302,12 +304,6 @@ interface ClientRunningApplicationsView extends RunningApplicationsView {
   Items: RunningApplicationViewEntry[];
   Status: RunningApplicationsViewStatus;
   Capabilities: RunningApplicationsCapabilities | null;
-}
-
-// Options accepted by the DB-backed setters: `markUnsaved: false` suppresses
-// dirty-tracking for telemetry-driven writes (heartbeat/system-info).
-interface PersistOptions {
-  markUnsaved?: boolean;
 }
 
 // Seed accepted by the constructor: a persisted `ClientRow` (mirrored in
@@ -2373,125 +2369,52 @@ class Client {
     return;
   }
 
-  // Persist one column, translating the DB tuple to a manager Result. A failed
-  // write returns Fail so the calling setter can roll back its RAM mutation and
-  // surface the failure instead of silently diverging from the row.
-  async _persistColumn(
+  _persistColumn(
     Column: string,
     Value: unknown,
     Options: PersistOptions = {}
   ): Promise<Result<void>> {
-    const [Err] = await ClientsRepo.UpdateColumn(this.UUID, Column, Value, {
-      markUnsaved: Options.markUnsaved,
-    });
-    if (Err) return Fail(String(Err) || `Failed to persist client column ${Column}`);
-    return Ok<void>();
+    return PersistColumn(this, Column, Value, Options);
   }
 
-  // Persistent fields (DB-backed). Each setter mutates RAM, persists, and on a
-  // failed write restores the previous RAM value before returning Fail, so the
-  // in-memory entity can never claim a change the row did not accept. A no-op
-  // (value unchanged) is reported as success.
-  async SetNickname(Nickname: string | null): Promise<Result<void>> {
-    if (this.Nickname === Nickname) return Ok<void>();
-    const Previous = this.Nickname;
-    this.Nickname = Nickname;
-    const [Err] = await this._persistColumn('Nickname', Nickname);
-    if (Err) {
-      this.Nickname = Previous;
-      Logger.error('Failed to update client nickname');
-      return Fail(Err);
-    }
-    BroadcastManager.emit('ClientUpdated', this);
-    Logger.debug(`Client ${this.UUID} nickname updated to ${Nickname}`);
-    return Ok<void>();
+  // Persistent fields (DB-backed); see SetPersistedField.
+  SetNickname(Nickname: string | null): Promise<Result<void>> {
+    return SetPersistedField(this, 'Nickname', Nickname, 'nickname');
   }
   // `Silent` skips the ClientListChanged emit, for callers moving many clients
   // that emit it once themselves when done: each emit re-sends the whole list
   // to every renderer, so a K-client drag used to send it K times.
-  async SetGroupID(
+  SetGroupID(
     GroupID: number | string | null,
     { Silent = false }: { Silent?: boolean } = {}
   ): Promise<Result<void>> {
     if (GroupID === 'null') GroupID = null;
-    if (this.GroupID === GroupID) return Ok<void>();
-    const Previous = this.GroupID;
-    this.GroupID = GroupID as number | null;
-    const [Err] = await this._persistColumn('GroupID', GroupID);
-    if (Err) {
-      this.GroupID = Previous;
-      Logger.error('Failed to update client GroupID');
-      return Fail(Err);
-    }
-    if (!Silent) BroadcastManager.emit('ClientListChanged');
-    BroadcastManager.emit('ClientUpdated', this);
-    Logger.debug(`Client ${this.UUID} GroupID updated to ${GroupID}`);
-    return Ok<void>();
+    return SetPersistedField(
+      this,
+      'GroupID',
+      GroupID as number | null,
+      'GroupID',
+      {},
+      Silent ? undefined : AnnounceGroupChange
+    );
   }
   // Set the client's slug. The caller (ClientManager.Update) is responsible for
   // validating/de-colliding the value against the shared client namespace first;
   // this setter only persists the already-resolved slug.
-  async SetSlug(Slug: string): Promise<Result<void>> {
-    if (this.Slug === Slug) return Ok<void>();
-    const Previous = this.Slug;
-    this.Slug = Slug;
-    const [Err] = await this._persistColumn('Slug', Slug);
-    if (Err) {
-      this.Slug = Previous;
-      Logger.error('Failed to update client slug');
-      return Fail(Err);
-    }
-    BroadcastManager.emit('ClientUpdated', this);
-    Logger.debug(`Client ${this.UUID} slug updated to ${Slug}`);
-    return Ok<void>();
+  SetSlug(Slug: string): Promise<Result<void>> {
+    return SetPersistedField(this, 'Slug', Slug, 'slug');
   }
-  async SetHostname(Hostname: string | null, Options: PersistOptions = {}): Promise<Result<void>> {
-    if (this.Hostname === Hostname) return Ok<void>();
-    const Previous = this.Hostname;
-    this.Hostname = Hostname;
-    const [Err] = await this._persistColumn('Hostname', Hostname, Options);
-    if (Err) {
-      this.Hostname = Previous;
-      Logger.error('Failed to update client hostname');
-      return Fail(Err);
-    }
-    BroadcastManager.emit('ClientUpdated', this);
-    Logger.debug(`Client ${this.UUID} hostname updated to ${Hostname}`);
-    return Ok<void>();
+  SetHostname(Hostname: string | null, Options: PersistOptions = {}): Promise<Result<void>> {
+    return SetPersistedField(this, 'Hostname', Hostname, 'hostname', Options);
   }
-  async SetOperatingSystem(
+  SetOperatingSystem(
     OperatingSystem: string | null,
     Options: PersistOptions = {}
   ): Promise<Result<void>> {
-    if (this.OperatingSystem === OperatingSystem) return Ok<void>();
-    const Previous = this.OperatingSystem;
-    this.OperatingSystem = OperatingSystem;
-    const [Err] = await this._persistColumn('OperatingSystem', OperatingSystem, Options);
-    if (Err) {
-      this.OperatingSystem = Previous;
-      Logger.error('Failed to update client operating system');
-      return Fail(Err);
-    }
-    BroadcastManager.emit('ClientUpdated', this);
-    Logger.debug(`Client ${this.UUID} operating system updated to ${OperatingSystem}`);
-    return Ok<void>();
+    return SetPersistedField(this, 'OperatingSystem', OperatingSystem, 'operating system', Options);
   }
-  async SetMacAddress(
-    MacAddress: string | null,
-    Options: PersistOptions = {}
-  ): Promise<Result<void>> {
-    if (this.MacAddress === MacAddress) return Ok<void>();
-    const Previous = this.MacAddress;
-    this.MacAddress = MacAddress;
-    const [Err] = await this._persistColumn('MacAddress', MacAddress, Options);
-    if (Err) {
-      this.MacAddress = Previous;
-      Logger.error('Failed to update client mac address');
-      return Fail(Err);
-    }
-    BroadcastManager.emit('ClientUpdated', this);
-    Logger.debug(`Client ${this.UUID} mac address updated to ${MacAddress}`);
-    return Ok<void>();
+  SetMacAddress(MacAddress: string | null, Options: PersistOptions = {}): Promise<Result<void>> {
+    return SetPersistedField(this, 'MacAddress', MacAddress, 'mac address', Options);
   }
   /** Project the client's MAC set onto the instance. Called by the manager's
    *  MacAddresses index (see applyCriticalState); performs no writes; every
@@ -2508,105 +2431,44 @@ class Client {
     return this.MacAddresses.map((Entry) => Entry.MacAddress).filter(Boolean);
   }
 
-  async SetVersion(Version: string | null, Options: PersistOptions = {}): Promise<Result<void>> {
-    if (this.Version === Version) return Ok<void>();
-    const Previous = this.Version;
-    this.Version = Version;
-    const [Err] = await this._persistColumn('Version', Version, Options);
-    if (Err) {
-      this.Version = Previous;
-      Logger.error('Failed to update client version');
-      return Fail(Err);
-    }
-    // An update (or a rollback) the client just came back with. A first version
-    // is not a change, nor is replacing the "X.X.X" a freshly adopted client is
-    // created with, and neither is a client momentarily reporting none.
-    if (Previous && Version && /\d+\.\d+/.test(Previous)) {
-      this._emitHealthEvent({
-        TriggerTypes: [TRIGGERS.CLIENT_VERSION_CHANGED],
-        Severity: 'info',
-        Details: { PreviousVersion: Previous, Version },
-      });
-    }
-    BroadcastManager.emit('ClientUpdated', this);
-    Logger.debug(`Client ${this.UUID} version updated to ${Version}`);
-    return Ok<void>();
+  SetVersion(Version: string | null, Options: PersistOptions = {}): Promise<Result<void>> {
+    return SetPersistedField(this, 'Version', Version, 'version', Options, AnnounceVersionChange);
   }
   // In-memory counterpart to the flag ReplaceClientUUID clears in SQL. Replace
   // persists the change itself, so this only realigns the cached entity.
   SetUnassigned(Unassigned: boolean) {
     this.Unassigned = !!Unassigned;
   }
-  async SetWeight(Weight: number): Promise<Result<void>> {
-    if (this.Weight === Weight) return Ok<void>();
-    const Previous = this.Weight;
-    this.Weight = Weight;
-    const [Err] = await this._persistColumn('Weight', Weight);
-    if (Err) {
-      this.Weight = Previous;
-      Logger.error('Failed to update client weight');
-      return Fail(Err);
-    }
-    BroadcastManager.emit('ClientUpdated', this);
-    Logger.debug(`Client ${this.UUID} weight updated to ${Weight}`);
-    return Ok<void>();
+  SetWeight(Weight: number): Promise<Result<void>> {
+    return SetPersistedField(this, 'Weight', Weight, 'weight');
   }
-  async SetIP(IP: string | null, Options: PersistOptions = {}): Promise<Result<void>> {
-    if (this.IP === IP) return Ok<void>();
-    const Previous = this.IP;
-    this.IP = IP;
-    const [Err] = await this._persistColumn('IP', IP, Options);
-    if (Err) {
-      this.IP = Previous;
-      Logger.error('Failed to update client IP');
-      return Fail(Err);
-    }
-    BroadcastManager.emit('ClientUpdated', this);
-    Logger.debug(`Client ${this.UUID} IP updated to ${IP}`);
-    return Ok<void>();
+  SetIP(IP: string | null, Options: PersistOptions = {}): Promise<Result<void>> {
+    return SetPersistedField(this, 'IP', IP, 'IP', Options);
   }
-  async SetRunOnLaunchScriptID(RunOnLaunchScriptID: string | null): Promise<Result<void>> {
+  SetRunOnLaunchScriptID(RunOnLaunchScriptID: string | null): Promise<Result<void>> {
     if (RunOnLaunchScriptID === '') RunOnLaunchScriptID = null;
-    if (this.RunOnLaunchScriptID === RunOnLaunchScriptID) return Ok<void>();
-    const Previous = this.RunOnLaunchScriptID;
-    this.RunOnLaunchScriptID = RunOnLaunchScriptID;
-    const [Err] = await this._persistColumn('RunOnLaunchScriptID', RunOnLaunchScriptID);
-    if (Err) {
-      this.RunOnLaunchScriptID = Previous;
-      Logger.error('Failed to update client run-on-launch script');
-      return Fail(Err);
-    }
-    BroadcastManager.emit('ClientUpdated', this);
-    Logger.debug(`Client ${this.UUID} run-on-launch script updated to ${RunOnLaunchScriptID}`);
-    return Ok<void>();
+    return SetPersistedField(
+      this,
+      'RunOnLaunchScriptID',
+      RunOnLaunchScriptID,
+      'run-on-launch script'
+    );
   }
-  async SetRunOnLaunchDelaySeconds(RunOnLaunchDelaySeconds: number | null): Promise<Result<void>> {
-    if (this.RunOnLaunchDelaySeconds === RunOnLaunchDelaySeconds) return Ok<void>();
-    const Previous = this.RunOnLaunchDelaySeconds;
-    this.RunOnLaunchDelaySeconds = RunOnLaunchDelaySeconds;
-    const [Err] = await this._persistColumn('RunOnLaunchDelaySeconds', RunOnLaunchDelaySeconds);
-    if (Err) {
-      this.RunOnLaunchDelaySeconds = Previous;
-      Logger.error('Failed to update client run-on-launch delay');
-      return Fail(Err);
-    }
-    BroadcastManager.emit('ClientUpdated', this);
-    Logger.debug(`Client ${this.UUID} run-on-launch delay updated to ${RunOnLaunchDelaySeconds}`);
-    return Ok<void>();
+  SetRunOnLaunchDelaySeconds(RunOnLaunchDelaySeconds: number | null): Promise<Result<void>> {
+    return SetPersistedField(
+      this,
+      'RunOnLaunchDelaySeconds',
+      RunOnLaunchDelaySeconds,
+      'run-on-launch delay'
+    );
   }
-  async SetOfflineGraceSeconds(OfflineGraceSeconds: number | null): Promise<Result<void>> {
-    if (this.OfflineGraceSeconds === OfflineGraceSeconds) return Ok<void>();
-    const Previous = this.OfflineGraceSeconds;
-    this.OfflineGraceSeconds = OfflineGraceSeconds;
-    const [Err] = await this._persistColumn('OfflineGraceSeconds', OfflineGraceSeconds);
-    if (Err) {
-      this.OfflineGraceSeconds = Previous;
-      Logger.error('Failed to update client offline grace period');
-      return Fail(Err);
-    }
-    BroadcastManager.emit('ClientUpdated', this);
-    Logger.debug(`Client ${this.UUID} offline grace period updated to ${OfflineGraceSeconds}`);
-    return Ok<void>();
+  SetOfflineGraceSeconds(OfflineGraceSeconds: number | null): Promise<Result<void>> {
+    return SetPersistedField(
+      this,
+      'OfflineGraceSeconds',
+      OfflineGraceSeconds,
+      'offline grace period'
+    );
   }
 }
 
