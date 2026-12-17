@@ -66,7 +66,7 @@ import {
   REFUSAL_HOLD_MS,
 } from '../SecureTransport/certificate-refusals';
 import { CreateDuplicateTracker, DUPLICATE_HOLD_MS } from './duplicate-identity';
-import { Device, Entity, Line, Value } from '../AuditLog/message';
+import { Entity, Line, Value } from '../AuditLog/message';
 import { DiffFields, type FieldSpec } from '../AuditLog/diff';
 import { ClientDisplayName } from '../AuditLog/status';
 import { AuditBefore, AuditStep, GroupTitle, ScriptName, Seconds } from '../Shared/audit-names';
@@ -88,6 +88,15 @@ import type {
   CriticalUSBNamePayloadResult,
   CriticalApplicationPayloadResult,
 } from '../IPCValidation';
+import * as ManagerCache from './manager-cache';
+import {
+  IsCacheAuthoritative,
+  adoptIntoCache,
+  addClientToCache,
+  removeClientFromCache,
+  CachedClients,
+  ClientIndex,
+} from './manager-cache';
 import {
   type ManagedCriticalKind,
   type SystemCheckFields,
@@ -104,7 +113,6 @@ import {
   CriticalStorage,
   MacAddresses,
   CriticalSystemChecks,
-  CRITICAL_INDEXES,
   CLIENT_SIDE_INDEXES,
   applyCriticalState,
 } from './manager-monitored';
@@ -260,80 +268,10 @@ export interface ClientManagerType {
   ): Promise<Result<boolean>>;
 }
 
-// Assigned method-by-method below; the assertion lets that incremental style
-// stand while every assignment is still checked against the interface member.
-const Manager = {} as ClientManagerType;
-
-// Hot cache of Client instances reflecting current state
-let ClientList: Client[] = [];
-const ClientIndex = new Map<string, Client>();
-
-// Whether the cache is known to hold every client row. True once Init has
-// loaded the table; every later insert (Create, CreateUnassigned, Replace) goes
-// through the cache too. False before that and between ClearCache and the next
-// Init (a show switch), when a miss still falls back to the database. While it
-// holds, a miss is a definitive "not a client": a show's worth of unknown
-// machines heartbeating after a switch costs a Map lookup, not three queries.
-let CacheAuthoritative = false;
-
-function IsCacheAuthoritative(): boolean {
-  return Manager.Initialized && CacheAuthoritative;
-}
-
-function rebuildClientIndex() {
-  ClientIndex.clear();
-  for (const Entry of ClientList) {
-    if (!Entry || !Entry.UUID) continue;
-    ClientIndex.set(Entry.UUID, Entry);
-  }
-}
-
-// Insert TargetClient into the cache, or (if an instance for its UUID already
-// resides) return that resident instance and discard the newcomer. `added`
-// reports whether an insert happened (drives the ClientListChanged emit);
-// `client` is always the authoritative cached instance. Returning the resident
-// closes the race where two concurrent hydrations of the same UUID would each
-// keep their own detached copy and mutate an orphan.
-function adoptIntoCache(TargetClient: Client): { client: Client; added: boolean } {
-  const Existing = TargetClient && TargetClient.UUID ? ClientIndex.get(TargetClient.UUID) : null;
-  if (Existing) return { client: Existing, added: false };
-  if (!TargetClient || !TargetClient.UUID) return { client: TargetClient, added: false };
-  ClientList.push(TargetClient);
-  ClientIndex.set(TargetClient.UUID, TargetClient);
-  return { client: TargetClient, added: true };
-}
-
-function addClientToCache(TargetClient: Client) {
-  return adoptIntoCache(TargetClient).added;
-}
-
-function removeClientFromCache(UUID: string) {
-  const Cached = ClientIndex.get(UUID);
-  if (!Cached) return false;
-  // Stand down the start-up window timer with the client it belongs to, so a
-  // deleted client cannot broadcast an update seconds after it stopped existing.
-  Cached._clearStartupGraceTimer();
-  ClientIndex.delete(UUID);
-  ClientList = ClientList.filter((Client) => Client.UUID !== UUID);
-  return true;
-}
-
-function replaceUUIDInValue(Value: unknown, OldUUID: string, NewUUID: string): unknown {
-  if (typeof Value === 'string') {
-    return Value === OldUUID ? NewUUID : Value;
-  }
-  if (Array.isArray(Value)) {
-    return Value.map((Entry) => replaceUUIDInValue(Entry, OldUUID, NewUUID));
-  }
-  if (Value && typeof Value === 'object') {
-    const Next: Record<string, unknown> = {};
-    for (const [Key, Entry] of Object.entries(Value)) {
-      Next[Key] = replaceUUIDInValue(Entry, OldUUID, NewUUID);
-    }
-    return Next;
-  }
-  return Value;
-}
+// The object is created in ./manager-cache, where every manager-* sibling
+// reaches the other methods through it. This module gives it its methods, in
+// this order, and exports it.
+const Manager = ManagerCache.Manager;
 
 // Index, put on the client and announce an entry that has been persisted.
 // Previous is the entry it replaces, for the audit log; by default whatever the
@@ -456,7 +394,7 @@ Manager.NoteAbandonedSecureConnection = (Address: string, Now: number = Date.now
   if (!IP) return;
   // Only a client that is known at that address and is not connected. What
   // anything else does to the port is not a client refusing this server.
-  const Residents = ClientList.filter(
+  const Residents = CachedClients().filter(
     (Resident) =>
       !Resident.Integrated &&
       !Resident.Online &&
@@ -1723,170 +1661,17 @@ Manager.Delete = async (UUID: string) => {
   return Ok(true);
 };
 
-Manager.ReplaceClient = async (CurrentUUID: unknown, ReplacementUUID: unknown) => {
-  const OldUUID = String(CurrentUUID || '').trim();
-  const NewUUID = String(ReplacementUUID || '').trim();
-  if (!OldUUID || !NewUUID) return Fail('Client UUID is required');
-  if (OldUUID === NewUUID) return Fail('Replacement client must be different');
-
-  const [OldErr, ExistingClient] = await Manager.Get(OldUUID);
-  if (OldErr || !ExistingClient) return Fail('Current client not found');
-  if (ExistingClient.Online) return Fail('Current client must be offline before replacement');
-
-  const NewExists = await Manager.Exists(NewUUID);
-  if (NewExists) return Fail('Replacement client is already adopted');
-
-  const oldClientRows = ClientList.slice();
-
-  const [TxErr] = await ClientsRepo.ReplaceClientUUID(OldUUID, NewUUID, (Value) =>
-    replaceUUIDInValue(Value, OldUUID, NewUUID)
-  );
-
-  if (TxErr) {
-    Logger.error('Failed to replace client UUID', TxErr);
-    return Fail('Failed to replace client');
-  }
-
-  ExistingClient.UUID = NewUUID;
-  // The transaction above already cleared the column; mirror it in the cached
-  // entity so the slot stops rendering as unassigned without waiting for a
-  // restart to re-hydrate from the row.
-  ExistingClient.SetUnassigned(false);
-  ClientList = oldClientRows.filter((Client) => Client.UUID !== OldUUID && Client.UUID !== NewUUID);
-  ClientList.push(ExistingClient);
-  rebuildClientIndex();
-
-  for (const Index of CRITICAL_INDEXES) Index.rekeyClient(OldUUID, NewUUID);
-  // MAC addresses cannot be re-keyed in memory the way the critical indexes are:
-  // ReplaceClientUUID drops the old slot's *reported* addresses (they describe
-  // the machine being replaced) while carrying its manual ones across, so the
-  // in-RAM set no longer mirrors a straight move. Reload it from the rows the
-  // transaction actually left behind.
-  await MacAddresses.load();
-
-  applyCriticalState(ExistingClient);
-
-  BroadcastManager.emit('ClientListChanged');
-  BroadcastManager.emit('ClientUpdated', ExistingClient);
-  BroadcastManager.emit('AlertRuleListChanged');
-  // The transaction also rewrote tag scopes, script whitelists and the FOG host
-  // link. None of their managers cache those rows server-side (each read goes
-  // to the DB), so refreshing means re-pushing what the UIs hold: the tag list,
-  // the whitelist-decorated script catalog (from cache, fingerprint unchanged,
-  // so no redeploy) and the FOG task panel.
-  BroadcastManager.emit('TagListChanged');
-  BroadcastManager.emit('ScriptsUpdated');
-  BroadcastManager.emit('FogTasksUpdated');
-  await AuditStep(() => {
-    const Hostname = PendingHostname(NewUUID);
-    RecordEdit({
-      ...ClientAuditBase(ExistingClient),
-      Summary: Line(
-        'Replaced ',
-        Entity(ClientDisplayName(ExistingClient)),
-        Hostname ? ' with ' : ' with a new device',
-        Hostname ? Device(Hostname) : null
-      ),
-      Details: [`Previous client ID ${OldUUID}`],
-    });
-  });
-  return Ok(ExistingClient);
-};
-
-// Truthy existence check: prefer cache, fallback to DB
-Manager.Exists = async (UUID: string) => {
-  // Check in memory first
-  const CachedClient = ClientIndex.get(UUID);
-  if (CachedClient) return true;
-  if (IsCacheAuthoritative()) return false;
-  // If not found in memory, check in database
-  const [Err, Client] = await ClientsRepo.GetByUUID(UUID);
-  if (Err) return false;
-  if (!Client) return false;
-  return true;
-};
-
-// Fetch a Client object (cached or hydrated); callers should not mutate DB-only fields directly
-Manager.Get = async (UUID: string) => {
-  // No Init() warm-up here on purpose: unlike GetAll (which must return the
-  // whole list), a single Get is fully served by the cache-then-DB path below,
-  // and Init() rebuilds ClientList from DB rows, which would discard any live
-  // cached instance (and its runtime-only online/vitals state) mid-session.
-  // Check in memory first
-  const CachedClient = ClientIndex.get(UUID);
-  if (CachedClient) {
-    return Ok(CachedClient);
-  }
-  if (IsCacheAuthoritative()) return Fail('Client Not Found');
-  // If not found in memory, hydrate from the database and adopt the instance
-  // into the cache so callers mutate the resident copy, not a detached orphan.
-  const [Err, Row] = await ClientsRepo.GetByUUID(UUID);
-  if (Err) return Fail('Failed to fetch client');
-  if (!Row) return Fail('Client Not Found');
-  const { client } = adoptIntoCache(applyCriticalState(new Client(Row)));
-  return Ok(client);
-};
-
-// Resolve a real client by slug (case-insensitive). Ensures the cache is warm so
-// OSC lookups made before any UI has rendered still resolve.
-Manager.GetBySlug = async (Slug: string): Promise<Client | null> => {
-  if (!Slug) return null;
-  if (!Manager.Initialized) await Manager.Init();
-  const Lower = String(Slug).toLowerCase();
-  return ClientList.find((C) => (C.Slug || '').toLowerCase() === Lower) || null;
-};
-
-// Assign generated unique slugs to any client row still lacking one (e.g. rows
-// created before slugs existed). Idempotent; run once on boot.
-Manager.BackfillSlugs = async (): Promise<number> => {
-  if (!Manager.Initialized) await Manager.Init();
-  let Count = 0;
-  for (const Client of ClientList) {
-    if (Client.Slug) continue;
-    const Slug = await SlugService.GenerateUniqueClientSlug(
-      Client.Hostname || Client.Nickname || 'client',
-      SlugService.ClientOwner(Client.UUID)
-    );
-    const [Err] = await Client.SetSlug(Slug);
-    if (!Err) Count++;
-  }
-  if (Count) Logger.log(`Back-filled slugs for ${Count} client(s)`);
-  return Count;
-};
-
+Manager.ReplaceClient = ManagerCache.ReplaceClient;
+Manager.Exists = ManagerCache.Exists;
+Manager.Get = ManagerCache.Get;
+Manager.GetBySlug = ManagerCache.GetBySlug;
+Manager.BackfillSlugs = ManagerCache.BackfillSlugs;
 Manager.Initialized = false;
-// Warm the cache from DB so early UI renders have data
-Manager.Init = async () => {
-  for (const Index of CLIENT_SIDE_INDEXES) await Index.load();
-  const [Err, Clients] = await ClientsRepo.GetAll();
-  if (Err || !Clients) {
-    Manager.Initialized = true;
-    // The read failed, so the empty cache proves nothing: misses keep asking
-    // the database.
-    CacheAuthoritative = false;
-    ClientList = [];
-    rebuildClientIndex();
-    return;
-  }
-  ClientList = Clients.map((row) => applyCriticalState(new Client(row))); // Update in-memory list
-  rebuildClientIndex();
-  CacheAuthoritative = true;
-  BroadcastManager.emit('ClientListChanged');
-  Manager.Initialized = true;
-  return;
-};
-
-// Snapshot the current list; ensures cache is initialized first.
-// Return a shallow copy so callers can sort/splice/filter the result without
-// corrupting the internal ClientList array (the elements are still the live
-// resident client instances, which is intentional).
-Manager.GetAll = async () => {
-  if (!Manager.Initialized) await Manager.Init();
-  return Ok([...ClientList]);
-};
+Manager.Init = ManagerCache.Init;
+Manager.GetAll = ManagerCache.GetAll;
 
 Manager.GetClientsInGroup = async (GroupID: unknown) => {
-  return ClientList.filter((c) => c.GroupID === GroupID);
+  return CachedClients().filter((c) => c.GroupID === GroupID);
 };
 
 // Move all clients from a specific group into the default no-group bucket (null).
@@ -1899,7 +1684,7 @@ Manager.MoveGroupToNoGroup = async (GroupID: unknown) => {
   if (Err) return Fail('Failed to move clients to no group');
 
   let Changed = 0;
-  for (const Client of ClientList) {
+  for (const Client of CachedClients()) {
     if (Client.GroupID == null) continue;
     if (Number(Client.GroupID) !== TargetGroupID) continue;
     Client.GroupID = null;
@@ -1920,7 +1705,7 @@ Manager.ReconcileOrphanedGroups = async (ValidGroupIDs: unknown) => {
   );
 
   let Changed = 0;
-  for (const Client of ClientList) {
+  for (const Client of CachedClients()) {
     if (Client.GroupID == null) continue;
     const ClientGroupID = Number(Client.GroupID);
     if (Valid.has(ClientGroupID)) continue;
@@ -2018,14 +1803,6 @@ async function RecordGroupMoves(Moved: Client[], GroupID: unknown): Promise<void
   });
 }
 
-Manager.ClearCache = async () => {
-  for (const Cached of ClientList) Cached._clearStartupGraceTimer();
-  ClientList = [];
-  rebuildClientIndex();
-  for (const Index of CLIENT_SIDE_INDEXES) Index.clear();
-  CacheAuthoritative = false;
-  Manager.Initialized = false;
-  return;
-};
+Manager.ClearCache = ManagerCache.ClearCache;
 
 export { Manager };
