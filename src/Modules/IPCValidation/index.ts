@@ -69,6 +69,8 @@ export interface IPCValidationManager {
     Tags: number[];
   };
   Boolean(value: unknown, fieldName?: string): boolean;
+
+  // Monitored conditions of a client (client-condition-validators.ts)
   USBSerialNumber(value: unknown, fieldName?: string): string;
   CriticalUSBDevicePayload(value: unknown): CriticalUSBDevicePayloadResult;
   CriticalUSBNamePayload(value: unknown): CriticalUSBNamePayloadResult;
@@ -89,6 +91,8 @@ export interface IPCValidationManager {
   CriticalStorageVolumePayload(value: unknown): CriticalStorageVolumePayload;
   SystemCheckKey(value: unknown): ClientSystemCheckKey;
   ClientSystemCheckPayload(value: unknown): ClientSystemCheckPayload;
+
+  // Client edits (client-validators.ts)
   ClientUpdatePayload(value: unknown): Record<string, unknown>;
 
   // Monitoring targets (monitoring-validators.ts)
