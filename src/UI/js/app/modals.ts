@@ -96,8 +96,30 @@ export function InitSimpleModalHeaders() {
     title: 'Create Unassigned Clients',
     onClose: dismiss('SHOWTRAK_MODAL_UNASSIGNED_CLIENT_CREATION'),
   });
+  build('DUMMY_CLIENT_HEADER', {
+    title: 'Add Dummy Client',
+    titleId: 'SHOWTRAK_MODAL_DUMMY_CLIENT_Label',
+    onClose: dismiss('SHOWTRAK_MODAL_DUMMY_CLIENT'),
+  });
+  build('FREEKIOSK_TERMINAL_HEADER', {
+    title: 'Add FreeKiosk Terminal',
+    titleId: 'SHOWTRAK_MODAL_FREEKIOSK_TERMINAL_Label',
+    onClose: dismiss('SHOWTRAK_MODAL_FREEKIOSK_TERMINAL'),
+  });
+  build('IDENTITY_EXPORT_HEADER', {
+    title: 'Export Server Identity',
+    titleId: 'IDENTITY_EXPORT_TITLE',
+    onClose: dismiss('SHOWTRAK_MODAL_IDENTITY_EXPORT'),
+  });
+  // Closing only closes: an import waiting for a restart is discarded by its
+  // own button (Discard Import), never by this one.
+  build('IDENTITY_IMPORT_HEADER', {
+    title: 'Import Server Identity',
+    titleId: 'IDENTITY_IMPORT_TITLE',
+    onClose: dismiss('SHOWTRAK_MODAL_IDENTITY_IMPORT'),
+  });
 
-  // No-Show and Migrate are intentionally left out: they are static-backdrop
+  // No-Show, Upgrade and Migrate are intentionally left out: they are static-backdrop
   // prompts that must be answered, and the shared title bar reads as a
   // dismissible/manageable panel, so they keep their plain centred titles.
 }

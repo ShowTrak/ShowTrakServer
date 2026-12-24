@@ -1,6 +1,7 @@
 import { QrToSvg } from '@showtrak/protocol/ui/qr-svg';
 import { HandleNonFatalError } from '@showtrak/protocol/ui/errors';
-import { openModal } from './lib/modal';
+import { buildModalHeader } from '@showtrak/protocol/ui/modal-header';
+import { closeModal, openModal } from './lib/modal';
 import { Settings } from './state';
 
 // The renderer's HTML escaper and error helpers are the renderer kit's, shared
@@ -42,11 +43,11 @@ export async function ShowQRModal(url: string | undefined) {
     let $modal = $('#' + modalId);
     if ($modal.length === 0) {
       $('body').append(`
-        <div class="modal fade" id="${modalId}" tabindex="-1" aria-hidden="true">
+        <div class="modal fade" id="${modalId}" tabindex="-1" aria-labelledby="SHOWTRAK_QR_TITLE" aria-hidden="true">
           <div class="modal-dialog modal-sm modal-dialog-centered">
             <div class="modal-content">
               <div class="modal-body text-center">
-                <strong class="mb-1">Scan to Open</strong>
+                <div id="SHOWTRAK_QR_HEADER"></div>
                 <div id="SHOWTRAK_QR_CANVAS" class="d-flex justify-content-center my-2"></div>
                 <div class="small text-muted" id="SHOWTRAK_QR_URL"></div>
                 <div class="d-grid mt-2">
@@ -56,6 +57,13 @@ export async function ShowQRModal(url: string | undefined) {
             </div>
           </div>
         </div>`);
+      $('#SHOWTRAK_QR_HEADER').append(
+        buildModalHeader({
+          title: 'Scan to Open',
+          titleId: 'SHOWTRAK_QR_TITLE',
+          onClose: () => closeModal(modalId),
+        }).$el
+      );
       $modal = $('#' + modalId);
     }
     // Set URL text
