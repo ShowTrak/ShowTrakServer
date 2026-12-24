@@ -11,19 +11,18 @@
 //
 // What is the Server's own is configured here: its name, its logs folder, and
 // the live feed below that its log console reads.
-import { CreateAppLogging, IsLevelEnabled, StripAnsi } from '@showtrak/protocol/runtime';
+import {
+  CreateAppLogging,
+  IsLevelEnabled,
+  IsSquirrelStartupRun,
+  StripAnsi,
+} from '@showtrak/protocol/runtime';
 import { Manager as AppDataManager } from '../AppData';
 
 import type { LogConsoleEntry } from '@showtrak/protocol';
 
-let IsInInstallation = false;
-try {
-  // In install/update phase for Electron apps, avoid file I/O noise. The package
-  // exports one boolean (whether this is a Squirrel install run) and no types.
-  IsInInstallation = require('electron-squirrel-startup') as boolean;
-} catch {
-  IsInInstallation = false;
-}
+// A Squirrel install, update or uninstall run on Windows leaves no log file.
+const IsInInstallation = IsSquirrelStartupRun();
 
 // --- Live feed --------------------------------------------------------------
 //

@@ -338,7 +338,7 @@ test('WebUI:GetAddresses degrades to localhost when interface enumeration throws
 
 // --- GetProjectDependencies / GetLicense ------------------------------------
 
-test('GetProjectDependencies reads the real package.json, sorted and filtered', async () => {
+test('GetProjectDependencies reads the real package.json, sorted', async () => {
   const [Err, Data] = await GetHandler('GetProjectDependencies')(null);
   assert.equal(Err, null);
   assert.ok(Array.isArray(Data.dependencies));
@@ -355,11 +355,15 @@ test('GetProjectDependencies reads the real package.json, sorted and filtered', 
     Names,
     [...Names].sort((a, b) => a.localeCompare(b))
   );
-  // ...and the Electron bootstrap shim is filtered out as an implementation
-  // detail rather than a project dependency.
-  assert.ok(!Names.includes('electron-squirrel-startup'));
-  // Sanity: a known real dependency is present.
+  // ...and exactly the app's runtime dependencies: nothing is hidden, and
+  // nothing from devDependencies is listed.
+  const Package = require(path.join(REPO_ROOT, 'package.json'));
+  assert.deepEqual(
+    Names,
+    Object.keys(Package.dependencies).sort((a, b) => a.localeCompare(b))
+  );
   assert.ok(Names.includes('socket.io'));
+  assert.ok(!Names.includes('electron'));
 });
 
 test('GetProjectDependencies reports when package.json cannot be found', async () => {

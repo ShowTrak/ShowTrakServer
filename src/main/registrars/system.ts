@@ -197,10 +197,7 @@ function registerBundledFiles(): void {
         dependencies?: Record<string, string>;
       };
 
-      const DefaultRuntimeDependencies = new Set(['electron-squirrel-startup']);
-
       const Dependencies = Object.entries(PackageJson.dependencies || {})
-        .filter(([name]) => !DefaultRuntimeDependencies.has(name))
         .map(([name, version]) => ({ name, version }))
         .sort((a, b) => a.name.localeCompare(b.name));
 
