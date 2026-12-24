@@ -11,8 +11,6 @@
 //
 // What is the Server's own is configured here: its name, its logs folder, and
 // the live feed below that its log console reads.
-import pc from 'picocolors';
-
 import { CreateAppLogging, IsLevelEnabled, StripAnsi } from '@showtrak/protocol/runtime';
 import { Manager as AppDataManager } from '../AppData';
 
@@ -119,7 +117,6 @@ export function SetLogFeedLevel(Level: string | null): void {
 const Logging = CreateAppLogging({
   AppName: 'ShowTrakServer',
   LogDirectory: AppDataManager.GetLogsDirectory(),
-  Colors: pc,
   SkipFileWrites: IsInInstallation,
   Feed: { Wants: feedWants, Push: pushFeed },
 });
