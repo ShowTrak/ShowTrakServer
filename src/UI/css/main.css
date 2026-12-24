@@ -4427,6 +4427,7 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
   border: 0;
   /* A panel, like a modal: its cards (--inner-r) sit --panel-pad inside. */
   border-radius: var(--panel-r);
+  --ctl-r: var(--inner-r);
   /* The huge spread ring acts as a click-through dim backdrop so the panel
      reads as a centered modal without a separate backdrop element. */
   box-shadow:
@@ -4442,22 +4443,16 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
   opacity: 1;
   transform: translate(-50%, -50%) scale(1);
 }
+/* Holds the shared modal title bar (.st-modal-header), spaced as in a modal:
+   the gap below it is the list's or the console's own top padding. */
 #EXECUTION_TOAST .exec-toast-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-#EXECUTION_TOAST .exec-toast-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  padding: var(--panel-pad) var(--panel-pad) 0;
 }
 /* "Retry N failed": shown in the header when several failures can be retried. */
 #EXECUTION_TOAST .exec-retry-all {
+  flex: 0 0 auto;
   line-height: 1.2;
-  padding: 2px 8px;
+  padding: 2px 12px;
   color: #fff;
   background: rgb(var(--danger-rgb) / 0.25);
   border: 1px solid rgb(var(--danger-rgb) / 0.5);
@@ -4468,13 +4463,8 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
 #EXECUTION_TOAST .exec-retry-all:disabled {
   opacity: 0.6;
 }
-#EXECUTION_TOAST .exec-toast-header .exec-toast-close {
-  line-height: 1;
-  padding: 0 6px;
-  font-weight: 700;
-}
 #EXECUTION_TOAST .exec-toast-body {
-  padding: var(--panel-pad);
+  padding: 0.5rem var(--panel-pad) var(--panel-pad);
   display: grid;
   gap: 8px;
 }
@@ -4546,7 +4536,7 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
 .exec-console {
   display: grid;
   gap: 8px;
-  padding: var(--panel-pad);
+  padding: 0.5rem var(--panel-pad) var(--panel-pad);
 }
 .exec-console-bar {
   display: flex;

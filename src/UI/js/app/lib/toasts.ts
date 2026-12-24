@@ -17,6 +17,7 @@
 // panel are the Server's own.
 import { CreateToasts, ensureToastHost, RemoveAlertToastById } from '@showtrak/protocol/ui/toasts';
 import { CancelConfirmation, CreateConfirmationDialog } from '@showtrak/protocol/ui/confirm-dialog';
+import { buildModalHeader } from '@showtrak/protocol/ui/modal-header';
 import { setConfirmDialogActive } from '../state';
 import { HandleNonFatalError, Safe } from '../utils';
 import { UpdateIdentifyStatusBanner } from '../identify';
@@ -189,26 +190,30 @@ export function ShowExecutionToast(title?: string) {
   if ($existing.length) {
     $existing.addClass('show');
     if (title) {
-      $existing.find('.exec-toast-header .exec-title').text(title);
+      $('#EXECUTION_TOAST_TITLE').text(title);
     }
     // Bind outside click to dismiss when reused
     enableExecToastOutsideClose();
     return;
   }
-  const safeTitle = title ? Safe(title) : 'Script Executions';
   const html = `
 	<div id="EXECUTION_TOAST" class="exec-toast show no-drag" role="region" aria-live="polite" aria-label="Script executions">
-		<div class="exec-toast-header">
-			<strong class="exec-title">${safeTitle}</strong>
-			<div class="exec-toast-actions">
-				<button type="button" class="btn btn-sm exec-retry-all d-none" data-retry-all><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> <span class="exec-retry-all-label"></span></button>
-				<button type="button" class="btn btn-sm btn-light exec-toast-close" aria-label="Close">✕</button>
-			</div>
-		</div>
+		<div class="exec-toast-header"></div>
 		<div id="SHOWTRAK_EXECUTION_LIST" class="exec-toast-body"></div>
 	</div>`;
   $('body').append(html);
-  $('.exec-toast-close').on('click', () => DismissExecutionToast());
+  // The same title bar as the modals, with "Retry N failed" beside the close button.
+  const Header = buildModalHeader({
+    title: title || 'Script Executions',
+    titleId: 'EXECUTION_TOAST_TITLE',
+    onClose: () => DismissExecutionToast(),
+  });
+  Header.$el
+    .find('[data-modal-header-role="close"]')
+    .before(
+      '<button type="button" class="btn btn-sm exec-retry-all d-none" data-retry-all><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> <span class="exec-retry-all-label"></span></button>'
+    );
+  $('#EXECUTION_TOAST .exec-toast-header').append(Header.$el);
   // Bind outside click to dismiss on create
   enableExecToastOutsideClose();
 
