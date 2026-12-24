@@ -160,7 +160,7 @@ test('packageAfterExtract drops every Chromium locale pack but the English ones'
   ]);
 });
 
-test('packageAfterPrune keeps only the addon of a compiled sqlite3', async () => {
+test('packageAfterPrune keeps only the addon of a compiled sqlite3', async (t) => {
   const build = tempTree([
     'node_modules/sqlite3/package.json',
     'node_modules/sqlite3/lib/sqlite3.js',
@@ -171,6 +171,7 @@ test('packageAfterPrune keeps only the addon of a compiled sqlite3', async () =>
     'node_modules/sqlite3/build/Release/obj/database.o',
     'node_modules/sqlite3/build/Release/test_extension.node',
   ]);
+  t.mock.method(console, 'log', () => {});
   await runHook('packageAfterPrune', build);
   assert.deepEqual(listTree(build), [
     'node_modules/sqlite3/build/Release/node_sqlite3.node',
@@ -179,14 +180,55 @@ test('packageAfterPrune keeps only the addon of a compiled sqlite3', async () =>
   ]);
 });
 
-test('packageAfterPrune leaves a downloaded sqlite3 binary alone', async () => {
+test('packageAfterPrune leaves a downloaded sqlite3 binary alone', async (t) => {
+  // No addon in build/Release: what it would be compiled from stays too.
   const files = [
     'node_modules/sqlite3/package.json',
     'node_modules/sqlite3/lib/binding/napi-v6-darwin-unknown-arm64/node_sqlite3.node',
+    'node_modules/sqlite3/deps/sqlite-autoconf-3520000.tar.gz',
+    'node_modules/sqlite3/src/database.cc',
   ];
   const build = tempTree(files);
+  t.mock.method(console, 'log', () => {});
   await runHook('packageAfterPrune', build);
   assert.deepEqual(listTree(build), [...files].sort());
+});
+
+test("packageAfterPrune takes out the type-only packages and sqlite3's build inputs", async (t) => {
+  const build = tempTree([
+    'dist/main.bundle.js',
+    'node_modules/@types/node/index.d.ts',
+    'node_modules/@types/node/package.json',
+    'node_modules/@types/ws/index.d.ts',
+    'node_modules/undici-types/index.d.ts',
+    'node_modules/engine.io/build/engine.io.js',
+    'node_modules/engine.io/build/engine.io.d.ts',
+    'node_modules/sqlite3/package.json',
+    'node_modules/sqlite3/lib/sqlite3.js',
+    'node_modules/sqlite3/deps/sqlite-autoconf-3520000.tar.gz',
+    'node_modules/sqlite3/src/database.cc',
+    'node_modules/sqlite3/build/Release/node_sqlite3.node',
+  ]);
+  const log = t.mock.method(console, 'log', () => {});
+  await runHook('packageAfterPrune', build);
+  // Declarations inside a package that also has code stay: only whole
+  // type-only packages go.
+  assert.deepEqual(listTree(build), [
+    'dist/main.bundle.js',
+    'node_modules/engine.io/build/engine.io.d.ts',
+    'node_modules/engine.io/build/engine.io.js',
+    'node_modules/sqlite3/build/Release/node_sqlite3.node',
+    'node_modules/sqlite3/lib/sqlite3.js',
+    'node_modules/sqlite3/package.json',
+  ]);
+  assert.deepEqual(log.mock.calls.at(-1).arguments, [
+    '[forge] Removed 5 type-only package(s) and build input(s), 0.0 MB',
+  ]);
+  // With the shared script, whose specs cover what it keeps and removes.
+  assert.match(
+    fs.readFileSync(path.join(ROOT, 'forge.config.ts'), 'utf8'),
+    /packageAfterPrune[\s\S]*?require\('\.\/shared\/scripts\/trim-packaged-modules'\)/
+  );
 });
 
 const STAGED_APP = [

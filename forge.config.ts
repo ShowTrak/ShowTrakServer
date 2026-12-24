@@ -12,6 +12,11 @@ interface TrimElectronLocalesModule {
   trimElectronLocales(buildPath: string): number;
 }
 
+// shared/scripts/trim-packaged-modules.js, loaded the same way.
+interface TrimPackagedModulesModule {
+  trimPackagedModules(buildPath: string): { removed: string[]; bytes: number };
+}
+
 const appleSignIdentity = process.env.APPLE_SIGN_IDENTITY;
 const appleSigningKeychain = process.env.APPLE_KEYCHAIN_PATH;
 const appleApiKeyPath = process.env.APPLE_API_KEY_PATH;
@@ -250,13 +255,27 @@ const config: ForgeConfig = {
       const removed = trimElectronLocales(buildPath);
       console.log(`[forge] Removed ${removed} unused Chromium locale pack(s)`);
     },
-    // When sqlite3 is compiled (ARM64 Linux, see rebuildConfig), node-gyp leaves
-    // its working files beside the addon: the SQLite source, object files and
-    // two more copies of the binary, about 25 MB the app never reads. Keep only
-    // build/Release/node_sqlite3.node, which is what sqlite3 loads and all that
-    // a downloaded prebuilt binary brings. Runs after the rebuild, before the
-    // asar is made.
+    // Runs after the rebuild, before the asar is made.
     packageAfterPrune: async (_forgeConfig, buildPath) => {
+      // Take out what can never run in the packaged app, about 6 MB: the
+      // type-only packages (@types/*, undici-types) that dependencies list as
+      // runtime ones, and what sqlite3's addon is compiled from (the SQLite
+      // source tarball and its C++). Not earlier, with `ignore`: on ARM64 Linux
+      // the rebuild compiles sqlite3 from those files. See
+      // shared/scripts/trim-packaged-modules.js.
+      const { trimPackagedModules } =
+        require('./shared/scripts/trim-packaged-modules') as TrimPackagedModulesModule;
+      const trimmed = trimPackagedModules(buildPath);
+      console.log(
+        `[forge] Removed ${trimmed.removed.length} type-only package(s) and build input(s), ` +
+          `${(trimmed.bytes / (1024 * 1024)).toFixed(1)} MB`
+      );
+
+      // When sqlite3 is compiled (ARM64 Linux, see rebuildConfig), node-gyp leaves
+      // its working files beside the addon: the SQLite source, object files and
+      // two more copies of the binary, about 25 MB the app never reads. Keep only
+      // build/Release/node_sqlite3.node, which is what sqlite3 loads and all that
+      // a downloaded prebuilt binary brings.
       const sqlite3 = path.join(buildPath, 'node_modules', 'sqlite3');
       const release = path.join(sqlite3, 'build', 'Release');
       if (!fs.existsSync(path.join(release, 'node_sqlite3.node'))) return;
