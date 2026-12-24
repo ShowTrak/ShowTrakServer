@@ -23,7 +23,8 @@
     "premake": "npm run build",
     "make": "electron-forge make",
     "publish": "node scripts/publish-release.js",
-    "lint": "eslint",
+    "lint": "eslint && npm run lint:md",
+    "lint:md": "node scripts/check-markdown.js",
     "lint:fix": "eslint . --fix",
     "format": "prettier \"**/*.{js,mjs,cjs,ts,css,md,json,html}\" --write",
     "format:check": "prettier \"**/*.{js,mjs,cjs,ts,css,md,json,html}\" --check",
@@ -88,7 +89,6 @@
     "@electron-forge/shared-types": "^8.0.1",
     "@electron/fuses": "^2.1.3",
     "@eslint/js": "^10.0.1",
-    "@eslint/markdown": "^9.0.0",
     "@types/express": "^5.0.6",
     "@types/jquery": "^4.0.1",
     "@types/net-snmp": "^3.23.0",
@@ -125,7 +125,6 @@
     "node-abi": "^3.94.0",
     "ws": "^8.21.0",
     "glob@>=9.0.0 <14.0.2": "^14.0.6",
-    "minimatch@>=7.0.0 <11.0.1": "^11.0.9",
-    "katex@<0.18.2": "^0.18.11"
+    "minimatch@>=7.0.0 <11.0.1": "^11.0.9"
   }
 }

@@ -15,6 +15,7 @@ set -e
 
 echo "[pre-commit] lint"
 npx eslint .
+node scripts/check-markdown.js
 
 echo "[pre-commit] format"
 npm run format:check
