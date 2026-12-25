@@ -18,7 +18,11 @@ function load() {
 function freeUdpPort() {
   return new Promise((resolve) => {
     const s = dgram.createSocket('udp4');
-    s.bind(0, '127.0.0.1', () => {
+    // On every address, the way the method's own listener binds. A port that
+    // another program holds on the network address is free on 127.0.0.1, and
+    // the listener is still refused it ("already in use"): asked for on
+    // loopback only, the OS now and then handed out exactly such a port.
+    s.bind(0, () => {
       const { port } = s.address();
       s.close(() => resolve(port));
     });
