@@ -81,10 +81,65 @@ function WritePrivateFile(FilePath: string, Text: string): void {
 
 let cachedIdentity: ServerTlsIdentity | null = null;
 
+// Every client that has connected encrypted trusts the certificate in this file
+// and nothing else, so a new one is only ever made when there is none, or when
+// what is there is beyond use. A file that is there and cannot be read just now
+// (a virus scanner or a backup has it open) is neither: it is tried again, for a
+// moment here and then on later connections, and left alone.
+const READ_ATTEMPTS = 5;
+const READ_RETRY_MS = 40;
+const UNREADABLE_HOLD_MS = 10_000;
+let unreadableUntil = 0;
+
+function ReadIdentityFile(): string | null {
+  for (let Attempt = 1; ; Attempt += 1) {
+    try {
+      return fs.readFileSync(IdentityFilePath(), 'utf8');
+    } catch (Err) {
+      if ((Err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      if (Attempt < READ_ATTEMPTS) {
+        // Its callers cannot wait for a promise (a certificate is asked for in
+        // the middle of accepting a connection), and this is rare and short.
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, READ_RETRY_MS);
+        continue;
+      }
+      unreadableUntil = Date.now() + UNREADABLE_HOLD_MS;
+      Logger.error(
+        `This server's TLS certificate cannot be read, so encrypted clients cannot connect until it can: ${IdentityFilePath()}`,
+        Err
+      );
+      throw new Error("This server's certificate file cannot be read.", { cause: Err });
+    }
+  }
+}
+
+// What cannot be used is kept beside the new one: it is what clients trust, and
+// somebody may be able to put it right or have it to compare with a backup.
+function KeepDamagedFile(): void {
+  const Kept = `${IdentityFilePath()}.damaged-${Date.now()}`;
+  try {
+    fs.copyFileSync(IdentityFilePath(), Kept);
+    fs.chmodSync(Kept, 0o600);
+    Logger.warn(
+      `The stored TLS certificate cannot be used; making a new one. The old file is kept as ${Kept}`
+    );
+  } catch (Err) {
+    Logger.error('The stored TLS certificate cannot be used, nor a copy of it kept:', Err);
+  }
+}
+
 function LoadIdentity(): ServerTlsIdentity | null {
+  const Text = ReadIdentityFile();
+  if (Text === null) return null;
+  const Identity = ParseIdentity(Text);
+  if (!Identity) KeepDamagedFile();
+  return Identity;
+}
+
+function ParseIdentity(Text: string): ServerTlsIdentity | null {
   let Parsed: unknown;
   try {
-    Parsed = JSON.parse(fs.readFileSync(IdentityFilePath(), 'utf8'));
+    Parsed = JSON.parse(Text);
   } catch {
     return null;
   }
@@ -93,10 +148,7 @@ function LoadIdentity(): ServerTlsIdentity | null {
   if (typeof Certificate !== 'string' || typeof PrivateKey !== 'string') return null;
   // A certificate without its key (or a damaged file) cannot serve TLS. Clients
   // that pinned it are stranded either way, so start again rather than fail.
-  if (!KeyMatchesCertificate(Certificate, PrivateKey)) {
-    Logger.warn('The stored TLS certificate and key do not match; generating new ones');
-    return null;
-  }
+  if (!KeyMatchesCertificate(Certificate, PrivateKey)) return null;
   return {
     Certificate,
     PrivateKey,
@@ -179,9 +231,15 @@ function HashesEqual(A: string, B: string): boolean {
 }
 
 export const Manager = {
-  /** This server's certificate and key, created on first use. */
+  /**
+   * This server's certificate and key, created on first use. Throws while the
+   * file they are in is there but cannot be read.
+   */
   GetIdentity(): ServerTlsIdentity {
     if (cachedIdentity) return cachedIdentity;
+    if (Date.now() < unreadableUntil) {
+      throw new Error("This server's certificate file cannot be read.");
+    }
     AppDataManager.Initialize();
     cachedIdentity = LoadIdentity() || CreateIdentity();
     return cachedIdentity;

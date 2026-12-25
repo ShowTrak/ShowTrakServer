@@ -228,12 +228,18 @@ test('a peer that connects and leaves without a byte causes no error', async (t)
   assert.equal((await get(http, { port: Port, path: '/ok' })).Body, 'plain /ok');
 });
 
-test('if the key cannot be loaded, TLS is refused and plain HTTP carries on', async (t) => {
-  const { Port, Identity, asked } = await startServer(t, { failCredentials: true });
+test('while the key cannot be loaded, TLS is refused and plain HTTP carries on', async (t) => {
+  const Options = { failCredentials: true };
+  const { Port, Identity } = await startServer(t, Options);
   await assert.rejects(get(https, { port: Port, path: '/', ...pinned(Identity.Certificate) }));
   await assert.rejects(get(https, { port: Port, path: '/', ...pinned(Identity.Certificate) }));
-  assert.equal(asked(), 1, 'not retried on every connection');
   assert.equal((await get(http, { port: Port, path: '/still' })).Body, 'plain /still');
+
+  // The file was only held for a moment: encrypted clients get in again without
+  // the server being restarted.
+  Options.failCredentials = false;
+  const Reply = await get(https, { port: Port, path: '/back', ...pinned(Identity.Certificate) });
+  assert.equal(Reply.Body, 'tls /back');
 });
 
 test('Socket.IO answers over both, and can tell which a connection is', async (t) => {

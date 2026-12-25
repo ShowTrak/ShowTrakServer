@@ -38,6 +38,9 @@ const TLS_HANDSHAKE_RECORD = 0x16;
 // HTTP server allows a minute for request headers; this is the same patience
 // applied one step earlier.
 const FIRST_BYTE_TIMEOUT_MS = 60_000;
+// Clients that want TLS and cannot have it come back every few seconds; that they
+// cannot is said once a minute.
+const TLS_FAILURE_LOG_INTERVAL_MS = 60_000;
 
 type ConnectionListener = (Socket: net.Socket) => void;
 
@@ -79,16 +82,20 @@ export function AttachSecureListener(Server: http.Server, Options: SecureListene
     Socket.remoteAddress ? `${Socket.remoteAddress}|${Socket.remotePort}` : null;
 
   let TlsServer: tls.Server | null = null;
-  let TlsUnavailable = false;
+  let LastFailureLoggedAt = -Infinity;
   const GetTlsServer = (): tls.Server | null => {
-    if (TlsServer || TlsUnavailable) return TlsServer;
+    if (TlsServer) return TlsServer;
     try {
       const { Certificate, PrivateKey } = Options.GetCredentials();
       TlsServer = tls.createServer({ cert: Certificate, key: PrivateKey, minVersion: 'TLSv1.2' });
     } catch (Err) {
-      // Plain connections keep working; encrypted ones are refused until restart.
-      TlsUnavailable = true;
-      Logger.error('Encrypted connections are unavailable: failed to set up TLS:', Err);
+      // Plain connections keep working, and this encrypted one is refused. The
+      // next one tries again: what stopped it may have been over in a moment.
+      const Now = Date.now();
+      if (Now - LastFailureLoggedAt >= TLS_FAILURE_LOG_INTERVAL_MS) {
+        LastFailureLoggedAt = Now;
+        Logger.error('Encrypted connections are unavailable: failed to set up TLS:', Err);
+      }
       return null;
     }
     TlsServer.on('secureConnection', (Secured: tls.TLSSocket) => {

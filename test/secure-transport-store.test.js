@@ -80,10 +80,41 @@ test('a damaged file, or a certificate without its key, is replaced', (t) => {
   const Reloaded = load(Dir);
   const AfterMismatch = Reloaded.Manager.GetIdentity();
   assert.notEqual(AfterMismatch.Fingerprint, AfterGarbage.Fingerprint);
-  assert.ok(Reloaded.logs.some((l) => l[0] === 'warn' && /do not match/.test(String(l[1]))));
+  assert.ok(Reloaded.logs.some((l) => l[0] === 'warn' && /cannot be used/.test(String(l[1]))));
+  // Each is kept: it is the one clients trust.
+  const Kept = fs.readdirSync(Dir).filter((Name) => Name.startsWith('server-tls.json.damaged-'));
+  assert.ok(Kept.length >= 1);
+  assert.ok(
+    Kept.some((Name) => fs.readFileSync(path.join(Dir, Name), 'utf8').includes('not json'))
+  );
   // And what replaced it is usable.
   const x509 = new crypto.X509Certificate(AfterMismatch.Certificate);
   assert.equal(x509.checkPrivateKey(crypto.createPrivateKey(AfterMismatch.PrivateKey)), true);
+});
+
+// Every encrypted client trusts this one certificate. A virus scanner or a backup
+// holding the file open at the wrong moment must not cost the rig its server.
+test('a file that is there and cannot be read is left alone, and read when it can be', (t) => {
+  const Dir = makeStorage(t);
+  const Original = load(Dir).Manager.GetIdentity();
+  // A folder of that name: there, and not readable as a file, on every system.
+  fs.renameSync(tlsFile(Dir), path.join(Dir, 'aside'));
+  fs.mkdirSync(tlsFile(Dir));
+
+  let Now = Date.now();
+  t.mock.method(Date, 'now', () => Now);
+  const { Manager, logs } = load(Dir);
+  assert.throws(() => Manager.GetIdentity(), /cannot be read/);
+  assert.equal(logs.filter((l) => l[0] === 'error').length, 1);
+  assert.equal(fs.statSync(tlsFile(Dir)).isDirectory(), true, 'nothing was written over it');
+
+  fs.rmdirSync(tlsFile(Dir));
+  fs.renameSync(path.join(Dir, 'aside'), tlsFile(Dir));
+  // Not tried again on every connection that arrives meanwhile.
+  assert.throws(() => Manager.GetIdentity(), /cannot be read/);
+  assert.equal(logs.filter((l) => l[0] === 'error').length, 1);
+  Now += 10_000;
+  assert.equal(Manager.GetIdentity().Fingerprint, Original.Fingerprint);
 });
 
 test('only 64 hex characters are a client key', (t) => {
