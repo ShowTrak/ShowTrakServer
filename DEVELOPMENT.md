@@ -351,6 +351,10 @@ What it does:
 - Refuses a version that is already published, or whose tag is on another
   commit. A published release is never rebuilt or changed: to replace one,
   publish a new version number
+- Refuses a pre-release number of 10 or more (`3.38.0-beta.10`): on Windows the
+  shortcuts of anyone on an earlier pre-release of that version would keep
+  starting the old one. After pre-release 9 comes the next version number
+  (`3.38.1-beta.1`)
 - Builds on Ubuntu, macOS, and Windows. The ARM64 Linux packages (Raspberry Pi)
   are built in an Ubuntu 22.04 container, so they run on Raspberry Pi OS 12
 - Runs the cross-repo end-to-end checks from ShowTrak-Protocol: a pre-release
