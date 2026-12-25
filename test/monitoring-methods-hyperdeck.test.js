@@ -56,6 +56,7 @@ function startHyperDeck(opts = {}) {
     fragment = false,
     silentAfter = null, // stop answering once this command is seen
     slotErrors = {}, // slot id -> raw error line
+    port = 0, // 0: whatever port the OS hands out
   } = opts;
   const received = [];
   return new Promise((resolve) => {
@@ -130,7 +131,7 @@ function startHyperDeck(opts = {}) {
         }
       });
     });
-    server.listen(0, '127.0.0.1', () => {
+    server.listen(port, '127.0.0.1', () => {
       resolve({
         port: server.address().port,
         received,
@@ -152,7 +153,7 @@ async function runAgainst(serverOpts, settings = {}) {
       Address: '127.0.0.1',
       Settings: { Port: server.port, Timeout: 2000, ...settings },
     });
-    return { hd, result, received: server.received };
+    return { hd, result, received: server.received, port: server.port };
   } finally {
     await server.close();
   }
@@ -296,6 +297,25 @@ test('hyperdeck degrades when the responder is not a HyperDeck', async () => {
   const noLine = await runAgainst({ banner: '\x00\x01\x02' }, { Timeout: 600 });
   assert.equal(noLine.result.Success, true);
   assert.match(noLine.result.DegradedReason, /does not look like a HyperDeck/);
+});
+
+// The OS picks every emulator's port, and Linux picks it at random from a few
+// thousand, so now and then two emulators in this file get the same number
+// inside the second a snapshot is cached for. Forced here by asking for the port
+// the last emulator had. Before the loader emptied the caches on each load, the
+// second deck was answered from the first one's snapshot, which is how these
+// tests failed at random in CI.
+test('hyperdeck reads the deck on a port the last emulator used, not its cached snapshot', async () => {
+  const healthy = await runAgainst({});
+  assert.equal(healthy.result.Success, true);
+  assert.ok(!healthy.result.Degraded, healthy.result.DegradedReason);
+  assert.equal(healthy.result.Slots.length, 2);
+
+  const rejecting = await runAgainst({ port: healthy.port, banner: '120 connection failed\r\n' });
+  assert.equal(rejecting.port, healthy.port);
+  assert.equal(rejecting.result.Success, true);
+  assert.equal(rejecting.result.Degraded, true);
+  assert.match(rejecting.result.DegradedReason, /too many clients/);
 });
 
 test('hyperdeck is offline when the port is silent or refused', async () => {
