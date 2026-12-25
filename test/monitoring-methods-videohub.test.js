@@ -64,8 +64,9 @@ const SHOW = {
 };
 
 // A fake Videohub Server: dumps on connect, keeps the connection open like the
-// real thing, and records every byte the client sends.
-function startVideohub({ text = dump(SHOW), crlf = true, fragment = false } = {}) {
+// real thing, and records every byte the client sends. `port` 0 is whatever
+// port the OS hands out.
+function startVideohub({ text = dump(SHOW), crlf = true, fragment = false, port = 0 } = {}) {
   const payload = text == null ? null : crlf ? text.replace(/\n/g, '\r\n') : text;
   const state = { receivedBytes: 0 };
   return new Promise((resolve) => {
@@ -91,7 +92,7 @@ function startVideohub({ text = dump(SHOW), crlf = true, fragment = false } = {}
       };
       step();
     });
-    server.listen(0, '127.0.0.1', () => {
+    server.listen(port, '127.0.0.1', () => {
       resolve({
         port: server.address().port,
         state,
@@ -116,7 +117,13 @@ async function runAgainst(serverOpts, settings = {}) {
     });
     // Give any stray write a moment to land before counting.
     await new Promise((r) => setTimeout(r, 20));
-    return { vh, result, elapsed: Date.now() - started, sent: server.state.receivedBytes };
+    return {
+      vh,
+      result,
+      elapsed: Date.now() - started,
+      sent: server.state.receivedBytes,
+      port: server.port,
+    };
   } finally {
     await server.close();
   }
@@ -248,6 +255,24 @@ test('videohub degrades when the responder is not a Videohub', async () => {
   assert.equal(result.Success, true);
   assert.equal(result.Degraded, true);
   assert.match(result.DegradedReason, /does not look like a Videohub/);
+});
+
+// The OS picks every emulator's port, and Linux picks it at random from a few
+// thousand, so now and then two emulators in this file get the same number
+// inside the second a snapshot is cached for. Forced here by asking for the port
+// the last emulator had. Before the loader emptied the caches on each load, the
+// second router was answered from the first one's snapshot, which is how these
+// tests failed at random in CI.
+test('videohub reads the router on a port the last emulator used, not its cached snapshot', async () => {
+  const outdated = await runAgainst({ text: dump({ present: 'needs_update' }) });
+  assert.equal(outdated.result.Degraded, true);
+  assert.match(outdated.result.DegradedReason, /firmware needs updating/);
+
+  const healthy = await runAgainst({ port: outdated.port });
+  assert.equal(healthy.port, outdated.port);
+  assert.equal(healthy.result.Success, true);
+  assert.ok(!healthy.result.Degraded, healthy.result.DegradedReason);
+  assert.equal(healthy.result.Model, 'Blackmagic Smart Videohub 12G 40x40');
 });
 
 test('videohub is offline when the port is silent or refused', async () => {
