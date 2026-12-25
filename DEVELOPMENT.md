@@ -238,12 +238,16 @@ npm run start
 # Build distributables for current platform
 npm run make
 
-# Run test suite (builds first, then runs all tests against an empty
-# sandboxed app-data directory, never your real show data)
+# Run test suite (builds first, then runs the test files side by side, each
+# against an empty sandboxed app-data directory, never your real show data)
 npm run test
 
-# Run one test file
+# Run one test file (it prints as it runs), or the tests with a name
 npm test -- test/db.test.js
+npm test -- --test-name-pattern="Art-Net"
+
+# Run one test file at a time
+npm test -- --test-concurrency=1
 
 # Run tests with coverage report
 npm run test:coverage
@@ -260,6 +264,41 @@ npm run format
 # Check formatting only
 npm run format:check
 ```
+
+### How the Tests Run
+
+`npm test` hands the suite to `shared/scripts/run-isolated-tests.js` (ShowTrak
+Timers uses the same runner). It starts one process per test file, as many at a
+time as the machine has cores, each with an empty home and an empty temp folder
+of its own (both are deleted when the file has ended, so nothing a test leaves
+in `os.tmpdir()` stays on the machine), and adds up the totals from what every
+file reported in full. What that asks of a test file:
+
+- **It does not depend on another file.** Files run at the same moment and in
+  no fixed order. Listen on port 0 rather than a fixed port. Files that must use
+  the same fixed port are listed together under `apart` in
+  `scripts/run-isolated-tests.js` and then never run at the same moment as each
+  other; `alone` there is for a file that cannot share the machine at all.
+- **It ends by itself.** The process of a test file ends when everything it
+  started is closed. A file whose process is still there 30 seconds after its
+  last test is stopped and fails the run, which says what was left open (a
+  timer, a socket, a child process). Close what a test opens in `t.after()`, so
+  that it also happens when the test fails. One case is Windows only: a file
+  watcher (`fs.watch`) whose folder has been deleted reports that folder
+  without end and keeps the process busy for good, `unref()` or not. A test
+  that deletes a folder closes the watcher on it first, or loads the module
+  without its watcher, as the ScriptManager tests do.
+- **It reports all of its results.** A file that ends before that (a
+  `process.exit()` in a test or in the code under test, a crash) fails the run
+  by name, however many of its tests had passed.
+
+The slowest files are listed under `first` in `scripts/run-isolated-tests.js`
+so that they start first. A slow file missing from that list costs seconds,
+nothing else.
+
+For a session in a debugger the limits can be changed or switched off (0) with
+`SHOWTRAK_TEST_LINGER_MS`, `SHOWTRAK_TEST_FILE_DEADLINE_MS` and
+`SHOWTRAK_TEST_DEADLINE_MS`, each in milliseconds.
 
 ## TypeScript
 

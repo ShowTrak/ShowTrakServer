@@ -14,6 +14,12 @@ function createLoggerStub() {
   };
 }
 
+// The ScriptManager is loaded without its folder watcher. No test here needs
+// it (each one rescans by hand), and every test deletes the folder it made. A
+// watcher still open on a deleted folder never lets the process end on
+// Windows: it reports the folder as renamed again and again, without end.
+const NO_FOLDER_WATCHER = { './directory-watcher': { EnsureScriptDirectoryWatcher: () => {} } };
+
 test('BackupManager saves, opens, and creates new ShowTrak files', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'showtrak-backup-'));
   const savePath = path.join(tmpDir, 'nested', 'Show.ShowTrak');
@@ -190,6 +196,7 @@ test('ScriptManager loads script folders and computes file checksums', async () 
   const { Manager } = loadWithMocks(modulePath, {
     '../Logger': { CreateLogger: () => createLoggerStub() },
     '../AppData': { Manager: { GetScriptsDirectory: () => tmpDir } },
+    ...NO_FOLDER_WATCHER,
     '@showtrak/protocol/runtime': { ChecksumFile: async () => 'sum123' },
     '../Broadcast': { Manager: { emit: (...args) => events.push(args) } },
   });
@@ -228,6 +235,7 @@ test('ScriptManager re-hashes only the files that changed since the last scan', 
   const { Manager } = loadWithMocks(modulePath, {
     '../Logger': { CreateLogger: () => createLoggerStub() },
     '../AppData': { Manager: { GetScriptsDirectory: () => tmpDir } },
+    ...NO_FOLDER_WATCHER,
     '@showtrak/protocol/runtime': {
       ChecksumFile: async (file) => {
         hashed.push(path.relative(scriptDir, file));
@@ -281,6 +289,7 @@ test('ScriptManager round-trips the confirmation level through Script.json', asy
   const { Manager } = loadWithMocks(modulePath, {
     '../Logger': { CreateLogger: () => createLoggerStub() },
     '../AppData': { Manager: { GetScriptsDirectory: () => tmpDir } },
+    ...NO_FOLDER_WATCHER,
     '@showtrak/protocol/runtime': { ChecksumFile: async () => 'sum123' },
     '../Broadcast': { Manager: { emit: () => {} } },
   });

@@ -227,6 +227,11 @@ function loadScriptManager(t, Config) {
     '../AppData': { Manager: { GetScriptsDirectory: () => Dir } },
     '@showtrak/protocol/runtime': { ChecksumFile: async () => 'sum123' },
     '../Broadcast': { Manager: { emit: () => {} } },
+    // Without its folder watcher, which nothing here needs. A watcher still
+    // open on a folder that is then deleted (the t.after above) never lets the
+    // process end on Windows: it reports the folder as renamed again and again,
+    // without end.
+    './directory-watcher': { EnsureScriptDirectoryWatcher: () => {} },
   });
   const ReadJson = () => JSON.parse(fs.readFileSync(path.join(ScriptDir, 'Script.json'), 'utf8'));
   return { Manager, ReadJson };
