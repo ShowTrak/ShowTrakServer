@@ -48,7 +48,8 @@ test('qsys-core reads status from a healthy Active Core', async () => {
     assert.equal(result.Platform, 'Core 510i');
     assert.equal(result.State, 'Active');
     assert.equal(result.DesignName, 'SAF-MainPA');
-    assert.equal(result.DesignCode, 'qALFilm6IcAz');
+    assert.match(core.status.DesignCode, /^emulated\d+$/);
+    assert.equal(result.DesignCode, core.status.DesignCode);
     assert.equal(result.StatusCode, 0);
     assert.equal(result.StatusSource, 'StatusGet');
     assert.equal(result.LogonState, 'not-attempted');

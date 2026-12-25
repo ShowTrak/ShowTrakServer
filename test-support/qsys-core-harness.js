@@ -24,12 +24,30 @@ const STATUS_OK = {
   Status: { Code: 0, String: 'OK' },
 };
 
+// The status of an emulator that was not given one: STATUS_OK with a DesignCode
+// of its own, because another emulator is another design and a real Core gives
+// every design a code of its own.
+//
+// The method keeps a design's component list per address and port for as long
+// as the Core reports the same DesignCode. A test may start several emulators
+// one after another on whatever port the OS hands out, and the OS may hand a
+// later one the port of an earlier one (Linux picks at random from a few
+// thousand). With one code for all of them the later emulator was then judged
+// on the earlier one's component list: its own was never asked for.
+let designsEmulated = 0;
+function ownDesignStatus() {
+  designsEmulated += 1;
+  return { ...STATUS_OK, DesignCode: `emulated${designsEmulated}` };
+}
+
 // A fake Q-SYS Core speaking QRC: NUL-terminated JSON-RPC 2.0. Sends an
 // EngineStatus notification on connect (as a real Core does), then answers
 // Logon / StatusGet / Control.Get by id.
 //
 // Options:
-//   status        StatusGet result (or null to never answer StatusGet)
+//   status        StatusGet result (or null to never answer StatusGet). Left
+//                 out: STATUS_OK with this emulator's own DesignCode, and the
+//                 started Core has it as .status
 //   statusError   StatusGet error object instead of a result
 //   creds         { User, Password } the Core accepts; when set, StatusGet
 //                 without a successful Logon answers error 10
@@ -48,7 +66,7 @@ const STATUS_OK = {
 //   commandError  error object every Snapshot.Load / Control.Set answers with
 function startCore(options = {}) {
   const {
-    status = STATUS_OK,
+    status = ownDesignStatus(),
     statusError = null,
     creds = null,
     controls = {},
@@ -180,6 +198,7 @@ function startCore(options = {}) {
       resolve({
         port: server.address().port,
         received,
+        status,
         close: () =>
           new Promise((r) => {
             for (const s of sockets) s.destroy();
