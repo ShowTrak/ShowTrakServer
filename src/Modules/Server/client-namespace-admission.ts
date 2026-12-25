@@ -73,6 +73,7 @@ async function ApplyEncryptionChange(Namespace: ClientNamespaceState): Promise<v
     for (const socket of io.sockets.sockets.values()) {
       if (socket.Adopted && !socket.Encrypted && !socket.Blocked) Bounce(socket);
     }
+    BounceUnjudged(Namespace);
   }, REQUIRED_SWITCH_GRACE_MS);
   if (typeof Namespace.RequiredSwitchTimer.unref === 'function') {
     Namespace.RequiredSwitchTimer.unref();
@@ -85,6 +86,9 @@ async function ApplyEncryptionChange(Namespace: ClientNamespaceState): Promise<v
  */
 function RejectServerIdentityMismatch({ Namespace, socket }: ClientConnection): void {
   const localServerIdentity = Namespace.LocalServerIdentity;
+  // Served nothing else includes what is sent to the client of that ID: that
+  // goes to everything in its room.
+  socket.leave(socket.UUID);
   // Repeats are held back (see rejection-backoff.ts): older clients
   // reconnect straight back after this, in a tight loop.
   const Delay = Namespace.IdentityRejections.NextDelayMs(socket.UUID);
@@ -157,40 +161,63 @@ function ApplyClientEncryption(Connection: ClientConnection): ClientEncryptionBl
 // The client list was read from the database again, so its entries are new:
 // put back what each live connection was judged to be. In the order they
 // connected, so the last one admitted is the one shown, as before.
-function RestoreTransports({ io }: ClientNamespaceState): void {
-  for (const socket of io.sockets.sockets.values()) {
+function RestoreTransports(Namespace: ClientNamespaceState): void {
+  for (const socket of Namespace.io.sockets.sockets.values()) {
     if (!socket.Transport) continue;
     ClientManager.SetTransport(socket.UUID, socket.Transport).catch((err) =>
       Logger.error('Failed to restore client transport:', err)
     );
   }
+  // Another show may know a machine the last one did not.
+  BounceUnjudged(Namespace);
 }
 
-// A connection the encryption setting refuses: out of the client's room, and
-// served nothing but how to encrypt.
-function RefuseClient(
-  { Namespace, socket, GuardedOn }: ClientConnection,
-  Block: ClientEncryptionBlock
-): void {
-  socket.Blocked = true;
-  socket.Transport = { Block };
-  // Out of the client's room: everything the server sends a client
-  // (scripts to run, show variables) is addressed to that room, and a
-  // connection that has not been let in must receive none of it. It
-  // also stops this socket counting as the client being connected.
-  socket.leave(socket.UUID);
-  // Logged on the first refusal and then sparsely: an older client
-  // keeps its connection open and is not otherwise heard from, but one
-  // that reconnects would repeat this every few seconds.
-  Namespace.EncryptionRejections.NextDelayMs(socket.UUID);
-  const Count = Namespace.EncryptionRejections.Count(socket.UUID);
-  if (Count <= 3 || Count % 20 === 0) {
-    Logger.warn(
-      Block === 'key'
-        ? `Refused client ${socket.UUID}: the key it presented is not the one on record`
-        : `Refused client ${socket.UUID}: encryption is required and it connected without it`
-    );
+/**
+ * Required: drop every connection made as a client this server did not know at
+ * the time and does now (it was adopted, or another show was opened). It was let
+ * in without being judged, and comes back to be. An honest client that has just
+ * been adopted reconnects by itself long before this.
+ */
+function BounceUnjudged(Namespace: ClientNamespaceState): void {
+  if (Namespace.EncryptionMode !== 'required') return;
+  for (const socket of Namespace.io.sockets.sockets.values()) {
+    if (socket.Transport || socket.Blocked || !socket.UUID) continue;
+    ClientManager.Exists(socket.UUID)
+      .then((Known) => {
+        if (Known && !socket.Transport && !socket.Blocked) Bounce(socket);
+      })
+      .catch((err) => Logger.error('Failed to look up an unjudged connection:', err));
   }
+}
+
+/**
+ * Required: a connection that says it is not adopted, as a client this server
+ * has adopted. Either that client was reset and is to be told it is adopted (with
+ * the certificate, so that it comes back encrypted and is judged then), or it is
+ * something else using the client's ID. Which one cannot be told from here, so
+ * that message is all it gets: it is not in the client's room, and none of its
+ * reports or requests are listened to.
+ */
+function ServeAdoptionOnly(Connection: ClientConnection): void {
+  const { Namespace, socket, GuardedOn } = Connection;
+  socket.Blocked = true;
+  socket.leave(socket.UUID);
+  RegisterOfferOnly(Connection);
+  let Told = false;
+  GuardedOn(
+    'AdoptionHeartbeat',
+    (Data) => [SocketValidation.AdoptionHeartbeat(Data)],
+    async (_Data) => {
+      if (Told) return;
+      Told = true;
+      const Offer = BuildSecureOffer(Namespace.EncryptionMode, false);
+      if (Offer) socket.emit('Adopt', { Secure: Offer });
+      else socket.emit('Adopt');
+    }
+  );
+}
+
+function RegisterOfferOnly({ Namespace, socket, GuardedOn }: ClientConnection): void {
   // The one thing a refused client is told is how to encrypt, so a
   // client that can will pin the certificate and come back over TLS.
   // Registered before anything is awaited: the probe is the first
@@ -212,6 +239,32 @@ function RefuseClient(
       });
     }
   );
+}
+
+// A connection the encryption setting refuses: out of the client's room, and
+// served nothing but how to encrypt.
+function RefuseClient(Connection: ClientConnection, Block: ClientEncryptionBlock): void {
+  const { Namespace, socket, GuardedOn } = Connection;
+  socket.Blocked = true;
+  socket.Transport = { Block };
+  // Out of the client's room: everything the server sends a client
+  // (scripts to run, show variables) is addressed to that room, and a
+  // connection that has not been let in must receive none of it. It
+  // also stops this socket counting as the client being connected.
+  socket.leave(socket.UUID);
+  // Logged on the first refusal and then sparsely: an older client
+  // keeps its connection open and is not otherwise heard from, but one
+  // that reconnects would repeat this every few seconds.
+  Namespace.EncryptionRejections.NextDelayMs(socket.UUID);
+  const Count = Namespace.EncryptionRejections.Count(socket.UUID);
+  if (Count <= 3 || Count % 20 === 0) {
+    Logger.warn(
+      Block === 'key'
+        ? `Refused client ${socket.UUID}: the key it presented is not the one on record`
+        : `Refused client ${socket.UUID}: encryption is required and it connected without it`
+    );
+  }
+  RegisterOfferOnly(Connection);
   GuardedOn('disconnect', null, async () => {
     // The client is no longer here being refused, unless another of
     // its connections still is. (One that was let in since has already
@@ -227,7 +280,9 @@ export {
   ApplyClientEncryption,
   ApplyEncryptionChange,
   Bounce,
+  BounceUnjudged,
   LoadEncryptionMode,
   RejectServerIdentityMismatch,
   RestoreTransports,
+  ServeAdoptionOnly,
 };

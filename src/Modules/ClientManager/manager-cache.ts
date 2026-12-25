@@ -243,10 +243,43 @@ export async function BackfillSlugs(): Promise<number> {
   return Count;
 }
 
-// Warm the cache from DB so early UI renders have data
-export async function Init(): Promise<void> {
+// The load in progress, if there is one, and how often the cache was cleared: a
+// load that was overtaken by a clear read the show that is being left.
+let Loading: Promise<void> | null = null;
+let Clears = 0;
+
+// Warm the cache from DB so early UI renders have data. Everybody asking at once
+// (the window, the first client to connect) waits for the same load: a second
+// one would replace the entries the first had just handed out.
+export function Init(): Promise<void> {
+  if (Loading) return Loading;
+  const Started = Load().finally(() => {
+    if (Loading === Started) Loading = null;
+  });
+  Loading = Started;
+  return Started;
+}
+
+// Resolves once the client list is in memory, loading it if nobody has yet. The
+// database is waited for first: on the first start after an update its tables may
+// still be being brought up to date. Never rejects: a database that cannot be
+// opened is reported where it is opened, and nothing is gained by holding
+// clients back for it.
+export async function WhenLoaded(): Promise<void> {
+  if (Manager.Initialized) return;
+  try {
+    await DB.Ready();
+    if (!Manager.Initialized) await Manager.Init();
+  } catch (Err) {
+    Logger.error('Failed to load the client list:', Err);
+  }
+}
+
+async function Load(): Promise<void> {
+  const ClearsAtStart = Clears;
   for (const Index of CLIENT_SIDE_INDEXES) await Index.load();
   const [Err, Clients] = await ClientsRepo.GetAll();
+  if (Clears !== ClearsAtStart) return Init();
   if (Err || !Clients) {
     Manager.Initialized = true;
     // The read failed, so the empty cache proves nothing: misses keep asking
@@ -279,6 +312,8 @@ export async function GetAll(): Promise<Result<Client[]>> {
 }
 
 export async function ClearCache(): Promise<void> {
+  Clears += 1;
+  Loading = null;
   for (const Cached of ClientList) Cached._clearStartupGraceTimer();
   ClientList = [];
   rebuildClientIndex();

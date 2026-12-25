@@ -42,7 +42,7 @@ test('Server client namespace rejects sockets without a UUID', async () => {
   });
 
   let connectionHandler;
-  SetupClientNamespace({ on: (_e, h) => (connectionHandler = h) });
+  SetupClientNamespace({ use: () => {}, on: (_e, h) => (connectionHandler = h) });
 
   const socket = makeSocket({ query: {}, address: '127.0.0.1', headers: {} });
   await connectionHandler(socket);
@@ -63,7 +63,7 @@ test('a repeated identity-mismatch rejection is held back, and dropped if the so
     '../ServerIdentity': { Manager: { GetIdentityToken: () => 'server-token-1' } },
   });
   let connectionHandler;
-  SetupClientNamespace({ on: (_e, h) => (connectionHandler = h) });
+  SetupClientNamespace({ use: () => {}, on: (_e, h) => (connectionHandler = h) });
 
   const Claim = () => {
     const S = makeSocket({
@@ -155,7 +155,7 @@ test('Server client namespace wires telemetry handlers and disconnect cleanup', 
   });
 
   let connectionHandler;
-  SetupClientNamespace({ on: (_e, h) => (connectionHandler = h) });
+  SetupClientNamespace({ use: () => {}, on: (_e, h) => (connectionHandler = h) });
 
   const socket = makeSocket({
     query: { UUID: 'client-1', Adopted: 'true' },
@@ -245,6 +245,7 @@ test('a stale socket closing leaves a reconnected client alone', async () => {
   const live = new Map();
   let connectionHandler;
   SetupClientNamespace({
+    use: () => {},
     on: (_e, h) => (connectionHandler = h),
     sockets: { adapter: { rooms }, sockets: live },
   });
@@ -320,7 +321,7 @@ test('Server client namespace re-adopts stale unadopted handshake without adding
   });
 
   let connectionHandler;
-  SetupClientNamespace({ on: (_e, h) => (connectionHandler = h) });
+  SetupClientNamespace({ use: () => {}, on: (_e, h) => (connectionHandler = h) });
 
   const socket = makeSocket({
     query: { UUID: 'client-2', Adopted: 'false' },
@@ -379,7 +380,7 @@ test('Server client namespace keeps unadopted clients visible for pending adopti
   });
 
   let connectionHandler;
-  SetupClientNamespace({ on: (_e, h) => (connectionHandler = h) });
+  SetupClientNamespace({ use: () => {}, on: (_e, h) => (connectionHandler = h) });
 
   const socket = makeSocket({
     query: { UUID: 'client-3', Adopted: 'false', ExpectedServerIdentity: 'different-token' },
@@ -441,7 +442,7 @@ test('heartbeats from an unknown client list it for adoption until it is adopted
   });
 
   let connectionHandler;
-  SetupClientNamespace({ on: (_e, h) => (connectionHandler = h) });
+  SetupClientNamespace({ use: () => {}, on: (_e, h) => (connectionHandler = h) });
 
   known = true;
   const socket = makeSocket({

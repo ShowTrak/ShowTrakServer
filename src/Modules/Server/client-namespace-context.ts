@@ -147,6 +147,8 @@ interface ClientNamespaceState {
   // The client-encryption setting, kept here so a new connection can be judged
   // without waiting on anything (its first events arrive straight away).
   EncryptionMode: ClientEncryptionMode;
+  /** The setting has been read (until then EncryptionMode is only the default). */
+  EncryptionModeKnown: boolean;
   RequiredSwitchTimer: NodeJS.Timeout | null;
 }
 

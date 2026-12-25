@@ -523,7 +523,9 @@ Manager.SendMessageByGroup = async (Group: string, Message: string, Data?: unkno
   } catch {
     /* intentional: debug logging is best-effort */
   }
-  return (io.to(Group) as unknown as DynamicEmitter).emit(Message, Data);
+  const Sent = (io.to(Group) as unknown as DynamicEmitter).emit(Message, Data);
+  if (Message === 'Adopt') BroadcastManager.emit('ClientToldAdopted', Group);
+  return Sent;
 };
 
 Manager.SetClientAudioLevel = (UUID: string, Request: AudioLevelRequest) =>

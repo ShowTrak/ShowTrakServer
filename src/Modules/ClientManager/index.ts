@@ -54,6 +54,8 @@ import * as ManagerGroups from './manager-groups';
 export interface ClientManagerType {
   Initialized: boolean;
   Init(): Promise<void>;
+  /** Resolves once the client list is in memory. Never rejects. */
+  WhenLoaded(): Promise<void>;
   ClearCache(): Promise<void>;
   Timeout(UUID: string): Promise<void>;
   // The client's socket closed. Marks it offline once its grace period has run
@@ -256,6 +258,7 @@ Manager.MoveGroupToNoGroup = ManagerGroups.MoveGroupToNoGroup;
 Manager.ReconcileOrphanedGroups = ManagerGroups.ReconcileOrphanedGroups;
 Manager.SetGroupOrder = ManagerGroups.SetGroupOrder;
 Manager.SetGroupOrderWithWeights = ManagerGroups.SetGroupOrderWithWeights;
+Manager.WhenLoaded = ManagerCache.WhenLoaded;
 Manager.ClearCache = ManagerCache.ClearCache;
 
 export { Manager };

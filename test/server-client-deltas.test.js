@@ -61,7 +61,7 @@ function setupDeltaNamespace({ applyDelay = 0 } = {}) {
   });
 
   let connectionHandler;
-  SetupClientNamespace({ on: (_e, h) => (connectionHandler = h) });
+  SetupClientNamespace({ use: () => {}, on: (_e, h) => (connectionHandler = h) });
   const socket = makeSocket({
     query: { UUID: 'client-1', Adopted: 'true' },
     address: '127.0.0.1',

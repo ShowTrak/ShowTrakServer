@@ -194,3 +194,36 @@ test('loading the client list says so once the new entries are the ones in use',
   await Manager.GetAll();
   assert.ok(!events.includes('ClientListLoaded'));
 });
+
+test('everybody asking for the client list at once waits for one load of it', async () => {
+  const { Manager, events } = await loadClientManager();
+  await Manager.Create('booth-1');
+  await Manager.ClearCache();
+  events.length = 0;
+  const [, [, First], [, Second]] = await Promise.all([
+    Manager.WhenLoaded(),
+    Manager.GetAll(),
+    Manager.GetAll(),
+  ]);
+  assert.equal(First[0], Second[0]);
+  assert.equal(events.filter((Event) => Event === 'ClientListLoaded').length, 1);
+  // Loaded: nothing to wait for, and nothing is replaced.
+  await Manager.WhenLoaded();
+  const [, Again] = await Manager.GetAll();
+  assert.equal(Again[0], First[0]);
+});
+
+test('a load overtaken by another show being opened does not bring the old one back', async () => {
+  const { Manager, DB } = await loadClientManager();
+  await Manager.Create('old-show');
+  await Manager.ClearCache();
+  const Overtaken = Manager.GetAll();
+  await Manager.ClearCache();
+  await DB.Run('DELETE FROM Clients');
+  await Overtaken;
+  const [, List] = await Manager.GetAll();
+  assert.deepEqual(
+    List.map((Entry) => Entry.UUID),
+    []
+  );
+});
