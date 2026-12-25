@@ -102,6 +102,14 @@ const restore = installModuleMocks([
   },
   { match: matchesModule('/Modules/MonitoringMethods'), value: { Manager: methodsMgr } },
   { match: matchesModule('/Modules/MonitoringTargetManager'), value: { Manager: targetMgr } },
+  // The real favourites manager requires ../DB, which opens the app database
+  // as it loads. In the empty home the suite runs in that fails a moment
+  // later, after this file's tests have passed, and node reports the file as
+  // failed for "asynchronous activity after the test ended".
+  {
+    match: matchesModule('/Modules/MonitoringActionFavourites'),
+    value: { Manager: recordingManager({ GetAll: () => [] }) },
+  },
 ]);
 test.after(() => restore());
 
