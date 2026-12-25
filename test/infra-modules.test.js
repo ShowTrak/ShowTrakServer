@@ -11,6 +11,51 @@ function modulePath(...parts) {
   return path.join(__dirname, '..', 'dist', 'Modules', ...parts);
 }
 
+// A port on 127.0.0.1 that refuses connections until release() is called.
+//
+// It is the local end of a connection of the test's own. Nothing listens on it,
+// so a connection attempt is refused, and while the connection stands the OS
+// hands the number to no listener, in this test or in a test file running next
+// to it. A port that was only listened on and closed does not stay closed: the
+// OS may hand it to the very next listener (Linux picks at random from a few
+// thousand), and that listener then answers the probe.
+//
+// localAddress makes Node bind the socket itself before it connects. Linux lets
+// a later connection take the port of an earlier one as its own when the two go
+// to different places, and a probe of that very port is such a connection: it
+// would connect to itself and report the port open. A port that was bound first
+// is never taken that way.
+function holdRefusedPort() {
+  return new Promise((resolve, reject) => {
+    const accepted = new Set();
+    const anchor = net.createServer((socket) => {
+      accepted.add(socket);
+      socket.on('error', () => {});
+    });
+    anchor.once('error', reject);
+    anchor.listen(0, '127.0.0.1', () => {
+      const holder = net.connect({
+        host: '127.0.0.1',
+        port: anchor.address().port,
+        localAddress: '127.0.0.1',
+      });
+      holder.once('error', reject);
+      holder.once('connect', () => {
+        holder.on('error', () => {});
+        resolve({
+          port: holder.localPort,
+          release: () =>
+            new Promise((done) => {
+              holder.destroy();
+              for (const socket of accepted) socket.destroy();
+              anchor.close(done);
+            }),
+        });
+      });
+    });
+  });
+}
+
 test('AppData initializes folders and resolves directory paths', async () => {
   const made = [];
   const existing = new Set();
@@ -209,26 +254,38 @@ test('NetworkDiscovery network-utils convert IPs and probe ports', async () => {
   assert.equal(open, port);
   await new Promise((resolve) => server.close(resolve));
 
-  const closed = await utils.probePort('127.0.0.1', port, 500);
-  assert.equal(closed, null);
+  // The closed port of the probes below is one that is held closed, not the
+  // one the server above gave back (see holdRefusedPort).
+  const refused = await holdRefusedPort();
+  try {
+    const closed = await utils.probePort('127.0.0.1', refused.port, 500);
+    assert.equal(closed, null);
 
-  // probeHost honors the cancellation flag.
-  const cancelled = await utils.probeHost('127.0.0.1', [port], 500, { Cancelled: true });
-  assert.equal(cancelled, null);
+    // probeHost honors the cancellation flag.
+    const cancelled = await utils.probeHost('127.0.0.1', [refused.port], 500, {
+      Cancelled: true,
+    });
+    assert.equal(cancelled, null);
 
-  // probeHostPorts reports every open port, and counts a refusal as a live host.
-  const listener = net.createServer();
-  await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve));
-  const openPort = listener.address().port;
-  const both = await utils.probeHostPorts('127.0.0.1', [openPort, port], 1000, {});
-  assert.deepEqual(both, { Alive: true, OpenPorts: [openPort] });
-  await new Promise((resolve) => listener.close(resolve));
+    // probeHostPorts reports every open port, and counts a refusal as a live host.
+    const listener = net.createServer();
+    await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve));
+    const openPort = listener.address().port;
+    const both = await utils.probeHostPorts('127.0.0.1', [openPort, refused.port], 1000, {});
+    assert.deepEqual(both, { Alive: true, OpenPorts: [openPort] });
+    await new Promise((resolve) => listener.close(resolve));
 
-  const refusedOnly = await utils.probeHostPorts('127.0.0.1', [port], 1000, {});
-  assert.deepEqual(refusedOnly, { Alive: true, OpenPorts: [] });
-  assert.equal(await utils.probePortState('127.0.0.1', port, 1000), 'refused');
+    const refusedOnly = await utils.probeHostPorts('127.0.0.1', [refused.port], 1000, {});
+    assert.deepEqual(refusedOnly, { Alive: true, OpenPorts: [] });
+    assert.equal(await utils.probePortState('127.0.0.1', refused.port, 1000), 'refused');
 
-  assert.equal(await utils.probeHostPorts('127.0.0.1', [port], 500, { Cancelled: true }), null);
+    assert.equal(
+      await utils.probeHostPorts('127.0.0.1', [refused.port], 500, { Cancelled: true }),
+      null
+    );
+  } finally {
+    await refused.release();
+  }
 });
 
 test('NetworkDiscovery manager starts and stops probe scans', async () => {

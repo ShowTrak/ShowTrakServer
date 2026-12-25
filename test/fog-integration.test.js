@@ -115,9 +115,20 @@ test('CheckHealth refuses to probe an incomplete config', async () => {
 // Spin up a throwaway HTTP server that impersonates the handful of FOG responses
 // the integration depends on, so the transport's interpretation of them is tested
 // rather than assumed.
+//
+// Every answer says "Connection: close". The transport sends plain HTTP through
+// Node's shared agent, which keeps a connection open for the next request to the
+// same address and port. A stub that closed still had such a connection parked
+// in the agent for a moment, so a next stub that came up on the same port had its
+// first request written to the dead one: "read ECONNRESET" on macOS, "socket hang
+// up" on Linux, in place of the stub's answer. Nothing here is about reusing a
+// connection, so no connection outlives its answer.
 function startStubFog(handler) {
   return new Promise((resolve) => {
-    const Server = http.createServer(handler);
+    const Server = http.createServer((Req, Res) => {
+      Res.setHeader('Connection', 'close');
+      handler(Req, Res);
+    });
     Server.listen(0, '127.0.0.1', () => {
       const { port } = Server.address();
       resolve({
