@@ -2,13 +2,21 @@ name: CI
 
 on:
   push:
+    # Dependabot's branches are tested by their pull request. Without this
+    # every Dependabot commit ran the whole matrix twice, once for the push
+    # and once for the pull request.
+    branches-ignore: ['dependabot/**']
   pull_request:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # One run per branch or pull request: a newer push replaces the older run.
+  # main and the beta lines keep a run for every commit instead, because a
+  # release waits for the run of one exact commit (the ci-gate job of the
+  # release workflow) and must not find it cancelled by the next push.
+  group: ci-${{ github.ref }}-${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/beta/')) && github.sha || 'head' }}
   cancel-in-progress: true
 
 jobs:

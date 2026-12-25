@@ -30,47 +30,253 @@ on:
           - draft
           # As draft, then publish it once every asset has uploaded.
           - publish
+      republish:
+        # A version is built and published once. Running this again for a
+        # version that is already out replaces the files people download and
+        # update from, so it has to be asked for, and it only works from the
+        # commit that version was released from (see the preflight job).
+        description: Replace the files of a version that is already published (a rebuild of the same commit)
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
+
+# One release run per branch at a time. Two runs for the same version would
+# upload over each other's files, so the second waits for the first (it is not
+# cancelled: it may be half way through publishing) and is then stopped by the
+# preflight job if the version is out by the time it starts.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   # Nothing is built, let alone released, from a commit CI has not passed. The
   # release is usually dispatched straight after the push, so this waits for the
   # CI run on the same commit rather than requiring it to have finished already.
+  #
+  # A CI run that fails gets one more try before the release is refused. Most
+  # red runs here have been a flaky test or a hosted runner that never started,
+  # not a defect, and a commit that fails twice is a much better sign of a real
+  # one. The failed jobs are re-run in the same run, so it is that run that
+  # turns green, on the commit's page as well as here.
   ci-gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    # Long enough for CI to queue behind a busy macOS pool, fail, and run its
+    # failed jobs again. The script gives up by itself a little before this.
+    timeout-minutes: 100
     permissions:
-      actions: read
+      # write, not read: re-running a run is a write.
+      actions: write
     steps:
       - name: Require a green CI run for this commit
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
         run: |
-          deadline=$((SECONDS + 45 * 60))
+          runs_url="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&per_page=50"
+
+          # The jobs of a run that did not pass and the step each one stopped
+          # at, so the reason is on this page and not three clicks away.
+          failed_jobs() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$1/jobs?filter=latest&per_page=100" --jq '
+              .jobs[]
+              | select(.conclusion != null and .conclusion != "success" and .conclusion != "skipped")
+              | (.steps // []) as $steps
+              | ($steps | map(select(.conclusion == "failure")) | .[0].name) as $step
+              | "  \(.conclusion): \(.name)"
+                + (if $step then ", at the step \"\($step)\""
+                   elif ($steps | length) == 0 then ", never started (no runner picked it up)"
+                   else "" end)
+                + "\n    \(.html_url)"' || echo "  (the jobs could not be listed)"
+          }
+
+          started=$SECONDS
+          deadline=$((SECONDS + 90 * 60))
+          retried=""
+          retried_at=0
           while :; do
-            runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&per_page=50" --jq '.workflow_runs')
-            if jq -e 'any(.[]; .conclusion == "success")' <<<"$runs" >/dev/null; then
-              echo "CI passed for $SHA."
-              exit 0
-            fi
-            if jq -e 'length > 0 and all(.[]; .status == "completed")' <<<"$runs" >/dev/null; then
-              echo "::error::CI did not pass for $SHA; refusing to build a release from it."
-              jq -r '.[] | "  \(.conclusion)  \(.html_url)"' <<<"$runs"
-              exit 1
+            if runs=$(gh api "$runs_url" --jq '.workflow_runs') && jq -e 'type == "array"' <<<"$runs" >/dev/null 2>&1; then
+              if jq -e 'any(.[]; .conclusion == "success")' <<<"$runs" >/dev/null; then
+                echo "CI passed for $SHA."
+                exit 0
+              fi
+              if jq -e 'length == 0' <<<"$runs" >/dev/null; then
+                if [ $((SECONDS - started)) -ge 600 ]; then
+                  echo "::error::There is no CI run for $SHA. CI runs when a commit is pushed to a branch: push it (or start CI for it by hand), then run this again."
+                  exit 1
+                fi
+                echo "No CI run for $SHA yet..."
+              elif jq -e 'all(.[]; .status == "completed")' <<<"$runs" >/dev/null; then
+                # Every CI run of this commit has finished and none passed. A
+                # run still on its first attempt has not had its second try.
+                first_try=$(jq -r '[.[] | select(.run_attempt == 1)] | sort_by(.created_at) | last | .id // empty' <<<"$runs")
+                if [ -z "$retried" ] && [ -n "$first_try" ]; then
+                  echo "CI run $first_try did not pass:"
+                  failed_jobs "$first_try"
+                  echo "Running its failed jobs once more before deciding."
+                  gh run rerun "$first_try" --failed --repo "$GITHUB_REPOSITORY" ||
+                    echo "The re-run could not be started from here (something else may have started it already)."
+                  retried=$first_try
+                  retried_at=$SECONDS
+                elif [ -n "$retried" ] && [ "$first_try" = "$retried" ] && [ $((SECONDS - retried_at)) -lt 300 ]; then
+                  # GitHub takes a moment to show a re-run as running again.
+                  echo "Waiting for the re-run of CI run $retried to start..."
+                else
+                  if [ -n "$retried" ] && [ "$first_try" = "$retried" ]; then
+                    echo "::error::CI did not pass for $SHA and its re-run did not start; refusing to build a release from it."
+                  elif [ -n "$retried" ]; then
+                    echo "::error::CI did not pass for $SHA, the second time either; refusing to build a release from it."
+                  else
+                    echo "::error::CI did not pass for $SHA, and it has been re-run before; refusing to build a release from it."
+                  fi
+                  while read -r id; do
+                    echo "CI run $id:"
+                    failed_jobs "$id"
+                  done < <(jq -r '.[].id' <<<"$runs")
+                  exit 1
+                fi
+              else
+                echo "Waiting for CI on $SHA..."
+              fi
+            else
+              echo "GitHub did not answer; trying again."
             fi
             if [ "$SECONDS" -ge "$deadline" ]; then
-              echo "::error::Timed out waiting for CI on $SHA."
+              echo "::error::Timed out after 90 minutes waiting for CI on $SHA."
               exit 1
             fi
-            echo "Waiting for CI on $SHA..."
             sleep 30
           done
 
+  # Stops a release that cannot be right before anything is built, with the
+  # reason in the first minute instead of a wrong release forty minutes later:
+  #   - a version that is already published is not built again (its files would
+  #     be replaced under everyone downloading and updating from them) unless
+  #     "republish" was ticked, and then only from the commit it was released
+  #     from;
+  #   - a version whose tag is on another commit is refused: one version is one
+  #     commit;
+  #   - a stable release is refused while shared/ is pinned to a commit that is
+  #     not on ShowTrak-Protocol main (a pre-release only gets a warning).
+  # It also tells the other jobs whether this is a pre-release.
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      prerelease: ${{ steps.check.outputs.prerelease }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Check that this version can be released from this commit
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.release || 'draft' }}
+          REPUBLISH: ${{ inputs.republish }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v$VERSION"
+          SHORT=${GITHUB_SHA:0:7}
+          FAILED=0
+          UNKNOWN=0
+          fail() {
+            echo "::error::$1"
+            FAILED=1
+          }
+
+          case "$VERSION" in *-*) PRERELEASE=true ;; *) PRERELEASE=false ;; esac
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "Version $VERSION ($([ "$PRERELEASE" = true ] && echo pre-release || echo stable)) at $SHORT, release mode: $RELEASE_MODE."
+
+          if [ "$RELEASE_MODE" != "publish" ] && [ "$RELEASE_MODE" != "draft" ]; then
+            echo "Build only: nothing is released, so there is nothing to check."
+            exit 0
+          fi
+
+          # GET an API path. Prints the answer, or nothing when GitHub says
+          # there is no such thing (404, or 422 for a commit that does not
+          # exist). Anything else is tried again and then fails the job: a
+          # check that could not be made must not pass as if it had been.
+          api() {
+            local out
+            for _ in 1 2 3; do
+              if out=$(gh api "$1" 2>"$RUNNER_TEMP/api-error"); then
+                printf '%s' "$out"
+                return 0
+              fi
+              if grep -qE 'HTTP (404|422)' "$RUNNER_TEMP/api-error"; then
+                return 0
+              fi
+              sleep 5
+            done
+            # To stderr: the caller captures what this prints.
+            echo "::error::GitHub did not answer for $1: $(head -c 300 "$RUNNER_TEMP/api-error")" >&2
+            return 1
+          }
+
+          # shared/ is the ShowTrak-Protocol submodule: the commit it is pinned
+          # to is read from this commit's tree, no checkout of it needed.
+          PIN=$(git ls-tree HEAD shared | awk '$2 == "commit" { print $3 }')
+          if [ -n "$PIN" ]; then
+            if COMPARE=$(api "repos/ShowTrak/ShowTrak-Protocol/compare/main...$PIN"); then
+              case "$(jq -r '.status // "missing"' <<<"${COMPARE:-null}")" in
+                behind | identical)
+                  echo "shared/ is at ${PIN:0:7}, which is on ShowTrak-Protocol main."
+                  ;;
+                *)
+                  MESSAGE="shared/ is pinned to ${PIN:0:7}, which is not on ShowTrak-Protocol main. It is only on a branch there, and is gone if that branch is deleted or rewritten."
+                  if [ "$PRERELEASE" = true ]; then
+                    echo "::warning::$MESSAGE Accepted for a pre-release; a stable release is refused until it is on main."
+                  else
+                    fail "$MESSAGE Land it on ShowTrak-Protocol main and pin a commit from there before a stable release."
+                  fi
+                  ;;
+              esac
+            else
+              UNKNOWN=1
+            fi
+          fi
+
+          # The tag, if it exists, and whether the release for it is public.
+          # A draft is not visible to this job's read-only token, which is the
+          # answer wanted: a draft may be rebuilt as often as it takes.
+          TAG_SHA=""
+          if COMMIT=$(api "repos/$GITHUB_REPOSITORY/commits/tags/$TAG"); then
+            TAG_SHA=$(jq -r '.sha // empty' <<<"${COMMIT:-null}")
+          else
+            UNKNOWN=1
+          fi
+          PUBLISHED=false
+          if RELEASE=$(api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG"); then
+            [ "$(jq -r '.draft' <<<"${RELEASE:-null}")" = "false" ] && PUBLISHED=true
+          else
+            UNKNOWN=1
+          fi
+          if [ "$UNKNOWN" = 1 ]; then
+            # A question GitHub did not answer (named above) is not a yes.
+            exit 1
+          fi
+
+          if [ -n "$TAG_SHA" ] && [ "$TAG_SHA" != "$GITHUB_SHA" ]; then
+            fail "Tag $TAG already exists at ${TAG_SHA:0:7}, and this run would build $SHORT. One version is one commit: give this commit a new version number (npm version <new> --no-git-tag-version, commit, push) and run this again."
+          elif [ "$PUBLISHED" = true ] && [ "$REPUBLISH" != "true" ]; then
+            fail "$TAG is already published. Building it again would replace the files people are downloading and updating from. If that is what you want (to replace a damaged file, say), run this again with \"republish\" ticked; otherwise release a new version number."
+          elif [ "$PUBLISHED" = true ]; then
+            echo "::notice::Republishing $TAG: its files will be replaced by a rebuild of the same commit ($SHORT)."
+          elif [ "$REPUBLISH" = "true" ]; then
+            echo "::notice::\"republish\" was ticked, but $TAG is not published yet, so this is an ordinary release."
+          else
+            echo "$TAG is not published yet."
+          fi
+          exit "$FAILED"
+
   release-meta:
-    needs: ci-gate
+    needs: [ci-gate, preflight]
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -150,17 +356,45 @@ jobs:
         # so the Linux packages need the runner's glibc or newer (2.38 on 24.04).
         # Building on a newer image would stop them running on 24.04 LTS.
         #
-        # ubuntu-22.04-arm builds the ARM64 Linux packages (Raspberry Pi and other
-        # ARM boards). It is older than the x64 image on purpose: Raspberry Pi OS 12
-        # (Bookworm) has glibc 2.36, so packages built against 24.04's 2.39 would not
-        # load there; 22.04's 2.35 covers Bookworm, Trixie and Ubuntu 22.04+.
-        os: [ubuntu-24.04, ubuntu-22.04-arm, macos-latest, windows-latest]
+        # The ARM64 Linux packages (Raspberry Pi and other ARM boards) are built
+        # in an Ubuntu 22.04 container on the ARM runner. They need the older
+        # system on purpose: Raspberry Pi OS 12 (Bookworm) has glibc 2.36, so
+        # packages built against 24.04's 2.39 would not load there; 22.04's 2.35
+        # covers Bookworm, Trixie and Ubuntu 22.04+. It is a container and not
+        # the ubuntu-22.04-arm runner because GitHub removes that runner image
+        # in April 2027, and the container does not go with it.
+        # scripts/check-linux-packages.sh fails the build if anything in the
+        # packages needs more than Bookworm has.
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-latest, windows-latest]
+        include:
+          - os: ubuntu-24.04-arm
+            container: ubuntu:22.04
 
     runs-on: ${{ matrix.os }}
+    # Empty for every build but the ARM64 Linux one, which means no container.
+    container: ${{ matrix.container }}
     env:
       MACOS_VARIANT: ${{ needs.release-meta.outputs.macos_variant }}
 
     steps:
+      # A bare container image has none of what a hosted runner image brings,
+      # so this installs what the steps below take for granted. git has to be
+      # there before the checkout: without it the checkout falls back to a
+      # download of the files, which has no submodule in it. sudo is there
+      # because the steps are written for a runner, where they are not root.
+      # The rest is the compiler, Python and packaging tools the build uses.
+      - name: Prepare the build container
+        if: matrix.container
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git sudo python3 build-essential pkg-config \
+            fakeroot dpkg-dev xz-utils zstd file tzdata
+          # The checkout belongs to the runner's account and the container
+          # runs as root, which git refuses to work in unless told it is safe.
+          git config --global --add safe.directory '*'
+          echo "LANG=C.UTF-8" >> "$GITHUB_ENV"
+
       - name: Checkout
         uses: actions/checkout@v7
         with:
@@ -341,14 +575,20 @@ jobs:
           if-no-files-found: error
 
   # The cross-repo end-to-end checks (ShowTrak-Protocol/e2e) on the commit being
-  # released: this Server against the latest released Client and the other way
-  # round, plus the Companion modules and the QLab definition. They run alongside
-  # the build, and nothing is released unless they pass.
+  # released: this Server with the Client it will be used with, and both ways
+  # round with the latest releases (people upgrade one at a time), plus the
+  # Companion modules and the QLab definition. They run alongside the build,
+  # and nothing is released unless they pass.
   e2e:
-    needs: ci-gate
+    needs: [ci-gate, preflight]
     uses: ShowTrak/ShowTrak-Protocol/.github/workflows/e2e.yml@main
     with:
       server_ref: ${{ github.sha }}
+      # A pre-release is used with the Client's pre-release (features such as
+      # the live terminal need both ends), so that is what it is tested with:
+      # "beta" is the Client's pre-release line, or its main when it has
+      # none in progress. A stable release is tested with the stable Client.
+      client_ref: ${{ needs.preflight.outputs.prerelease == 'true' && 'beta' || 'main' }}
     permissions:
       contents: read
 
@@ -364,6 +604,7 @@ jobs:
       RELEASE_VARIANT_LABEL: ${{ needs.release-meta.outputs.variant_label }}
       RELEASE_MODE: ${{ needs.release-meta.outputs.release_mode }}
       RELEASE_REPO: ${{ github.repository }}
+      REPUBLISH: ${{ inputs.republish }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -547,6 +788,13 @@ jobs:
             if [ "$IS_DRAFT" = "true" ]; then
               gh release edit "$RELEASE_TAG" --repo "$RELEASE_REPO" --draft $PRERELEASE_FLAG --target "$GITHUB_SHA" --title "$TITLE" --notes-file release-notes.md
             else
+              # The preflight job refused this at the start of the run unless
+              # republish was ticked. Asked again here because the build takes
+              # a while, and another run may have published it in the meantime.
+              if [ "$REPUBLISH" != "true" ]; then
+                echo "::error::Release ${RELEASE_TAG} was published while this run was building. Nothing has been changed."
+                exit 1
+              fi
               echo "Release ${RELEASE_TAG} is already published; updating it in place."
               gh release edit "$RELEASE_TAG" --repo "$RELEASE_REPO" --title "$TITLE" --notes-file release-notes.md
             fi

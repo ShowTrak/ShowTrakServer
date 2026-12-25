@@ -162,7 +162,7 @@ const config: ForgeConfig = {
   // Electron's headers rather than downloaded: its prebuilt linux-arm64 binary
   // is linked against glibc 2.38, and Raspberry Pi OS 12 (Bookworm) has 2.36, so
   // the app would install there and then fail to open its database. The release
-  // workflow builds ARM64 on ubuntu-22.04-arm (glibc 2.35), and
+  // workflow builds ARM64 in an Ubuntu 22.04 container (glibc 2.35), and
   // scripts/check-linux-packages.sh fails the release if any binary in the
   // package needs more than 2.36. Elsewhere the prebuilt binary is kept.
   rebuildConfig:

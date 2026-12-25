@@ -1,0 +1,68 @@
+name: Re-run jobs that never started
+
+# GitHub's hosted macOS runners are sometimes full. A job then waits fifteen
+# minutes for a runner, is cancelled without having run a single step, and the
+# run is marked as failed although nothing was wrong with the commit. In
+# December 2026 that was the largest single cause of red runs here, and of
+# release builds that had to be started again by hand. This workflow gives such
+# a run its jobs back, once.
+#
+# It acts only when every job that did not pass never started (cancelled, no
+# runner, no steps). A run in which anything really failed is left alone, and
+# so is one somebody cancelled. Only a run's first attempt is retried, so this
+# cannot loop. It runs from the default branch for runs on every branch.
+on:
+  workflow_run:
+    workflows: [CI, Build]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  rerun:
+    name: Re-run jobs that never got a runner
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt == 1 &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Re-run the run if its only failures never started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_NAME: ${{ github.event.workflow_run.name }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/1/jobs?per_page=100" --jq '.jobs[]' | jq -s '.')
+          not_passed=$(jq '[.[] | select(.conclusion != "success" and .conclusion != "skipped")]' <<<"$jobs")
+          # Never started: cancelled by GitHub with no runner assigned and no step run.
+          never_started=$(jq '[.[] | select(.conclusion == "cancelled" and ((.steps // []) | length) == 0 and ((.runner_name // "") == ""))]' <<<"$not_passed")
+          total=$(jq 'length' <<<"$not_passed")
+          unstarted=$(jq 'length' <<<"$never_started")
+
+          echo "$RUN_NAME run $RUN_ID: $total job(s) did not pass, $unstarted of them never started."
+          jq -r '.[] | "  \(.conclusion): \(.name)"' <<<"$not_passed"
+
+          if [ "$total" -eq 0 ] || [ "$unstarted" -ne "$total" ]; then
+            echo "Not re-running: a job that did start failed, so the result stands."
+            exit 0
+          fi
+
+          # Only the newest run of this workflow for its branch is worth a
+          # second try. An older one has been replaced by a later commit, and
+          # on a working branch re-running it would cancel the newer run.
+          newest=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW_ID/runs" \
+            -f branch="$HEAD_BRANCH" -f event="$RUN_EVENT" -F per_page=1 --jq '.workflow_runs[0].id')
+          if [ "$newest" != "$RUN_ID" ]; then
+            echo "Not re-running: $HEAD_BRANCH has a newer $RUN_NAME run ($newest), so this one no longer matters."
+            exit 0
+          fi
+
+          echo "Every job that did not pass never got a runner. Re-running them."
+          gh run rerun "$RUN_ID" --failed --repo "$GITHUB_REPOSITORY" ||
+            echo "The re-run could not be started (something else may have started it already)."
