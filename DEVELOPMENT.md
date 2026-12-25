@@ -333,9 +333,13 @@ Inside app data:
 
 ## Build and Release Workflow
 
-GitHub Actions workflow:
+GitHub Actions workflows:
 
-- `.github/workflows/build-and-draft-release.yml`
+- `.github/workflows/build-and-draft-release.yml` starts the build and release
+  pipeline the ShowTrak desktop apps share:
+  `.github/workflows/electron-release.yml` in ShowTrak-Protocol, as it is on
+  that repository's `main` (not the copy under `shared/`). What a build or a
+  release does is changed there
 - `.github/workflows/rerun-unstarted.yml` re-runs a CI or Build run, once, when
   the only jobs that did not pass never got a runner (GitHub's macOS runners
   are sometimes full)
@@ -345,8 +349,8 @@ What it does:
 - Waits for a green CI run on the commit. A CI run that fails has its failed
   jobs run once more before the release is refused
 - Refuses a version that is already published, or whose tag is on another
-  commit. To rebuild a published version from the commit it was released from
-  (to replace a damaged file, say), tick `republish`
+  commit. A published release is never rebuilt or changed: to replace one,
+  publish a new version number
 - Builds on Ubuntu, macOS, and Windows. The ARM64 Linux packages (Raspberry Pi)
   are built in an Ubuntu 22.04 container, so they run on Raspberry Pi OS 12
 - Runs the cross-repo end-to-end checks from ShowTrak-Protocol: a pre-release
@@ -356,7 +360,8 @@ What it does:
   - signed
   - signed + notarized
 - Uploads build artifacts
-- Optionally creates/updates a draft GitHub release
+- Optionally creates a draft GitHub release (or finishes the draft an earlier
+  attempt left), and publishes it once every file is uploaded
 - Generates `latest-mac.yml` for macOS auto-update metadata
 
 ### macOS Signing/Notarization Environment Variables
