@@ -165,3 +165,32 @@ test('a display topology reported before the client dropped is not reused after 
   assert.equal(client.Degraded, true);
   assert.ok(client.DegradedWarnings.includes('Missing Display'));
 });
+
+// A client can connect before the list is first loaded, and stays connected
+// while another show is opened. Both replace its entry with one that knows
+// nothing of the connection, so whoever holds what a connection said only once
+// is told when to put it back.
+test('loading the client list says so once the new entries are the ones in use', async () => {
+  const { Manager, events } = await loadClientManager();
+  await Manager.Create('booth-1');
+  const [, Before] = await Manager.Get('booth-1');
+  await Manager.SetTransport('booth-1', { Encrypted: true, Block: null });
+  assert.equal(Before.Encrypted, true);
+
+  await Manager.ClearCache();
+  events.length = 0;
+  await Manager.GetAll();
+  const [, After] = await Manager.Get('booth-1');
+  assert.notEqual(After, Before);
+  assert.equal(After.Encrypted, null);
+  assert.deepEqual(events, ['ClientListChanged', 'ClientListLoaded']);
+
+  await Manager.SetTransport('booth-1', { Encrypted: true, Block: null });
+  const [, Listed] = await Manager.GetAll();
+  assert.equal(Listed.find((Entry) => Entry.UUID === 'booth-1').Encrypted, true);
+
+  // Read once, not on every request for the list.
+  events.length = 0;
+  await Manager.GetAll();
+  assert.ok(!events.includes('ClientListLoaded'));
+});

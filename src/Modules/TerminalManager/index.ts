@@ -247,6 +247,12 @@ BroadcastManager.on('TerminalSettingChanged', () => {
     .catch((Err: unknown) => Logger.error('Failed to apply the Live Terminal setting:', Err));
 });
 
+// The client list was loaded again: its entries have not heard what the clients
+// already connected offer.
+BroadcastManager.on('ClientListLoaded', () => {
+  for (const UUID of Offers.keys()) PublishView(UUID);
+});
+
 export const Manager = {
   // --- From a client's socket ------------------------------------------------
 

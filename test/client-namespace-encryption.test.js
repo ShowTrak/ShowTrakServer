@@ -644,3 +644,35 @@ test("what a connection said goes with it, even with the client's next one alrea
   await socket.trigger('disconnect', 'ping timeout');
   assert.deepEqual(elevation.Calls, [['HandleDisconnect', socket.id]]);
 });
+
+// --- The client list being loaded again ------------------------------------------
+//
+// It is loaded a moment after the port opens, and again when another show is
+// opened. Either way the entries are new while the clients stay connected.
+
+test('what each connection was judged to be is put back when the client list is loaded again', async () => {
+  const H = await setup({ known: ['client-1', 'client-2'], keys: { 'client-1': KEY_A } });
+  await H.connect({ encrypted: true, key: KEY_A });
+  await H.connect({ uuid: 'client-2' });
+  await H.connect({ uuid: 'waiting', adopted: false });
+  H.calls.transport.length = 0;
+
+  H.broadcast.emit('ClientListLoaded');
+  await settle();
+  // Nothing for the one waiting to be adopted: it was never judged.
+  assert.deepEqual(H.calls.transport, [
+    ['client-1', { Encrypted: true, Block: null }],
+    ['client-2', { Encrypted: false, Block: null }],
+  ]);
+});
+
+test('a refused client is still shown as refused after the client list is loaded again', async () => {
+  const H = await setup({ mode: 'Required' });
+  const socket = await H.connect();
+  assert.equal(socket.Blocked, true);
+  H.calls.transport.length = 0;
+
+  H.broadcast.emit('ClientListLoaded');
+  await settle();
+  assert.deepEqual(H.calls.transport, [['client-1', { Block: 'required' }]]);
+});

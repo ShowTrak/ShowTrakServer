@@ -261,6 +261,11 @@ export async function Init(): Promise<void> {
   CacheAuthoritative = true;
   BroadcastManager.emit('ClientListChanged');
   Manager.Initialized = true;
+  // These entries know nothing of the clients already connected (one can
+  // connect before this first runs, and all of them stay connected while
+  // another show is opened). Being online comes back with the next heartbeat;
+  // what a connection says only once is put back by whoever holds it.
+  BroadcastManager.emit('ClientListLoaded');
   return;
 }
 

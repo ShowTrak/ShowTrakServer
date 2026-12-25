@@ -145,13 +145,25 @@ function ApplyClientEncryption(Connection: ClientConnection): ClientEncryptionBl
       void ClientManager.NoteEncryptionKeyReplaced(socket.UUID);
     }
   }
+  socket.Transport = { Encrypted: socket.Encrypted, Block: null };
   // Not awaited: the client's handlers must be in place before its first
   // events arrive.
-  ClientManager.SetTransport(socket.UUID, {
-    Encrypted: socket.Encrypted,
-    Block: null,
-  }).catch((err) => Logger.error('Failed to record client transport:', err));
+  ClientManager.SetTransport(socket.UUID, socket.Transport).catch((err) =>
+    Logger.error('Failed to record client transport:', err)
+  );
   return null;
+}
+
+// The client list was read from the database again, so its entries are new:
+// put back what each live connection was judged to be. In the order they
+// connected, so the last one admitted is the one shown, as before.
+function RestoreTransports({ io }: ClientNamespaceState): void {
+  for (const socket of io.sockets.sockets.values()) {
+    if (!socket.Transport) continue;
+    ClientManager.SetTransport(socket.UUID, socket.Transport).catch((err) =>
+      Logger.error('Failed to restore client transport:', err)
+    );
+  }
 }
 
 // A connection the encryption setting refuses: out of the client's room, and
@@ -161,6 +173,7 @@ function RefuseClient(
   Block: ClientEncryptionBlock
 ): void {
   socket.Blocked = true;
+  socket.Transport = { Block };
   // Out of the client's room: everything the server sends a client
   // (scripts to run, show variables) is addressed to that room, and a
   // connection that has not been let in must receive none of it. It
@@ -216,4 +229,5 @@ export {
   Bounce,
   LoadEncryptionMode,
   RejectServerIdentityMismatch,
+  RestoreTransports,
 };

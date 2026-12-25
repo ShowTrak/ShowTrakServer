@@ -38,6 +38,7 @@ import {
   Bounce,
   LoadEncryptionMode,
   RejectServerIdentityMismatch,
+  RestoreTransports,
 } from './client-namespace-admission';
 import {
   RegisterCapabilitiesHandler,
@@ -182,6 +183,10 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
       Logger.error('Failed to apply the client encryption setting:', Err)
     );
   });
+
+  // The client list was loaded (start-up, or another show opened) with clients
+  // already connected.
+  BroadcastManager.on('ClientListLoaded', () => RestoreTransports(Namespace));
 
   // The operator reset a client's key: drop its connections so it reconnects
   // and its next key is taken on trust.

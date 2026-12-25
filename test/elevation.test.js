@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -115,8 +116,10 @@ test('what a client says about administrator rights is reduced to what the serve
 
 function loadElevationManager() {
   const Views = [];
+  const Broadcast = new EventEmitter();
   const { Manager } = loadWithMocks(path.join(DIST, 'Modules', 'ElevationManager', 'index.js'), {
     '../Logger': silentLogger,
+    '../Broadcast': { Manager: Broadcast },
     '../ClientManager': {
       Manager: {
         SetElevation: async (UUID, View) => {
@@ -126,10 +129,25 @@ function loadElevationManager() {
       },
     },
   });
-  return { Manager, Views };
+  return { Manager, Views, Broadcast };
 }
 
 const socket = (O = {}) => ({ UUID: 'client-1', Encrypted: true, Blocked: false, ...O });
+
+test("a connected client's answer is shown again when the client list is loaded again", () => {
+  const { Manager, Views, Broadcast } = loadElevationManager();
+  const Socket = socket();
+  Manager.SetAvailability(Socket, { Available: true, Reason: null, Mode: 'helper' });
+  Views.length = 0;
+
+  Broadcast.emit('ClientListLoaded');
+  assert.deepEqual(Views, [['client-1', { Available: true, Reason: null, Mode: 'helper' }]]);
+
+  Manager.HandleDisconnect(Socket);
+  Views.length = 0;
+  Broadcast.emit('ClientListLoaded');
+  assert.deepEqual(Views, []);
+});
 
 test("a client's answer is shown on the client, and goes when its connection does", () => {
   const { Manager, Views } = loadElevationManager();
