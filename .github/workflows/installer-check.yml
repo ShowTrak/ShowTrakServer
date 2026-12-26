@@ -1,0 +1,69 @@
+name: Installer check (temporary)
+
+# Temporary: this branch is deleted when the check is done. It installs the
+# app on throwaway hosted runners with its real installers. On Windows it
+# installs one version, updates it to the next, starts it and uninstalls it.
+# On Linux it installs the .deb, starts the app and removes it. It only reads
+# published releases and build artifacts, and uses no secret.
+on:
+  push:
+    branches:
+      - tmp/installer-check
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  windows:
+    name: Windows, ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: '3.37.0 to 3.38.0-beta.8 (draft build)'
+            old_tag: 'v3.37.0'
+            new_version: '3.38.0-beta.8'
+            new_tag: ''
+            new_run: '51955690612'
+          - name: '3.38.0-beta.7 to 3.38.0-beta.8 (draft build)'
+            old_tag: 'v3.38.0-beta.7'
+            new_version: '3.38.0-beta.8'
+            new_tag: ''
+            new_run: '51955690612'
+    env:
+      OLD_TAG: ${{ matrix.old_tag }}
+      NEW_VERSION: ${{ matrix.new_version }}
+      NEW_TAG: ${{ matrix.new_tag }}
+      NEW_RUN: ${{ matrix.new_run }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install, update, start, uninstall
+        shell: pwsh
+        run: |
+          ./installer-check.ps1 -Repo $env:GITHUB_REPOSITORY -OldTag $env:OLD_TAG -NewVersion $env:NEW_VERSION `
+            -NewTag "$env:NEW_TAG" -NewRun "$env:NEW_RUN" `
+            -ExeName 'showtrak-server.exe' -ProfileFolder 'ShowTrakServer' -ProbeUrl 'http://127.0.0.1:3000/API/Status'
+
+  linux:
+    name: Linux ${{ matrix.arch }}, ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: ubuntu-24.04, name: '3.38.0-beta.8 (draft build)', version: '3.38.0-beta.8', source: 'run:51955690612:make-ubuntu-24.04-standard' }
+          - { arch: arm64, runner: ubuntu-24.04-arm, name: '3.38.0-beta.8 (draft build)', version: '3.38.0-beta.8', source: 'run:51955690612:make-ubuntu-24.04-arm-standard' }
+    env:
+      VERSION: ${{ matrix.version }}
+      SOURCE: ${{ matrix.source }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install, start, remove
+        run: bash ./linux-check.sh "$GITHUB_REPOSITORY" "$VERSION" "$SOURCE" showtrak-server ShowTrakServer http://127.0.0.1:3000/API/Status
