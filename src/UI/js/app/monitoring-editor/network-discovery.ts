@@ -11,6 +11,8 @@ import type { NetworkScanEvent, NetworkScanResult } from '@showtrak/protocol';
 import type { DiscoveredDevice } from '../state/types';
 import { closeModal, openModal } from '../lib/modal';
 import { buildModalHeader } from '@showtrak/protocol/ui/modal-header';
+import { HELP_PAGES } from '../lib/help-links';
+import { OpenHelp } from '../help';
 import {
   MonitoringMethodsCache,
   NetworkDiscoveryProgress,
@@ -398,6 +400,7 @@ export async function OpenNetworkDiscoveryModal() {
     .append(
       buildModalHeader({
         title: 'LAN Discovery',
+        onHelp: () => void OpenHelp(HELP_PAGES.NetworkDiscovery),
         onClose: () => closeModal('SHOWTRAK_MODAL_NETWORK_DISCOVERY'),
       }).$el
     );

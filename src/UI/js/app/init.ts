@@ -18,6 +18,8 @@ import {
   setMonitorHistoryTooltipHover,
   setUpdateManagerDownloadInProgress,
 } from './state';
+import { HELP_PAGES } from './lib/help-links';
+import { OpenHelp } from './help';
 import { RenderMode } from './mode';
 import { HandleNonFatalError } from './utils';
 import {
@@ -240,6 +242,9 @@ function WireSettingsAndAboutButtons() {
     await CloseAllModals();
     openModal('SHOWTRAK_MODAL_SETTINGS');
   });
+
+  $('#SHOWTRAK_USER_GUIDE_BUTTON').on('click', () => void OpenHelp(HELP_PAGES.Guide));
+  $('#NO_SHOW_HELP').on('click', () => void OpenHelp(HELP_PAGES.GettingStarted));
 
   $('#SHOWTRAK_ABOUT_BUTTON').on('click', async () => {
     await OpenAboutModal();

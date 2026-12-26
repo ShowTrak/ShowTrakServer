@@ -1,5 +1,7 @@
 import { closeModal, openModal } from './lib/modal';
 import { buildModalHeader } from '@showtrak/protocol/ui/modal-header';
+import { HELP_PAGES } from './lib/help-links';
+import { OpenHelp } from './help';
 import type { AudioAssetInspection } from '@showtrak/protocol';
 import { AudioAssetsCache, setAudioAssetsCache } from './state';
 import { ErrorMessage, GetAlertVolume, HandleNonFatalError, Safe } from './utils';
@@ -182,6 +184,7 @@ export function InitAudioAssets() {
           await Wait(200);
           await OpenAlertRuleManager();
         },
+        onHelp: () => void OpenHelp(HELP_PAGES.AudioAssets),
         onClose: () => closeModal('SHOWTRAK_MODAL_AUDIO_ASSETS'),
       }).$el
     );

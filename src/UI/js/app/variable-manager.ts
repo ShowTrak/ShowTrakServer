@@ -1,6 +1,8 @@
 import type { VariableView } from '@showtrak/protocol';
 import { closeModal, onceHidden, openModal } from './lib/modal';
 import { buildModalHeader } from '@showtrak/protocol/ui/modal-header';
+import { HELP_PAGES } from './lib/help-links';
+import { OpenHelp } from './help';
 import { HandleNonFatalError, Safe } from './utils';
 import { CloseAllModals } from './modals';
 import { ConfirmationDialog, Notify } from './selection-init';
@@ -295,6 +297,7 @@ export function InitVariableManager() {
     .append(
       buildModalHeader({
         title: 'Variable Manager',
+        onHelp: () => void OpenHelp(HELP_PAGES.VariableManager),
         onClose: () => closeModal('SHOWTRAK_MODAL_VARIABLEMANAGER'),
       }).$el
     );
@@ -304,6 +307,7 @@ export function InitVariableManager() {
       buildModalHeader({
         title: 'Variable Editor',
         onBack: () => ShowVariableManagerList(),
+        onHelp: () => void OpenHelp(HELP_PAGES.VariableEditor),
         onClose: () => closeModal('SHOWTRAK_MODAL_VARIABLEMANAGER'),
       }).$el
     );

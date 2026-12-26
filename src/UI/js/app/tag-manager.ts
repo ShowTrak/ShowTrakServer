@@ -3,6 +3,8 @@ import { closeModal, onceHidden, openModal } from './lib/modal';
 import { RenderColourSwatches, SelectedColourIndex } from './lib/colour-swatches';
 import { EnableDragReorder } from './lib/drag-reorder';
 import { buildModalHeader } from '@showtrak/protocol/ui/modal-header';
+import { HELP_PAGES } from './lib/help-links';
+import { OpenHelp } from './help';
 import { HandleNonFatalError, Safe } from './utils';
 import { CloseAllModals } from './modals';
 import { ConfirmationDialog, Notify } from './selection-init';
@@ -348,6 +350,7 @@ export function InitTagManager() {
     .append(
       buildModalHeader({
         title: 'Tag Manager',
+        onHelp: () => void OpenHelp(HELP_PAGES.TagManager),
         onClose: () => closeModal(MODAL_ID),
       }).$el
     );
@@ -357,6 +360,7 @@ export function InitTagManager() {
       buildModalHeader({
         title: 'Tag Editor',
         onBack: () => ShowTagManagerList(),
+        onHelp: () => void OpenHelp(HELP_PAGES.TagEditor),
         onClose: () => closeModal(MODAL_ID),
       }).$el
     );

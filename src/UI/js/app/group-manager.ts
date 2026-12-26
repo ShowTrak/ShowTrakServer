@@ -7,6 +7,8 @@
 // module-level in modals.
 import { closeAllModals, closeModal, openModal } from './lib/modal';
 import { buildModalHeader } from '@showtrak/protocol/ui/modal-header';
+import { HELP_PAGES } from './lib/help-links';
+import { OpenHelp } from './help';
 import { Safe } from './utils';
 import { SCRIPT_COLOURS } from './lib/script-colours';
 import { EnableDragReorder } from './lib/drag-reorder';
@@ -136,6 +138,7 @@ export function BindGroupManagerEditorHandlers(Groups: GroupView[] = []) {
           closeModal('SHOWTRAK_MODAL_GROUP_EDITOR');
           await OpenGroupManager(true);
         },
+        onHelp: () => void OpenHelp(HELP_PAGES.GroupEditor),
         onClose: () => closeModal('SHOWTRAK_MODAL_GROUP_EDITOR'),
       }).$el
     );

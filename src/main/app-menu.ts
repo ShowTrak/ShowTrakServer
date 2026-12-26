@@ -97,6 +97,7 @@ function buildMacAppMenuTemplate(deps: AppMenuDeps): MenuItemConstructorOptions[
       click: () => sendAppMenuAction('SHOWTRAK_MODEL_CORE_OSC_HTTP_DEBUG_BUTTON'),
     },
     { type: 'separator' },
+    { label: 'User Guide', click: () => sendAppMenuAction('SHOWTRAK_USER_GUIDE_BUTTON') },
     {
       label: 'Check for Updates',
       click: () => sendAppMenuAction('SHOWTRAK_MODEL_CORE_CHECKUPDATES'),

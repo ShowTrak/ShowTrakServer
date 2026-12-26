@@ -1,6 +1,10 @@
 import { closeAllModals, closeModal, openModal } from './lib/modal';
 import { CancelConfirmation } from './lib/toasts';
 import { buildModalHeader } from '@showtrak/protocol/ui/modal-header';
+import { ClientInfoHelpPage, HELP_PAGES, SettingsHelpPage } from './lib/help-links';
+import { OpenHelp } from './help';
+import { GetActiveClientInfoTab, GetClientInfoKind } from './client-info-nav';
+import { GetActiveSettingsTab } from './settings-nav';
 import { Config, PendingAdoption, ScriptList, CompactMode } from './state';
 import { SetCompactMode, SetViewMode } from './mode';
 import { ParseViewMode } from './lib/list-view';
@@ -38,7 +42,7 @@ export async function TriggerIntegratedEvent(EventID: string, Targets: string[])
   ShowExecutionToastIfActive('Integrated Events');
 }
 
-// Build the shared header (title + close) for the simpler single-panel modals.
+// Build the shared header (title, help and close) for the simpler single-panel modals.
 // Titles that change at runtime keep their id via `titleId` so the existing
 // `$('#id').text(...)` calls still update them. Run once at boot: the modals'
 // placeholder divs are static markup, and every open path runs after this.
@@ -56,22 +60,28 @@ export function InitSimpleModalHeaders() {
   build('ABOUT_HEADER', { title: 'About', onClose: dismiss('SHOWTRAK_MODAL_ABOUT') });
   build('APP_UPDATE_HEADER', {
     title: 'Software Update',
+    onHelp: () => void OpenHelp(HELP_PAGES.ServerUpdate),
     onClose: dismiss('SHOWTRAK_MODAL_APP_UPDATE'),
   });
   build('GROUP_MANAGER_HEADER', {
     title: 'Group Manager',
+    onHelp: () => void OpenHelp(HELP_PAGES.GroupManager),
     onClose: dismiss('SHOWTRAK_MODAL_GROUPMANAGER'),
   });
   build('UPDATE_MANAGER_HEADER', {
     title: 'Update Manager',
+    onHelp: () => void OpenHelp(HELP_PAGES.UpdateManager),
     onClose: dismiss('SHOWTRAK_MODAL_UPDATE_MANAGER'),
   });
   build('SETTINGS_HEADER', {
     title: 'ShowTrak Preferences',
+    // The section for the tab that is open.
+    onHelp: () => void OpenHelp(SettingsHelpPage(GetActiveSettingsTab())),
     onClose: dismiss('SHOWTRAK_MODAL_SETTINGS'),
   });
   build('FOG_TASK_HEADER', {
     title: 'Schedule FOG Task',
+    onHelp: () => void OpenHelp(HELP_PAGES.FogTask),
     onClose: dismiss('SHOWTRAK_MODAL_FOG_TASK'),
   });
   build('EXECUTIONQUEUE_HEADER', {
@@ -81,34 +91,41 @@ export function InitSimpleModalHeaders() {
   build('CLIENT_REPLACE_HEADER', {
     title: 'Replace Client',
     titleId: 'CLIENT_REPLACE_MODAL_TITLE',
+    onHelp: () => void OpenHelp(HELP_PAGES.ReplaceClient),
     onClose: dismiss('SHOWTRAK_MODAL_CLIENT_REPLACE'),
   });
   build('CLIENT_INFO_HEADER', {
     title: 'Client Info',
     titleId: 'CLIENT_INFO_TITLE',
+    onHelp: () => void OpenHelp(ClientInfoHelpPage(GetClientInfoKind(), GetActiveClientInfoTab())),
     onClose: dismiss('SHOWTRAK_CLIENT_INFO'),
   });
   build('GROUP_CREATION_HEADER', {
     title: 'Create New Group',
+    onHelp: () => void OpenHelp(HELP_PAGES.GroupCreation),
     onClose: dismiss('SHOWTRAK_MODAL_GROUPCREATION'),
   });
   build('UNASSIGNED_CLIENT_CREATION_HEADER', {
     title: 'Create Unassigned Clients',
+    onHelp: () => void OpenHelp(HELP_PAGES.UnassignedClients),
     onClose: dismiss('SHOWTRAK_MODAL_UNASSIGNED_CLIENT_CREATION'),
   });
   build('DUMMY_CLIENT_HEADER', {
     title: 'Add Dummy Client',
     titleId: 'SHOWTRAK_MODAL_DUMMY_CLIENT_Label',
+    onHelp: () => void OpenHelp(HELP_PAGES.DummyClient),
     onClose: dismiss('SHOWTRAK_MODAL_DUMMY_CLIENT'),
   });
   build('FREEKIOSK_TERMINAL_HEADER', {
     title: 'Add FreeKiosk Terminal',
     titleId: 'SHOWTRAK_MODAL_FREEKIOSK_TERMINAL_Label',
+    onHelp: () => void OpenHelp(HELP_PAGES.FreeKioskTerminal),
     onClose: dismiss('SHOWTRAK_MODAL_FREEKIOSK_TERMINAL'),
   });
   build('IDENTITY_EXPORT_HEADER', {
     title: 'Export Server Identity',
     titleId: 'IDENTITY_EXPORT_TITLE',
+    onHelp: () => void OpenHelp(HELP_PAGES.IdentityExport),
     onClose: dismiss('SHOWTRAK_MODAL_IDENTITY_EXPORT'),
   });
   // Closing only closes: an import waiting for a restart is discarded by its
@@ -116,6 +133,7 @@ export function InitSimpleModalHeaders() {
   build('IDENTITY_IMPORT_HEADER', {
     title: 'Import Server Identity',
     titleId: 'IDENTITY_IMPORT_TITLE',
+    onHelp: () => void OpenHelp(HELP_PAGES.IdentityImport),
     onClose: dismiss('SHOWTRAK_MODAL_IDENTITY_IMPORT'),
   });
 

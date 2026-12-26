@@ -1,6 +1,8 @@
 import type { ScriptManagerEntry } from '@showtrak/protocol';
 import { closeModal, openModal } from './lib/modal';
 import { buildModalHeader } from '@showtrak/protocol/ui/modal-header';
+import { HELP_PAGES } from './lib/help-links';
+import { OpenHelp } from './help';
 import { HandleNonFatalError, Safe } from './utils';
 import { CloseAllModals } from './modals';
 import { ConfirmationDialog, Notify } from './selection-init';
@@ -406,9 +408,24 @@ export function InitScriptManager() {
   // close); the templates and editor views add a Back to the list. Per-view
   // action buttons (New, Refresh, Open folder, Delete) live in the toolbar row
   // beneath each header and keep their own handlers below.
-  MountScriptManagerHeader('#SCRIPT_MANAGER_LIST_HEADER', 'Script Manager', false);
-  MountScriptManagerHeader('#SCRIPT_MANAGER_TEMPLATES_HEADER', 'Create from Template', true);
-  MountScriptManagerHeader('#SCRIPT_MANAGER_EDITOR_HEADER', 'Script Editor', true);
+  MountScriptManagerHeader(
+    '#SCRIPT_MANAGER_LIST_HEADER',
+    'Script Manager',
+    HELP_PAGES.ScriptManager,
+    false
+  );
+  MountScriptManagerHeader(
+    '#SCRIPT_MANAGER_TEMPLATES_HEADER',
+    'Create from Template',
+    HELP_PAGES.ScriptTemplates,
+    true
+  );
+  MountScriptManagerHeader(
+    '#SCRIPT_MANAGER_EDITOR_HEADER',
+    'Script Editor',
+    HELP_PAGES.ScriptEditor,
+    true
+  );
 
   $('#SCRIPT_MANAGER_CREATE')
     .off('click')
@@ -473,15 +490,21 @@ export function InitScriptManager() {
   if (ListContainer) EnableDragReorder(ListContainer, '.script-manager-item');
 }
 
-// One view's shared modal header: the title and close, plus a Back to the
+// One view's shared modal header: the title, help and close, plus a Back to the
 // list on the templates and editor views.
-function MountScriptManagerHeader(Selector: string, Title: string, WithBack: boolean) {
+function MountScriptManagerHeader(
+  Selector: string,
+  Title: string,
+  HelpPage: string,
+  WithBack: boolean
+) {
   $(Selector)
     .empty()
     .append(
       buildModalHeader({
         title: Title,
         ...(WithBack ? { onBack: () => ShowScriptManagerList() } : {}),
+        onHelp: () => void OpenHelp(HelpPage),
         onClose: () => closeModal('SHOWTRAK_MODAL_SCRIPTMANAGER'),
       }).$el
     );

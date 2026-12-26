@@ -1,5 +1,7 @@
 import { openModal, closeModal } from './lib/modal';
 import { buildModalHeader } from '@showtrak/protocol/ui/modal-header';
+import { HELP_PAGES } from './lib/help-links';
+import { OpenHelp } from './help';
 import {
   AlertActionTypesCache,
   AlertEditingActionIndex,
@@ -425,6 +427,7 @@ export function RenderAlertModalHeaders() {
     .append(
       buildModalHeader({
         title: 'Alerts',
+        onHelp: () => void OpenHelp(HELP_PAGES.AlertRules),
         onClose: () => closeModal('SHOWTRAK_MODAL_ALERT_MANAGER'),
       }).$el
     );
@@ -438,6 +441,7 @@ export function RenderAlertModalHeaders() {
         onBack: () => {
           void BackToAlertRuleList();
         },
+        onHelp: () => void OpenHelp(HELP_PAGES.AlertRuleEditor),
         onClose: () => {
           void CloseAlertRuleManagerFromEditor();
         },
@@ -452,6 +456,7 @@ export function RenderAlertModalHeaders() {
         titleId: 'ALERT_ACTION_EDITOR_TITLE',
         backLabel: 'Back',
         onBack: () => CloseAlertActionEditor(),
+        onHelp: () => void OpenHelp(HELP_PAGES.AlertActionEditor),
         onClose: () => {
           void CloseAlertRuleManagerFromEditor();
         },

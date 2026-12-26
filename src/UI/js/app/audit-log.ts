@@ -12,6 +12,8 @@ import {
   MergeAuditEntries,
 } from './lib/audit-log';
 import { buildModalHeader } from '@showtrak/protocol/ui/modal-header';
+import { HELP_PAGES } from './lib/help-links';
+import { OpenHelp } from './help';
 import { closeModal, openModal } from './lib/modal';
 import { HandleNonFatalError, Safe } from './utils';
 import { MonitorHistoryModalContext } from './state';
@@ -292,6 +294,7 @@ export function InitAuditLog() {
         buildModalHeader({
           title: 'Audit Log',
           titleId: 'AUDIT_LOG_MODAL_Label',
+          onHelp: () => void OpenHelp(HELP_PAGES.AuditLog),
           onClose: () => closeModal(AUDIT_LOG_MODAL_ID),
         }).$el
       );

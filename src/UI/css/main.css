@@ -7899,6 +7899,12 @@ body.is-web:not(.mode-edit) #ADD_MONITORING_TARGET_DROPDOWN {
     display: none !important;
   }
 
+  /* A window's title is often a client's or monitor's name, and beside three
+     buttons a phone has room for only half of one. The help button gives way. */
+  body.mobile-view [data-modal-header-role='help'] {
+    display: none !important;
+  }
+
   /* --- Taller, touch-friendly bottom bar --- */
   /* Installed as a PWA (viewport-fit=cover) the page extends under the rounded
      screen corners / home indicator, which clipped the bar's icon and

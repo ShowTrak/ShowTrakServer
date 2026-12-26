@@ -126,6 +126,11 @@ export function ResetClientInfoTab() {
   AnnounceActiveTab();
 }
 
+/** Which entity the modal is showing. */
+export function GetClientInfoKind(): ClientInfoKind {
+  return Kind;
+}
+
 /** The tab the operator is looking at. */
 export function GetActiveClientInfoTab(): ClientInfoTabKey {
   return ActiveTab;

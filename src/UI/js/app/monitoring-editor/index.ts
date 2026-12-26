@@ -15,6 +15,8 @@
 // import keeps working unchanged.
 import { closeModal, openModal } from '../lib/modal';
 import { buildModalHeader } from '@showtrak/protocol/ui/modal-header';
+import { HELP_PAGES } from '../lib/help-links';
+import { OpenHelp } from '../help';
 import type { MonitoringTargetView } from '@showtrak/protocol';
 import type { MonitoringEditorStateShape } from '../state';
 import {
@@ -414,6 +416,7 @@ function MountMonitoringEditorHeaders() {
       buildModalHeader({
         title: 'Add Monitor',
         titleId: 'MONITORING_TARGET_MODAL_TITLE',
+        onHelp: () => void OpenHelp(HELP_PAGES.MonitorEditor),
         onClose: () => closeModal('SHOWTRAK_MODAL_MONITORING_TARGET'),
       }).$el
     );
@@ -431,6 +434,7 @@ function MountMonitoringEditorHeaders() {
           CommitMonitoringCheckView();
           ShowMonitoringListView();
         },
+        onHelp: () => void OpenHelp(HELP_PAGES.CheckEditor),
         onClose: () => closeModal('SHOWTRAK_MODAL_MONITORING_TARGET'),
       }).$el
     );
