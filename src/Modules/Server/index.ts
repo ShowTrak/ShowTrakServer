@@ -224,7 +224,10 @@ const io = new WebServer<ClientToServerEvents, ServerToClientEvents>(Server, {
     origin: '*', // Adjust as needed for security
     methods: ['GET', 'POST'],
   },
-  connectTimeout: 4000,
+  // A client that connects while the server starts is not answered until its
+  // clients are loaded (see ./client-namespace). On a slow disk that can take
+  // longer than a few seconds, and one cut off meanwhile only starts over.
+  connectTimeout: 30_000,
   pingTimeout: 2500,
   pingInterval: 5000,
 });

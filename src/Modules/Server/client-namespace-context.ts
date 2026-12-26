@@ -27,6 +27,11 @@ declare module 'socket.io' {
     Blocked: boolean;
     /** What the client's entry was told about this connection, once it was judged. */
     Transport?: { Encrypted?: boolean; Block: ClientEncryptionBlock | null };
+    /** What an integrated client last declared and reported on this connection. */
+    Integration?: {
+      Actions?: unknown[];
+      State?: { State: string; Message: string | null };
+    };
     /** When the client said it is about to reconnect over TLS (ms since epoch). */
     SecureHandoffAt: number;
   }

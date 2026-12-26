@@ -82,8 +82,15 @@ async function setup({
   elevation,
   loaded = Promise.resolve(),
 } = {}) {
-  const state = { mode };
-  const calls = { transport: [], disconnected: [], trusted: [], pending: [], keyReplaced: [] };
+  const state = { mode, lookupFails: false, token: 'server-token-1' };
+  const calls = {
+    transport: [],
+    disconnected: [],
+    trusted: [],
+    pending: [],
+    keyReplaced: [],
+    integrated: [],
+  };
   const store = new Map(Object.entries(keys));
   const broadcast = new EventEmitter();
   const sockets = new Map();
@@ -139,13 +146,15 @@ async function setup({
       '../ClientManager': {
         Manager: {
           WhenLoaded: () => loaded,
-          Exists: async (uuid) => known.includes(uuid),
+          Exists: async (uuid) => (state.lookupFails ? null : known.includes(uuid)),
           Get: async (uuid) => [null, known.includes(uuid) ? { UUID: uuid } : null],
           Heartbeat: async () => [null, 'ok'],
           SetTransport: async (uuid, transport) => {
             calls.transport.push([uuid, transport]);
             return [null, true];
           },
+          SetIntegratedActions: async (...said) => [calls.integrated.push(['actions', ...said])],
+          SetIntegratedState: async (...said) => [calls.integrated.push(['state', ...said])],
           NoteHeartbeatSource: () => {},
           ForgetHeartbeatSource: () => {},
           Disconnected: async (uuid, options) => {
@@ -159,7 +168,7 @@ async function setup({
       '../IdentifyManager': { Manager: { HandleDisconnect: async () => {} } },
       '../ScriptManager': { Manager: { GetScripts: async () => [] } },
       '../ScriptExecutionManager': { Manager: {} },
-      '../ServerIdentity': { Manager: { GetIdentityToken: () => 'server-token-1' } },
+      '../ServerIdentity': { Manager: { GetIdentityToken: () => state.token } },
     },
     { alsoEvict: [dist('SecureTransport', 'policy.js')] }
   );

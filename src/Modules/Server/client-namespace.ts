@@ -37,9 +37,10 @@ import {
   ApplyEncryptionChange,
   Bounce,
   BounceUnjudged,
+  BounceUnknown,
   LoadEncryptionMode,
   RejectServerIdentityMismatch,
-  RestoreTransports,
+  RestoreConnections,
   ServeAdoptionOnly,
 } from './client-namespace-admission';
 import {
@@ -172,7 +173,10 @@ function RegisterDisconnectHandler({ Namespace, socket, GuardedOn }: ClientConne
 function SetupClientNamespace(io: ClientNamespaceServer) {
   const Namespace: ClientNamespaceState = {
     io,
-    LocalServerIdentity: ServerIdentityManager.GetIdentityToken(),
+    // Asked each time: '' for as long as the file it is in cannot be read.
+    get LocalServerIdentity() {
+      return ServerIdentityManager.GetIdentityToken();
+    },
     IdentityRejections: new RejectionBackoff(),
     EncryptionRejections: new RejectionBackoff(),
     EncryptionMode: 'preferred',
@@ -209,7 +213,7 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
 
   // The client list was loaded (start-up, or another show opened) with clients
   // already connected.
-  BroadcastManager.on('ClientListLoaded', () => RestoreTransports(Namespace));
+  BroadcastManager.on('ClientListLoaded', () => RestoreConnections(Namespace));
 
   // A client was told it is adopted, which it answers by reconnecting. Whatever
   // is still there as that client afterwards was never judged as one.
@@ -248,22 +252,27 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
 
     // If the client claims adoption, verify against our DB to prevent drift
     if (socket.Adopted) {
+      const LocalIdentity = Namespace.LocalServerIdentity;
       if (
         socket.ExpectedServerIdentity &&
-        Namespace.LocalServerIdentity &&
-        socket.ExpectedServerIdentity !== Namespace.LocalServerIdentity
+        LocalIdentity &&
+        socket.ExpectedServerIdentity !== LocalIdentity
       ) {
         RejectServerIdentityMismatch(Connection);
         return;
       }
 
       const IsInDatabase = await ClientManager.Exists(socket.UUID);
+      // One we do not know may be another server's: not for us to un-adopt, and
+      // not to be told while our own identity cannot be read.
+      const MayBeAnothers = !!socket.ExpectedServerIdentity && !LocalIdentity;
+      if (IsInDatabase === null || (!IsInDatabase && MayBeAnothers)) return BounceUnknown(socket);
       if (!IsInDatabase) {
         Logger.warn('Client is adopted but not found in the database:', socket.UUID);
         Logger.warn('Unadopting Client');
         socket.emit('Unadopt', {
           Reason: 'client_missing_in_server_database',
-          ServerIdentity: Namespace.LocalServerIdentity,
+          ServerIdentity: LocalIdentity,
         });
       } else {
         // Refused: only the capability reply is registered (by the admission
@@ -274,12 +283,10 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
           return;
         }
       }
-    } else if (
-      Namespace.EncryptionMode === 'required' &&
-      (await ClientManager.Exists(socket.UUID))
-    ) {
-      ServeAdoptionOnly(Connection);
-      return;
+    } else if (Namespace.EncryptionMode === 'required') {
+      const IsInDatabase = await ClientManager.Exists(socket.UUID);
+      if (IsInDatabase === null) return BounceUnknown(socket);
+      if (IsInDatabase) return ServeAdoptionOnly(Connection);
     }
 
     RegisterClientRequestHandlers(Connection);

@@ -44,6 +44,17 @@ function Bounce(socket: ClientSocket): void {
   }
 }
 
+/**
+ * Whether this server has adopted the client cannot be told just now: the database,
+ * or the file with this server's own identity, does not answer. Told that it has not,
+ * the client would forget its server and have to be adopted again, so it is told
+ * nothing, and asks again when it is back.
+ */
+function BounceUnknown(socket: ClientSocket): void {
+  Logger.error(`Cannot tell yet whether client ${socket.UUID} is ours; it is to connect again`);
+  Bounce(socket);
+}
+
 async function LoadEncryptionMode(Namespace: ClientNamespaceState) {
   Namespace.EncryptionMode = await GetClientEncryptionMode();
   return Namespace.EncryptionMode;
@@ -159,17 +170,25 @@ function ApplyClientEncryption(Connection: ClientConnection): ClientEncryptionBl
 }
 
 // The client list was read from the database again, so its entries are new:
-// put back what each live connection was judged to be. In the order they
-// connected, so the last one admitted is the one shown, as before.
-function RestoreTransports(Namespace: ClientNamespaceState): void {
+// put back what each live connection was judged to be, and what an integrated
+// client said once and will not say again. In the order they connected, so the
+// last one admitted is the one shown, as before.
+function RestoreConnections(Namespace: ClientNamespaceState): void {
   for (const socket of Namespace.io.sockets.sockets.values()) {
-    if (!socket.Transport) continue;
-    ClientManager.SetTransport(socket.UUID, socket.Transport).catch((err) =>
-      Logger.error('Failed to restore client transport:', err)
+    RestoreConnection(socket).catch((err) =>
+      Logger.error('Failed to restore what a client connection said:', err)
     );
   }
   // Another show may know a machine the last one did not.
   BounceUnjudged(Namespace);
+}
+
+// A client the show now open does not know is not found, which is as it should be.
+async function RestoreConnection(socket: ClientSocket): Promise<void> {
+  if (socket.Transport) await ClientManager.SetTransport(socket.UUID, socket.Transport);
+  const { Actions, State } = socket.Integration ?? {};
+  if (Actions) await ClientManager.SetIntegratedActions(socket.UUID, Actions);
+  if (State) await ClientManager.SetIntegratedState(socket.UUID, State.State, State.Message);
 }
 
 /**
@@ -281,8 +300,9 @@ export {
   ApplyEncryptionChange,
   Bounce,
   BounceUnjudged,
+  BounceUnknown,
   LoadEncryptionMode,
   RejectServerIdentityMismatch,
-  RestoreTransports,
+  RestoreConnections,
   ServeAdoptionOnly,
 };

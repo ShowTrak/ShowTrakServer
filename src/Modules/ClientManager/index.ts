@@ -167,7 +167,8 @@ export interface ClientManagerType {
   CreateUnassigned(Name: string, Count: number): Promise<Result<Client[]>>;
   Delete(UUID: string): Promise<Result<boolean>>;
   ReplaceClient(CurrentUUID: unknown, ReplacementUUID: unknown): Promise<Result<Client>>;
-  Exists(UUID: string): Promise<boolean>;
+  /** Null when the database could not say. */
+  Exists(UUID: string): Promise<boolean | null>;
   Get(UUID: string): Promise<Result<Client>>;
   // Resolve a real client by its slug (case-insensitive), for OSC/API addressing.
   GetBySlug(Slug: string): Promise<Client | null>;

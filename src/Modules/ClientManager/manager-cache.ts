@@ -123,6 +123,7 @@ export async function ReplaceClient(
   if (ExistingClient.Online) return Fail('Current client must be offline before replacement');
 
   const NewExists = await Manager.Exists(NewUUID);
+  if (NewExists === null) return Fail('Replacement client could not be looked up');
   if (NewExists) return Fail('Replacement client is already adopted');
 
   const oldClientRows = ClientList.slice();
@@ -182,17 +183,17 @@ export async function ReplaceClient(
   return Ok(ExistingClient);
 }
 
-// Truthy existence check: prefer cache, fallback to DB
-export async function Exists(UUID: string): Promise<boolean> {
+// Truthy existence check: prefer cache, fallback to DB. Null when the database
+// could not say: a client must not be told it is unknown here because of that.
+export async function Exists(UUID: string): Promise<boolean | null> {
   // Check in memory first
   const CachedClient = ClientIndex.get(UUID);
   if (CachedClient) return true;
   if (IsCacheAuthoritative()) return false;
   // If not found in memory, check in database
   const [Err, Client] = await ClientsRepo.GetByUUID(UUID);
-  if (Err) return false;
-  if (!Client) return false;
-  return true;
+  if (Err) return null;
+  return !!Client;
 }
 
 // Fetch a Client object (cached or hydrated); callers should not mutate DB-only fields directly

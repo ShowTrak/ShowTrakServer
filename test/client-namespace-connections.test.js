@@ -40,6 +40,28 @@ test('a refused client is still shown as refused after the client list is loaded
   assert.deepEqual(H.calls.transport, [['client-1', { Block: 'required' }]]);
 });
 
+test('what an integrated client declared and last reported is put back as well', async () => {
+  // It declares its actions when it connects, and is not asked again.
+  const H = await setup({ known: ['client-1', 'client-2'] });
+  const socket = await H.connect();
+  await H.connect({ uuid: 'client-2' });
+  const Actions = [{ ID: 'go', Title: 'Go' }];
+  await socket.trigger('RegisterActions', Actions);
+  await socket.trigger('SetIntegratedState', 'DEGRADED', 'No signal');
+  const Said = H.calls.integrated.splice(0);
+  assert.deepEqual(
+    Said.map(([what, uuid]) => [what, uuid]),
+    [
+      ['actions', 'client-1'],
+      ['state', 'client-1'],
+    ]
+  );
+
+  H.broadcast.emit('ClientListLoaded');
+  await settle();
+  assert.deepEqual(H.calls.integrated, Said, 'the same again, and nothing for the other client');
+});
+
 // --- Before the server knows its clients -----------------------------------------
 
 test('a connection waits for the client list and the setting, and is then judged by them', async () => {
@@ -53,6 +75,51 @@ test('a connection waits for the client list and the setting, and is then judged
   const socket = await connecting;
   assert.equal(socket.Blocked, true);
   assert.deepEqual(H.calls.transport, [['client-1', { Block: 'required' }]]);
+});
+
+// --- A database that does not answer ----------------------------------------------
+
+test('a client is not told it is unknown because the database could not say', async () => {
+  // Told so, it would forget this server, and need adopting again.
+  for (const mode of ['Preferred', 'Required']) {
+    const H = await setup({ mode });
+    H.state.lookupFails = true;
+    const adopted = await H.connect();
+    assert.deepEqual(adopted.emitted, [], mode);
+    assert.deepEqual(adopted.handlers(), [], mode);
+    assert.equal(adopted.conn.closed, 1, `${mode}: it comes back and asks again`);
+
+    H.state.lookupFails = false;
+    const back = await H.connect({ encrypted: true, key: KEY_A });
+    assert.equal(back.sent('Unadopt').length, 0, mode);
+    assert.ok(back.handlers().includes('Heartbeat'), mode);
+  }
+});
+
+test('nor while this server cannot read its own identity; the clients it knows are let in', async () => {
+  const H = await setup();
+  H.state.token = '';
+  const connect = async (uuid) => {
+    const socket = makeSocket({ uuid });
+    socket.connected = true;
+    socket.handshake.query.ExpectedServerIdentity = 'some-server';
+    await H.accept(socket);
+    return socket;
+  };
+  const stranger = await connect('client-9');
+  assert.deepEqual(stranger.emitted, [], 'it may be the client of another server');
+  assert.equal(stranger.conn.closed, 1);
+  const known = await connect('client-1');
+  assert.equal(known.conn.closed, 0);
+  assert.ok(known.handlers().includes('Heartbeat'));
+});
+
+test('Required: nor is a connection that says it is not adopted let in unjudged because of that', async () => {
+  const H = await setup({ mode: 'Required' });
+  H.state.lookupFails = true;
+  const socket = await H.connect({ adopted: false });
+  assert.deepEqual(socket.handlers(), []);
+  assert.equal(socket.conn.closed, 1);
 });
 
 // --- Required, for a connection that says it is not adopted ----------------------

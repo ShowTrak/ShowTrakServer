@@ -291,6 +291,20 @@ test('once the cache is loaded, an unknown client is answered without the databa
   assert.equal(await Manager.Exists('created-later'), true);
 });
 
+test('a database that cannot say whether it knows a client is not a no', async () => {
+  const { Manager, DB } = await loadClientManager();
+  await Manager.Init();
+  await Manager.ClearCache();
+  const RealGet = DB.Get;
+  DB.Get = async () => [new Error('SQLITE_CORRUPT: database disk image is malformed'), null];
+  try {
+    assert.equal(await Manager.Exists('client-1'), null);
+  } finally {
+    DB.Get = RealGet;
+  }
+  assert.equal(await Manager.Exists('client-1'), false);
+});
+
 test('before the cache is loaded (and after it is cleared) a miss still asks the database', async () => {
   const { Manager, DB } = await loadClientManager();
   await Manager.Init();

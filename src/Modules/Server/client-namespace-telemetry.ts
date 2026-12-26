@@ -62,7 +62,7 @@ function RegisterHeartbeatHandlers({ socket, GuardedOn, WarnVitals }: ClientConn
         }
         return;
       }
-      if (await ClientManager.Exists(socket.UUID)) {
+      if ((await ClientManager.Exists(socket.UUID)) !== false) {
         Logger.error('Heartbeat failed for', socket.UUID, Err);
         return;
       }
