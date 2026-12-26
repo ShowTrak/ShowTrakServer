@@ -22,6 +22,7 @@ import { Manager as ServerIdentityManager } from '../ServerIdentity';
 import { Manager as SecureTransport } from '../SecureTransport';
 import { CertificateFingerprint } from '../SecureTransport/certificate';
 import { CreateLogger } from '../Logger';
+import { CreateStoredFileReader } from '../Shared/stored-file';
 import { ReplaceFileSync } from '@showtrak/protocol/runtime';
 import { IsObject } from '@showtrak/protocol/common';
 import { ValidatePayload, type ClientEncryptionValue, type IdentityPayload } from './format';
@@ -50,15 +51,21 @@ function StoredClientEncryption(): string | null {
   }
 }
 
-// Every other install setting is left as it is. A file that cannot be read is
-// treated as the settings store treats it: as empty.
+const ReadInstallSettings = CreateStoredFileReader(
+  () => InStorage(INSTALL_SETTINGS_FILE),
+  () => {}
+);
+
+// Every other install setting is left as it is. Throws when they cannot be read
+// just now; a damaged file is treated as the settings store treats it, as empty.
 function WriteClientEncryption(Value: ClientEncryptionValue): void {
+  const Text = ReadInstallSettings();
   let All: Record<string, unknown> = {};
   try {
-    const Parsed: unknown = JSON.parse(fs.readFileSync(InStorage(INSTALL_SETTINGS_FILE), 'utf8'));
+    const Parsed: unknown = Text === null ? null : JSON.parse(Text);
     if (IsObject(Parsed) && !Array.isArray(Parsed)) All = Parsed;
   } catch {
-    /* intentional: no settings file yet */
+    /* intentional: damaged, so there is nothing to keep */
   }
   ReplaceFileSync(
     InStorage(INSTALL_SETTINGS_FILE),

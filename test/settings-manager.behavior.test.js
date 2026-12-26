@@ -242,7 +242,7 @@ test('SettingsManager keeps install-scoped settings out of the show database', a
       installValues.set(Key, Value);
       return [null, true];
     },
-    UpsertMany: async (Values) => {
+    AddMissing: async (Values) => {
       for (const [Key, Value] of Object.entries(Values)) {
         installWrites.push([Key, Value]);
         installValues.set(Key, Value);
@@ -266,6 +266,13 @@ test('SettingsManager keeps install-scoped settings out of the show database', a
   assert.equal(await Manager.GetValue('INSTALL_SETTING'), true);
   // Every show-file setting comes from one SELECT, not a query per key.
   assert.equal(dbReads.length, 1);
+
+  // One that could not be saved is not in force, and can be tried again.
+  const Save = installStore.Upsert;
+  installStore.Upsert = async () => [new Error('EBUSY'), null];
+  assert.deepEqual(await Manager.Set('INSTALL_SETTING', false), ['Error updating setting', null]);
+  assert.equal(await Manager.GetValue('INSTALL_SETTING'), true);
+  installStore.Upsert = Save;
 
   await Manager.Set('INSTALL_SETTING', false);
   await Manager.Set('SHOW_SETTING', true);
@@ -318,7 +325,7 @@ test('an install-scoped setting adopts the open show value once, then ignores sh
       installValues.set(Key, Value);
       return [null, true];
     },
-    UpsertMany: async (Values) => {
+    AddMissing: async (Values) => {
       for (const [Key, Value] of Object.entries(Values)) installValues.set(Key, Value);
       return [null, true];
     },

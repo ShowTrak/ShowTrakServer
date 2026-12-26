@@ -1,147 +1,128 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const { loadWithMocks } = require('../test-support/load-with-mocks');
+const { makeUnreadable } = require('../test-support/unreadable-file');
 
 // ServerIdentity persists a stable token to <Storage>/server-identity.json and
-// caches it in-module. Each loadWithMocks() re-requires the module fresh, which
-// resets that cache, so tests stay isolated.
+// caches it in-module. Run against a real temporary folder; each load() is a
+// restart, with nothing remembered but what is on disk.
 
-function identityPath() {
-  return path.join(__dirname, '..', 'dist', 'Modules', 'ServerIdentity', 'index.js');
+function makeStorage(t, Content) {
+  const Dir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-server-identity-'));
+  t.after(() => fs.rmSync(Dir, { recursive: true, force: true }));
+  if (Content !== undefined) fs.writeFileSync(identityFile(Dir), Content);
+  return Dir;
 }
 
-// The module derives its storage path with path.join(), so the in-memory file
-// store has to be keyed the same way; a hardcoded '/storage/...' literal misses
-// entirely on platforms whose separator is not '/'.
-function identityFilePath() {
-  return path.join('/storage', 'server-identity.json');
-}
+const identityFile = (Dir) => path.join(Dir, 'server-identity.json');
+const stored = (Dir) => JSON.parse(fs.readFileSync(identityFile(Dir), 'utf8'));
 
-// Builds fs/AppData/UUID mocks over an in-memory file store.
-function loadManager({ files = {}, uuid = 'generated-token' } = {}) {
-  const store = new Map(Object.entries(files));
-  const writes = [];
-  let initializeCalls = 0;
-  let generateCalls = 0;
-
-  const fsMock = {
-    existsSync: (p) => store.has(p),
-    readFileSync: (p) => {
-      if (!store.has(p)) throw new Error(`ENOENT: ${p}`);
-      return store.get(p);
-    },
-    writeFileSync: (p, data) => {
-      writes.push({ path: p, data });
-      store.set(p, data);
-    },
-  };
-
-  const appDataMock = {
-    Manager: {
-      GetStorageDirectory: () => '/storage',
-      Initialize: () => {
-        initializeCalls += 1;
+function load(Dir, uuid = 'generated-token') {
+  const logs = [];
+  const counts = { initialize: 0, generate: 0 };
+  const { Manager } = loadWithMocks(
+    path.join(__dirname, '..', 'dist', 'Modules', 'ServerIdentity', 'index.js'),
+    {
+      '../AppData': {
+        Manager: {
+          GetStorageDirectory: () => Dir,
+          Initialize: () => {
+            counts.initialize += 1;
+          },
+        },
       },
-    },
-  };
-
-  const uuidMock = {
-    Manager: {
-      Generate: () => {
-        generateCalls += 1;
-        return uuid;
+      '../Logger': {
+        CreateLogger: () => ({
+          warn: (...a) => logs.push(['warn', ...a]),
+          error: (...a) => logs.push(['error', ...a]),
+        }),
       },
-    },
-  };
-
-  const module = loadWithMocks(identityPath(), {
-    fs: fsMock,
-    '../AppData': appDataMock,
-    '../UUID': uuidMock,
-  });
-
-  return {
-    module,
-    store,
-    writes,
-    stats: () => ({ initializeCalls, generateCalls }),
-  };
+      '../UUID': {
+        Manager: {
+          Generate: () => {
+            counts.generate += 1;
+            return uuid;
+          },
+        },
+      },
+    }
+  );
+  return { Manager, logs, counts };
 }
 
-test('GetIdentity generates and persists a new token when none exists on disk', () => {
-  const { module, store, writes, stats } = loadManager({ uuid: 'fresh-token' });
-
-  const identity = module.Manager.GetIdentity();
+test('GetIdentity generates and persists a new token when none exists on disk', (t) => {
+  const Dir = makeStorage(t);
+  const { Manager, counts, logs } = load(Dir, 'fresh-token');
+  const identity = Manager.GetIdentity();
   assert.equal(identity.Token, 'fresh-token');
   assert.equal(typeof identity.CreatedAt, 'number');
-
-  // It wrote the identity to <Storage>/server-identity.json.
-  assert.equal(writes.length, 1);
-  assert.match(writes[0].path, /server-identity\.json$/);
-  const persisted = JSON.parse(store.get(writes[0].path));
-  assert.equal(persisted.Token, 'fresh-token');
-
-  // AppData was initialized and the UUID was generated exactly once.
-  assert.deepEqual(stats(), { initializeCalls: 1, generateCalls: 1 });
+  assert.deepEqual(stored(Dir), identity);
+  assert.deepEqual(counts, { initialize: 1, generate: 1 });
+  assert.deepEqual(logs, []);
 });
 
-test('GetIdentity caches within the module and does not re-read or re-generate', () => {
-  const { module, writes, stats } = loadManager({ uuid: 'once' });
-
-  const first = module.Manager.GetIdentity();
-  const second = module.Manager.GetIdentity();
-
-  assert.equal(first, second); // same cached object reference
-  assert.equal(writes.length, 1); // only written on the first call
-  assert.deepEqual(stats(), { initializeCalls: 1, generateCalls: 1 });
+test('GetIdentity caches within the module and does not re-read or re-generate', (t) => {
+  const Dir = makeStorage(t);
+  const { Manager, counts } = load(Dir, 'once');
+  const first = Manager.GetIdentity();
+  fs.rmSync(identityFile(Dir));
+  assert.equal(Manager.GetIdentity(), first); // same cached object reference
+  assert.equal(fs.existsSync(identityFile(Dir)), false); // only written on the first call
+  assert.deepEqual(counts, { initialize: 1, generate: 1 });
 });
 
-test('GetIdentity loads and trims an existing valid token from disk', () => {
-  const filePath = identityFilePath();
-  const { module, writes, stats } = loadManager({
-    files: { [filePath]: JSON.stringify({ Token: '  existing-token  ', CreatedAt: 12345 }) },
-  });
-
-  const identity = module.Manager.GetIdentity();
-  assert.equal(identity.Token, 'existing-token');
-  assert.equal(identity.CreatedAt, 12345);
-
+test('GetIdentity loads and trims an existing valid token from disk', (t) => {
+  const Content = JSON.stringify({ Token: '  existing-token  ', CreatedAt: 12345 });
+  const Dir = makeStorage(t, Content);
+  const { Manager, counts } = load(Dir);
+  assert.deepEqual(Manager.GetIdentity(), { Token: 'existing-token', CreatedAt: 12345 });
   // Existing token means no write and no generation.
-  assert.equal(writes.length, 0);
-  assert.deepEqual(stats(), { initializeCalls: 1, generateCalls: 0 });
+  assert.equal(fs.readFileSync(identityFile(Dir), 'utf8'), Content);
+  assert.equal(counts.generate, 0);
 });
 
-test('GetIdentity defaults CreatedAt when the stored value is not a number', () => {
-  const filePath = identityFilePath();
-  const { module } = loadManager({
-    files: { [filePath]: JSON.stringify({ Token: 'tok', CreatedAt: 'not-a-number' }) },
-  });
-
-  const identity = module.Manager.GetIdentity();
+test('GetIdentity defaults CreatedAt when the stored value is not a number', (t) => {
+  const Dir = makeStorage(t, JSON.stringify({ Token: 'tok', CreatedAt: 'not-a-number' }));
+  const identity = load(Dir).Manager.GetIdentity();
   assert.equal(identity.Token, 'tok');
   assert.equal(typeof identity.CreatedAt, 'number');
 });
 
-test('GetIdentity regenerates when the stored file is malformed or has an empty token', () => {
-  const filePath = identityFilePath();
-
-  // Corrupt JSON -> caught, treated as no identity, regenerated.
-  const corrupt = loadManager({ files: { [filePath]: '{ not json' }, uuid: 'rebuilt' });
-  assert.equal(corrupt.module.Manager.GetIdentity().Token, 'rebuilt');
-  assert.equal(corrupt.writes.length, 1);
-
-  // Blank token -> rejected, regenerated.
-  const blank = loadManager({
-    files: { [filePath]: JSON.stringify({ Token: '   ' }) },
-    uuid: 'replacement',
-  });
-  assert.equal(blank.module.Manager.GetIdentity().Token, 'replacement');
-  assert.equal(blank.writes.length, 1);
+test('GetIdentity regenerates when the stored file is malformed or has an empty token', (t) => {
+  for (const Content of ['{ not json', '', '[]', JSON.stringify({ Token: '   ' })]) {
+    const Dir = makeStorage(t, Content);
+    const { Manager, logs } = load(Dir, 'replacement');
+    assert.equal(Manager.GetIdentity().Token, 'replacement', Content);
+    assert.equal(stored(Dir).Token, 'replacement', Content);
+    assert.equal(logs.length, 1, Content);
+  }
 });
 
-test('GetIdentityToken returns the token string', () => {
-  const { module } = loadManager({ uuid: 'token-value' });
-  assert.equal(module.Manager.GetIdentityToken(), 'token-value');
+// Every adopted client is told it belongs to another server when this token
+// changes, and forgets this one.
+test('an identity that cannot be read just now is not replaced, and is read when it can be', (t) => {
+  const Content = JSON.stringify({ Token: 'the-one-clients-know', CreatedAt: 1 });
+  const Dir = makeStorage(t, Content);
+  let Now = Date.now();
+  t.mock.method(Date, 'now', () => Now);
+  const { Manager, logs, counts } = load(Dir);
+  const Busy = makeUnreadable(t, identityFile(Dir));
+
+  assert.equal(Manager.GetIdentityToken(), '');
+  assert.throws(() => Manager.GetIdentity(), /cannot be read/);
+  assert.equal(counts.generate, 0);
+  assert.equal(logs.filter((l) => l[0] === 'error').length, 1);
+
+  Busy.readable();
+  assert.equal(fs.readFileSync(identityFile(Dir), 'utf8'), Content);
+  Now += 10_000;
+  assert.equal(Manager.GetIdentityToken(), 'the-one-clients-know');
+});
+
+test('GetIdentityToken returns the token string', (t) => {
+  assert.equal(load(makeStorage(t), 'token-value').Manager.GetIdentityToken(), 'token-value');
 });
