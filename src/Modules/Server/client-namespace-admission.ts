@@ -6,7 +6,7 @@ import type { ClientEncryptionBlock } from '@showtrak/protocol';
 import { CreateLogger } from '../Logger';
 import { Manager as ClientManager } from '../ClientManager';
 import { Manager as SocketValidation } from '../SocketValidation';
-import { Manager as SecureTransport } from '../SecureTransport';
+import { Manager as SecureTransport, type ClientKeyVerdict } from '../SecureTransport';
 import { IsObject } from '@showtrak/protocol/common';
 import {
   BuildSecureOffer,
@@ -129,6 +129,36 @@ function RejectServerIdentityMismatch({ Namespace, socket }: ClientConnection): 
 }
 
 /**
+ * Tell a client that says it is ours, and is not in the show that is open, to
+ * unadopt. It drops its key along with the adoption, so the one on record goes
+ * too: under Required it would otherwise be refused for its new key once a show
+ * that has it is opened, until the operator reset it. Only for a client that has
+ * just proved itself with that key, so nothing else using its ID can clear it.
+ */
+function ReleaseUnknownClient({ Namespace, socket }: ClientConnection): void {
+  Logger.warn('Client is adopted but not found in the database:', socket.UUID);
+  Logger.warn('Unadopting Client');
+  if (PresentedKeyVerdict(socket) === 'match') SecureTransport.ForgetClientKey(socket.UUID);
+  socket.emit('Unadopt', {
+    Reason: 'client_missing_in_server_database',
+    ServerIdentity: Namespace.LocalServerIdentity,
+  });
+}
+
+function PresentedKey(socket: ClientSocket): unknown {
+  const Auth: unknown = socket.handshake.auth;
+  return IsObject(Auth) ? Auth.ClientKey : undefined;
+}
+
+// How the key a connection presented compares with the one on record. Only an
+// encrypted connection's counts.
+function PresentedKeyVerdict(socket: ClientSocket): ClientKeyVerdict {
+  return socket.Encrypted
+    ? SecureTransport.CheckClientKey(socket.UUID, PresentedKey(socket))
+    : 'none';
+}
+
+/**
  * Apply the client-encryption setting to an adopted client this server knows.
  * Returns why the connection is refused (its only handlers are then already in
  * place, and the caller records the refusal and stops), or null when it is let
@@ -140,18 +170,13 @@ function ApplyClientEncryption(Connection: ClientConnection): ClientEncryptionBl
   // setting. (An unknown one carries on as before, so it can be told to
   // unadopt and be adopted again; adoption itself is always plain.)
   const Mode = Namespace.EncryptionMode;
-  const Auth: unknown = socket.handshake.auth;
-  const PresentedKey: unknown = IsObject(Auth) ? Auth.ClientKey : undefined;
-  const KeyVerdict = socket.Encrypted
-    ? SecureTransport.CheckClientKey(socket.UUID, PresentedKey)
-    : 'none';
-  const Verdict = JudgeClientTransport(Mode, socket.Encrypted, KeyVerdict);
+  const Verdict = JudgeClientTransport(Mode, socket.Encrypted, PresentedKeyVerdict(socket));
   if (!Verdict.Admit) {
     RefuseClient(Connection, Verdict.Block);
     return Verdict.Block;
   }
   if (Verdict.TrustKey) {
-    SecureTransport.TrustClientKey(socket.UUID, PresentedKey);
+    SecureTransport.TrustClientKey(socket.UUID, PresentedKey(socket));
     if (Verdict.KeyReplaced) {
       Logger.warn(
         `Client ${socket.UUID} presented a new key; replacing the one on record ` +
@@ -303,6 +328,7 @@ export {
   BounceUnknown,
   LoadEncryptionMode,
   RejectServerIdentityMismatch,
+  ReleaseUnknownClient,
   RestoreConnections,
   ServeAdoptionOnly,
 };

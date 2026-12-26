@@ -103,6 +103,7 @@ async function setup({
         if (!store.has(uuid)) return 'new';
         return store.get(uuid) === key ? 'match' : 'mismatch';
       },
+      ForgetClientKey: (uuid) => store.delete(uuid),
       TrustClientKey: (uuid, key) => {
         calls.trusted.push([uuid, key]);
         store.set(uuid, key);

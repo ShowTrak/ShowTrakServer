@@ -42,6 +42,7 @@ function noCalls() {
     save: [],
     showErrorBox: [],
     messageBox: [],
+    relaunch: [],
     saveDialog: 0,
     showFileUpdated: [],
     pushToRenderers: [],
@@ -86,6 +87,9 @@ function createStubs({ getState, getCalls }) {
     },
     exit: (code) => {
       getCalls().exits.push(code);
+    },
+    relaunch: (options) => {
+      getCalls().relaunch.push(options);
     },
   };
 

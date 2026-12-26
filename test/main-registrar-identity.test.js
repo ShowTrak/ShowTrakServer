@@ -39,7 +39,7 @@ const loggerStub = {
 const restore = installModuleMocks([
   {
     match: matchesModule('electron/main'),
-    value: { ipcMain: { handle() {} }, app: { relaunch: () => lifecycle.push('relaunch') } },
+    value: { ipcMain: { handle() {} }, app: {} },
   },
   { match: matchesModule('/Modules/Logger'), value: loggerStub },
   { match: (request) => request === '../Logger', value: loggerStub },
@@ -73,7 +73,7 @@ const restore = installModuleMocks([
   },
   {
     match: matchesModule('../shutdown-coordinator'),
-    value: { handleRpcShutdown: async (Confirmed) => lifecycle.push(`shutdown:${Confirmed}`) },
+    value: { handleRestart: async () => lifecycle.push('restart') },
   },
   {
     // The real one reads the settings, which need the show database.
@@ -369,9 +369,9 @@ test('cancelling the dialog forgets the chosen file', async () => {
   assert.deepEqual(await call('ServerIdentity:Import'), ['Choose an identity file first.', null]);
 });
 
-test('restart starts the app again through the ordinary shutdown', async () => {
+test('restart goes through the shutdown coordinator', async () => {
   await call('ServerIdentity:Restart');
-  assert.deepEqual(lifecycle, ['relaunch', 'shutdown:true']);
+  assert.deepEqual(lifecycle, ['restart']);
 });
 
 test('a file too large to be an identity is not read', async () => {

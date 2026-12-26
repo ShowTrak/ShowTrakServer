@@ -40,6 +40,7 @@ import {
   BounceUnknown,
   LoadEncryptionMode,
   RejectServerIdentityMismatch,
+  ReleaseUnknownClient,
   RestoreConnections,
   ServeAdoptionOnly,
 } from './client-namespace-admission';
@@ -268,12 +269,7 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
       const MayBeAnothers = !!socket.ExpectedServerIdentity && !LocalIdentity;
       if (IsInDatabase === null || (!IsInDatabase && MayBeAnothers)) return BounceUnknown(socket);
       if (!IsInDatabase) {
-        Logger.warn('Client is adopted but not found in the database:', socket.UUID);
-        Logger.warn('Unadopting Client');
-        socket.emit('Unadopt', {
-          Reason: 'client_missing_in_server_database',
-          ServerIdentity: LocalIdentity,
-        });
+        ReleaseUnknownClient(Connection);
       } else {
         // Refused: only the capability reply is registered (by the admission
         // phase, before this await), and nothing below is.

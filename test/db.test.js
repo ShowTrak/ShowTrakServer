@@ -39,6 +39,21 @@ test('DB initializes schema, runs queries, and tracks dirty state', async () => 
   assert.equal(await DB.HasData(), false);
   assert.equal(await DB.HasUnsavedChanges(), false);
 
+  // The SDK API key the server makes for itself is not user data: a new
+  // installation would otherwise be asked to save a show it does not have.
+  await DB.RunWithoutDirtyTracking('INSERT INTO Settings (Key, Value) VALUES (?, ?)', [
+    'SDK_API_KEY',
+    'abc',
+  ]);
+  assert.equal(await DB.HasData(), false);
+  // Any other setting was somebody's choice.
+  await DB.RunWithoutDirtyTracking('INSERT INTO Settings (Key, Value) VALUES (?, ?)', [
+    'OSC_ENABLED',
+    'false',
+  ]);
+  assert.equal(await DB.HasData(), true);
+  await DB.RunWithoutDirtyTracking('DELETE FROM Settings');
+
   // A write marks the database dirty and is persisted.
   const [insErr, insStmt] = await DB.Run('INSERT INTO Groups (Title, Weight) VALUES (?, ?)', [
     'Alpha',
