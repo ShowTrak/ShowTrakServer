@@ -19,7 +19,7 @@ import { shell } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import type { ScriptManagerEntry } from '@showtrak/protocol';
-import { execFile } from 'child_process';
+import { runToExit } from '../run-to-exit';
 import { Manager as ServerManager } from '../../Modules/Server';
 import { Manager as ScriptManager } from '../../Modules/ScriptManager';
 import { Manager as ScriptExecutionManager } from '../../Modules/ScriptExecutionManager';
@@ -83,16 +83,13 @@ function IntegratedActionLabel(Client: { IntegratedActions?: unknown }, EventID:
   return (Action && Action.Label) || EventID;
 }
 
-function runCommandForOpen(command: string, args: string[]) {
-  return new Promise<string | null>((resolve) => {
-    execFile(command, args, (error: Error | null) => {
-      if (error) {
-        resolve(error.message || String(error));
-        return;
-      }
-      resolve(null);
-    });
-  });
+// Run the command that opens a file in an editor, resolving to null when it
+// worked or to why it did not. It has worked when the command's own process
+// has exited 0: an editor it started may hold the command's output open for as
+// long as it runs, and that is not waited for (see ../run-to-exit).
+async function runCommandForOpen(command: string, args: string[]): Promise<string | null> {
+  const Run = await runToExit(command, args);
+  return Run.Failed ? Run.Message || 'Error' : null;
 }
 
 // The command that opens a file in Visual Studio Code on this platform.

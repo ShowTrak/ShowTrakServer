@@ -6,7 +6,6 @@
 // this machine runs the way it does when dispatched to a client.
 import path from 'path';
 import fs from 'fs';
-import { execFile } from 'child_process';
 
 import {
   IsSafeScriptID,
@@ -15,6 +14,7 @@ import {
   ResolveScriptLauncher,
 } from '@showtrak/protocol/runtime';
 import { CreateLogger } from '../Modules/Logger';
+import { runToExit } from './run-to-exit';
 
 const Logger = CreateLogger('LocalScripts');
 
@@ -66,41 +66,41 @@ function resolveLocalScriptLauncher(scriptPath: string) {
 
 // Execute a local script file, resolving to null on success or an error message
 // string on failure.
-function runLocalScriptFile(scriptPath: string, extraArgs: string[] = []) {
-  return new Promise((resolve) => {
-    const launcher = resolveLocalScriptLauncher(scriptPath);
+//
+// The run ends when the script's own process has ended, not when its output
+// has closed: a program the script started holds that output open for as long
+// as it runs, and a script that started the show and exited used to be waited
+// for until the show was closed (see ./run-to-exit).
+async function runLocalScriptFile(
+  scriptPath: string,
+  extraArgs: string[] = []
+): Promise<string | null> {
+  const launcher = resolveLocalScriptLauncher(scriptPath);
 
-    if (process.platform !== 'win32') {
-      try {
-        fs.chmodSync(scriptPath, 0o755);
-      } catch (chmodError: unknown) {
-        const chmodMessage = chmodError instanceof Error ? chmodError.message : String(chmodError);
-        Logger.warn(`Failed to set executable bit on ${scriptPath}: ${chmodMessage}`);
-      }
+  if (process.platform !== 'win32') {
+    try {
+      fs.chmodSync(scriptPath, 0o755);
+    } catch (chmodError: unknown) {
+      const chmodMessage = chmodError instanceof Error ? chmodError.message : String(chmodError);
+      Logger.warn(`Failed to set executable bit on ${scriptPath}: ${chmodMessage}`);
     }
+  }
 
-    execFile(
-      launcher.command,
-      launcher.args.concat(extraArgs),
-      {
-        cwd: path.dirname(scriptPath),
-        windowsHide: true,
-        maxBuffer: 10 * 1024 * 1024,
-      },
-      (error: Error | null, stdout: string, stderr: string) => {
-        if (error) {
-          const message = (stderr || '').trim() || error.message || 'Script execution failed';
-          resolve(message);
-          return;
-        }
-        Logger.success(`Local script completed: ${scriptPath}`);
-        if ((stdout || '').trim()) {
-          Logger.log(`Local script output: ${(stdout || '').trim()}`);
-        }
-        resolve(null);
-      }
-    );
+  const Run = await runToExit(launcher.command, launcher.args.concat(extraArgs), {
+    cwd: path.dirname(scriptPath),
+    windowsHide: true,
+    maxBuffer: 10 * 1024 * 1024,
   });
+  if (Run.Failed) return Run.StdErr.trim() || Run.Message || 'Script execution failed';
+
+  Logger.success(`Local script completed: ${scriptPath}`);
+  if (Run.OutputHeld) {
+    Logger.log(`Local script ended; something it started still has its output open: ${scriptPath}`);
+  }
+  if (Run.StdOut.trim()) {
+    Logger.log(`Local script output: ${Run.StdOut.trim()}`);
+  }
+  return null;
 }
 
 export {

@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { loadWithMocks } = require('../test-support/load-with-mocks');
+const { standInProcess } = require('../test-support/stand-in-process');
 
 // Exercises the execution half of src/main/local-scripts.ts.
 //
@@ -18,6 +19,9 @@ const { loadWithMocks } = require('../test-support/load-with-mocks');
 // through PowerShell or is handed to cmd as an opaque file, and the run wrapper
 // decides what the operator is told when it fails. A script that silently
 // "succeeds" while having done nothing is the failure that matters here.
+//
+// When a run ends (with the script's own process, not with whatever it
+// started) is in local-script-ends-with-its-process.test.js.
 
 const MODULE_PATH = path.join(__dirname, '..', 'dist', 'main', 'local-scripts.js');
 
@@ -48,6 +52,10 @@ const REAL_PLATFORM = Object.getOwnPropertyDescriptor(process, 'platform');
  * being broken everywhere else, so it is worth naming here.
  *
  * `test.afterEach` puts the real platform back.
+ *
+ * The process a run starts is a stand-in that leaves nothing running. `exec`
+ * says how it goes: `{ error }` for one that cannot be started, otherwise what
+ * it writes (`stdout`, `stderr`) and the `code` it exits with, 0 by default.
  */
 function load({ platform = process.platform, exec, chmodThrows = false } = {}) {
   const Calls = { exec: [], chmod: [] };
@@ -68,10 +76,12 @@ function load({ platform = process.platform, exec, chmodThrows = false } = {}) {
       },
     },
     child_process: {
-      execFile: (Command, Args, Options, Callback) => {
+      spawn: (Command, Args, Options) => {
         Calls.exec.push({ Command, Args, Options });
-        const Result = exec ? exec(Command, Args) : { error: null, stdout: '', stderr: '' };
-        setImmediate(() => Callback(Result.error, Result.stdout || '', Result.stderr || ''));
+        const Child = standInProcess();
+        const Result = exec ? exec(Command, Args) : {};
+        setImmediate(() => Child.play(Result));
+        return Child;
       },
     },
   });
@@ -210,7 +220,7 @@ test('a script that exits cleanly resolves to null', () => {
 test('a failing script reports its stderr, which is what the author wrote', async () => {
   const { Mod } = load({
     platform: 'darwin',
-    exec: () => ({ error: new Error('Command failed'), stderr: 'projector did not answer\n' }),
+    exec: () => ({ code: 1, stderr: 'projector did not answer\n' }),
   });
 
   const Result = await Mod.runLocalScriptFile('/s/run.sh');
@@ -222,11 +232,21 @@ test('with no stderr the process error is reported instead', async () => {
   // failed" would tell the operator nothing about it.
   const { Mod } = load({
     platform: 'darwin',
-    exec: () => ({ error: new Error('spawn python3 ENOENT'), stderr: '   ' }),
+    exec: () => ({ error: new Error('spawn python3 ENOENT') }),
   });
 
   const Result = await Mod.runLocalScriptFile('/s/run.py');
   assert.equal(Result, 'spawn python3 ENOENT');
+});
+
+test('a script that fails without a word is reported as the command that failed', async () => {
+  // Blank stderr says nothing, so it is not the reason either. The words are
+  // child_process.execFile's, which ran these before: what an operator is told
+  // has not changed.
+  const { Mod } = load({ platform: 'darwin', exec: () => ({ code: 2, stderr: '   ' }) });
+
+  const Result = await Mod.runLocalScriptFile('/s/run.py', ['--force']);
+  assert.equal(Result, 'Command failed: python3 /s/run.py --force\n   ');
 });
 
 test('a failure with nothing to say still says something', async () => {
@@ -276,12 +296,15 @@ test('no console window is flashed on Windows', async () => {
 });
 
 test('the output buffer is generous enough for a chatty script', async () => {
-  // The default is 1MB; a verbose script exceeding it is killed mid-run and
-  // reported as a failure it did not actually have.
-  const { Mod, calls } = load({ platform: 'darwin' });
+  // Node's own default is 1MB; a verbose script exceeding it would be stopped
+  // mid-run and reported as a failure it did not actually have.
+  const Megabyte = 'x'.repeat(1024 * 1024);
+  const { Mod } = load({
+    platform: 'darwin',
+    exec: () => ({ stdout: Array(10).fill(Megabyte), stderr: Array(10).fill(Megabyte) }),
+  });
 
-  await Mod.runLocalScriptFile('/s/run.sh');
-  assert.ok(calls.exec[0].Options.maxBuffer >= 10 * 1024 * 1024);
+  assert.equal(await Mod.runLocalScriptFile('/s/run.sh'), null);
 });
 
 // --- The executable bit -----------------------------------------------------
