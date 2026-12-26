@@ -5,8 +5,9 @@
 // offers the restart an import needs. A file reaches Import from the menu's
 // picker, or by being opened from the operating system (double-clicked): that
 // starts ShowTrak Server if it is not running and comes straight here.
-import { closeAllModals, closeModal, openModal } from './lib/modal';
+import { closeAllModals, closeModal, isModalOpen, onceHidden, openModal } from './lib/modal';
 import { ConfirmationDialog, Notify } from './lib/toasts';
+import { AllClients } from './state';
 import type { ServerIdentityFileInfo } from '@showtrak/protocol';
 
 const EXPORT_MODAL = 'SHOWTRAK_MODAL_IDENTITY_EXPORT';
@@ -116,14 +117,36 @@ function DescribeFile(Info: ServerIdentityFileInfo): void {
   $('#IDENTITY_IMPORT_NOTE').text(
     (Info.IsCurrent
       ? 'This is the identity this server already has. Importing it changes nothing but the record of client keys.'
-      : "Importing replaces this server's own identity with the one in the file, after a restart. Clients adopted by this server as it is now will need their encryption reset or to be adopted again. The identity being replaced is kept in the Storage folder. Do not run the old and the new server at the same time.") +
+      : "Importing replaces this server's own identity with the one in the file, after a restart. Clients adopted by this server as it is now will refuse it until they are factory reset. The identity being replaced is kept in the Storage folder. Do not run the old and the new server at the same time.") +
       Encryption
   );
 }
 
+/**
+ * What to say when the identity is about to be imported without the show it
+ * goes with, or null. The identity brings its clients here, and a client that
+ * is not in the open show is released from adoption when it connects.
+ */
+export function MissingShowWarning(
+  Info: Pick<ServerIdentityFileInfo, 'IsCurrent'>,
+  ShowOpen: boolean,
+  ClientCount: number
+): string | null {
+  if (Info.IsCurrent || (ShowOpen && ClientCount > 0)) return null;
+  return (
+    `${ShowOpen ? 'The open show has no clients in it.' : 'No show file is open.'} ` +
+    "Open the old server's show file before importing: until it is open, clients that connect are released from adoption."
+  );
+}
+
 // Show the import dialog for a file main has read and is holding.
-function ShowChosenFile(Info: ServerIdentityFileInfo): void {
+async function ShowChosenFile(Info: ServerIdentityFileInfo): Promise<void> {
+  const ShowOpen = !!(await window.API.GetCurrentShowFile());
+  const Warning = MissingShowWarning(Info, ShowOpen, AllClients.length);
   ShowError('IDENTITY_IMPORT_ERROR', null);
+  $('#IDENTITY_IMPORT_SHOW_WARNING')
+    .text(Warning || '')
+    .toggleClass('d-none', !Warning);
   DescribeFile(Info);
   ShowImportPane(false);
   openModal(IMPORT_MODAL);
@@ -150,14 +173,37 @@ export async function OpenServerIdentityImport(): Promise<void> {
     if (Err && !Cancelled(Err)) await Notify(String(Err), 'error');
     return;
   }
-  ShowChosenFile(Info);
+  await ShowChosenFile(Info);
 }
+
+// What ShowTrak asks when there is no show it can go on with. Each has to be
+// answered, and which show is open matters to an import, so they come first.
+const SHOW_PROMPTS = [
+  'SHOWTRAK_MODAL_NO_SHOW',
+  'SHOWTRAK_MODAL_MIGRATE',
+  'SHOWTRAK_MODAL_UPGRADE_SHOW',
+];
+
+// Resolves once none of them is up. Answering one can bring up the next.
+async function ShowPromptsAnswered(): Promise<void> {
+  for (;;) {
+    const Prompt = SHOW_PROMPTS.find(isModalOpen);
+    if (!Prompt) return;
+    $('#NO_SHOW_MESSAGE').text(
+      "Open the old server's show file first. Importing the server identity comes next."
+    );
+    await new Promise<void>((Answered) => onceHidden(Prompt, Answered));
+  }
+}
+
+// Counts the files opened from the operating system: only the latest is shown.
+let RequestedFiles = 0;
 
 /**
  * An identity file opened from the operating system: straight to the dialog
- * with that file chosen. Called at start-up (the file may be what started the
- * app) and whenever main says one has arrived. Does nothing when none is
- * waiting.
+ * with that file chosen, once a show is open. Called at start-up (the file may
+ * be what started the app) and whenever main says one has arrived. Does nothing
+ * when none is waiting.
  */
 export async function OpenRequestedServerIdentityImport(): Promise<void> {
   const [Err, Info] = await window.API.TakeRequestedServerIdentityImport();
@@ -166,6 +212,9 @@ export async function OpenRequestedServerIdentityImport(): Promise<void> {
     return;
   }
   if (!Info) return;
+  const Request = ++RequestedFiles;
+  await ShowPromptsAnswered();
+  if (Request !== RequestedFiles) return;
   // Whatever else is open gives way: the operator has just asked for this.
   closeAllModals();
   // Replacing an import that is waiting is a choice to make knowingly, so the
@@ -177,7 +226,7 @@ export async function OpenRequestedServerIdentityImport(): Promise<void> {
     );
     return;
   }
-  ShowChosenFile(Info);
+  await ShowChosenFile(Info);
 }
 
 async function RunImport(): Promise<void> {
