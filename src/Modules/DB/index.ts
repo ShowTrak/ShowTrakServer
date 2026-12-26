@@ -58,6 +58,10 @@ let DB: SqliteConnection | null = null;
 let schemaInitialized = false;
 let schemaInitializationPromise: Promise<void> | null = null;
 let readyPromise: Promise<void> | null = null;
+// True from the start of OpenConnection until readyPromise settles.
+let connectionOpening = false;
+// The last OpenConnection could not open the file at all.
+let connectionFailed = false;
 let hasUnsavedChanges = false;
 // Bumped by every write that marks the show unsaved. A snapshot records it once
 // VACUUM INTO has finished, so MarkClean after a save can tell whether a write
@@ -387,10 +391,14 @@ function OpenConnection(): Promise<void> {
   schemaInitialized = false;
   schemaInitializationPromise = null;
   hasUnsavedChanges = false;
+  connectionOpening = true;
+  connectionFailed = false;
   readyPromise = new Promise((resolve, reject) => {
     DB = new SqliteDatabase(dbPath, async (err: Error | null) => {
       if (err) {
         Logger.error('Failed to connect to database:', err);
+        connectionOpening = false;
+        connectionFailed = true;
         return reject(err);
       }
       Logger.success('Connected to SQLite database.');
@@ -401,6 +409,8 @@ function OpenConnection(): Promise<void> {
       } catch (schemaError) {
         Logger.databaseError('Schema initialization failed:', schemaError);
         reject(schemaError);
+      } finally {
+        connectionOpening = false;
       }
     });
   });
@@ -567,8 +577,24 @@ Manager.Shutdown = async (Options: { TimeoutMs?: number } = {}): Promise<void> =
   const TimeoutMs = Number(Options.TimeoutMs) || DB_PENDING_OPERATION_TIMEOUT_MS;
   if (shutdownPromise) return shutdownPromise;
 
-  isShuttingDown = true;
   shutdownPromise = (async () => {
+    // A quit can arrive while the database is still being opened (Quit at the
+    // port prompt does: on macOS that prompt holds up everything else). Let it
+    // finish, or every table and migration still to come would be refused.
+    if (connectionOpening && readyPromise) {
+      await WaitWithTimeout(
+        readyPromise.catch(() => undefined),
+        TimeoutMs,
+        'the database to open'
+      );
+    }
+    isShuttingDown = true;
+    // sqlite3 never answers on a connection that did not open, not even to
+    // close it, so there is nothing to wait for.
+    if (connectionFailed) {
+      DB = null;
+      return;
+    }
     // Never close mid-transaction: let an open transaction COMMIT or ROLLBACK,
     // and an in-progress connection swap finish, first. Transactions still
     // queued behind them see isShuttingDown when they reach the front and bail.
