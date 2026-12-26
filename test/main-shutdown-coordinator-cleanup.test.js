@@ -77,6 +77,65 @@ test('a broadcast shutdown quits and bypasses the show-mode confirmation', async
   assert.equal(calls.messageBox.length, 0);
 });
 
+// --- handleRestart -----------------------------------------------------------
+
+/** Run a restart to its end: the window closes, then the cleanup, then the quit. */
+async function finishQuit(C) {
+  await C.handleMainWindowClose(mainWindowStub, cancelableEvent());
+  C.handleBeforeQuit(cancelableEvent());
+  await flush();
+}
+
+test('a restart starts the app again once it has quit, not before', async () => {
+  const C = freshCoordinator({ mode: 'SHOW' });
+  C.setAccidentalShutdownProtection(true);
+  await C.handleRestart();
+  assert.equal(calls.quit, 1);
+  assert.deepEqual(calls.relaunch, [], 'nothing is certain until the prompts are answered');
+  await finishQuit(C);
+  assert.equal(calls.messageBox.length, 0, 'the restart was the confirmation');
+  assert.equal(calls.relaunch.length, 1);
+});
+
+test('a restart leaves out the files the app was opened with', async (t) => {
+  const Argv = process.argv;
+  t.after(() => {
+    process.argv = Argv;
+  });
+  process.argv = [
+    '/opt/ShowTrak Server',
+    '--no-sandbox',
+    '/media/usb/foh-server.ShowTrakIdentity',
+    '/shows/Main Stage.ShowTrak',
+    '--ozone-platform=x11',
+  ];
+  const C = freshCoordinator();
+  await C.handleRestart();
+  await finishQuit(C);
+  assert.deepEqual(calls.relaunch, [{ args: ['--no-sandbox', '--ozone-platform=x11'] }]);
+});
+
+test('a restart backed out of at the save prompt does not start the app after a later quit', async () => {
+  // Save, Don't Save, Cancel.
+  const C = freshCoordinator({ hasUnsavedChanges: true, messageBoxResponse: 2 });
+  await C.handleRestart();
+  await C.handleMainWindowClose(mainWindowStub, cancelableEvent());
+  assert.equal(calls.windowClose, 0);
+
+  state.messageBoxResponse = 1;
+  await C.handleRpcShutdown(true);
+  await finishQuit(C);
+  assert.equal(calls.quit > 1, true);
+  assert.deepEqual(calls.relaunch, []);
+});
+
+test('an ordinary quit does not start the app again', async () => {
+  const C = freshCoordinator();
+  await C.handleRpcShutdown(true);
+  await finishQuit(C);
+  assert.deepEqual(calls.relaunch, []);
+});
+
 test('a system power-down is intercepted and routed through the graceful path', async () => {
   const C = freshCoordinator({ mode: 'SHOW' });
   C.setAccidentalShutdownProtection(true);

@@ -21,6 +21,7 @@ import { app } from 'electron/main';
 import { dialog as ElectronDialog } from 'electron';
 import { getMainWindow, hasMainWindow, sendShowFileUpdated } from './app-window';
 import { PushToRenderers } from './renderer-bus';
+import { IdentityFiles, IsShowFilePath } from './file-associations';
 import { Manager as ModeManager } from '../Modules/ModeManager';
 import { Manager as BackupManager } from '../Modules/BackupManager';
 import { Manager as SettingsManager } from '../Modules/SettingsManager';
@@ -74,6 +75,8 @@ let accidentalShutdownProtectionEnabled = false;
 let bypassShutdownConfirmation = false;
 let shutdownCleanupComplete = false;
 let quittingForUpdate = false;
+// Start again once the quit has gone through (see handleRestart).
+let relaunchAfterQuit = false;
 
 // Whether an accidental-shutdown confirmation should guard Alt+F4 / window close
 // while in show mode. Read from settings at boot and stored here.
@@ -178,6 +181,12 @@ async function promptSaveBeforeClose(): Promise<boolean> {
   return true;
 }
 
+// The operator backed out of a prompt: nothing is quitting, or restarting, any more.
+function abandonQuit(): void {
+  quitRequested = false;
+  relaunchAfterQuit = false;
+}
+
 // Main window 'close': confirm (show mode) then save-prompt before letting the
 // window close or quitting the app. main.ts passes its MainWindow reference.
 async function handleMainWindowClose(
@@ -192,13 +201,13 @@ async function handleMainWindowClose(
   try {
     const shouldProceedWithShutdown = await promptConfirmBeforeShutdown();
     if (!shouldProceedWithShutdown) {
-      quitRequested = false;
+      abandonQuit();
       return;
     }
 
     const shouldClose = await promptSaveBeforeClose();
     if (!shouldClose) {
-      quitRequested = false;
+      abandonQuit();
       return;
     }
 
@@ -240,6 +249,27 @@ async function handleRpcShutdown(confirmed: boolean): Promise<void> {
   bypassShutdownConfirmation = true;
   quitRequested = true;
   app.quit();
+}
+
+// Close and start again. Goes through the ordinary shutdown, so unsaved work is
+// asked about as it always is, and the app is only started again if it does quit.
+async function handleRestart(): Promise<void> {
+  relaunchAfterQuit = true;
+  await handleRpcShutdown(true);
+}
+
+// The new instance gets this one's arguments, less any file this one was opened
+// with: that has been dealt with, and would be opened all over again (a server
+// identity asked about a second time, or the show put back to the one this
+// session started with).
+function relaunchIfAsked(): void {
+  if (!relaunchAfterQuit) return;
+  relaunchAfterQuit = false;
+  app.relaunch({
+    args: process.argv
+      .slice(1)
+      .filter((Arg) => !IsShowFilePath(Arg) && !IdentityFiles.IsShowFilePath(Arg)),
+  });
 }
 
 function handleBroadcastShutdown(): void {
@@ -372,6 +402,7 @@ function handleBeforeQuit(event: CancelableEvent): void {
 
   quitAfterCleanupScheduled = true;
   void runShutdownCleanupOnce().then((outcome) => {
+    relaunchIfAsked();
     if (outcome === 'timeout') {
       // exit, not quit: a quit would wait on whatever the cleanup is stuck on.
       Logger.error('Shutdown cleanup did not finish in time; exiting without it');
@@ -409,6 +440,7 @@ export {
   handleMainWindowClose,
   handleMainWindowClosed,
   handleRpcShutdown,
+  handleRestart,
   handleBroadcastShutdown,
   handleBroadcastShutdownForce,
   handleBeforeQuit,

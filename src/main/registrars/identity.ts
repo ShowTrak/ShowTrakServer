@@ -14,11 +14,9 @@ import os from 'os';
 import fs from 'fs';
 import path from 'path';
 
-import { app } from 'electron/main';
-
 import { CreateLogger } from '../../Modules/Logger';
 import { RPC } from '../rpc';
-import { handleRpcShutdown } from '../shutdown-coordinator';
+import { handleRestart } from '../shutdown-coordinator';
 import { Config } from '../../Modules/Config';
 import { Manager as FileSelectorManager } from '../../Modules/FileSelectorManager';
 import { Manager as SecureTransport } from '../../Modules/SecureTransport';
@@ -245,12 +243,10 @@ function register(): void {
     }
   });
 
-  // Close and start again, which is when an import takes effect. Goes through
-  // the ordinary shutdown, so unsaved work is asked about as it always is.
+  // Close and start again, which is when an import takes effect.
   RPC.handle('ServerIdentity:Restart', async () => {
     Logger.log('Restarting to use the imported server identity');
-    app.relaunch();
-    await handleRpcShutdown(true);
+    await handleRestart();
   });
 }
 
