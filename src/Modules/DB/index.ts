@@ -686,6 +686,10 @@ Manager.CompactIfFragmented = async ({
 // Returns true if any core table holds rows, i.e. the working database contains
 // user data. Used to detect data carried over from a previous boot (e.g. when
 // upgrading from a pre-show-file version that wrote straight to the DB).
+//
+// The SDK API key does not count: the server makes one for itself as it starts
+// (see Server/sdk-namespace-handshake), so a new installation has it before the
+// operator has done anything.
 Manager.HasData = async (): Promise<boolean> => {
   const Tables = [
     'Groups',
@@ -699,7 +703,8 @@ Manager.HasData = async (): Promise<boolean> => {
     'Settings',
   ];
   for (const Table of Tables) {
-    const [Err, Row] = await Manager.Get(`SELECT 1 FROM \`${Table}\` LIMIT 1`);
+    const Where = Table === 'Settings' ? " WHERE `Key` <> 'SDK_API_KEY'" : '';
+    const [Err, Row] = await Manager.Get(`SELECT 1 FROM \`${Table}\`${Where} LIMIT 1`);
     if (Err) continue; // Table may not exist on a fresh/partial schema; skip it.
     if (Row) return true;
   }
