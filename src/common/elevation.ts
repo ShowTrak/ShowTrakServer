@@ -45,7 +45,7 @@ const BLOCK_MESSAGES: Record<ElevationBlockReason, string> = {
   'not-installed':
     'The administrator helper is not installed on this client. Install it from the ShowTrak Client window on that machine.',
   unencrypted:
-    'Running a script as administrator needs an encrypted connection to this client. Set Client Encryption to Preferred or Required in Settings.',
+    'Running a script as administrator needs an encrypted connection to this client. Set Client Encryption to Preferred or Required in ShowTrak Preferences.',
   unsupported: 'This client has no way to run a script as administrator.',
   'start-failed':
     'The administrator helper is installed on this client, but it did not start. The client keeps trying on its own; its log says why.',

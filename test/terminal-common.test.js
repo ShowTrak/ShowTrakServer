@@ -74,7 +74,7 @@ test('every reason has a sentence that says what to do about it', () => {
   }
   assert.match(DescribeTerminalBlock('client-too-old'), /ShowTrak Client 3\.32\.0 or newer/);
   assert.match(DescribeTerminalBlock('unencrypted'), /Client Encryption to Preferred or Required/);
-  assert.match(DescribeTerminalBlock('feature-disabled'), /switched off in Settings/);
+  assert.match(DescribeTerminalBlock('feature-disabled'), /switched off in ShowTrak Preferences/);
   // Something this build does not know still reads as a sentence.
   assert.equal(DescribeTerminalBlock('new-reason'), DescribeTerminalBlock('unsupported'));
 });
@@ -88,7 +88,10 @@ test('how a session ended is put in words', () => {
   assert.equal(exit({ Signal: 9 }), 'The shell was ended by signal 9.');
   assert.equal(exit({ Reason: 'closed' }), 'Session closed.');
   assert.equal(exit({ Reason: 'client-disconnected' }), 'The client disconnected.');
-  assert.equal(exit({ Reason: 'feature-disabled' }), 'Live Terminal was switched off in Settings.');
+  assert.equal(
+    exit({ Reason: 'feature-disabled' }),
+    'Live Terminal was switched off in ShowTrak Preferences.'
+  );
   assert.equal(exit({ Reason: 'disabled' }), 'Live Terminal was switched off on this client.');
   assert.equal(exit({ Reason: 'ended-on-client' }), 'The session was ended on the client.');
   assert.equal(exit({ Reason: 'replaced' }), 'Another session was opened on this client.');
@@ -138,7 +141,7 @@ test('a client that cannot is told why, and has nothing to press', () => {
   assert.equal(Model.Status, 'Not available');
   assert.equal(
     tab({ FeatureEnabled: false }).Blocked,
-    'Live Terminal is switched off in Settings.'
+    'Live Terminal is switched off in ShowTrak Preferences.'
   );
   assert.equal(
     tab({ Client: client(READY, { Online: false }) }).Blocked,

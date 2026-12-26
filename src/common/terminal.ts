@@ -57,12 +57,12 @@ export function GetTerminalBlockReason(
 }
 
 const BLOCK_MESSAGES: Record<TerminalBlockReason, string> = {
-  'feature-disabled': 'Live Terminal is switched off in Settings.',
+  'feature-disabled': 'Live Terminal is switched off in ShowTrak Preferences.',
   offline: 'This client is offline.',
   'client-too-old': 'Live Terminal needs ShowTrak Client 3.32.0 or newer.',
   'client-disabled': 'Live Terminal is switched off on this client.',
   unencrypted:
-    'Live Terminal needs an encrypted connection to this client. Set Client Encryption to Preferred or Required in Settings.',
+    'Live Terminal needs an encrypted connection to this client. Set Client Encryption to Preferred or Required in ShowTrak Preferences.',
   unsupported: 'Live Terminal is not available on this client.',
 };
 
@@ -74,7 +74,7 @@ export function DescribeTerminalBlock(Reason: TerminalBlockReason): string {
 const EXIT_MESSAGES: Record<string, string> = {
   closed: 'Session closed.',
   'client-disconnected': 'The client disconnected.',
-  'feature-disabled': 'Live Terminal was switched off in Settings.',
+  'feature-disabled': 'Live Terminal was switched off in ShowTrak Preferences.',
   replaced: 'Another session was opened on this client.',
   disabled: 'Live Terminal was switched off on this client.',
   'ended-on-client': 'The session was ended on the client.',

@@ -81,6 +81,11 @@ function IsTabActive(): boolean {
   return GetActiveClientInfoTab() === 'terminal';
 }
 
+/** Give the open session the keyboard, while its tab is the one showing. */
+function FocusTerminal(): void {
+  if (State === 'open' && Term && IsTabActive()) Term.focus();
+}
+
 function FlushAck(): void {
   if (AckTimer) {
     clearTimeout(AckTimer);
@@ -312,7 +317,7 @@ async function Connect(Chosen: boolean): Promise<void> {
       if (Entry.Exit) HandleExit(Entry.Exit);
     }
     Render();
-    if (IsTabActive()) Terminal.focus();
+    FocusTerminal();
   } catch (Err) {
     if (Mine !== Token) return;
     Early = [];
@@ -387,7 +392,7 @@ function OnTabShown(Active: boolean): void {
   // The dialog changes width for this tab; fit once it has.
   requestAnimationFrame(() => {
     FitToPane();
-    if (State === 'open' && Term) Term.focus();
+    FocusTerminal();
   });
 }
 
@@ -411,10 +416,14 @@ export function InitClientInfoTerminal(): void {
   SyncFeature();
 
   $('#SHOWTRAK_CLIENT_INFO').on('hidden.bs.modal.terminal', () => Teardown());
+  // The dialog takes the keyboard for itself once it has faded in. Opened
+  // straight onto this tab (the Live Terminal menu item), the shell has usually
+  // started by then and would lose it: typing went nowhere until a click.
+  $('#SHOWTRAK_CLIENT_INFO').on('shown.bs.modal.terminal', () => FocusTerminal());
   // The dialog has finished easing to its Terminal-tab width (or back).
   document.getElementById('SHOWTRAK_CLIENT_INFO')?.addEventListener(MODAL_RESIZED_EVENT, () => {
     FitToPane();
-    if (State === 'open' && Term && IsTabActive()) Term.focus();
+    FocusTerminal();
   });
 
   $('#CLIENT_INFO_TERMINAL_TOGGLE').on('click', function (this: HTMLElement) {

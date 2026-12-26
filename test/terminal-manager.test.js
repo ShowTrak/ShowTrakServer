@@ -201,7 +201,7 @@ test('nothing opens with the feature off, on an offline client, or on one that i
   Off.Manager.SetAvailability(Socket, OFFER);
   assert.match(
     (await Off.Manager.Open('client-1', { Cols: 80, Rows: 24 }, 'desktop:1', makeSink()))[0],
-    /switched off in Settings/
+    /switched off in ShowTrak Preferences/
   );
   assert.deepEqual(Socket.opens, []);
 

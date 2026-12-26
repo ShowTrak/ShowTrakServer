@@ -142,3 +142,9 @@
   height: 100%;
   padding: 0.5rem;
 }
+
+/* xterm paints this black, which showed through the gap as an edge round the
+   text. The pane is already the terminal's own colour. */
+.client-terminal-screen .xterm .xterm-viewport {
+  background-color: transparent;
+}
