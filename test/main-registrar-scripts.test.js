@@ -140,6 +140,44 @@ test('Scripts:OpenFile reports a missing file and a directory distinctly', async
   assert.deepEqual(opened.paths, []);
 });
 
+// The workspace's own editor. The command that opens it is a stand-in here (see
+// the harness); when such a command has worked is in
+// local-script-ends-with-its-process.test.js.
+
+function editorCommand(File) {
+  if (process.platform === 'darwin') return ['open', '-a', 'Visual Studio Code', File];
+  if (process.platform === 'win32') return ['cmd', '/c', 'code', '-g', File];
+  return ['code', '-g', File];
+}
+
+test('Scripts:OpenFile opens the file in Visual Studio Code when the workspace says so', async () => {
+  state.editor = 'Visual Studio Code';
+  const File = path.join(ScriptFolder, MappedFile);
+  assert.deepEqual(await GetHandler('Scripts:OpenFile')(null, 'my-script', MappedFile), [
+    null,
+    true,
+  ]);
+  assert.deepEqual(opened.commands, [editorCommand(File)]);
+  assert.deepEqual(opened.paths, [], 'the file was opened a second time, by the system');
+});
+
+test('Scripts:OpenFile falls back to the system default when the editor cannot be opened', async () => {
+  // Not installed, or not on the PATH: the file is still opened, with whatever
+  // the system opens it with.
+  const File = path.join(ScriptFolder, MappedFile);
+  for (const Message of ['spawn code ENOENT', 'Command failed: code -g run.sh\n', '']) {
+    reset();
+    state.editor = 'Visual Studio Code';
+    state.openRun = { Failed: true, Message, StdOut: '', StdErr: '', OutputHeld: false };
+    assert.deepEqual(await GetHandler('Scripts:OpenFile')(null, 'my-script', MappedFile), [
+      null,
+      true,
+    ]);
+    assert.deepEqual(opened.commands, [editorCommand(File)]);
+    assert.deepEqual(opened.paths, [File]);
+  }
+});
+
 test('Scripts:OpenFolder ignores an ID that could escape the scripts directory', async () => {
   const Handler = GetHandler('Scripts:OpenFolder');
   await Handler(null, 'my-script');

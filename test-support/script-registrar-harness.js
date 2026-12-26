@@ -53,8 +53,13 @@ const state = {
   scope: null,
   editor: 'System Default',
   runError: null,
+  openRun: null,
   executions: {},
 };
+
+// How the command that opens a file in an editor ends when a test does not say
+// (`state.openRun`): it exits 0.
+const OPENED = { Failed: false, Message: '', StdOut: '', StdErr: '', OutputHeld: false };
 
 const serverMgr = recordingManager({
   ExecuteScripts: () => undefined,
@@ -138,6 +143,17 @@ const restore = installModuleMocks([
       },
     },
   },
+  {
+    // The command that opens a file in an editor is recorded, never run: on a
+    // machine with the editor installed it would open it.
+    match: matchesModule('../run-to-exit'),
+    value: {
+      runToExit: async (command, args) => {
+        opened.commands.push([command, ...args]);
+        return state.openRun || OPENED;
+      },
+    },
+  },
   { match: matchesModule('/Modules/Server'), value: { Manager: serverMgr } },
   { match: matchesModule('/Modules/ScriptManager'), value: { Manager: scriptMgr } },
   { match: matchesModule('/Modules/ScriptExecutionManager'), value: { Manager: execMgr } },
@@ -166,6 +182,7 @@ function reset() {
   state.scope = null;
   state.editor = 'System Default';
   state.runError = null;
+  state.openRun = null;
   state.executions = {};
   ran.length = 0;
   opened.paths.length = 0;
