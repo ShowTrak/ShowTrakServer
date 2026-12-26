@@ -104,8 +104,8 @@ const BLOCK_WORDS: Record<string, { Summary: string; Details: string[] }> = {
   certificate: {
     Summary: " is refusing this server: it trusts a different server's certificate",
     Details: [
-      "If this machine replaced the old server, import the old server's identity (save menu > Import Server Identity).",
-      'Otherwise reset the client at its own machine and adopt it again.',
+      "If this machine replaced the old server, import the old server's identity (Show File and Folders > Import Server Identity).",
+      'Otherwise factory reset the client at its own machine.',
     ],
   },
 };

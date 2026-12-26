@@ -252,7 +252,7 @@ export function RenderClientInfoDetails(Client: ClientView) {
     // says what does put it right.
     const ConnectionHelp =
       Client.EncryptionBlock === 'certificate'
-        ? `${ConnectionText}. If this machine replaced the old server, import the old server's identity (save menu > Import Server Identity). Otherwise reset the client at its own machine and adopt it again.`
+        ? `${ConnectionText}. If this machine replaced the old server, import the old server's identity (Show File and Folders > Import Server Identity). Otherwise factory reset the client at its own machine.`
         : ConnectionText;
     $('#CLIENT_INFO_CONNECTION').val(ConnectionText).attr('title', ConnectionHelp);
     const Elevation = GetClientElevationDisplay(Client);
