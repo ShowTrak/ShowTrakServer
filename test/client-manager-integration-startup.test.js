@@ -165,3 +165,65 @@ test('a display topology reported before the client dropped is not reused after 
   assert.equal(client.Degraded, true);
   assert.ok(client.DegradedWarnings.includes('Missing Display'));
 });
+
+// A client can connect before the list is first loaded, and stays connected
+// while another show is opened. Both replace its entry with one that knows
+// nothing of the connection, so whoever holds what a connection said only once
+// is told when to put it back.
+test('loading the client list says so once the new entries are the ones in use', async () => {
+  const { Manager, events } = await loadClientManager();
+  await Manager.Create('booth-1');
+  const [, Before] = await Manager.Get('booth-1');
+  await Manager.SetTransport('booth-1', { Encrypted: true, Block: null });
+  assert.equal(Before.Encrypted, true);
+
+  await Manager.ClearCache();
+  events.length = 0;
+  await Manager.GetAll();
+  const [, After] = await Manager.Get('booth-1');
+  assert.notEqual(After, Before);
+  assert.equal(After.Encrypted, null);
+  assert.deepEqual(events, ['ClientListChanged', 'ClientListLoaded']);
+
+  await Manager.SetTransport('booth-1', { Encrypted: true, Block: null });
+  const [, Listed] = await Manager.GetAll();
+  assert.equal(Listed.find((Entry) => Entry.UUID === 'booth-1').Encrypted, true);
+
+  // Read once, not on every request for the list.
+  events.length = 0;
+  await Manager.GetAll();
+  assert.ok(!events.includes('ClientListLoaded'));
+});
+
+test('everybody asking for the client list at once waits for one load of it', async () => {
+  const { Manager, events } = await loadClientManager();
+  await Manager.Create('booth-1');
+  await Manager.ClearCache();
+  events.length = 0;
+  const [, [, First], [, Second]] = await Promise.all([
+    Manager.WhenLoaded(),
+    Manager.GetAll(),
+    Manager.GetAll(),
+  ]);
+  assert.equal(First[0], Second[0]);
+  assert.equal(events.filter((Event) => Event === 'ClientListLoaded').length, 1);
+  // Loaded: nothing to wait for, and nothing is replaced.
+  await Manager.WhenLoaded();
+  const [, Again] = await Manager.GetAll();
+  assert.equal(Again[0], First[0]);
+});
+
+test('a load overtaken by another show being opened does not bring the old one back', async () => {
+  const { Manager, DB } = await loadClientManager();
+  await Manager.Create('old-show');
+  await Manager.ClearCache();
+  const Overtaken = Manager.GetAll();
+  await Manager.ClearCache();
+  await DB.Run('DELETE FROM Clients');
+  await Overtaken;
+  const [, List] = await Manager.GetAll();
+  assert.deepEqual(
+    List.map((Entry) => Entry.UUID),
+    []
+  );
+});

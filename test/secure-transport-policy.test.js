@@ -7,7 +7,7 @@ const { loadWithMocks } = require('../test-support/load-with-mocks');
 // The client-encryption policy: what the setting means, what a client is told
 // about it, and whether an adopted client's connection is let in.
 
-function loadPolicy({ setting = 'Preferred', throws = false } = {}) {
+function loadPolicy({ setting = 'Preferred', throws = false, GetCertificate = () => 'PEM' } = {}) {
   return loadWithMocks(
     path.join(__dirname, '..', 'dist', 'Modules', 'SecureTransport', 'policy.js'),
     {
@@ -19,7 +19,7 @@ function loadPolicy({ setting = 'Preferred', throws = false } = {}) {
           },
         },
       },
-      './index': { Manager: { GetCertificate: () => 'PEM' } },
+      './index': { Manager: { GetCertificate } },
     }
   );
 }
@@ -45,6 +45,17 @@ test('the mode comes from the CLIENT_ENCRYPTION setting', async () => {
   assert.equal(await loadPolicy({ setting: null }).GetClientEncryptionMode(), 'preferred');
   // A settings failure must not turn encryption off, or lock every client out.
   assert.equal(await loadPolicy({ throws: true }).GetClientEncryptionMode(), 'preferred');
+});
+
+test('while the certificate cannot be read there is nothing to offer, and that is all', () => {
+  const { BuildSecureOffer } = loadPolicy({
+    GetCertificate: () => {
+      throw new Error('held by something else');
+    },
+  });
+  for (const Mode of ['off', 'preferred', 'required']) {
+    assert.equal(BuildSecureOffer(Mode, true), null);
+  }
 });
 
 test('preferred and required offer the certificate on any connection', () => {

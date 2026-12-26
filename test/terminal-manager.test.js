@@ -142,6 +142,24 @@ test('what a client offers is published on it, shells and all', () => {
   assert.deepEqual(H.lastView(), { Available: true, Reason: null, Shells: SHELLS, Active: false });
 });
 
+test('what connected clients offer is published again when the client list is loaded again', () => {
+  const H = load();
+  const Socket = makeSocket();
+  H.Manager.SetAvailability(Socket, OFFER);
+  H.state.views.length = 0;
+
+  H.broadcast.emit('ClientListLoaded');
+  assert.deepEqual(H.state.views, [
+    ['client-1', { Available: true, Reason: null, Shells: SHELLS, Active: false }],
+  ]);
+
+  // Nothing is left to say once it has gone.
+  H.Manager.HandleDisconnect(Socket);
+  H.state.views.length = 0;
+  H.broadcast.emit('ClientListLoaded');
+  assert.deepEqual(H.state.views, []);
+});
+
 test('an unencrypted connection gets no terminal, whatever the client claims', async () => {
   const H = load();
   const Socket = makeSocket({ encrypted: false });

@@ -43,12 +43,18 @@ export function BuildSecureOffer(
   Mode: ClientEncryptionMode,
   Encrypted: boolean
 ): SecureTransportOffer | null {
-  if (Mode === 'off') {
-    // Only a client that is already encrypted needs to hear about it.
-    if (!Encrypted) return null;
-    return { Certificate: SecureTransport.GetCertificate(), Required: false, Disabled: true };
+  // Only a client that is already encrypted needs to hear that it is off.
+  if (Mode === 'off' && !Encrypted) return null;
+  let Certificate: string;
+  try {
+    Certificate = SecureTransport.GetCertificate();
+  } catch {
+    // Said in the log where it failed. There is nothing to offer until the
+    // certificate can be read, and the rest of the answer still matters.
+    return null;
   }
-  return { Certificate: SecureTransport.GetCertificate(), Required: Mode === 'required' };
+  if (Mode === 'off') return { Certificate, Required: false, Disabled: true };
+  return { Certificate, Required: Mode === 'required' };
 }
 
 /** Whether an adopted client's connection is let in, and what to do about its key. */

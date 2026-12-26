@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { loadWithMocks } = require('../test-support/load-with-mocks');
+const { makeUnreadable } = require('../test-support/unreadable-file');
 
 // SecureTransport keeps two files with this installation: the server's own
 // certificate and key (server-tls.json), and a hash of each client's key
@@ -80,10 +81,41 @@ test('a damaged file, or a certificate without its key, is replaced', (t) => {
   const Reloaded = load(Dir);
   const AfterMismatch = Reloaded.Manager.GetIdentity();
   assert.notEqual(AfterMismatch.Fingerprint, AfterGarbage.Fingerprint);
-  assert.ok(Reloaded.logs.some((l) => l[0] === 'warn' && /do not match/.test(String(l[1]))));
+  assert.ok(Reloaded.logs.some((l) => l[0] === 'warn' && /cannot be used/.test(String(l[1]))));
+  // Each is kept: it is the one clients trust.
+  const Kept = fs.readdirSync(Dir).filter((Name) => Name.startsWith('server-tls.json.damaged-'));
+  assert.ok(Kept.length >= 1);
+  assert.ok(
+    Kept.some((Name) => fs.readFileSync(path.join(Dir, Name), 'utf8').includes('not json'))
+  );
   // And what replaced it is usable.
   const x509 = new crypto.X509Certificate(AfterMismatch.Certificate);
   assert.equal(x509.checkPrivateKey(crypto.createPrivateKey(AfterMismatch.PrivateKey)), true);
+});
+
+// Every encrypted client trusts this one certificate. A virus scanner or a backup
+// holding the file open at the wrong moment must not cost the rig its server.
+test('a file that is there and cannot be read is left alone, and read when it can be', (t) => {
+  const Dir = makeStorage(t);
+  const Original = load(Dir).Manager.GetIdentity();
+  // A folder of that name: there, and not readable as a file, on every system.
+  fs.renameSync(tlsFile(Dir), path.join(Dir, 'aside'));
+  fs.mkdirSync(tlsFile(Dir));
+
+  let Now = Date.now();
+  t.mock.method(Date, 'now', () => Now);
+  const { Manager, logs } = load(Dir);
+  assert.throws(() => Manager.GetIdentity(), /cannot be read/);
+  assert.equal(logs.filter((l) => l[0] === 'error').length, 1);
+  assert.equal(fs.statSync(tlsFile(Dir)).isDirectory(), true, 'nothing was written over it');
+
+  fs.rmdirSync(tlsFile(Dir));
+  fs.renameSync(path.join(Dir, 'aside'), tlsFile(Dir));
+  // Not tried again on every connection that arrives meanwhile.
+  assert.throws(() => Manager.GetIdentity(), /cannot be read/);
+  assert.equal(logs.filter((l) => l[0] === 'error').length, 1);
+  Now += 10_000;
+  assert.equal(Manager.GetIdentity().Fingerprint, Original.Fingerprint);
 });
 
 test('only 64 hex characters are a client key', (t) => {
@@ -148,7 +180,7 @@ test('forgetting a key makes the next one new again', (t) => {
   assert.equal(load(Dir).Manager.HasClientKey('client-1'), false);
 });
 
-test('an unreadable key file reads as no keys on record', (t) => {
+test('a damaged key file reads as no keys on record', (t) => {
   const Dir = makeStorage(t);
   fs.writeFileSync(keysFile(Dir), 'not json');
   const { Manager } = load(Dir);
@@ -156,4 +188,43 @@ test('an unreadable key file reads as no keys on record', (t) => {
   // Entries without a hash are ignored rather than trusted or matched.
   fs.writeFileSync(keysFile(Dir), JSON.stringify({ 'client-1': { SetAt: 1 }, 'client-2': 7 }));
   assert.equal(load(Dir).Manager.HasClientKey('client-1'), false);
+});
+
+test('a key file that cannot be read just now is never written over', (t) => {
+  const Dir = makeStorage(t);
+  load(Dir).Manager.TrustClientKey('client-1', KEY_A);
+  load(Dir).Manager.TrustClientKey('client-2', KEY_B);
+  const Before = fs.readFileSync(keysFile(Dir), 'utf8');
+  let Now = Date.now();
+  t.mock.method(Date, 'now', () => Now);
+  const { Manager, logs } = load(Dir);
+  const Busy = makeUnreadable(t, keysFile(Dir));
+
+  // Clients are let in as if they were new, and nothing is put on record.
+  assert.equal(Manager.CheckClientKey('client-1', KEY_A), 'new');
+  assert.equal(Manager.TrustClientKey('client-1', KEY_A), false);
+  assert.equal(Manager.ForgetClientKey('client-2'), false);
+  assert.throws(() => Manager.ListClientKeys(), /cannot be read/, 'an export must not lack them');
+  assert.equal(logs.filter((l) => l[0] === 'error').length, 1);
+
+  Busy.readable();
+  assert.equal(fs.readFileSync(keysFile(Dir), 'utf8'), Before);
+  Now += 10_000;
+  assert.equal(Manager.CheckClientKey('client-1', KEY_A), 'match');
+  assert.equal(Manager.CheckClientKey('client-1', KEY_B), 'mismatch');
+  assert.equal(Manager.CheckClientKey('client-2', KEY_B), 'match');
+});
+
+test('one copy of a damaged certificate is kept, even while a new one cannot be saved', (t) => {
+  const Dir = makeStorage(t);
+  fs.writeFileSync(tlsFile(Dir), '{ not json');
+  const { Manager } = load(Dir);
+  const Full = t.mock.method(fs, 'renameSync', () => {
+    throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+  });
+  for (let i = 0; i < 3; i += 1) assert.throws(() => Manager.GetIdentity(), /ENOSPC/);
+  Full.mock.restore();
+  assert.match(Manager.GetIdentity().Fingerprint, /^[0-9A-F]{2}:/);
+  const Kept = fs.readdirSync(Dir).filter((Name) => Name.startsWith('server-tls.json.damaged-'));
+  assert.equal(Kept.length, 1);
 });

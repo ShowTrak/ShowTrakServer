@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { CreateInstallSettingsStore } = require('../dist/Modules/SettingsManager/install-settings');
+const { makeUnreadable } = require('../test-support/unreadable-file');
 
 // The install-level store backs settings that belong to this machine rather
 // than the open show file. It must start empty, round-trip values, keep other
@@ -45,13 +46,14 @@ test('a corrupt file reads as empty and is replaced on the next write', async ()
   assert.deepEqual(JSON.parse(fs.readFileSync(FilePath, 'utf8')), { A: true });
 });
 
-test('GetAll reads every value at once and UpsertMany writes several together', async () => {
+test('GetAll reads every value at once and AddMissing writes several together', async () => {
   // SettingsManager loads every install setting from one read of the file.
   const { FilePath, Store } = tempStore();
   assert.deepEqual(await Store.GetAll(), [null, []]);
 
   await Store.Upsert('A', true);
-  assert.deepEqual(await Store.UpsertMany({ B: 5, C: 'x' }), [null, true]);
+  // Only what is not stored yet: 'A' keeps the value it has.
+  assert.deepEqual(await Store.AddMissing({ A: false, B: 5, C: 'x' }), [null, true]);
   assert.deepEqual(await Store.GetAll(), [
     null,
     [
@@ -61,4 +63,29 @@ test('GetAll reads every value at once and UpsertMany writes several together', 
     ],
   ]);
   assert.deepEqual(JSON.parse(fs.readFileSync(FilePath, 'utf8')), { A: true, B: 5, C: 'x' });
+});
+
+test('a file that cannot be read just now reads as empty and is never written over', async (t) => {
+  // A virus scanner or a backup has it open while the server starts. Taken for
+  // empty, every setting of this installation would be reset and saved like that.
+  const { FilePath, Store } = tempStore();
+  await Store.Upsert('CLIENT_ENCRYPTION', 'Required');
+  await Store.Upsert('A', 1);
+  const Before = fs.readFileSync(FilePath, 'utf8');
+  let Now = Date.now();
+  t.mock.method(Date, 'now', () => Now);
+  const Busy = makeUnreadable(t, FilePath);
+
+  assert.deepEqual(await Store.GetAll(), [null, []], 'still starts');
+  assert.ok((await Store.AddMissing({ CLIENT_ENCRYPTION: 'Preferred', A: 0, B: 0 }))[0]);
+  assert.ok((await Store.Upsert('A', 2))[0], 'an operator is told it was not saved');
+
+  Busy.readable();
+  assert.equal(fs.readFileSync(FilePath, 'utf8'), Before);
+  Now += 10_000;
+  assert.deepEqual(await Store.Upsert('A', 2), [null, true]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(FilePath, 'utf8')), {
+    CLIENT_ENCRYPTION: 'Required',
+    A: 2,
+  });
 });

@@ -36,8 +36,12 @@ import {
   ApplyClientEncryption,
   ApplyEncryptionChange,
   Bounce,
+  BounceUnjudged,
+  BounceUnknown,
   LoadEncryptionMode,
   RejectServerIdentityMismatch,
+  RestoreConnections,
+  ServeAdoptionOnly,
 } from './client-namespace-admission';
 import {
   RegisterCapabilitiesHandler,
@@ -59,6 +63,8 @@ import {
 // the gap is treated as a disconnect.
 const SECURE_HANDOFF_WINDOW_MS = 10_000;
 const SECURE_HANDOFF_GRACE_SECONDS = 8;
+// How long a client that was told it is adopted is given to reconnect as one.
+const ADOPTED_RECONNECT_MS = 5_000;
 
 const Logger = CreateLogger('WebServer');
 
@@ -167,13 +173,35 @@ function RegisterDisconnectHandler({ Namespace, socket, GuardedOn }: ClientConne
 function SetupClientNamespace(io: ClientNamespaceServer) {
   const Namespace: ClientNamespaceState = {
     io,
-    LocalServerIdentity: ServerIdentityManager.GetIdentityToken(),
+    // Asked each time: '' for as long as the file it is in cannot be read.
+    get LocalServerIdentity() {
+      return ServerIdentityManager.GetIdentityToken();
+    },
     IdentityRejections: new RejectionBackoff(),
     EncryptionRejections: new RejectionBackoff(),
     EncryptionMode: 'preferred',
+    EncryptionModeKnown: false,
     RequiredSwitchTimer: null,
   };
-  LoadEncryptionMode(Namespace).catch(() => {});
+  const EncryptionModeKnown = LoadEncryptionMode(Namespace).then(
+    () => {},
+    () => {}
+  );
+  // The port opens while the database is still being read. A client let in
+  // before that would be judged by a setting nobody has read yet, and be an entry
+  // the load then replaces, its first requests gone unanswered while it was
+  // looked up. So the first ones wait, a moment, for both; they see a connection
+  // that took slightly longer. Afterwards nobody waits.
+  io.use((_socket, next) => {
+    if (ClientManager.Initialized && Namespace.EncryptionModeKnown) return next();
+    Promise.all([EncryptionModeKnown, ClientManager.WhenLoaded()]).then(
+      () => {
+        Namespace.EncryptionModeKnown = true;
+        next();
+      },
+      () => next()
+    );
+  });
 
   // The operator changed the setting: tell every connected client what is on
   // offer now, and re-judge the ones the change affects.
@@ -181,6 +209,17 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
     ApplyEncryptionChange(Namespace).catch((Err) =>
       Logger.error('Failed to apply the client encryption setting:', Err)
     );
+  });
+
+  // The client list was loaded (start-up, or another show opened) with clients
+  // already connected.
+  BroadcastManager.on('ClientListLoaded', () => RestoreConnections(Namespace));
+
+  // A client was told it is adopted, which it answers by reconnecting. Whatever
+  // is still there as that client afterwards was never judged as one.
+  BroadcastManager.on('ClientToldAdopted', () => {
+    const Timer = setTimeout(() => BounceUnjudged(Namespace), ADOPTED_RECONNECT_MS);
+    if (typeof Timer.unref === 'function') Timer.unref();
   });
 
   // The operator reset a client's key: drop its connections so it reconnects
@@ -213,22 +252,27 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
 
     // If the client claims adoption, verify against our DB to prevent drift
     if (socket.Adopted) {
+      const LocalIdentity = Namespace.LocalServerIdentity;
       if (
         socket.ExpectedServerIdentity &&
-        Namespace.LocalServerIdentity &&
-        socket.ExpectedServerIdentity !== Namespace.LocalServerIdentity
+        LocalIdentity &&
+        socket.ExpectedServerIdentity !== LocalIdentity
       ) {
         RejectServerIdentityMismatch(Connection);
         return;
       }
 
       const IsInDatabase = await ClientManager.Exists(socket.UUID);
+      // One we do not know may be another server's: not for us to un-adopt, and
+      // not to be told while our own identity cannot be read.
+      const MayBeAnothers = !!socket.ExpectedServerIdentity && !LocalIdentity;
+      if (IsInDatabase === null || (!IsInDatabase && MayBeAnothers)) return BounceUnknown(socket);
       if (!IsInDatabase) {
         Logger.warn('Client is adopted but not found in the database:', socket.UUID);
         Logger.warn('Unadopting Client');
         socket.emit('Unadopt', {
           Reason: 'client_missing_in_server_database',
-          ServerIdentity: Namespace.LocalServerIdentity,
+          ServerIdentity: LocalIdentity,
         });
       } else {
         // Refused: only the capability reply is registered (by the admission
@@ -239,6 +283,10 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
           return;
         }
       }
+    } else if (Namespace.EncryptionMode === 'required') {
+      const IsInDatabase = await ClientManager.Exists(socket.UUID);
+      if (IsInDatabase === null) return BounceUnknown(socket);
+      if (IsInDatabase) return ServeAdoptionOnly(Connection);
     }
 
     RegisterClientRequestHandlers(Connection);

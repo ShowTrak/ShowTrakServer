@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { loadWithMocks } = require('../test-support/load-with-mocks');
+const { makeUnreadable } = require('../test-support/unreadable-file');
 const Format = require('../dist/Modules/IdentityTransfer/format');
 
 // Moving a server to another machine, against real temporary folders: each
@@ -313,4 +314,19 @@ test('importing the identity a server already has changes nothing clients can se
   const Restarted = load(Dir);
   assert.ok(Restarted.Transfer.ApplyPendingImport());
   assert.deepEqual(Restarted.Transfer.ReadCurrent(), Before);
+});
+
+test('settings that cannot be read just now are not lost to an import: it waits for the next start', (t) => {
+  const OldDir = makeStorage(t);
+  const NewDir = makeStorage(t);
+  load(NewDir).Transfer.StageImport(load(OldDir).Transfer.ReadCurrent('Required'));
+  const Own = { CLIENT_ENCRYPTION: 'Preferred', SERVER_PORT: 3000 };
+  fs.writeFileSync(file(NewDir, SETTINGS), JSON.stringify(Own));
+  const Busy = makeUnreadable(t, file(NewDir, SETTINGS));
+  assert.equal(load(NewDir).Transfer.ApplyPendingImport(), null);
+  Busy.readable();
+  assert.deepEqual(settings(NewDir), Own);
+
+  assert.equal(load(NewDir).Transfer.ApplyPendingImport().ClientEncryption, 'Required');
+  assert.deepEqual(settings(NewDir), { CLIENT_ENCRYPTION: 'Required', SERVER_PORT: 3000 });
 });

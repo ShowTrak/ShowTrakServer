@@ -107,6 +107,9 @@ function makeSocket(handshake) {
     join(room) {
       this.joined.push(room);
     },
+    leave(room) {
+      this.joined = this.joined.filter((Joined) => Joined !== room);
+    },
     emit(event, ...args) {
       emitted.push({ event, args });
     },

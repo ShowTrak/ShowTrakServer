@@ -243,7 +243,7 @@ const Manager: SettingsManagerShape = {
       }
 
       if (Object.keys(Seeds).length > 0) {
-        const [SeedErr] = await InstallSettingsStore.UpsertMany(Seeds);
+        const [SeedErr] = await InstallSettingsStore.AddMissing(Seeds);
         if (SeedErr) {
           Logger.error(
             `Failed to migrate ${Object.keys(Seeds).join(', ')} to install settings:`,
@@ -303,7 +303,11 @@ const Manager: SettingsManagerShape = {
     Setting.Value = NormalizedValue;
 
     const [Err] = await StoreFor(Setting).Upsert(Key, Setting.Value);
-    if (Err) return ['Error updating setting', null];
+    if (Err) {
+      // Not saved, so not in force either: tried again, it is a change again.
+      if (Setting.Value === NormalizedValue) Setting.Value = Previous;
+      return ['Error updating setting', null];
+    }
 
     Setting.isDefault = Setting.Value === Setting.DefaultValue;
 

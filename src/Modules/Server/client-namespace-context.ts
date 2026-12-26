@@ -3,7 +3,11 @@
 // exception-guarded registration every inbound event goes through, and the
 // context each group of handlers is registered with.
 import type { Server, Socket } from 'socket.io';
-import type { ClientToServerEvents, ServerToClientEvents } from '@showtrak/protocol';
+import type {
+  ClientEncryptionBlock,
+  ClientToServerEvents,
+  ServerToClientEvents,
+} from '@showtrak/protocol';
 import { CreateLogger } from '../Logger';
 import type { RejectionBackoff } from './rejection-backoff';
 import type { ClientEncryptionMode } from '../SecureTransport/policy';
@@ -21,6 +25,13 @@ declare module 'socket.io' {
     Encrypted: boolean;
     /** Refused by the client-encryption setting: only the capability reply is served. */
     Blocked: boolean;
+    /** What the client's entry was told about this connection, once it was judged. */
+    Transport?: { Encrypted?: boolean; Block: ClientEncryptionBlock | null };
+    /** What an integrated client last declared and reported on this connection. */
+    Integration?: {
+      Actions?: unknown[];
+      State?: { State: string; Message: string | null };
+    };
     /** When the client said it is about to reconnect over TLS (ms since epoch). */
     SecureHandoffAt: number;
   }
@@ -141,6 +152,8 @@ interface ClientNamespaceState {
   // The client-encryption setting, kept here so a new connection can be judged
   // without waiting on anything (its first events arrive straight away).
   EncryptionMode: ClientEncryptionMode;
+  /** The setting has been read (until then EncryptionMode is only the default). */
+  EncryptionModeKnown: boolean;
   RequiredSwitchTimer: NodeJS.Timeout | null;
 }
 

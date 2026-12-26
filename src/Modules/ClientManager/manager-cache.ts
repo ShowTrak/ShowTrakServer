@@ -123,6 +123,7 @@ export async function ReplaceClient(
   if (ExistingClient.Online) return Fail('Current client must be offline before replacement');
 
   const NewExists = await Manager.Exists(NewUUID);
+  if (NewExists === null) return Fail('Replacement client could not be looked up');
   if (NewExists) return Fail('Replacement client is already adopted');
 
   const oldClientRows = ClientList.slice();
@@ -182,17 +183,17 @@ export async function ReplaceClient(
   return Ok(ExistingClient);
 }
 
-// Truthy existence check: prefer cache, fallback to DB
-export async function Exists(UUID: string): Promise<boolean> {
+// Truthy existence check: prefer cache, fallback to DB. Null when the database
+// could not say: a client must not be told it is unknown here because of that.
+export async function Exists(UUID: string): Promise<boolean | null> {
   // Check in memory first
   const CachedClient = ClientIndex.get(UUID);
   if (CachedClient) return true;
   if (IsCacheAuthoritative()) return false;
   // If not found in memory, check in database
   const [Err, Client] = await ClientsRepo.GetByUUID(UUID);
-  if (Err) return false;
-  if (!Client) return false;
-  return true;
+  if (Err) return null;
+  return !!Client;
 }
 
 // Fetch a Client object (cached or hydrated); callers should not mutate DB-only fields directly
@@ -243,10 +244,43 @@ export async function BackfillSlugs(): Promise<number> {
   return Count;
 }
 
-// Warm the cache from DB so early UI renders have data
-export async function Init(): Promise<void> {
+// The load in progress, if there is one, and how often the cache was cleared: a
+// load that was overtaken by a clear read the show that is being left.
+let Loading: Promise<void> | null = null;
+let Clears = 0;
+
+// Warm the cache from DB so early UI renders have data. Everybody asking at once
+// (the window, the first client to connect) waits for the same load: a second
+// one would replace the entries the first had just handed out.
+export function Init(): Promise<void> {
+  if (Loading) return Loading;
+  const Started = Load().finally(() => {
+    if (Loading === Started) Loading = null;
+  });
+  Loading = Started;
+  return Started;
+}
+
+// Resolves once the client list is in memory, loading it if nobody has yet. The
+// database is waited for first: on the first start after an update its tables may
+// still be being brought up to date. Never rejects: a database that cannot be
+// opened is reported where it is opened, and nothing is gained by holding
+// clients back for it.
+export async function WhenLoaded(): Promise<void> {
+  if (Manager.Initialized) return;
+  try {
+    await DB.Ready();
+    if (!Manager.Initialized) await Manager.Init();
+  } catch (Err) {
+    Logger.error('Failed to load the client list:', Err);
+  }
+}
+
+async function Load(): Promise<void> {
+  const ClearsAtStart = Clears;
   for (const Index of CLIENT_SIDE_INDEXES) await Index.load();
   const [Err, Clients] = await ClientsRepo.GetAll();
+  if (Clears !== ClearsAtStart) return Init();
   if (Err || !Clients) {
     Manager.Initialized = true;
     // The read failed, so the empty cache proves nothing: misses keep asking
@@ -261,6 +295,11 @@ export async function Init(): Promise<void> {
   CacheAuthoritative = true;
   BroadcastManager.emit('ClientListChanged');
   Manager.Initialized = true;
+  // These entries know nothing of the clients already connected (one can
+  // connect before this first runs, and all of them stay connected while
+  // another show is opened). Being online comes back with the next heartbeat;
+  // what a connection says only once is put back by whoever holds it.
+  BroadcastManager.emit('ClientListLoaded');
   return;
 }
 
@@ -274,6 +313,8 @@ export async function GetAll(): Promise<Result<Client[]>> {
 }
 
 export async function ClearCache(): Promise<void> {
+  Clears += 1;
+  Loading = null;
   for (const Cached of ClientList) Cached._clearStartupGraceTimer();
   ClientList = [];
   rebuildClientIndex();

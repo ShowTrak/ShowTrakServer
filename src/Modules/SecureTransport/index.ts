@@ -26,6 +26,7 @@ import crypto from 'crypto';
 
 import { Manager as AppDataManager } from '../AppData';
 import { CreateLogger } from '../Logger';
+import { CreateStoredFileReader } from '../Shared/stored-file';
 import { ReplaceFileSync } from '@showtrak/protocol/runtime';
 import { IsObject } from '@showtrak/protocol/common';
 import {
@@ -81,10 +82,49 @@ function WritePrivateFile(FilePath: string, Text: string): void {
 
 let cachedIdentity: ServerTlsIdentity | null = null;
 
+// Every client that has connected encrypted trusts the certificate in this file
+// and nothing else, so a new one is only ever made when there is none, or when
+// what is there is beyond use.
+const ReadIdentityFile = CreateStoredFileReader(IdentityFilePath, (FilePath, Err) =>
+  Logger.error(
+    `This server's TLS certificate cannot be read, so encrypted clients cannot connect until it can: ${FilePath}`,
+    Err
+  )
+);
+
+// What cannot be used is kept beside the new one: it is what clients trust, and
+// somebody may be able to put it right or have it to compare with a backup. Once
+// a run: were the new one not saved (a full disk), this would come round again
+// with every connection.
+let KeptDamagedFile = false;
+
+function KeepDamagedFile(): void {
+  if (KeptDamagedFile) return;
+  KeptDamagedFile = true;
+  const Kept = `${IdentityFilePath()}.damaged-${Date.now()}`;
+  try {
+    fs.copyFileSync(IdentityFilePath(), Kept);
+    fs.chmodSync(Kept, 0o600);
+    Logger.warn(
+      `The stored TLS certificate cannot be used; making a new one. The old file is kept as ${Kept}`
+    );
+  } catch (Err) {
+    Logger.error('The stored TLS certificate cannot be used, nor a copy of it kept:', Err);
+  }
+}
+
 function LoadIdentity(): ServerTlsIdentity | null {
+  const Text = ReadIdentityFile();
+  if (Text === null) return null;
+  const Identity = ParseIdentity(Text);
+  if (!Identity) KeepDamagedFile();
+  return Identity;
+}
+
+function ParseIdentity(Text: string): ServerTlsIdentity | null {
   let Parsed: unknown;
   try {
-    Parsed = JSON.parse(fs.readFileSync(IdentityFilePath(), 'utf8'));
+    Parsed = JSON.parse(Text);
   } catch {
     return null;
   }
@@ -93,10 +133,7 @@ function LoadIdentity(): ServerTlsIdentity | null {
   if (typeof Certificate !== 'string' || typeof PrivateKey !== 'string') return null;
   // A certificate without its key (or a damaged file) cannot serve TLS. Clients
   // that pinned it are stranded either way, so start again rather than fail.
-  if (!KeyMatchesCertificate(Certificate, PrivateKey)) {
-    Logger.warn('The stored TLS certificate and key do not match; generating new ones');
-    return null;
-  }
+  if (!KeyMatchesCertificate(Certificate, PrivateKey)) return null;
   return {
     Certificate,
     PrivateKey,
@@ -137,11 +174,21 @@ interface ClientKeyRecord {
 
 let cachedClientKeys: Map<string, ClientKeyRecord> | null = null;
 
+const ReadClientKeysFile = CreateStoredFileReader(ClientKeysFilePath, (FilePath, Err) =>
+  Logger.error(
+    `The client keys on record cannot be read, so clients are taken on trust until they can: ${FilePath}`,
+    Err
+  )
+);
+
+// Throws while the file is there but cannot be read: whoever is about to change
+// the record must not save what little it knows over all the others.
 function LoadClientKeys(): Map<string, ClientKeyRecord> {
   if (cachedClientKeys) return cachedClientKeys;
   const Keys = new Map<string, ClientKeyRecord>();
+  const Text = ReadClientKeysFile();
   try {
-    const Parsed: unknown = JSON.parse(fs.readFileSync(ClientKeysFilePath(), 'utf8'));
+    const Parsed: unknown = Text === null ? null : JSON.parse(Text);
     if (IsObject(Parsed)) {
       for (const [UUID, Value] of Object.entries(Parsed)) {
         if (!IsObject(Value) || typeof Value.Hash !== 'string') continue;
@@ -152,10 +199,20 @@ function LoadClientKeys(): Map<string, ClientKeyRecord> {
       }
     }
   } catch {
-    /* intentional: a missing or unreadable file reads as no keys on record */
+    /* intentional: a damaged file reads as no keys on record */
   }
   cachedClientKeys = Keys;
   return Keys;
+}
+
+// The same, for looking or for a change that can wait: null when it cannot be read
+// (said in the log where it failed).
+function ClientKeysIfReadable(): Map<string, ClientKeyRecord> | null {
+  try {
+    return LoadClientKeys();
+  } catch {
+    return null;
+  }
 }
 
 function SaveClientKeys(Keys: Map<string, ClientKeyRecord>): void {
@@ -179,7 +236,10 @@ function HashesEqual(A: string, B: string): boolean {
 }
 
 export const Manager = {
-  /** This server's certificate and key, created on first use. */
+  /**
+   * This server's certificate and key, created on first use. Throws while the
+   * file they are in is there but cannot be read.
+   */
   GetIdentity(): ServerTlsIdentity {
     if (cachedIdentity) return cachedIdentity;
     AppDataManager.Initialize();
@@ -204,20 +264,21 @@ export const Manager = {
   CheckClientKey(UUID: string, Key: unknown): ClientKeyVerdict {
     const Presented = Manager.NormalizeClientKey(Key);
     if (!Presented) return 'none';
-    const Record = LoadClientKeys().get(UUID);
+    const Record = ClientKeysIfReadable()?.get(UUID);
     if (!Record) return 'new';
     return HashesEqual(Record.Hash, HashClientKey(Presented)) ? 'match' : 'mismatch';
   },
 
   HasClientKey(UUID: string): boolean {
-    return LoadClientKeys().has(UUID);
+    return ClientKeysIfReadable()?.has(UUID) ?? false;
   },
 
   /** Put a client's key on record, replacing any earlier one. */
   TrustClientKey(UUID: string, Key: unknown): boolean {
     const Presented = Manager.NormalizeClientKey(Key);
     if (!Presented) return false;
-    const Keys = LoadClientKeys();
+    const Keys = ClientKeysIfReadable();
+    if (!Keys) return false;
     Keys.set(UUID, { Hash: HashClientKey(Presented), SetAt: Date.now() });
     SaveClientKeys(Keys);
     return true;
@@ -225,13 +286,16 @@ export const Manager = {
 
   /** Drop a client's key, so the next one it presents is taken on trust. */
   ForgetClientKey(UUID: string): boolean {
-    const Keys = LoadClientKeys();
-    if (!Keys.delete(UUID)) return false;
+    const Keys = ClientKeysIfReadable();
+    if (!Keys || !Keys.delete(UUID)) return false;
     SaveClientKeys(Keys);
     return true;
   },
 
-  /** Every client key on record, as stored (hashes only): see ../IdentityTransfer. */
+  /**
+   * Every client key on record, as stored (hashes only): see ../IdentityTransfer.
+   * Throws while they cannot be read, so that an export never leaves them out.
+   */
   ListClientKeys(): Record<string, { Hash: string; SetAt: number }> {
     const Keys: Record<string, { Hash: string; SetAt: number }> = {};
     for (const [UUID, Record] of LoadClientKeys()) {

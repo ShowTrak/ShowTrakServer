@@ -10,6 +10,7 @@
 // Like the Live Terminal, nothing is asked of a client over a connection that
 // is not encrypted, whatever the client itself says.
 import type { ClientElevationView, ElevationAvailability } from '@showtrak/protocol';
+import { Manager as BroadcastManager } from '../Broadcast';
 import { Manager as ClientManager } from '../ClientManager';
 import { CreateLogger } from '../Logger';
 
@@ -45,6 +46,12 @@ function PublishView(UUID: string): void {
     Logger.error('Failed to record administrator availability:', Err)
   );
 }
+
+// The client list was loaded again: its entries have not heard what the clients
+// already connected said.
+BroadcastManager.on('ClientListLoaded', () => {
+  for (const UUID of Offers.keys()) PublishView(UUID);
+});
 
 const Manager = {
   /** A client said whether it can run things as administrator on this connection. */

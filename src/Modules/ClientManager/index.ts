@@ -54,6 +54,8 @@ import * as ManagerGroups from './manager-groups';
 export interface ClientManagerType {
   Initialized: boolean;
   Init(): Promise<void>;
+  /** Resolves once the client list is in memory. Never rejects. */
+  WhenLoaded(): Promise<void>;
   ClearCache(): Promise<void>;
   Timeout(UUID: string): Promise<void>;
   // The client's socket closed. Marks it offline once its grace period has run
@@ -165,7 +167,8 @@ export interface ClientManagerType {
   CreateUnassigned(Name: string, Count: number): Promise<Result<Client[]>>;
   Delete(UUID: string): Promise<Result<boolean>>;
   ReplaceClient(CurrentUUID: unknown, ReplacementUUID: unknown): Promise<Result<Client>>;
-  Exists(UUID: string): Promise<boolean>;
+  /** Null when the database could not say. */
+  Exists(UUID: string): Promise<boolean | null>;
   Get(UUID: string): Promise<Result<Client>>;
   // Resolve a real client by its slug (case-insensitive), for OSC/API addressing.
   GetBySlug(Slug: string): Promise<Client | null>;
@@ -256,6 +259,7 @@ Manager.MoveGroupToNoGroup = ManagerGroups.MoveGroupToNoGroup;
 Manager.ReconcileOrphanedGroups = ManagerGroups.ReconcileOrphanedGroups;
 Manager.SetGroupOrder = ManagerGroups.SetGroupOrder;
 Manager.SetGroupOrderWithWeights = ManagerGroups.SetGroupOrderWithWeights;
+Manager.WhenLoaded = ManagerCache.WhenLoaded;
 Manager.ClearCache = ManagerCache.ClearCache;
 
 export { Manager };

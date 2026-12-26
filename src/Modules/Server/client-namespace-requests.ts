@@ -120,6 +120,7 @@ function RegisterIntegratedClientHandlers({ socket, GuardedOn }: ClientConnectio
     'RegisterActions',
     (Actions) => [SocketValidation.RegisterActions(Actions)],
     async (Actions: unknown[]) => {
+      socket.Integration = { ...socket.Integration, Actions };
       const [Err, Normalized] = await ClientManager.SetIntegratedActions(socket.UUID, Actions);
       if (Err) {
         Logger.warn(`RegisterActions failed for ${socket.UUID}: ${Err}`);
@@ -179,6 +180,7 @@ function RegisterIntegratedClientHandlers({ socket, GuardedOn }: ClientConnectio
     'SetIntegratedState',
     (State, Message) => SocketValidation.IntegratedState(State, Message),
     async (State: string, Message: string | null) => {
+      socket.Integration = { ...socket.Integration, State: { State, Message } };
       const [Err] = await ClientManager.SetIntegratedState(socket.UUID, State, Message);
       if (Err) Logger.warn(`SetIntegratedState failed for ${socket.UUID}: ${Err}`);
     }
