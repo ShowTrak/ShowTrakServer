@@ -177,6 +177,29 @@ test('Required: adoption is unaffected, and an unknown client is still told to u
   assert.deepEqual(H.calls.pending, ['new-1']);
 });
 
+test('Required: a client released because its show is not open can come back with a new key', async () => {
+  const known = [];
+  const H = await setup({ mode: 'Required', known, keys: { 'client-1': KEY_A } });
+  // Its show is not open yet: told to unadopt, which makes it drop its key.
+  const released = await H.connect({ encrypted: true, key: KEY_A });
+  assert.equal(released.sent('Unadopt').length, 1);
+  assert.equal(H.store.has('client-1'), false);
+
+  known.push('client-1');
+  const back = await H.connect({ encrypted: true, key: KEY_B });
+  assert.equal(back.Blocked, false);
+  assert.equal(H.store.get('client-1'), KEY_B);
+});
+
+test('a key on record is only let go of by the client that has it', async () => {
+  const H = await setup({ mode: 'Required', known: [], keys: { 'client-1': KEY_A } });
+  for (const Claim of [{ encrypted: true, key: KEY_B }, { encrypted: true }, { key: KEY_A }]) {
+    const socket = await H.connect(Claim);
+    assert.equal(socket.sent('Unadopt').length, 1);
+    assert.equal(H.store.get('client-1'), KEY_A);
+  }
+});
+
 test('a known client that reappears unadopted is adopted with the certificate', async () => {
   const H = await setup();
   const socket = await H.connect({ adopted: false });
