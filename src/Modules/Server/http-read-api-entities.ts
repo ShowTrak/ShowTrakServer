@@ -194,23 +194,25 @@ async function LoadTags(): Promise<TagRecord[]> {
 /** A group by slug or numeric GroupID. */
 function FindGroup(Groups: GroupView[], Key: string): GroupView | null {
   const Trimmed = String(Key || '').trim();
-  if (/^\d+$/.test(Trimmed)) {
-    const ByID = Groups.find((G) => Number(G.GroupID) === Number(Trimmed));
-    if (ByID) return ByID;
-  }
+  if (!Trimmed) return null;
   const Lower = Trimmed.toLowerCase();
-  return Groups.find((G) => (G.Slug || '').toLowerCase() === Lower) || null;
+  const BySlug = Groups.find((G) => (G.Slug || '').toLowerCase() === Lower);
+  if (BySlug) return BySlug;
+  // Slug first: a slug may itself be a number ("2").
+  if (!/^\d+$/.test(Trimmed)) return null;
+  return Groups.find((G) => Number(G.GroupID) === Number(Trimmed)) || null;
 }
 
 /** A tag by slug or numeric TagID. */
 function FindTag(Tags: TagRecord[], Key: string): TagRecord | null {
   const Trimmed = String(Key || '').trim();
-  if (/^\d+$/.test(Trimmed)) {
-    const ByID = Tags.find((T) => Number(T.TagID) === Number(Trimmed));
-    if (ByID) return ByID;
-  }
+  if (!Trimmed) return null;
   const Lower = Trimmed.toLowerCase();
-  return Tags.find((T) => (T.Slug || '').toLowerCase() === Lower) || null;
+  const BySlug = Tags.find((T) => (T.Slug || '').toLowerCase() === Lower);
+  if (BySlug) return BySlug;
+  // Slug first: a slug may itself be a number ("2").
+  if (!/^\d+$/.test(Trimmed)) return null;
+  return Tags.find((T) => Number(T.TagID) === Number(Trimmed)) || null;
 }
 
 function EntityGroupID(E: Row): number | null {
