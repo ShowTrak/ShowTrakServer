@@ -466,8 +466,11 @@ app.whenReady().then(async () => {
       Logger.error(Message, (Err as NodeJS.ErrnoException | null)?.code || Err),
   });
   if (!PortBound) {
-    // Nothing has been opened or changed yet, so there is nothing to save.
-    app.exit(0);
+    // There is no show to save, but loading the modules above has already opened
+    // the databases. quit, not exit, so that before-quit closes them first (see
+    // ./main/shutdown-coordinator): exiting with a statement still in flight
+    // aborts the process.
+    app.quit();
     return;
   }
   // Init reads settings to build its TXT record, so it is async. Publishing is

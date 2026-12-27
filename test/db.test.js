@@ -9,6 +9,8 @@ const os = require('node:os');
 const fs = require('node:fs');
 const path = require('node:path');
 
+const { Database, OPEN_READONLY } = require('sqlite3');
+
 const { loadDB } = require('../test-support/db-harness');
 
 test('DB initializes schema, runs queries, and tracks dirty state', async () => {
@@ -233,6 +235,40 @@ test('DB.Shutdown lets an open transaction commit before closing', async () => {
   assert.equal(await countGroups(Reopened, 'Survivor'), 1);
   assert.equal(await countGroups(Reopened, 'Late'), 1);
   await Reopened.Shutdown();
+});
+
+test('DB.Shutdown lets a database that is still opening finish first', async () => {
+  const storageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'showtrak-db-'));
+  // No wait for Ready: this is Quit at the port prompt, straight after launch.
+  const { Manager: DB } = loadDB(storageDir);
+  await DB.Shutdown();
+  await DB.Ready();
+
+  const [err] = await DB.Get('SELECT 1');
+  assert.match(String(err && err.message), /closing/i);
+
+  // Nothing was cut off: the file on disk is complete, down to its last migration.
+  const { Migrations } = require('../dist/Modules/DB/schema');
+  const File = new Database(path.join(storageDir, 'DB.sqlite'), OPEN_READONLY);
+  const row = await new Promise((resolve, reject) =>
+    File.get('SELECT MAX(Version) AS Version FROM SchemaMigrations', (e, r) =>
+      e ? reject(e) : resolve(r)
+    )
+  );
+  await new Promise((resolve) => File.close(resolve));
+  assert.equal(row.Version, Math.max(...Migrations.map((M) => M.Version)));
+});
+
+test('DB.Shutdown does not wait on a database that could not be opened', async () => {
+  // A folder where the file should be: sqlite cannot open it.
+  const storageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'showtrak-db-'));
+  fs.mkdirSync(path.join(storageDir, 'DB.sqlite'));
+  const { Manager: DB } = loadDB(storageDir);
+  const ready = assert.rejects(DB.Ready(), /SQLITE_CANTOPEN/);
+  await DB.Shutdown();
+  await ready;
+  const [err] = await DB.Get('SELECT 1');
+  assert.match(String(err && err.message), /closing/i);
 });
 
 test('DB.Get and DB.All surface SQL errors as tuples', async () => {
