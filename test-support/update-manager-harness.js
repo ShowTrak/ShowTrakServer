@@ -35,9 +35,10 @@ function fakeResponse({ statusCode = 200, headers = {}, body = '' }) {
   return Res;
 }
 
-function setUpUpdateManager() {
-  const CacheRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'showtrak-updates-'));
-
+/** `CacheRoot`: the storage folder to use, for a test that minds where it is. */
+function setUpUpdateManager({
+  CacheRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'showtrak-updates-')),
+} = {}) {
   const CacheDir = path.join(CacheRoot, 'ClientUpdateCache');
   const ManifestPath = path.join(CacheDir, 'manifest.json');
 

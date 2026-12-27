@@ -87,7 +87,7 @@ interface ExpressRequest {
 interface ExpressResponse {
   json(body: unknown): unknown;
   status(code: number): ExpressResponse;
-  sendFile(filePath: string): unknown;
+  sendFile(fileName: string, options: { root: string }): unknown;
 }
 interface ExpressLike {
   get(
@@ -600,7 +600,10 @@ Manager.RegisterRoutes = (expressApp: ExpressLike) => {
       return;
     }
 
-    res.sendFile(target);
+    // Named under its folder, not by its full path: express refuses a path with a
+    // folder in it whose name starts with a dot, and on Linux the cache is in
+    // ~/.local/share.
+    res.sendFile(fileName, { root: UpdateCacheDirectory });
   });
 };
 
