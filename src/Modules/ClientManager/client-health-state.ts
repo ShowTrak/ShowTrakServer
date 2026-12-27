@@ -26,7 +26,8 @@ export function RefreshClientHealthState(Target: Client): void {
       ? Target.RunningApplications.Status.State
       : 'unknown'
   ).toLowerCase();
-  const CanEvaluateCriticalApplications = ProcessStatusState === 'ok';
+  const CanEvaluateCriticalApplications =
+    Target.HasApplicationTelemetry && ProcessStatusState === 'ok';
   const MissingApplicationCount =
     CanEvaluateCriticalApplications && Array.isArray(Target.MissingCriticalApplications)
       ? Target.MissingCriticalApplications.length
