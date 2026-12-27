@@ -19,6 +19,7 @@ import { Manager as DB } from '../DB';
 import { CreateMonitoringChecksRepository } from '../DB/repositories/monitoring-checks';
 import { Manager as BroadcastManager } from '../Broadcast';
 import { Manager as MonitoringMethods } from '../MonitoringMethods';
+import { IsSharedProbe } from '../MonitoringMethods/_registry-run-cache';
 import type {
   MonitoringActionOptions,
   MonitoringSettingOptions,
@@ -117,6 +118,8 @@ class MonitoringCheck {
   // one. The monitor as a whole goes on being judged by it (RecomputeAggregate),
   // so the gap an edit leaves is not announced as an outage or a recovery.
   PriorVerdict: CheckVerdict | null;
+  // The probe result last counted (see Run).
+  _countedResult: MonitoringResult | null;
   _debugHtmlRun: number;
   _debugHtml: string | null;
   LastActionOptions: MonitoringActionOptions;
@@ -167,6 +170,7 @@ class MonitoringCheck {
     this.LastRunTarget = null;
     this._runCount = 0;
     this._probeGen = 0;
+    this._countedResult = null;
     this.PriorVerdict = null;
     this._debugHtmlRun = 0;
     this._debugHtml = null;
@@ -187,6 +191,7 @@ class MonitoringCheck {
   // and they no longer describe it, and disown a probe already under way.
   ResetRuntimeState() {
     this._probeGen++;
+    this._countedResult = null;
     this.PriorVerdict = this.Verdict();
     this.ConsecutiveFailures = 0;
     this.Online = false;
@@ -248,6 +253,10 @@ class MonitoringCheck {
     const Result = await MonitoringMethods.Run(Method, this);
     // Edited meanwhile: this answers for the old address or settings.
     if (Gen !== this._probeGen) return;
+    // A tick and a Run Now close together share one probe (the registry's run
+    // cache), which must count as one miss, not two.
+    if (Result === this._countedResult && IsSharedProbe(Result)) return;
+    this._countedResult = Result;
     const Now = Date.now();
     if (Result && Result.Success) {
       // Recovering (or never confirmed up): its LastSuccessAt is written at once.
