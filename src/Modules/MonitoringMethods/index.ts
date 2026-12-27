@@ -16,7 +16,11 @@ import { MethodInfo } from './info';
 import { MethodGroups, DEFAULT_GROUP } from './groups';
 import { MethodDiscovery } from './discovery';
 import { ProbeLimiter } from './_probe-limiter';
-import { NormalizeFields, SanitizeSettingOptions } from './_registry-fields';
+import {
+  NormalizeFields,
+  RefuseUnreadableNumbers,
+  SanitizeSettingOptions,
+} from './_registry-fields';
 import {
   getMethodRunCacheKey,
   getMethodRunCacheTtlMs,
@@ -359,7 +363,9 @@ const Manager = {
   ): Record<string, unknown> => {
     const Action = Manager.GetAction(ID, ActionID);
     if (!Action) return {};
-    return NormalizeFields(Array.isArray(Action.Params) ? Action.Params : [], Input);
+    const Fields = Array.isArray(Action.Params) ? Action.Params : [];
+    RefuseUnreadableNumbers(Fields, Input);
+    return NormalizeFields(Fields, Input);
   },
 
   // Dynamic parameter choices for one check, derived from its latest probe
@@ -436,10 +442,9 @@ const Manager = {
       return { Success: false, Error: `"${Method.Name}" cannot perform actions` };
     }
 
-    const Normalized = NormalizeFields(Array.isArray(Action.Params) ? Action.Params : [], Params);
-
     let Result: MonitoringActionResult;
     try {
+      const Normalized = Manager.NormalizeActionParams(ID, ActionID, Params);
       Result = await Method.RunAction(Target, ActionID, Normalized);
     } catch (Err) {
       return {
