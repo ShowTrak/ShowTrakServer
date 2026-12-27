@@ -67,3 +67,32 @@ test('a failed Open leaves the open show as it was (copy fails part way)', async
   const Saved = await titles(DB);
   assert.deepEqual({ Working, Saved }, { Working: ['FromA'], Saved: ['FromA', 'Later'] });
 });
+
+test('a truncated show file is refused and the open show survives', async () => {
+  const R = Root();
+  const { B, DB, Bp } = await twoShows(R);
+  const Size = fs.statSync(Bp).size;
+  fs.truncateSync(Bp, Math.floor(Size / 2));
+  const [Err, Out] = await B.RequestOpen(Bp);
+  let Accept = null;
+  if (Out && Out.Status === 'UpgradeRequired') Accept = await B.AcceptUpgrade();
+  assert.deepEqual(
+    { Refused: !!Err, Out: Out && Out.Status, Accept, Working: await titles(DB) },
+    { Refused: true, Out: null, Accept: null, Working: ['FromA'] }
+  );
+});
+
+test('a show file whose second half is zeros (interrupted copy) is refused', async () => {
+  const R = Root();
+  const { B, DB, Bp } = await twoShows(R);
+  const Buf = fs.readFileSync(Bp);
+  Buf.fill(0, Math.floor(Buf.length / 8));
+  fs.writeFileSync(Bp, Buf);
+  const [Err, Out] = await B.RequestOpen(Bp);
+  let Accept = null;
+  if (Out && Out.Status === 'UpgradeRequired') Accept = await B.AcceptUpgrade();
+  assert.deepEqual(
+    { Refused: !!Err || !!(Accept && Accept[0]), Working: await titles(DB) },
+    { Refused: true, Working: ['FromA'] }
+  );
+});
