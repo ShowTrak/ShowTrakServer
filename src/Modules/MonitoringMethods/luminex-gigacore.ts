@@ -455,7 +455,9 @@ async function RunAction(
       DeadlineAt: Deadline(),
     });
     const OffFailed = WriteFailure(Off, 'switch PoE off');
-    if (OffFailed) return { Success: false, Error: OffFailed };
+    // A refusal changed nothing. No answer at all may still have switched the
+    // port off, so it goes on to switch it back on.
+    if (OffFailed && Off.Ok) return { Success: false, Error: OffFailed };
 
     await Sleep(Timing.PoeCycleOffMs);
 
@@ -468,9 +470,12 @@ async function RunAction(
     if (OnFailed) {
       return {
         Success: false,
-        Error: `PoE on port ${Port} was switched off but did not come back on: ${OnFailed} Switch it back on from the GigaCore web interface.`,
+        Error: OffFailed
+          ? `PoE on port ${Port} may be off: ${OffFailed} ${OnFailed} Check that it is back on in the GigaCore web interface.`
+          : `PoE on port ${Port} was switched off but did not come back on: ${OnFailed} Switch it back on from the GigaCore web interface.`,
       };
     }
+    if (OffFailed) return { Success: false, Error: `${OffFailed} PoE was left on.` };
     return { Success: true, Detail: `PoE power cycled on port ${Port}` };
   }
 
