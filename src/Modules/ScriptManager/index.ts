@@ -96,6 +96,8 @@ interface ScriptManagerType {
   GetScripts(Force?: boolean): Promise<ScriptCatalogEntry[]>;
   ReloadScripts(): Promise<ScriptCatalogEntry[]>;
   GetDeploymentFingerprint(): Promise<string>;
+  /** Whether a client that reports this fingerprint holds the scripts as they are now. */
+  IsCurrentDeployment(Reported: string): Promise<boolean>;
   Get(ID: string): Promise<ScriptCatalogEntry | null>;
   GetEditable(ID: string): Promise<Result<ScriptEditable>>;
   SaveFields(ID: string, Fields: ScriptEditableInput): Promise<Result<ScriptSaveResult>>;
@@ -167,6 +169,12 @@ Manager.ReloadScripts = async () => {
   await Manager.GetScripts(true);
   BroadcastManager.emit('ScriptsUpdated');
   return Scripts;
+};
+
+Manager.IsCurrentDeployment = async (Reported) => {
+  if (!Reported) return false;
+  if (Reported === (await Manager.GetDeploymentFingerprint())) return true;
+  return Reported === BuildDeploymentFingerprint(Scripts, { WithIcon: false });
 };
 
 Manager.GetDeploymentFingerprint = async () => {

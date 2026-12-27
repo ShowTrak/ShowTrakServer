@@ -66,11 +66,38 @@ async function GetAllAdoptedClientUUIDs(): Promise<string[]> {
   return normalizeDeploymentTargets(Clients.map((Client) => Client.UUID));
 }
 
+// Deployments nobody asked for, made because of one client's connection. What
+// the other clients' finished runs say is not theirs to clear.
+function IsAutomatic(Reason: string): boolean {
+  return Reason === 'client-online' || Reason === 'queued-after-inflight';
+}
+
+// The finished rows a deployment replaces: all of them for one that is a new
+// batch, only these clients' own last deployment for an automatic one.
+async function ClearRowsBefore(Targets: string[], Reason: string): Promise<void> {
+  if (!IsAutomatic(Reason)) {
+    await ScriptExecutionManager.ClearSettled();
+    return;
+  }
+  const Executions = (await ScriptExecutionManager.GetAllExecutions()) || [];
+  const Previous = Executions.filter(
+    (Execution) =>
+      Execution.Internal &&
+      Execution.Script?.Name === 'Deploying Scripts' &&
+      Execution.Status !== 'Pending' &&
+      Targets.includes(String(Execution.Client?.UUID || ''))
+  );
+  if (Previous.length > 0) {
+    await ScriptExecutionManager.RemoveSettled(Previous.map((Execution) => Execution.RequestID));
+  }
+}
+
 async function MarkDeploymentFailedForTargets(
   Targets: string[],
-  ErrorMessage: string
+  ErrorMessage: string,
+  Reason: string
 ): Promise<void> {
-  await ScriptExecutionManager.ClearSettled();
+  await ClearRowsBefore(Targets, Reason);
   for (const UUID of Targets) {
     const RequestID = await ScriptExecutionManager.AddInternalTaskToQueue(
       UUID,
@@ -81,7 +108,7 @@ async function MarkDeploymentFailedForTargets(
   }
 }
 
-async function ResolveOutOfDateDeploymentTargets(TargetUUIDs: string[]) {
+async function ResolveOutOfDateDeploymentTargets(TargetUUIDs: string[], Force: boolean) {
   const ServerFingerprint = await ScriptManager.GetDeploymentFingerprint();
   const OnlineOutOfDateTargets = [];
   const OfflineOutOfDateTargets = [];
@@ -101,7 +128,7 @@ async function ResolveOutOfDateDeploymentTargets(TargetUUIDs: string[]) {
 
     const ClientFingerprint =
       typeof Client.ScriptsFingerprint === 'string' ? Client.ScriptsFingerprint.trim() : '';
-    const IsOutOfDate = !ClientFingerprint || ClientFingerprint !== ServerFingerprint;
+    const IsOutOfDate = Force || !(await ScriptManager.IsCurrentDeployment(ClientFingerprint));
 
     if (!IsOutOfDate) {
       UpToDateTargets.push(UUID);
@@ -129,7 +156,12 @@ async function TriggerScriptDeployment(TargetUUIDs: unknown, Reason = 'manual'):
   const Targets = normalizeDeploymentTargets(TargetUUIDs);
   if (Targets.length === 0) return;
 
-  const DeploymentTargetInfo = await ResolveOutOfDateDeploymentTargets(Targets);
+  const DeploymentTargetInfo = await ResolveOutOfDateDeploymentTargets(
+    Targets,
+    // An operator who asks for a deployment gets one: it also puts back files
+    // that were changed or deleted on the client.
+    Reason === 'manual-request'
+  );
   const DeployTargets = DeploymentTargetInfo.onlineOutOfDateTargets;
   if (DeployTargets.length === 0) {
     Logger.log('Skipping script deployment; no out-of-date online clients', {
@@ -159,7 +191,7 @@ async function TriggerScriptDeployment(TargetUUIDs: unknown, Reason = 'manual'):
       targets: DeployTargets.length,
       invalidScripts: InvalidIDs,
     });
-    await MarkDeploymentFailedForTargets(DeployTargets, ReasonMessage);
+    await MarkDeploymentFailedForTargets(DeployTargets, ReasonMessage, Reason);
     return;
   }
 
@@ -217,8 +249,10 @@ async function TriggerScriptDeployment(TargetUUIDs: unknown, Reason = 'manual'):
   ActiveScriptDeployment.serverFingerprint = DeploymentTargetInfo.serverFingerprint;
   ActiveScriptDeployment.targets = new Set(DeployTargets);
 
+  const Automatic = IsAutomatic(Reason);
+  if (Automatic) await ClearRowsBefore(DeployTargets, Reason);
   await ServerManager.ExecuteBulkRequest('UpdateScripts', DeployTargets, 'Deploying Scripts', {
-    resetQueue: true,
+    resetQueue: !Automatic,
   });
 }
 

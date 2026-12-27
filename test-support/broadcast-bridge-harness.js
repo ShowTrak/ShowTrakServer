@@ -108,6 +108,7 @@ const audioMgr = recordingManager({ GetAll: () => [null, []] });
 const scriptMgr = recordingManager({
   GetScripts: () => state.scripts,
   GetDeploymentFingerprint: () => state.fingerprint,
+  IsCurrentDeployment: async (Reported) => Reported === state.fingerprint,
 });
 const whitelistMgr = recordingManager({ DecorateCatalog: () => state.decorated });
 const adoptionMgr = recordingManager({
