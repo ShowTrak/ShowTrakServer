@@ -21,6 +21,7 @@ import { FormatInterval } from './lib/monitor-format';
 import { IsClientInfoEditable } from './lib/client-info-edit';
 import { BuildDummyPayload, DummySettingsDraftChanged } from './lib/dummy-settings';
 import type { DummySettingsDraft } from './lib/dummy-settings';
+import { ChangedFields } from './lib/changed-fields';
 
 const MODAL_ID = 'SHOWTRAK_CLIENT_INFO';
 // Shared with the other view-modal editors: whichever entity is mounted owns it.
@@ -214,11 +215,14 @@ function UpdateSaveButton(): void {
 async function SaveDummySettings(): Promise<void> {
   if (!Mounted || !Editing) return;
   const UUID = Mounted.UUID;
-  const { Payload, Error } = BuildDummyPayload(CollectDraft());
-  if (!Payload) {
+  const { Payload: Full, Error } = BuildDummyPayload(CollectDraft());
+  if (!Full) {
     await Notify(Error, 'error');
     return;
   }
+  // Only what was changed here, so a change made elsewhere meanwhile stands.
+  const Before = Mounted.Baseline && BuildDummyPayload(Mounted.Baseline).Payload;
+  const Payload = Before ? ChangedFields(Before, Full) : Full;
   $('#CLIENT_INFO_SAVE').prop('disabled', true);
   const [Err, Updated] = await window.API.UpdateDummyClient(UUID, Payload);
   if (Err) {

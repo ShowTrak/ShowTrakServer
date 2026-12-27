@@ -3,8 +3,10 @@
 //
 // The server reconciles a monitor's checks against the list it is sent: checks
 // keep their CheckID, take their order (Weight) from their position, and any
-// check left out is DELETED. So every save sends every check, and a reorder is
-// nothing more than sending them in the new order.
+// check left out is DELETED. So a save sends every check or none, and a reorder
+// is nothing more than sending them in the new order.
+
+import { ChangedFields } from './changed-fields';
 
 export interface MonitorSettingsEdits {
   Nickname: string;
@@ -48,6 +50,27 @@ export interface MonitorUpdatePayload {
 }
 
 export const DEFAULT_MONITOR_INTERVAL_MS = 30000;
+
+/**
+ * The part of a save the operator changed. `Before` is the form as it was filled
+ * or last saved. The checks travel only for a new order, and the group never: it
+ * is set by dragging the tile.
+ */
+export function ChangedMonitorSettings(
+  Payload: MonitorUpdatePayload,
+  Before: MonitorSettingsEdits,
+  After: MonitorSettingsEdits,
+  Reordered: boolean
+): Partial<MonitorUpdatePayload> {
+  const Changed = ChangedFields(Before, After);
+  const Out: Partial<MonitorUpdatePayload> = {};
+  if ('Nickname' in Changed) Out.Nickname = Payload.Nickname;
+  if ('Interval' in Changed) Out.Interval = Payload.Interval;
+  if ('FailureThreshold' in Changed) Out.FailureThreshold = Payload.FailureThreshold;
+  if ('Slug' in Changed && Payload.Slug) Out.Slug = Payload.Slug;
+  if (Reordered) Out.Checks = Payload.Checks;
+  return Out;
+}
 
 /** The interval slider's value, or the default when unreadable. */
 export function ParseMonitorInterval(Raw: unknown): number {
