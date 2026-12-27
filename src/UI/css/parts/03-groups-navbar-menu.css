@@ -64,6 +64,7 @@ body.compact-mode .group-column-grid {
 .progress {
   height: 3px !important;
   border-radius: var(--radius-xs);
+  corner-shape: round;
   background-color: rgba(255, 255, 255, 0.1) !important;
 }
 

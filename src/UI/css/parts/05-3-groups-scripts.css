@@ -297,6 +297,7 @@ body.mode-edit .CLIENT_TILE_COG:focus-visible {
   width: 4px;
   background: var(--script-accent, transparent);
   border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+  corner-shape: round;
 }
 .script-manager-grip {
   display: inline-flex;

@@ -125,6 +125,10 @@ export const OFFLINE_SPLASH = `<!doctype html>
         height: 44px;
         border-radius: 10px;
       }
+      /* As shared/scripts/lib/squircle-css.js makes a stylesheet's corners. */
+      @supports (corner-shape: squircle) {
+        .splash-logo { border-radius: 16px; corner-shape: squircle; }
+      }
       .spinner {
         width: 2rem;
         height: 2rem;

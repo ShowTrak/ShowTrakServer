@@ -229,6 +229,15 @@ not the generated files:
 `npm run build` and `npm run start` regenerate both, and a test fails when the
 committed page and its partials disagree.
 
+Rounded corners are drawn as squircles, and the build does it: write plain
+`border-radius` in the sources, with the radius a round corner would need.
+The copy into `dist/` (`shared/scripts/lib/squircle-css.js`)
+adds `corner-shape: squircle` and makes the radius larger by `--squircle-scale`,
+so corners look as round as before and nested ones still fit. Circles, pills and
+radii up to 3px stay as they are. A shape that must stay round, such as a thin
+bar, says `corner-shape: round` in the same rule.
+The Web UI gets the same.
+
 ### Useful Scripts
 
 ```bash

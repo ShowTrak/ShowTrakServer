@@ -271,6 +271,7 @@ body.compact-mode .SHOWTRAK_PC.DUMMY > [data-type='Name'] {
   min-width: 0;
   /* The end blocks sit in the strip's corners. */
   border-radius: calc(var(--item-r) - var(--status-timeline-pad));
+  corner-shape: round;
   background-color: var(--status-graph-idle);
   transition: filter 90ms ease;
 }

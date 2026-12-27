@@ -3,11 +3,13 @@
   width: 8px;
   background: var(--surface-0);
   border-radius: var(--radius-xl);
+  corner-shape: round;
 }
 
 ::-webkit-scrollbar-thumb {
   background: var(--surface-3);
   border-radius: var(--radius-lg);
+  corner-shape: round;
 }
 
 ::-webkit-scrollbar-thumb:hover {

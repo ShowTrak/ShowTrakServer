@@ -2679,6 +2679,7 @@ body.compact-mode .group-column-grid {
 .progress {
   height: 3px !important;
   border-radius: var(--radius-xs);
+  corner-shape: round;
   background-color: rgba(255, 255, 255, 0.1) !important;
 }
 
@@ -3568,11 +3569,13 @@ small,
   width: 8px;
   background: var(--surface-0);
   border-radius: var(--radius-xl);
+  corner-shape: round;
 }
 
 ::-webkit-scrollbar-thumb {
   background: var(--surface-3);
   border-radius: var(--radius-lg);
+  corner-shape: round;
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -6364,6 +6367,7 @@ body.compact-mode .SHOWTRAK_PC.DUMMY > [data-type='Name'] {
   min-width: 0;
   /* The end blocks sit in the strip's corners. */
   border-radius: calc(var(--item-r) - var(--status-timeline-pad));
+  corner-shape: round;
   background-color: var(--status-graph-idle);
   transition: filter 90ms ease;
 }
@@ -6888,6 +6892,7 @@ body.mode-edit .CLIENT_TILE_COG:focus-visible {
   width: 4px;
   background: var(--script-accent, transparent);
   border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+  corner-shape: round;
 }
 .script-manager-grip {
   display: inline-flex;
