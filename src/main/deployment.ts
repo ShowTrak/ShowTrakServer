@@ -29,11 +29,6 @@ interface DeploymentClientInfo {
   Integrated?: unknown;
   OperatingSystem?: unknown;
 }
-interface DeploymentScriptInfo {
-  ID?: string;
-  ParseError?: string;
-  isValid?: boolean;
-}
 interface DeploymentExecutionInfo {
   Client?: { UUID?: unknown } | null;
   Script?: { Name?: unknown } | null;
@@ -105,19 +100,6 @@ async function ClearRowsBefore(Targets: string[], Everything: boolean): Promise<
   );
   if (Previous.length > 0) {
     await ScriptExecutionManager.RemoveSettled(Previous.map((Execution) => Execution.RequestID));
-  }
-}
-
-async function MarkDeploymentFailedForTargets(
-  Targets: string[],
-  ErrorMessage: string,
-  Reason: string
-): Promise<void> {
-  await ClearRowsBefore(Targets, !IsAutomatic(Reason));
-  for (const UUID of Targets) {
-    const RequestID = await ScriptExecutionManager.AddInternalTaskToQueue(UUID, DEPLOY_TASK_NAME);
-    if (!RequestID) continue;
-    await ScriptExecutionManager.Complete(RequestID, ErrorMessage);
   }
 }
 
@@ -206,27 +188,6 @@ async function DeployTo(
       offlineOutOfDateTargets: DeploymentTargetInfo.offlineOutOfDateTargets.length,
       skippedIntegratedTargets: DeploymentTargetInfo.skippedIntegratedTargets.length,
     });
-    return;
-  }
-
-  const Scripts = (await ScriptManager.GetScripts()) || [];
-  const InvalidScripts = Scripts.filter(
-    (Script: DeploymentScriptInfo) => !Script || Script.isValid === false
-  );
-
-  if (InvalidScripts.length > 0) {
-    const InvalidIDs = InvalidScripts.map((Script: DeploymentScriptInfo) => {
-      const ID = Script && Script.ID ? Script.ID : 'Unknown Script';
-      const ParseError = Script && Script.ParseError ? String(Script.ParseError) : '';
-      return ParseError ? `${ID} (${ParseError})` : ID;
-    });
-    const ReasonMessage = `Invalid command JSON (Script.json): ${InvalidIDs.join(', ')}`;
-    Logger.warn('Skipping script deployment due to invalid Script.json', {
-      reason: Reason,
-      targets: DeployTargets.length,
-      invalidScripts: InvalidIDs,
-    });
-    await MarkDeploymentFailedForTargets(DeployTargets, ReasonMessage, Reason);
     return;
   }
 

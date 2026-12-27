@@ -160,6 +160,13 @@ export async function LoadScriptFolder(ScriptsDirectory: string, ScriptFolder: s
   try {
     RawText = await fs.promises.readFile(scriptJsonPath, 'utf-8');
   } catch (err) {
+    Logger.error(`Failed to read Script.json for ${ScriptFolder}:`, err);
+    BroadcastManager.emit(
+      'Notify',
+      `Script.json for ${ScriptFolder} could not be read`,
+      'error',
+      15000
+    );
     return new InvalidScript(
       ScriptFolder,
       `Failed to read Script.json: ${(err as Error).message}`,

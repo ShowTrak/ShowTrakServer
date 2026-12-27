@@ -87,9 +87,9 @@ function RegisterClientRequestHandlers({ Namespace, socket, GuardedOn }: ClientC
     (Callback) => [SocketValidation.Ack<AckPayloadOf<'GetScripts'>>(Callback, 'GetScripts')],
     async (Callback) => {
       Logger.log(`Client ${socket.UUID} requested scripts.`);
-      // The current catalog (ScriptCatalogEntry), which every client reads as
+      // The current catalog (ScriptCatalogScript), which every client reads as
       // the wire generation it is (ScriptCatalogWireEntry).
-      const Scripts = await ScriptManager.GetScripts();
+      const Scripts = await ScriptManager.GetScriptsForClients();
       Callback(Scripts);
     }
   );

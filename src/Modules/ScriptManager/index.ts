@@ -26,6 +26,7 @@ import {
 import type {
   Result,
   ScriptCatalogEntry,
+  ScriptCatalogScript,
   ScriptConfirmationLevel,
   ScriptConsoleFilterMode,
   ScriptEditable,
@@ -33,6 +34,7 @@ import type {
 import { BuildDeploymentFingerprint } from './deployment-fingerprint';
 import { EnsureScriptDirectoryWatcher } from './directory-watcher';
 import { FileExists, ListScriptFolders, LoadScriptFolder, PruneChecksumCache } from './folder-scan';
+import { CatalogForClients } from './client-catalog';
 import { ScriptAuditBase, ScriptAuditView, ScriptOrder } from './script-audit';
 
 const Logger = CreateLogger('ScriptManager');
@@ -94,6 +96,8 @@ interface ScriptTemplateResult {
 
 interface ScriptManagerType {
   GetScripts(Force?: boolean): Promise<ScriptCatalogEntry[]>;
+  /** The catalog as the clients get it: see client-catalog.ts. */
+  GetScriptsForClients(): Promise<ScriptCatalogScript[]>;
   ReloadScripts(): Promise<ScriptCatalogEntry[]>;
   GetDeploymentFingerprint(): Promise<string>;
   /** Whether a client that reports this fingerprint holds the scripts as they are now. */
@@ -148,7 +152,7 @@ async function ScanScripts(): Promise<ScriptCatalogEntry[]> {
   }
   PruneChecksumCache(ScriptsDirectory, TempScripts);
   Scripts = TempScripts;
-  DeploymentFingerprint = BuildDeploymentFingerprint(Scripts);
+  DeploymentFingerprint = BuildDeploymentFingerprint(CatalogForClients(Scripts));
   return Scripts;
 }
 
@@ -164,6 +168,8 @@ Manager.GetScripts = async (Force = false) => {
   }
 };
 
+Manager.GetScriptsForClients = async () => CatalogForClients(await Manager.GetScripts());
+
 // Reload the catalog from disk and notify listeners (Web UI / connected clients).
 Manager.ReloadScripts = async () => {
   await Manager.GetScripts(true);
@@ -174,13 +180,13 @@ Manager.ReloadScripts = async () => {
 Manager.IsCurrentDeployment = async (Reported) => {
   if (!Reported) return false;
   if (Reported === (await Manager.GetDeploymentFingerprint())) return true;
-  return Reported === BuildDeploymentFingerprint(Scripts, { WithIcon: false });
+  return Reported === BuildDeploymentFingerprint(CatalogForClients(Scripts), { WithIcon: false });
 };
 
 Manager.GetDeploymentFingerprint = async () => {
   if (Scripts.length === 0) await Manager.GetScripts();
   if (!DeploymentFingerprint) {
-    DeploymentFingerprint = BuildDeploymentFingerprint(Scripts);
+    DeploymentFingerprint = BuildDeploymentFingerprint(CatalogForClients(Scripts));
   }
   return DeploymentFingerprint;
 };

@@ -18,7 +18,8 @@ const Broadcast = {
 };
 let Fingerprint;
 let Script;
-let Broken = false;
+let Broken = false; // the script itself
+let Others; // the other scripts in the catalog
 let Deploys; // [UUID, RequestID] of every deployment sent
 let Runs; // [UUID, script timeout at that moment, Elevated] of every run sent
 let SEM;
@@ -38,8 +39,8 @@ const restore = installModuleMocks([
   {
     match: matchesModule('/ScriptManager'),
     value: M({
-      Get: async () => Script,
-      GetScripts: async () => [Broken ? { ...Script, isValid: false } : Script],
+      Get: async (ID) => Others.find((Other) => Other.ID === ID) || current(),
+      GetScripts: async () => [current(), ...Others],
       GetDeploymentFingerprint: async () => Fingerprint,
       IsCurrentDeployment: async (Reported) => Reported === Fingerprint,
     }),
@@ -69,6 +70,8 @@ const restore = installModuleMocks([
 ]);
 test.after(() => restore());
 
+const brokenScript = (ID) => ({ ID, Name: ID, isValid: false, ParseError: 'Invalid JSON: x' });
+const current = () => (Broken ? brokenScript('s') : Script);
 const script = (o = {}) => ({
   ID: 's',
   Name: 's',
@@ -135,6 +138,7 @@ test.beforeEach(async (t) => {
   }
   Fingerprint = 'fp';
   Broken = false;
+  Others = [];
   Script = script();
   Deploys = [];
   Runs = [];
@@ -241,13 +245,63 @@ test('a run is not started when the deployment it waits for fails', async (t) =>
   );
 });
 
-test('a run is not started when a broken Script.json stops the deployment', async (t) => {
+test('another script with a broken Script.json does not hold a run back', async (t) => {
   save();
-  Broken = true;
+  Others = [brokenScript('Bad')];
   const ID = await SEM.AddToQueue('a', 's');
   await afterDebounce(t);
   assert.deepEqual(Runs, []);
-  assert.match((await row(ID)).Error, /Not started: .*Invalid command JSON/);
+  await answer(0);
+  assert.deepEqual(ranOn(), ['a'], 'everything but the broken script arrived');
+  assert.equal((await row(ID)).Status, 'Pending');
+  // And the deployment does not count as failed: the next run starts at once.
+  await SEM.Complete(ID, null);
+  await SEM.AddToQueue('a', 's');
+  await flush();
+  assert.deepEqual(ranOn(), ['a', 'a']);
+  assert.equal(deploysTo('a'), 1);
+});
+
+test('the operator is told which script was left out of the deployment and why', async (t) => {
+  save();
+  Others = [brokenScript('Bad')];
+  await afterDebounce(t);
+  await answer(0);
+  const LeftOut =
+    'Left out: Bad/Script.json is broken (Invalid JSON: x). All other scripts were deployed.';
+  assert.deepEqual(
+    [(await row(Deploys[0][1])).Status, (await row(Deploys[0][1])).Error],
+    ['Failed', LeftOut]
+  );
+  // A client that answers twice does not take the message away.
+  await answer(0);
+  assert.equal((await row(Deploys[0][1])).Error, LeftOut);
+  // Nor does an answer after the time limit leave it out.
+  t.mock.timers.tick(20000);
+  await flush();
+  await answer(1);
+  assert.equal((await row(Deploys[1][1])).Error, LeftOut);
+  // Once nothing is broken, the next one is simply a success.
+  Others = [];
+  save();
+  await afterDebounce(t);
+  await answer(2);
+  assert.equal((await row(Deploys[2][1])).Status, 'Completed');
+});
+
+test('a run of the broken script is refused at once, naming the file', async (t) => {
+  const Reason = 'Not started: s/Script.json is broken (Invalid JSON: x)';
+  save();
+  const Waiting = await SEM.AddToQueue('a', 's');
+  Broken = true;
+  const ID = await SEM.AddToQueue('a', 's');
+  assert.equal((await row(ID)).Error, Reason);
+  // Also the one that was already waiting when the file broke.
+  await afterDebounce(t);
+  await answer(0);
+  await answer(1);
+  assert.equal((await row(Waiting)).Error, Reason);
+  assert.deepEqual(Runs, []);
 });
 
 test('a client that is or goes offline is said to be offline', async (t) => {
@@ -433,17 +487,18 @@ test('a Server restart does not leave a client blocked', async (t) => {
   assert.equal(deploysTo('b'), 0);
 });
 
-test('a broken Script.json is tried once per run, and is over once it is mended', async (t) => {
+test('a mended Script.json is deployed, and the script runs once it has arrived', async (t) => {
   save();
   Broken = true;
   await afterDebounce(t);
-  const ID = await SEM.AddToQueue('a', 's');
-  await flush();
-  assert.match((await row(ID)).Error, /Invalid command JSON/);
-  Broken = false;
-  await SEM.AddToQueue('a', 's');
-  await flush();
-  assert.equal(deploysTo('a'), 1);
   await answer(0);
+  assert.match((await row(await SEM.AddToQueue('a', 's'))).Error, /broken/);
+  assert.equal(deploysTo('a'), 1, 'asking for it is no reason to deploy again');
+  Broken = false;
+  save();
+  await SEM.AddToQueue('a', 's');
+  await afterDebounce(t);
+  assert.deepEqual(Runs, []);
+  await answer(2);
   assert.deepEqual(ranOn(), ['a']);
 });

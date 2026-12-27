@@ -41,9 +41,13 @@ interface DispatchableScript {
   CompatiblePlatforms?: string[];
   /** Run as administrator on the client (see ../ElevationManager). */
   Elevated?: boolean;
+  /** False when its Script.json could not be read, with the reason in ParseError. */
+  isValid?: boolean;
+  ParseError?: string;
 }
 
 import { Manager as ScriptManager } from '../ScriptManager';
+import { DescribeBrokenScript, DescribeLeftOut } from '../ScriptManager/client-catalog';
 import { Manager as ClientManager } from '../ClientManager';
 import { DescribeElevationBlock, GetElevationBlockReason } from '../../common/elevation';
 import { NormalizeClientPlatform } from '../../common/client-platform';
@@ -126,6 +130,10 @@ function NormalizeClientPlatformKey(Client: Client): string | null {
 }
 
 function ResolveDispatchBlockReason(Script: DispatchableScript, Client: Client): string | null {
+  // The client may still hold the last version that worked. That is not the one asked for.
+  const Broken = DescribeBrokenScript(Script);
+  if (Broken) return `Not started: ${Broken}`;
+
   const PlatformKey = NormalizeClientPlatformKey(Client);
   if (!PlatformKey) {
     return 'Failed to determine client operating system.';
@@ -687,12 +695,21 @@ const Manager = {
   async Complete(RequestID: string, Err: unknown): Promise<void> {
     // Read first: this counts even when the task has timed out, or its row is gone.
     const Deployed = NoteDeploymentAnswered(RequestID, Err);
-    SettleRequest(RequestID, Err);
+    // The client has everything it was sent, so nothing waits for it any more. The row
+    // still says which scripts were not part of that.
+    const IsDeployment = ScriptExecutions.some(
+      (Request) =>
+        Request.RequestID === RequestID &&
+        Request.Internal &&
+        Request.Script.Name === DEPLOY_TASK_NAME
+    );
+    const LeftOut = IsDeployment && !Err ? DescribeLeftOut(await ScriptManager.GetScripts()) : null;
+    SettleRequest(RequestID, Err, LeftOut);
     if (Deployed) await ResumeQueues();
   },
 };
 
-function SettleRequest(RequestID: string, Err: unknown): void {
+function SettleRequest(RequestID: string, Err: unknown, LeftOut: string | null = null): void {
   const Request = ScriptExecutions.find((execution) => execution.RequestID === RequestID);
   if (Err) Logger.error(`Script execution failed for ${Request?.Client?.UUID}`, Err);
   if (!Request) return;
@@ -703,10 +720,10 @@ function SettleRequest(RequestID: string, Err: unknown): void {
   Manager.ClearTimeout(Request);
   if (Err)
     Request.Error = typeof Err === 'string' ? Err : (Err as Error).message || 'Unknown error';
-  else Request.Error = null;
-  Request.Status = Err ? 'Failed' : 'Completed';
-  Request.Progress = Err ? Request.Progress || 0 : 100;
-  Request.StatusText = Err ? 'Failed' : 'Completed';
+  else Request.Error = LeftOut;
+  Request.Status = Request.Error ? 'Failed' : 'Completed';
+  Request.Progress = Request.Error ? Request.Progress || 0 : 100;
+  Request.StatusText = Request.Status;
   Request.Timer.End = Date.now();
   Request.Timer.Duration = Request.Timer.End - Request.Timer.Start;
   LogOf(Request).Result(Request.Error, Request.Timer.End);
