@@ -27,6 +27,7 @@ import {
   setMonitoringEditorState,
   setMonitoringEditorTargetID,
 } from '../state';
+import { SnapshotMonitorDraft } from '../lib/monitor-save';
 import { ErrorMessage, Safe } from '../utils';
 import { FormatInterval, OpenMonitoringTargetHistory } from '../monitoring';
 import { CloseAllModals } from '../modals';
@@ -261,6 +262,11 @@ async function OpenMoveCheckPicker() {
     State.pendingSave = false;
     CancelMonitoringCheckStatusRun();
     State.Checks = State.Checks.filter((Entry) => Number(Entry.CheckID) !== CheckID);
+    if (State.Baseline) {
+      State.Baseline.Checks = State.Baseline.Checks.filter(
+        (Entry) => Number(Entry.CheckID) !== CheckID
+      );
+    }
     State.View = 'list';
     State.EditingIndex = null;
 
@@ -358,7 +364,7 @@ function BuildMonitoringEditorState(
   DefaultMethod: string | undefined
 ): MonitoringEditorStateShape {
   if (Existing) {
-    return {
+    const State: MonitoringEditorStateShape = {
       TargetID: Existing.TargetID,
       Nickname: Existing.Nickname || '',
       Interval: Number(Existing.Interval) || 30000,
@@ -375,12 +381,15 @@ function BuildMonitoringEditorState(
         DegradedThresholdMs: Number(c.DegradedThresholdMs) || 0,
         FailureThreshold: c.FailureThreshold ?? null,
       })),
+      Baseline: null,
       View: 'list',
       EditingIndex: null,
       saveTimer: null,
       saving: false,
       pendingSave: false,
     };
+    State.Baseline = SnapshotMonitorDraft(State);
+    return State;
   }
   return {
     TargetID: null,
@@ -398,6 +407,7 @@ function BuildMonitoringEditorState(
       DegradedThresholdMs: 0,
       FailureThreshold: null,
     })),
+    Baseline: null,
     View: 'list',
     EditingIndex: null,
     saveTimer: null,
