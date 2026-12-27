@@ -58,6 +58,22 @@ function RegisterTerminalAndElevationHandlers({ socket, GuardedOn }: ClientConne
   );
 }
 
+// A deployment that was sent on the client's last connection went down with it: the
+// client may never have heard of it, or have been waiting for the catalog. That is
+// how its first one usually ends, as the client changes over to encryption just
+// then, and a changeover is not an outage that would bring another. Sent again, one
+// that did arrive finds the files already there.
+function ResumeDeployment({ socket }: ClientConnection): void {
+  const ConnectedAt = socket.handshake.issued;
+  if (!socket.Adopted || typeof ConnectedAt !== 'number') return;
+  const Unanswered = ScriptExecutionManager.GetUnanswered(
+    socket.UUID,
+    'Deploying Scripts',
+    ConnectedAt
+  );
+  for (const RequestID of Unanswered) socket.emit('UpdateScripts', RequestID);
+}
+
 function RegisterExecutionHandlers({ socket, GuardedOn }: ClientConnection): void {
   // Client-initiated stop of identify mode (esc pressed or overlay clicked).
   GuardedOn('IdentifyStopped', null, async () => {
@@ -130,4 +146,4 @@ function RegisterExecutionHandlers({ socket, GuardedOn }: ClientConnection): voi
   );
 }
 
-export { RegisterExecutionHandlers, RegisterTerminalAndElevationHandlers };
+export { RegisterExecutionHandlers, ResumeDeployment, RegisterTerminalAndElevationHandlers };

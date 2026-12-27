@@ -24,7 +24,7 @@ const loggerStub = {
   }),
 };
 
-function makeSocket({ uuid = 'client-1', adopted = true, encrypted = false, key } = {}) {
+function makeSocket({ uuid = 'client-1', adopted = true, encrypted = false, key, issued } = {}) {
   const emitted = [];
   return {
     id: `sock-${Math.random().toString(36).slice(2, 8)}`,
@@ -33,6 +33,7 @@ function makeSocket({ uuid = 'client-1', adopted = true, encrypted = false, key 
       address: '10.0.0.5',
       headers: {},
       auth: key === undefined ? {} : { ClientKey: key },
+      ...(issued === undefined ? {} : { issued }),
     },
     request: { socket: { encrypted } },
     conn: {

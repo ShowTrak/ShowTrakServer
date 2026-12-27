@@ -198,3 +198,19 @@ test('a client of another server is not sent what the client of the same ID here
   assert.equal(socket.sent('Unadopt').length, 1);
   assert.equal(socket.rooms.has('client-1'), false);
 });
+
+test('a deployment sent on the last connection is sent again on the next', async () => {
+  const executions = {
+    GetUnanswered: (UUID, Task, Before) =>
+      UUID === 'client-1' && Task === 'Deploying Scripts' && Before === 5000 ? ['req-1'] : [],
+  };
+  const H = await setup({ keys: { 'client-1': KEY_A }, executions });
+  const socket = await H.connect({ encrypted: true, key: KEY_A, issued: 5000 });
+  assert.deepEqual(socket.sent('UpdateScripts'), [['req-1']]);
+
+  // One that is refused hears nothing.
+  const R = await setup({ mode: 'Required', executions: { GetUnanswered: () => ['req-1'] } });
+  const Refused = await R.connect({ issued: 5000 });
+  assert.equal(Refused.Blocked, true);
+  assert.deepEqual(Refused.sent('UpdateScripts'), []);
+});

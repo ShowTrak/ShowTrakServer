@@ -496,3 +496,17 @@ test('a run-on-launch failure for a script or client that is not here is ignored
   assert.equal(await Manager.RecordLaunchFailure('uuid-1', 'script-a', 'x'), undefined);
   assert.deepEqual(await Manager.GetAllExecutions(), []);
 });
+
+test("a client's unanswered deployments are the ones from before it connected", async () => {
+  const { Manager } = load(baseMocks());
+  const Deploy = await Manager.AddInternalTaskToQueue('uuid-1', 'Deploying Scripts');
+  const Done = await Manager.AddInternalTaskToQueue('uuid-1', 'Deploying Scripts');
+  await Manager.Complete(Done, null);
+  await Manager.AddInternalTaskToQueue('uuid-2', 'Deploying Scripts');
+  await Manager.AddInternalTaskToQueue('uuid-1', 'Wake on LAN');
+  await Manager.AddToQueue('uuid-1', 'Deploying Scripts');
+  const Later = Date.now() + 1000;
+  assert.deepEqual(Manager.GetUnanswered('uuid-1', 'Deploying Scripts', Later), [Deploy]);
+  assert.deepEqual(Manager.GetUnanswered('uuid-1', 'Deploying Scripts', Later - 60000), []);
+  await DrainAll(Manager);
+});
