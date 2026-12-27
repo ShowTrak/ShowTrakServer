@@ -58,6 +58,8 @@ async function RecursiveFileList(
   for (let i = 0; i < list.length; i++) {
     const filePath = path.join(dir, list[i]!);
     const stat = stats[i]!;
+    // Finder writes a .DS_Store in every folder it shows; it is no part of a script.
+    if (list[i] === '.DS_Store') continue;
     if (stat.isDirectory()) {
       results.push({ Path: path.relative(baseDir, filePath), Type: 'directory' });
       results.push(...(await RecursiveFileList(filePath, baseDir, Files)));
