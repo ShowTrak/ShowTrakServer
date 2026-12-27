@@ -262,9 +262,11 @@ export const DefaultSettings: SettingDefinition[] = [
     Key: 'SDK_API_ENABLED',
     Title: 'SDK Control API',
     Description:
-      'Used by the ShowTrak SDK and integrations such as Bitfocus Companion. Kept with this installation, not in the show file.',
+      'Used by the ShowTrak SDK and integrations such as Bitfocus Companion. Switching it off disconnects them, and ShowTrak Remote. Kept with this installation, not in the show file.',
     Type: 'BOOLEAN',
     DefaultValue: true,
+    // Ends the sessions that are already open (see Server/sdk-namespace).
+    OnUpdateEvent: 'SdkSettingsChanged',
     // With the installation, like the key: integrations are set up against this
     // server, and opening a show must not cut them off.
     Scope: 'INSTALL',
@@ -274,9 +276,10 @@ export const DefaultSettings: SettingDefinition[] = [
     Key: 'SDK_API_KEY',
     Title: 'SDK API Key',
     Description:
-      'Integrations must present this key to connect. Change it to revoke every integration. Kept with this installation, not in the show file.',
+      'Integrations must present this key to connect. Change it to disconnect and revoke every integration. Kept with this installation, not in the show file.',
     Type: 'STRING',
     DefaultValue: '',
+    OnUpdateEvent: 'SdkSettingsChanged',
     Scope: 'INSTALL',
     ShowWhen: ['SDK_API_ENABLED'],
   },

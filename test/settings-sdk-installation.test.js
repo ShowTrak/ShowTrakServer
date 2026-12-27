@@ -33,15 +33,16 @@ async function install(t, { show = {}, file = null } = {}) {
   const installFile = path.join(dir, 'install-settings.json');
   if (file) fs.writeFileSync(installFile, JSON.stringify(file));
   const store = CreateInstallSettingsStore(() => installFile);
+  const events = [];
   const start = () =>
     loadWithMocks(path.join(DIST, 'SettingsManager', 'index.js'), {
       '../Logger': { CreateLogger: () => quiet },
-      '../Broadcast': { Manager: { emit: () => {} } },
+      '../Broadcast': { Manager: { emit: (event) => events.push(event) } },
       '../DB': { Manager: DB },
       './install-settings': { CreateInstallSettingsStore: () => store },
     }).Manager;
   const stored = () => JSON.parse(fs.readFileSync(installFile, 'utf8'));
-  return { dir, DB, start, stored, store };
+  return { dir, DB, start, stored, store, events };
 }
 
 async function fillShow(DB, values) {
@@ -121,7 +122,7 @@ test('a new, empty show keeps the key and is given no copy of it', async (t) => 
 });
 
 test('a changed key goes to the installation, and the show is not marked as edited', async (t) => {
-  const { DB, start, stored } = await install(t);
+  const { DB, start, stored, events } = await install(t);
   const Settings = start();
   await Settings.Init();
   DB.MarkClean();
@@ -130,6 +131,11 @@ test('a changed key goes to the installation, and the show is not marked as edit
   assert.equal(stored().SDK_API_KEY, OTHER_KEY);
   assert.deepEqual(await showSettings(DB), {});
   assert.equal(await DB.HasUnsavedChanges(), false);
+  assert.ok(events.includes('SdkSettingsChanged'));
+
+  events.length = 0;
+  await Settings.Set('SDK_API_ENABLED', false);
+  assert.ok(events.includes('SdkSettingsChanged'));
 });
 
 test('a show saved by this version keeps the layout older versions read, old rows included', async (t) => {

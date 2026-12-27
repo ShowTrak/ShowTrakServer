@@ -76,6 +76,8 @@ interface SdkSocket {
    * importantly by the Phase 0b `rpc` bridge, which is device-only.
    */
   AuthMode?: SdkAuthMode;
+  /** The API key an integration came in on, so a changed key can end its session. */
+  AdmittedKey?: string;
   /** Set for device sessions, so a revoked device can be found and ejected. */
   DeviceID?: string | null;
   /**
@@ -95,6 +97,8 @@ interface SdkSocket {
   ): boolean;
   on(event: string, listener: (...args: never[]) => void): void;
   disconnect(close?: boolean): void;
+  /** The connection under the socket. */
+  conn: { close(): void };
 }
 interface SdkNamespace {
   use(fn: (socket: SdkSocket, next: (err?: Error) => void) => void): void;
@@ -278,6 +282,7 @@ async function AuthenticateSdkSocket(socket: SdkSocket, next: (err?: Error) => v
     // never penalised for earlier misconfiguration.
     ApiKeyThrottle.Clear(IP);
     socket.AuthMode = 'apikey';
+    socket.AdmittedKey = Cfg.ApiKey;
     socket.DeviceID = null;
     next();
   } catch {
@@ -285,5 +290,41 @@ async function AuthenticateSdkSocket(socket: SdkSocket, next: (err?: Error) => v
   }
 }
 
-export { AuthenticateSdkSocket, EnsureApiKey, GetSdkConfig };
+// End the sessions the SDK settings no longer admit: all of them once the SDK
+// API is off, and those on an earlier key once the key is changed. A paired
+// device has a credential of its own, so a new key leaves it connected.
+//
+// Nothing happens when the settings are what they were, which is so whenever a
+// show is opened (every setting is announced again then), or when they cannot be
+// read: neither is a reason to cut an integration off. Returns how many ended.
+async function EndSessionsNotAdmitted(Sockets: () => Iterable<SdkSocket>): Promise<number> {
+  let Enabled: boolean;
+  let ApiKey: string;
+  try {
+    const EnabledValue = await SettingsManager.GetValue('SDK_API_ENABLED');
+    Enabled = EnabledValue == null ? true : !!EnabledValue;
+    ApiKey = String((await SettingsManager.GetValue('SDK_API_KEY')) || '').trim();
+  } catch {
+    return 0;
+  }
+  let Ended = 0;
+  for (const Socket of Sockets()) {
+    if (Enabled && (Socket.AuthMode !== 'apikey' || Socket.AdmittedKey === ApiKey)) continue;
+    Ended += 1;
+    Logger.log('SDK session ended: the SDK API key was changed or the SDK API is off', {
+      id: Socket.id,
+    });
+    try {
+      // Closed underneath rather than disconnected: an SDK then tries once more
+      // on its own and is told why it is refused, where one that is disconnected
+      // only ever learns that it is.
+      Socket.conn.close();
+    } catch {
+      /* intentional: one dead socket must not block ending the rest */
+    }
+  }
+  return Ended;
+}
+
+export { AuthenticateSdkSocket, EndSessionsNotAdmitted, EnsureApiKey, GetSdkConfig };
 export type { SdkAck, SdkIOServer, SdkNamespace, SdkSocket };

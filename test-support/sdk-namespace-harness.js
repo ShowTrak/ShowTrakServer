@@ -372,6 +372,12 @@ function fakeSocket({
     disconnect() {
       Socket.disconnected = true;
     },
+    // The connection under the socket: closing it ends the session as well.
+    conn: {
+      close() {
+        Socket.disconnected = true;
+      },
+    },
   };
   return Socket;
 }

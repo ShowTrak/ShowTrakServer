@@ -66,7 +66,12 @@ import {
   ToPublicFreeKiosk,
 } from './serializers';
 import { ToPublicSettings } from '../RemoteAccess';
-import { AuthenticateSdkSocket, EnsureApiKey, GetSdkConfig } from './sdk-namespace-handshake';
+import {
+  AuthenticateSdkSocket,
+  EndSessionsNotAdmitted,
+  EnsureApiKey,
+  GetSdkConfig,
+} from './sdk-namespace-handshake';
 import type { SdkIOServer, SdkNamespace, SdkSocket } from './sdk-namespace-handshake';
 import {
   ConnectedSockets,
@@ -209,6 +214,12 @@ function SetupSdkNamespace(io: SdkIOServer) {
     }
   });
 
+  // The key was changed or the SDK API switched off. That has to reach the
+  // sessions already open too: the key is changed to revoke an integration.
+  BroadcastManager.on('SdkSettingsChanged', () => {
+    void EndSessionsNotAdmitted(() => ConnectedSockets(sdk));
+  });
+
   sdk.on('connection', async (socket) => {
     Logger.log('SDK client connected', {
       id: socket.id,
@@ -232,6 +243,9 @@ function SetupSdkNamespace(io: SdkIOServer) {
     RegisterSdkRpcBridge(socket);
     RegisterSdkLiveLevelHandlers(socket);
 
+    // The settings can have changed between the handshake and here, when this
+    // socket was not among the connected ones yet.
+    if ((await EndSessionsNotAdmitted(() => [socket])) > 0) return;
     await SendSdkInitialState(socket);
   });
 
