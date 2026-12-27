@@ -10,6 +10,10 @@
 // is kept with the installation too, and a replacement server that came up on
 // the default would quietly be less strict than the one it replaces.
 //
+// So do the SDK API key and the switch for the SDK API, which are kept with the
+// installation as well: integrations (Companion, the SDK) are set up with that
+// key and would be refused by a replacement that made one of its own.
+//
 // The file holds all of it, as readable JSON. One of them is the private key,
 // and whoever has the file can pass for this server to every client. It is not
 // encrypted (the operator asked for a file that simply opens, with nothing to
@@ -50,6 +54,23 @@ export interface IdentityPayload {
    * it was carried: the importing server then keeps its own.
    */
   ClientEncryption: ClientEncryptionValue | null;
+  /**
+   * The SDK API as the server had it. Null in a file made before it was
+   * carried: the importing server then keeps its own.
+   */
+  Sdk: SdkSettings | null;
+}
+
+export interface SdkSettings {
+  /** Empty when the server had none: the importing server then keeps its own. */
+  ApiKey: string;
+  Enabled: boolean;
+}
+
+function ReadSdkSettings(Value: unknown): SdkSettings | null {
+  if (!IsObject(Value)) return null;
+  const { ApiKey, Enabled } = Value;
+  return typeof ApiKey === 'string' && typeof Enabled === 'boolean' ? { ApiKey, Enabled } : null;
 }
 
 /** What the file says about itself. */
@@ -97,12 +118,13 @@ export function ValidatePayload(Value: unknown): IdentityPayload {
     throw new IdentityFileError('damaged');
   };
   if (!IsObject(Value)) return Fail();
-  const { Identity, Tls, ClientKeys, ClientEncryption } = Value;
+  const { Identity, Tls, ClientKeys, ClientEncryption, Sdk } = Value;
   // Absent is an older file. Present and not one of the three is not something
   // to guess at: this decides whether unencrypted clients are let in.
   if (ClientEncryption !== undefined && ClientEncryption !== null) {
     if (ReadClientEncryption(ClientEncryption) === null) return Fail();
   }
+  if (Sdk !== undefined && Sdk !== null && ReadSdkSettings(Sdk) === null) return Fail();
   if (!IsObject(Identity) || typeof Identity.Token !== 'string' || !Identity.Token.trim()) {
     return Fail();
   }
@@ -133,6 +155,7 @@ export function ValidatePayload(Value: unknown): IdentityPayload {
     },
     ClientKeys: Keys,
     ClientEncryption: ReadClientEncryption(ClientEncryption),
+    Sdk: ReadSdkSettings(Sdk),
   };
 }
 
@@ -152,6 +175,8 @@ export function WriteIdentityFile(
       Fingerprint: CertificateFingerprint(Whole.Tls.Certificate),
       ClientKeyCount: Object.keys(Whole.ClientKeys).length,
       ...(Whole.ClientEncryption ? { ClientEncryption: Whole.ClientEncryption } : {}),
+      // Servers up to 3.38.1-beta06 do not know it and skip it.
+      ...(Whole.Sdk ? { Sdk: Whole.Sdk } : {}),
       Identity: Whole.Identity,
       Tls: Whole.Tls,
       ClientKeys: Whole.ClientKeys,

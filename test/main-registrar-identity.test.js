@@ -81,6 +81,17 @@ const restore = installModuleMocks([
     value: { GetClientEncryptionMode: async () => state.mode },
   },
   {
+    match: matchesModule('/Modules/SettingsManager'),
+    value: {
+      Manager: {
+        GetValue: async (Key) => {
+          if (state.settings instanceof Error) throw state.settings;
+          return state.settings[Key];
+        },
+      },
+    },
+  },
+  {
     match: matchesModule('/AuditLog/edits'),
     value: { RecordEdit: async (Entry) => audit.push(Entry) },
   },
@@ -115,6 +126,7 @@ test.beforeEach(() => {
   };
   state.requested = null;
   state.mode = 'preferred';
+  state.settings = { SDK_API_KEY: 'the-sdk-key', SDK_API_ENABLED: true };
   audit.length = 0;
   logged.length = 0;
   lifecycle.length = 0;
@@ -181,6 +193,30 @@ test('the private key is in the file and nowhere else', async () => {
   await call('ServerIdentity:Import');
   const KeyBody = SecureTransport.GetIdentity().PrivateKey.split('\n')[1];
   assert.equal(JSON.stringify([audit, logged]).includes(KeyBody), false);
+});
+
+test('the SDK API key and its switch are in the file, and no log or audit entry has the key', async () => {
+  await call('ServerIdentity:Export');
+  const File = JSON.parse(fs.readFileSync(exportPath(), 'utf8'));
+  assert.deepEqual(File.Sdk, { ApiKey: 'the-sdk-key', Enabled: true });
+
+  state.settings = { SDK_API_KEY: 'another-key', SDK_API_ENABLED: false };
+  await call('ServerIdentity:PickImport');
+  await call('ServerIdentity:Import');
+  const Waiting = JSON.parse(fs.readFileSync(pendingPath, 'utf8'));
+  assert.deepEqual(Waiting.Sdk, { ApiKey: 'the-sdk-key', Enabled: true });
+  const Details = audit[1].Details.join('; ');
+  assert.match(Details, /SDK API Key changes/);
+  assert.match(Details, /SDK Control API changes from Off to On/);
+  assert.equal(JSON.stringify([audit, logged]).includes('the-sdk-key'), false);
+  assert.equal(JSON.stringify([audit, logged]).includes('another-key'), false);
+});
+
+test('an export that cannot read the SDK API key is an error, not a file without it', async () => {
+  state.settings = new Error('the settings cannot be read');
+  const [Err] = await call('ServerIdentity:Export');
+  assert.match(Err, /cannot be read/);
+  assert.equal(fs.existsSync(exportPath()), false);
 });
 
 test('backing out of the save picker exports nothing', async () => {

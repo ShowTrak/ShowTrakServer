@@ -330,3 +330,50 @@ test('settings that cannot be read just now are not lost to an import: it waits 
   assert.equal(load(NewDir).Transfer.ApplyPendingImport().ClientEncryption, 'Required');
   assert.deepEqual(settings(NewDir), { CLIENT_ENCRYPTION: 'Required', SERVER_PORT: 3000 });
 });
+
+const SDK = { ApiKey: 'n'.repeat(48), Enabled: false };
+
+test('the SDK API key and its switch come across with the identity, after the restart', (t) => {
+  const OldDir = makeStorage(t);
+  const NewDir = makeStorage(t);
+  const Own = { SDK_API_KEY: 'own-key', SDK_API_ENABLED: true, CLIENT_ENCRYPTION: 'Off' };
+  fs.writeFileSync(file(NewDir, SETTINGS), JSON.stringify(Own));
+  const Exported = Format.WriteIdentityFile(load(OldDir).Transfer.ReadCurrent('Required', SDK), {
+    ExportedAt: Date.now(),
+    ExportedFrom: 'OLD',
+    ServerVersion: '3.38.1',
+  });
+  load(NewDir).Transfer.StageImport(Format.ReadIdentityFile(Exported).Payload);
+  // Integrations connected to the running server are connected on its own key.
+  assert.deepEqual(settings(NewDir), Own);
+
+  const Restarted = load(NewDir);
+  const Applied = Restarted.Transfer.ApplyPendingImport();
+  assert.deepEqual(settings(NewDir), {
+    SDK_API_KEY: SDK.ApiKey,
+    SDK_API_ENABLED: false,
+    CLIENT_ENCRYPTION: 'Required',
+  });
+  const Kept = JSON.parse(fs.readFileSync(path.join(Applied.BackupDirectory, SETTINGS), 'utf8'));
+  assert.equal(Kept.SDK_API_KEY, 'own-key');
+  // The log is what an operator sends when asked.
+  assert.equal(JSON.stringify(Restarted.logs).includes(SDK.ApiKey), false);
+});
+
+test('an identity file from an older server leaves the SDK API key here alone', (t) => {
+  const NewDir = makeStorage(t);
+  const Own = { SDK_API_KEY: 'own-key', SDK_API_ENABLED: false };
+  fs.writeFileSync(file(NewDir, SETTINGS), JSON.stringify(Own));
+  load(NewDir).Transfer.StageImport(load(makeStorage(t)).Transfer.ReadCurrent('Off'));
+  assert.ok(load(NewDir).Transfer.ApplyPendingImport());
+  assert.deepEqual(settings(NewDir), { ...Own, CLIENT_ENCRYPTION: 'Off' });
+});
+
+test('a server that had no SDK API key does not take away the one here', (t) => {
+  const NewDir = makeStorage(t);
+  fs.writeFileSync(file(NewDir, SETTINGS), JSON.stringify({ SDK_API_KEY: 'own-key' }));
+  const Payload = load(makeStorage(t)).Transfer.ReadCurrent(null, { ApiKey: '', Enabled: true });
+  load(NewDir).Transfer.StageImport(Payload);
+  assert.ok(load(NewDir).Transfer.ApplyPendingImport());
+  assert.deepEqual(settings(NewDir), { SDK_API_KEY: 'own-key', SDK_API_ENABLED: true });
+});

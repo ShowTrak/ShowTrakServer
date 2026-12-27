@@ -24,6 +24,7 @@ function makePayload() {
       'client-b': { Hash: 'b'.repeat(64), SetAt: 1700000000003 },
     },
     ClientEncryption: 'Required',
+    Sdk: { ApiKey: 'k'.repeat(48), Enabled: false },
   };
 }
 
@@ -86,6 +87,31 @@ test('a setting that is not one of the three is damage, not a guess', () => {
       JSON.stringify(Bad)
     );
   }
+});
+
+test('a file from before the SDK key was carried still imports, and brings none', () => {
+  const Old = JSON.parse(Format.WriteIdentityFile(makePayload(), ABOUT));
+  delete Old.Sdk;
+  assert.equal(Format.ReadIdentityFile(JSON.stringify(Old)).Payload.Sdk, null);
+  // And an identity with none writes a file without the line at all.
+  const Text = Format.WriteIdentityFile({ ...makePayload(), Sdk: null }, ABOUT);
+  assert.equal('Sdk' in JSON.parse(Text), false);
+});
+
+test('SDK settings that are not whole are damage, not a guess', () => {
+  for (const Bad of ['key', 3, [], {}, { ApiKey: 'x' }, { ApiKey: 3, Enabled: true }]) {
+    const File = JSON.parse(Format.WriteIdentityFile(makePayload(), ABOUT));
+    File.Sdk = Bad;
+    assert.equal(
+      problemOf(() => Format.ReadIdentityFile(JSON.stringify(File))),
+      'damaged',
+      JSON.stringify(Bad)
+    );
+  }
+});
+
+test('the version stays 1: older servers read the file and skip what they do not know', () => {
+  assert.equal(JSON.parse(Format.WriteIdentityFile(makePayload(), ABOUT)).Version, 1);
 });
 
 test('the file is readable JSON that says what it is', () => {
@@ -195,6 +221,7 @@ test('an identity read back carries nothing it was not meant to', () => {
   const Cleaned = Format.ValidatePayload({
     ...Payload,
     Extra: 'x',
+    Sdk: { ...Payload.Sdk, Extra: 'x' },
     Identity: { ...Payload.Identity, Extra: 'x' },
     ClientKeys: { c: { Hash: 'c'.repeat(64), SetAt: 5, Key: 'never stored' } },
   });
@@ -202,8 +229,10 @@ test('an identity read back carries nothing it was not meant to', () => {
     'ClientEncryption',
     'ClientKeys',
     'Identity',
+    'Sdk',
     'Tls',
   ]);
+  assert.deepEqual(Cleaned.Sdk, Payload.Sdk);
   assert.deepEqual(Cleaned.Identity, Payload.Identity);
   assert.deepEqual(Cleaned.ClientKeys, { c: { Hash: 'c'.repeat(64), SetAt: 5 } });
 });

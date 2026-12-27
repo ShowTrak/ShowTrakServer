@@ -22,6 +22,7 @@ import { Manager as FileSelectorManager } from '../../Modules/FileSelectorManage
 import { Manager as SecureTransport } from '../../Modules/SecureTransport';
 import { Manager as IdentityTransfer } from '../../Modules/IdentityTransfer';
 import { IdentityFiles } from '../file-associations';
+import { Manager as SettingsManager } from '../../Modules/SettingsManager';
 import { GetClientEncryptionMode } from '../../Modules/SecureTransport/policy';
 import {
   CLIENT_ENCRYPTION_VALUES,
@@ -32,6 +33,7 @@ import {
   ReadIdentityFile,
   WriteIdentityFile,
   type IdentityPayload,
+  type SdkSettings,
 } from '../../Modules/IdentityTransfer/format';
 import { RecordEdit } from '../../Modules/AuditLog/edits';
 import { Line, Value } from '../../Modules/AuditLog/message';
@@ -55,6 +57,30 @@ let Picked: { FilePath: string; Payload: IdentityPayload } | null = null;
 async function CurrentClientEncryption(): Promise<ClientEncryptionValue> {
   const Mode = await GetClientEncryptionMode();
   return CLIENT_ENCRYPTION_VALUES.find((Known) => Known.toLowerCase() === Mode) || 'Preferred';
+}
+
+// The SDK API key and switch in force. Throws when they cannot be read: a file
+// without them would leave a replacement server refusing every integration.
+async function CurrentSdkSettings(): Promise<SdkSettings> {
+  const Enabled = await SettingsManager.GetValue('SDK_API_ENABLED');
+  return {
+    ApiKey: String((await SettingsManager.GetValue('SDK_API_KEY')) || ''),
+    Enabled: Enabled == null ? true : !!Enabled,
+  };
+}
+
+// What an import does to the SDK API here, for the audit log. Never the key.
+function SdkChanges(Imported: SdkSettings | null, Was: SdkSettings | null): string[] {
+  if (!Imported || !Was) return [];
+  const Changes: string[] = [];
+  if (Imported.ApiKey.trim() && Imported.ApiKey.trim() !== Was.ApiKey.trim()) {
+    Changes.push('SDK API Key changes: integrations on the old one are refused');
+  }
+  if (Imported.Enabled !== Was.Enabled) {
+    const Name = (On: boolean) => (On ? 'On' : 'Off');
+    Changes.push(`SDK Control API changes from ${Name(Was.Enabled)} to ${Name(Imported.Enabled)}`);
+  }
+  return Changes;
 }
 
 // Read a file as an identity and hold it. What it says about itself, or why
@@ -133,7 +159,10 @@ function register(): void {
       );
       if (canceled || !filePath) return [CANCELLED, null];
       try {
-        const Payload = IdentityTransfer.ReadCurrent(await CurrentClientEncryption());
+        const Payload = IdentityTransfer.ReadCurrent(
+          await CurrentClientEncryption(),
+          await CurrentSdkSettings()
+        );
         const Text = WriteIdentityFile(Payload, {
           ExportedAt: Date.now(),
           ExportedFrom: os.hostname(),
@@ -148,6 +177,7 @@ function register(): void {
           filePath,
           `Certificate SHA-256 ${Fingerprint}`,
           `Client Encryption ${Payload.ClientEncryption}`,
+          ...(Payload.Sdk?.ApiKey ? ['With the SDK API Key'] : []),
         ]);
         return [
           null,
@@ -200,6 +230,8 @@ function register(): void {
       if (!Picked) return ['Choose an identity file first.', null];
       const Chosen = Picked;
       try {
+        // For the audit log only, so not a reason to stop the import.
+        const SdkWas = await CurrentSdkSettings().catch(() => null);
         IdentityTransfer.StageImport(Chosen.Payload);
         Picked = null;
         const Fingerprint = IdentityTransfer.PendingImportFingerprint() || '';
@@ -217,6 +249,7 @@ function register(): void {
                     : `Client Encryption changes from ${Was} to ${Encryption}`,
                 ]
               : []),
+            ...SdkChanges(Chosen.Payload.Sdk, SdkWas),
             'In use after a restart',
           ]
         );
