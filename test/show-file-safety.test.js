@@ -121,3 +121,48 @@ test('a show file whose second half is zeros (interrupted copy) is refused', asy
     { Refused: true, Working: ['FromA'] }
   );
 });
+
+// Holds a snapshot until the working data has been replaced, as a slow disk can.
+// Given up on after a while: with one at a time the replacement comes later.
+function snapshotAfterSwap(DB) {
+  const { ReplaceWithFile, SnapshotTo } = DB;
+  let Swapped;
+  const Swap = new Promise((resolve) => (Swapped = resolve));
+  DB.ReplaceWithFile = async (...Args) => {
+    const Result = await ReplaceWithFile(...Args);
+    Swapped();
+    return Result;
+  };
+  DB.SnapshotTo = async (...Args) => {
+    await Promise.race([Swap, new Promise((resolve) => setTimeout(resolve, 2000))]);
+    return SnapshotTo(...Args);
+  };
+}
+
+test('a save already running when another show is opened writes its own show', async () => {
+  const { B, DB, A, Bp } = await twoShows(Root());
+  await add(DB, 'Edit');
+  snapshotAfterSwap(DB);
+  const Saving = B.Save(A);
+  const [OpenErr] = await B.Open(Bp);
+  const [SaveErr] = await Saving;
+  assert.deepEqual([OpenErr, SaveErr], [null, null]);
+  assert.equal(B.GetCurrentFilePath(), Bp, 'the show that is open is the one saved from here on');
+  assert.deepEqual(await titles(DB), ['FromB']);
+  await DB.ReplaceWithFile(A);
+  assert.deepEqual(await titles(DB), ['Edit', 'FromA']);
+  await DB.Shutdown();
+});
+
+test('a save asked for while another show is being opened is dropped, and says so', async () => {
+  const { B, DB, A, Bp } = await twoShows(Root());
+  snapshotAfterSwap(DB);
+  const Opening = B.Open(Bp);
+  const Saving = B.Save(A);
+  assert.equal((await Opening)[0], null);
+  assert.equal((await Saving)[0], 'Another show was opened before this one could be saved');
+  assert.equal(B.GetCurrentFilePath(), Bp);
+  await DB.ReplaceWithFile(A);
+  assert.deepEqual(await titles(DB), ['FromA']);
+  await DB.Shutdown();
+});
