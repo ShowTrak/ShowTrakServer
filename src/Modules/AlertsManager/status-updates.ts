@@ -13,6 +13,7 @@ import {
   noteBaselineFault,
   refreshBaselineFault,
   refreshHeldBaselineFault,
+  clearHeldConditions,
 } from './state';
 import type { AlertEntityLike, AlertTargetLike } from './types';
 
@@ -63,6 +64,7 @@ export async function HandleClientUpdated(Client: AlertEntityLike) {
   const Prev = EntityOnlineState.get(Key);
   const Current = !!Client.Online;
   EntityOnlineState.set(Key, Current);
+  if (!Current) clearHeldConditions(UUID);
 
   // A reserved slot has no hardware behind it, so being offline is its normal
   // state rather than a fault worth alerting on. The tracked state above is
