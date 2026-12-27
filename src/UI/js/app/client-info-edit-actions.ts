@@ -26,6 +26,8 @@ interface ActionRow {
   Icon?: string;
   IconColour?: string;
   Run?: () => unknown;
+  /** Why it cannot be run right now; the button is greyed out and says so. */
+  Disabled?: string;
 }
 
 let ActionRows: ActionRow[] = [];
@@ -72,6 +74,7 @@ function ToActionRows(Options: ContextMenuOption[]): ActionRow[] {
       Icon: Option.Icon,
       IconColour: Option.IconColour,
       Run: Option.Action,
+      Disabled: Option.Disabled,
     });
   }
   while (Rows.length && Rows[Rows.length - 1]!.Kind === 'divider') Rows.pop();
@@ -157,7 +160,14 @@ export async function RenderActions(): Promise<void> {
   const Signature = JSON.stringify([
     Editing,
     Busy,
-    ActionRows.map((Row) => [Row.Kind, Row.Title, Row.Class, Row.Icon, Row.IconColour]),
+    ActionRows.map((Row) => [
+      Row.Kind,
+      Row.Title,
+      Row.Class,
+      Row.Icon,
+      Row.IconColour,
+      Row.Disabled,
+    ]),
     ManageRows.map((Row) => Row.Title),
   ]);
   if (Signature === ActionsSignature) return;
@@ -167,7 +177,7 @@ export async function RenderActions(): Promise<void> {
   const Button = (Row: ActionRow, Ref: string) =>
     Row.Kind === 'divider'
       ? '<div class="client-info-action-divider" role="separator"></div>'
-      : `<button type="button" class="client-info-action ${Safe(Row.Class || '')}" data-client-action="${Ref}" ${Disabled}>
+      : `<button type="button" class="client-info-action ${Safe(Row.Class || '')}" data-client-action="${Ref}" ${Row.Disabled ? `disabled title="${Safe(Row.Disabled)}"` : Disabled}>
           <i class="bi ${Safe(Row.Icon || 'bi-lightning')}" style="color: ${Safe(Row.IconColour || 'inherit')}" aria-hidden="true"></i>
           <span>${Safe(Row.Title || '')}</span>
         </button>`;
