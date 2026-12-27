@@ -47,6 +47,7 @@ import { hasMainWindow } from './app-window';
 import {
   recordDummyHistorySample,
   syncDummyHistoryStore,
+  syncMonitoringHistoryStore,
   recordClientHistorySample,
 } from './monitoring-history';
 import {
@@ -132,6 +133,9 @@ async function ReinitializeSystem(): Promise<void> {
   if (typeof MonitoringTargetManager.Reload === 'function') {
     await MonitoringTargetManager.Reload();
   }
+  // Check ids start again at 1 in every show file, so the old show's timelines
+  // would otherwise be drawn for the new show's checks.
+  syncMonitoringHistoryStore([]);
   if (typeof MonitoringActionFavourites.Reload === 'function') {
     await MonitoringActionFavourites.Reload();
   }
