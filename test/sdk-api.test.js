@@ -112,8 +112,11 @@ test('the modal bulk actions are suppressed on the web push', () => {
   assert.ok(WEB_PUSH_ALLOWLIST.has('OSCBulkAction'));
   assert.ok(WEB_SUPPRESSED_BULK_ACTIONS.has('OpenClientModal'));
   assert.ok(WEB_SUPPRESSED_BULK_ACTIONS.has('CloseModals'));
+  // Carried out by whoever receives them: a browser would do it a second time.
+  assert.ok(WEB_SUPPRESSED_BULK_ACTIONS.has('ExecuteScript'));
+  assert.ok(WEB_SUPPRESSED_BULK_ACTIONS.has('WOL'));
   // Actions that are legitimate server-wide state stay on the web push.
-  for (const action of ['Select', 'Deselect', 'WOL', 'ExecuteScript']) {
+  for (const action of ['Select', 'Deselect']) {
     assert.ok(!WEB_SUPPRESSED_BULK_ACTIONS.has(action));
   }
 });
