@@ -89,7 +89,10 @@ export function RefreshClientHealthState(Target: Client): void {
 // Whether this connection is still inside its start-up allowance.
 export function IsWithinStartupGrace(Target: Client): boolean {
   if (!Target.Online || Target.OnlineSince == null) return false;
-  return Date.now() - Target.OnlineSince < CLIENT_STARTUP_GRACE_MS;
+  // Negative when the system clock was set back meanwhile. Held on that basis, a
+  // real fault would stay hidden for as long as the step.
+  const Elapsed = Date.now() - Target.OnlineSince;
+  return Elapsed >= 0 && Elapsed < CLIENT_STARTUP_GRACE_MS;
 }
 
 export function ClearStartupGraceTimer(Target: Client): void {
