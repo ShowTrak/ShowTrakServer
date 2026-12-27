@@ -127,8 +127,6 @@ export async function ReplaceClient(
   if (NewExists === null) return Fail('Replacement client could not be looked up');
   if (NewExists) return Fail('Replacement client is already adopted');
 
-  const oldClientRows = ClientList.slice();
-
   const [TxErr] = await ClientsRepo.ReplaceClientUUID(OldUUID, NewUUID, (Value) =>
     replaceUUIDInValue(Value, OldUUID, NewUUID)
   );
@@ -147,7 +145,8 @@ export async function ReplaceClient(
   // entity so the slot stops rendering as unassigned without waiting for a
   // restart to re-hydrate from the row.
   ExistingClient.SetUnassigned(false);
-  ClientList = oldClientRows.filter((Client) => Client.UUID !== OldUUID && Client.UUID !== NewUUID);
+  // The list as it is now: a client may have been adopted during the transaction.
+  ClientList = ClientList.filter((Client) => Client.UUID !== OldUUID && Client.UUID !== NewUUID);
   ClientList.push(ExistingClient);
   rebuildClientIndex();
 
