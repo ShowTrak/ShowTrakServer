@@ -22,6 +22,7 @@ import {
   SyncDirectory,
   SyncFile,
   ValidateDatabaseFile,
+  WithIncomingCopy,
 } from './show-file';
 import { ApplySchema, ConfigureConnection } from './schema-init';
 
@@ -567,7 +568,9 @@ async function WithExclusiveConnection(
 Manager.ReplaceWithFile = async (SourcePath: string): Promise<DBResult<string>> => {
   const [ValidationErr] = await ValidateDatabaseFile(SourcePath);
   if (ValidationErr) return [ValidationErr, null];
-  return WithExclusiveConnection(() => SwapInFile(SourcePath));
+  return WithIncomingCopy(SourcePath, dbPath, (Incoming) =>
+    WithExclusiveConnection(() => SwapInFile(Incoming))
+  );
 };
 
 Manager.ReadFileInfo = ReadShowFileInfo;
@@ -576,7 +579,7 @@ Manager.ReadFileInfo = ReadShowFileInfo;
 // closing or the change fails it reconnects to whatever file is there and
 // reports the error, logged with the message for the step that failed.
 async function ReopenAfter(
-  ChangeFile: () => void,
+  ChangeFile: () => void | Promise<void>,
   CloseFailedMessage: string,
   ChangeFailedMessage: string
 ): Promise<DBResult<string>> {
@@ -593,7 +596,7 @@ async function ReopenAfter(
   }
 
   try {
-    ChangeFile();
+    await ChangeFile();
   } catch (err) {
     Logger.databaseError(ChangeFailedMessage, err);
     await OpenConnection().catch(() => {});
@@ -610,13 +613,14 @@ async function ReopenAfter(
 
 function SwapInFile(SourcePath: string): Promise<DBResult<string>> {
   return ReopenAfter(
-    () => {
+    async () => {
       // Remove stale journal/WAL sidecars so the freshly copied file is read cleanly.
       for (const Suffix of ['-journal', '-wal', '-shm']) {
         const Sidecar = `${dbPath}${Suffix}`;
         if (fs.existsSync(Sidecar)) fs.unlinkSync(Sidecar);
       }
-      fs.copyFileSync(SourcePath, dbPath);
+      // Retried: on Windows a virus scanner can hold either file for a moment.
+      await RenameWithRetry(SourcePath, dbPath);
     },
     'Failed to close database before swap:',
     'Failed to swap database file:'

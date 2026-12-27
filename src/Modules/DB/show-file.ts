@@ -113,6 +113,30 @@ export function ValidateDatabaseFile(SourcePath: string): Promise<DBResult<boole
   });
 }
 
+// Copy a show file in full beside the working database, before that is touched: a
+// copy that fails part way (disk full, a share that drops) must leave the open
+// show as it is. What Use does not take away is removed again.
+export async function WithIncomingCopy(
+  SourcePath: string,
+  WorkingPath: string,
+  Use: (Incoming: string) => Promise<DBResult<string>>
+): Promise<DBResult<string>> {
+  const Incoming = `${WorkingPath}.incoming`;
+  try {
+    fs.copyFileSync(SourcePath, Incoming);
+    return await Use(Incoming);
+  } catch (err) {
+    Logger.databaseError('Failed to copy the show file:', err);
+    return [err, null];
+  } finally {
+    try {
+      for (const Suffix of ['', '-wal', '-shm']) fs.rmSync(`${Incoming}${Suffix}`, { force: true });
+    } catch {
+      /* intentional: replaced by the next open */
+    }
+  }
+}
+
 // Read the ShowFileInfo of a .ShowTrak file on disk without opening it as the
 // working database: validated first, then probed read-only, so the file is
 // never modified. A valid file with no ShowFileInfo table predates version
