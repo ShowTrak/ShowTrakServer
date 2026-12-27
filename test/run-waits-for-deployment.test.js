@@ -23,6 +23,7 @@ let Deploys; // [UUID, RequestID] of every deployment sent
 let Runs; // [UUID, script timeout at that moment, Elevated] of every run sent
 let SEM;
 let Bridge;
+let Deployment;
 
 const restore = installModuleMocks([
   { match: matchesModule('/Logger'), value: { CreateLogger: () => quiet } },
@@ -96,9 +97,32 @@ const answer = async (i, Err = null) => {
 const row = (ID) => SEM.GetExecution(ID);
 const ranOn = () => Runs.map(([UUID]) => UUID);
 
+// The Server's own part, as after a start: nothing remembered. The first look at the
+// catalog deploys it to whoever is online.
+function startServer() {
+  Handlers.length = 0;
+  for (const K of Object.keys(require.cache)) {
+    if (
+      /dist\/(main\/(deployment|broadcast-bridge-scripts)|Modules\/ScriptExecutionManager\/)/.test(
+        K
+      )
+    ) {
+      delete require.cache[K];
+    }
+  }
+  const Exec = require('../dist/Modules/ScriptExecutionManager/index.js');
+  SEM = Exec.Manager;
+  Exec.SetDispatchHandler((UUID, _RequestID, _ScriptID, Options) =>
+    Runs.push([UUID, Script.Timeout, Options.Elevated])
+  );
+  Deployment = require('../dist/main/deployment.js');
+  Bridge = require('../dist/main/broadcast-bridge-scripts.js');
+  Broadcast.on('ScriptExecutionUpdated', Bridge.OnScriptExecutionUpdated);
+  Broadcast.on('ScriptsUpdated', Bridge.OnScriptsUpdated);
+}
+
 test.beforeEach(async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1e12 });
-  Handlers.length = 0;
   Clients.clear();
   for (const UUID of ['a', 'b']) {
     Clients.set(UUID, {
@@ -114,24 +138,7 @@ test.beforeEach(async (t) => {
   Script = script();
   Deploys = [];
   Runs = [];
-  for (const K of Object.keys(require.cache)) {
-    if (
-      /dist\/(main\/(deployment|broadcast-bridge-scripts)|Modules\/ScriptExecutionManager\/)/.test(
-        K
-      )
-    ) {
-      delete require.cache[K];
-    }
-  }
-  const Exec = require('../dist/Modules/ScriptExecutionManager/index.js');
-  SEM = Exec.Manager;
-  Exec.SetDispatchHandler((UUID, _RequestID, _ScriptID, Options) =>
-    Runs.push([UUID, Script.Timeout, Options.Elevated])
-  );
-  require('../dist/main/deployment.js');
-  Bridge = require('../dist/main/broadcast-bridge-scripts.js');
-  Broadcast.on('ScriptExecutionUpdated', Bridge.OnScriptExecutionUpdated);
-  Broadcast.on('ScriptsUpdated', Bridge.OnScriptsUpdated);
+  startServer();
   // The catalog as it was at startup, already on both clients.
   Broadcast.emit('ScriptsUpdated');
   await afterDebounce(t);
@@ -284,4 +291,159 @@ test('a deployment lost with the connection fails the run that waited for it', a
   await SEM.ForgetLostDeployment('a', Date.now());
   assert.match((await row(ID)).Error, /connection to the client was lost/);
   assert.deepEqual(Runs, []);
+});
+
+// --- After a deployment that failed --------------------------------------------
+
+/** a's client answers the deployment of a save with an error. */
+async function failDeployment(t) {
+  save({ Timeout: 5000 });
+  await afterDebounce(t);
+  await answer(0, 'disk full');
+  await answer(1);
+  t.mock.timers.tick(200);
+  await flush();
+  assert.equal(Deploys.length, 2);
+}
+const deploysTo = (UUID) => Deploys.filter(([To]) => To === UUID).length;
+
+test('a run after a failed deployment deploys again and starts on the new version', async (t) => {
+  await failDeployment(t);
+  const ID = await SEM.AddToQueue('a', 's');
+  await flush();
+  assert.equal(deploysTo('a'), 2);
+  assert.deepEqual(Runs, [], 'not with the old version');
+  assert.equal((await row(ID)).Status, 'Pending');
+  await answer(2);
+  assert.deepEqual(ranOn(), ['a']);
+  // The client has it now: the next run just runs.
+  await SEM.Complete(ID, null);
+  await SEM.AddToQueue('a', 's');
+  await flush();
+  assert.deepEqual(ranOn(), ['a', 'a']);
+  assert.equal(deploysTo('a'), 2);
+  // It is one client's matter.
+  await SEM.AddToQueue('b', 's');
+  assert.equal(deploysTo('b'), 1);
+});
+
+test('a client that keeps failing gets one deployment per run asked for, and no more', async (t) => {
+  await failDeployment(t);
+  for (let Try = 1; Try <= 3; Try++) {
+    const ID = await SEM.AddToQueue('a', 's');
+    await flush();
+    assert.equal(deploysTo('a'), 1 + Try);
+    await answer(Deploys.length - 1, 'still full');
+    assert.match((await row(ID)).Error, /Not started: .*\(still full\)/);
+    // Pressed again at once, or left alone for minutes.
+    if (Try === 2) {
+      t.mock.timers.tick(300000);
+      await flush();
+      assert.equal(deploysTo('a'), 1 + Try);
+    }
+  }
+  // Asked for together, they share one.
+  await SEM.AddToQueue('a', 's');
+  await SEM.AddToQueue('a', 's');
+  await flush();
+  assert.equal(deploysTo('a'), 5);
+  assert.deepEqual(Runs, []);
+});
+
+test('the run after a failed deployment is given up on after 30 seconds too', async (t) => {
+  await failDeployment(t);
+  const ID = await SEM.AddToQueue('a', 's');
+  await flush();
+  t.mock.timers.tick(30000);
+  await flush();
+  assert.match((await row(ID)).Error, /was not deployed to this client within 30 seconds/);
+  // That one is still open: another run waits for it instead of sending one on top.
+  await SEM.AddToQueue('a', 's');
+  await flush();
+  assert.equal(deploysTo('a'), 2);
+  await answer(2);
+  assert.deepEqual(ranOn(), ['a']);
+});
+
+test('a script that was already queued does not run on the old version either', async (t) => {
+  const First = await SEM.AddToQueue('a', 's');
+  const Second = await SEM.AddToQueue('a', 's');
+  await failDeployment(t);
+  await SEM.Complete(First, null);
+  assert.match((await row(Second)).Error, /Not started: .*\(disk full\)/);
+  assert.deepEqual(ranOn(), ['a']);
+});
+
+test('Deploy Scripts by hand clears it once it succeeds', async (t) => {
+  await failDeployment(t);
+  await Deployment.TriggerScriptDeployment(['a'], 'manual-request');
+  await answer(2, 'disk full');
+  t.mock.timers.tick(200);
+  await flush();
+  await Deployment.TriggerScriptDeployment(['a'], 'manual-request');
+  await answer(3);
+  await SEM.AddToQueue('a', 's');
+  await flush();
+  assert.deepEqual(ranOn(), ['a']);
+  assert.equal(deploysTo('a'), 3, 'the run needed none of its own');
+});
+
+test('a client that comes back gets its deployment, which clears it', async (t) => {
+  await failDeployment(t);
+  Clients.get('a').Online = false;
+  const Off = await SEM.AddToQueue('a', 's');
+  await flush();
+  assert.equal((await row(Off)).Error, 'Client is offline');
+  assert.equal(deploysTo('a'), 1, 'nothing is sent to a client that is offline');
+  Clients.get('a').Online = true;
+  // Even if what it reports looks current: the last deployment did not end well.
+  Clients.get('a').ScriptsFingerprint = Fingerprint;
+  await Deployment.TriggerScriptDeployment(['a'], 'client-online');
+  await flush();
+  assert.equal(deploysTo('a'), 2);
+  await answer(2);
+  await SEM.AddToQueue('a', 's');
+  await flush();
+  assert.deepEqual(ranOn(), ['a']);
+  assert.equal(deploysTo('a'), 2);
+});
+
+test('a Server restart does not leave a client blocked', async (t) => {
+  await failDeployment(t);
+  startServer();
+  Deploys.length = 0;
+  for (const Client of Clients.values()) Client.Online = false;
+  Broadcast.emit('ScriptsUpdated'); // the catalog is read at startup
+  await afterDebounce(t);
+  assert.deepEqual(Deploys, []);
+  // The client connects, still with the old version, and is deployed to.
+  Clients.get('a').Online = true;
+  await Deployment.TriggerScriptDeployment(['a'], 'client-online');
+  await SEM.AddToQueue('a', 's');
+  assert.deepEqual(Runs, []);
+  await answer(0);
+  assert.deepEqual(ranOn(), ['a']);
+  // One that already has the current version is not deployed to, and just runs.
+  Clients.get('b').Online = true;
+  Clients.get('b').ScriptsFingerprint = Fingerprint;
+  await Deployment.TriggerScriptDeployment(['b'], 'client-online');
+  await SEM.AddToQueue('b', 's');
+  await flush();
+  assert.deepEqual(ranOn(), ['a', 'b']);
+  assert.equal(deploysTo('b'), 0);
+});
+
+test('a broken Script.json is tried once per run, and is over once it is mended', async (t) => {
+  save();
+  Broken = true;
+  await afterDebounce(t);
+  const ID = await SEM.AddToQueue('a', 's');
+  await flush();
+  assert.match((await row(ID)).Error, /Invalid command JSON/);
+  Broken = false;
+  await SEM.AddToQueue('a', 's');
+  await flush();
+  assert.equal(deploysTo('a'), 1);
+  await answer(0);
+  assert.deepEqual(ranOn(), ['a']);
 });

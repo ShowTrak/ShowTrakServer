@@ -13,10 +13,12 @@ import { Manager as UUIDManager } from '../UUID';
 import { ExecutionLog } from './output-log';
 import {
   DEPLOY_TASK_NAME,
+  GetDeploymentFailure,
   GetSentDeployment,
   IsDeploymentDue,
   NoteDeploymentAnswered,
   NoteDeploymentSent,
+  RetryFailedDeployment,
   SetDeploymentHoldListener,
 } from './deployment-hold';
 import type {
@@ -249,23 +251,6 @@ SetDeploymentHoldListener(() => {
   ResumeQueues().catch((Err) => Logger.error('Failed to resume the script queues:', Err));
 });
 
-// A client answered a deployment. If that failed, and no other is on its way, what
-// waits would run with the old settings: it is not started.
-async function OnDeploymentAnswered(UUID: string, Err: unknown): Promise<void> {
-  if (Err && !IsDeploymentDue(UUID)) {
-    const Reason = typeof Err === 'string' ? Err : (Err as Error).message || 'Unknown error';
-    for (const Entry of GetUnsent(UUID)) {
-      FailUnsent(
-        Entry,
-        Entry.Client.Online
-          ? `Not started: the latest version of the scripts could not be deployed to this client (${Reason})`
-          : 'Client is offline'
-      );
-    }
-  }
-  await ResumeQueues();
-}
-
 // Per-client sequential dispatch. Each client runs one script at a time: if the
 // client already has a dispatched-but-unsettled script, do nothing; otherwise
 // dispatch the oldest queued (not-yet-dispatched) script for that client. Called
@@ -305,6 +290,17 @@ function PumpClient(UUID: string | null | undefined): void {
 
   if (IsDeploymentDue(UUID)) {
     HoldForDeployment(UUID);
+    return;
+  }
+  // The deployment failed, and no other is on its way: the client would run the old
+  // version.
+  const Failure = GetDeploymentFailure(UUID);
+  if (Failure !== null) {
+    FailUnsent(
+      Next,
+      `Not started: the latest version of the scripts could not be deployed to this client (${Failure})`
+    );
+    PumpClient(UUID);
     return;
   }
   for (const Entry of GetUnsent(UUID)) Manager.ClearTimeout(Entry);
@@ -436,8 +432,8 @@ const Manager = {
     if (!RequestID) return;
     const Request = ScriptExecutions.find((execution) => execution.RequestID === RequestID);
     if (Request && Request.Status === 'Pending') return;
-    NoteDeploymentAnswered(RequestID);
-    await OnDeploymentAnswered(UUID, 'the connection to the client was lost');
+    NoteDeploymentAnswered(RequestID, 'the connection to the client was lost');
+    await ResumeQueues();
   },
 
   // This client's tasks of that name that were sent before `Before` and are still
@@ -564,6 +560,7 @@ const Manager = {
       return RequestID;
     }
 
+    RetryFailedDeployment(UUID);
     BroadcastManager.emit('ScriptExecutionUpdated', ScriptExecutions);
     // Dispatch now if the client is idle; otherwise this entry waits behind the
     // client's in-flight script and is dispatched when that one settles.
@@ -689,9 +686,9 @@ const Manager = {
   // Mark a request as completed or failed; compute duration and broadcast
   async Complete(RequestID: string, Err: unknown): Promise<void> {
     // Read first: this counts even when the task has timed out, or its row is gone.
-    const Deployed = NoteDeploymentAnswered(RequestID);
+    const Deployed = NoteDeploymentAnswered(RequestID, Err);
     SettleRequest(RequestID, Err);
-    if (Deployed) await OnDeploymentAnswered(Deployed, Err);
+    if (Deployed) await ResumeQueues();
   },
 };
 

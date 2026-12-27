@@ -17,6 +17,8 @@ import { Manager as ScriptExecutionManager } from '../Modules/ScriptExecutionMan
 import {
   DEPLOY_TASK_NAME,
   ExpectDeployment,
+  GetDeploymentFailure,
+  SetDeploymentRequester,
 } from '../Modules/ScriptExecutionManager/deployment-hold';
 import type { ExpectedDeployment } from '../Modules/ScriptExecutionManager/deployment-hold';
 
@@ -83,7 +85,7 @@ async function GetAllAdoptedClientUUIDs(): Promise<string[]> {
 // Deployments nobody asked for, made because of one client's connection. What
 // the other clients' finished runs say is not theirs to clear.
 function IsAutomatic(Reason: string): boolean {
-  return Reason === 'client-online' || Reason === 'queued-after-inflight';
+  return ['client-online', 'queued-after-inflight', 'run-requested'].includes(Reason);
 }
 
 // The finished rows a deployment replaces: all of them for one that is a new
@@ -146,7 +148,11 @@ async function ResolveOutOfDateDeploymentTargets(TargetUUIDs: string[], Force: b
 
     const ClientFingerprint =
       typeof Client.ScriptsFingerprint === 'string' ? Client.ScriptsFingerprint.trim() : '';
-    const IsOutOfDate = Force || !(await ScriptManager.IsCurrentDeployment(ClientFingerprint));
+    // After a failed deployment what the client reports is no proof either.
+    const IsOutOfDate =
+      Force ||
+      GetDeploymentFailure(UUID) !== null ||
+      !(await ScriptManager.IsCurrentDeployment(ClientFingerprint));
 
     if (!IsOutOfDate) {
       UpToDateTargets.push(UUID);
@@ -287,6 +293,15 @@ async function SendDeployment(
     }
   }
 }
+
+// A run was asked for on a client whose last deployment failed (and which has none on
+// its way, so that one is over even if its batch or its row is not wound up yet).
+SetDeploymentRequester((UUID) => {
+  ActiveDeployments.delete(UUID);
+  TriggerScriptDeployment([UUID], 'run-requested').catch((Err) =>
+    Logger.error('Deployment before a run failed', Err)
+  );
+});
 
 function ScheduleScriptChangeDeployment(): void {
   if (ScriptChangeDeployTimer) clearTimeout(ScriptChangeDeployTimer);

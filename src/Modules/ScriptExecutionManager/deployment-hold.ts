@@ -30,11 +30,33 @@ const Expected = new Set<Expectation>();
 // The last one sent to each client, until that client answers it. A task that ran
 // into its time limit is still here: the client may well be downloading.
 const Sent = new Map<string, SentDeployment>();
+// The clients whose last deployment failed, and why. They may hold an old version, so
+// nothing runs there until one succeeds. In memory only: a client is deployed to when
+// it connects after a restart, if it needs it.
+const Failed = new Map<string, string>();
 
 let OnNoLongerDue: () => void = () => {};
+let Deploy: (UUID: string) => void = () => {};
 
 export function SetDeploymentHoldListener(Listener: () => void): void {
   OnNoLongerDue = Listener;
+}
+
+/** Who sends a deployment that a run asks for (main/deployment). */
+export function SetDeploymentRequester(Requester: (UUID: string) => void): void {
+  Deploy = Requester;
+}
+
+/** Why this client's last deployment failed, or null when it did not. */
+export function GetDeploymentFailure(UUID: string): string | null {
+  return Failed.get(UUID) ?? null;
+}
+
+// A run was asked for. After a failed deployment that is reason to try once more,
+// unless one is on its way already. Nothing else tries again by itself, so a client
+// that keeps failing gets no more of them than there are runs.
+export function RetryFailedDeployment(UUID: string): void {
+  if (Failed.has(UUID) && !IsDeploymentDue(UUID)) Deploy(UUID);
 }
 
 export function ExpectDeployment(UUIDs: string[] | null): ExpectedDeployment {
@@ -65,10 +87,12 @@ export function NoteDeploymentSent(UUID: string, RequestID: string): void {
 }
 
 /** The client whose latest deployment this answers, or null if it is none. */
-export function NoteDeploymentAnswered(RequestID: string): string | null {
+export function NoteDeploymentAnswered(RequestID: string, Err: unknown): string | null {
   for (const [UUID, Deployment] of Sent) {
     if (Deployment.RequestID !== RequestID) continue;
     Sent.delete(UUID);
+    if (Err) Failed.set(UUID, String((Err as Error).message || Err));
+    else Failed.delete(UUID);
     return UUID;
   }
   return null;
