@@ -102,6 +102,9 @@ const EMPTY_SNAPSHOT: Omit<EosSnapshot, 'Reachable' | 'Error'> = {
 // exact token value is not load-bearing.
 let PingCounter = 0;
 
+// How long the cue list and patch counts may trail the ping and version replies.
+const COUNTS_GRACE_MS = 500;
+
 // Match /eos/out/ping tolerating the trailing-slash rendering some Eos docs show.
 function IsPingReply(Address: string): boolean {
   return Address === '/eos/out/ping' || Address.startsWith('/eos/out/ping/');
@@ -135,9 +138,12 @@ export async function QueryEosStatus(
   const AtTimeout = (StartedAt: number): EosSnapshot =>
     SawAnyEosReply ? Succeeded(StartedAt) : Failed(`No OSC reply from Eos after ${BudgetMs}ms`);
 
-  // We have what we need once the ping has echoed and the version is known.
-  // Counts are best-effort within the window.
-  const Done = (): boolean => PingLatencyMs != null && Snap.Version != null;
+  // The ping has echoed and the version is known: all that is needed to call the
+  // console online. The counts are separate replies that may come a packet later,
+  // and a missing one reads as an unconfirmed show, so they get COUNTS_GRACE_MS.
+  const Answered = (): boolean => PingLatencyMs != null && Snap.Version != null;
+  const Done = (): boolean => Answered() && Snap.CuelistCount != null && Snap.PatchCount != null;
+  let Grace: ReturnType<typeof setTimeout> | null = null;
 
   return RunTcpSession<EosSnapshot>({
     Address,
@@ -188,6 +194,12 @@ export async function QueryEosStatus(
         }
       }
       if (Done()) Session.Finish(Succeeded(Session.StartedAt));
+      else if (Answered() && !Grace) {
+        Grace = setTimeout(() => Session.Finish(Succeeded(Session.StartedAt)), COUNTS_GRACE_MS);
+      }
+    },
+    OnSettle: () => {
+      if (Grace) clearTimeout(Grace);
     },
     OnTimeout: (Session) => AtTimeout(Session.StartedAt),
     OnError: (Message) => Failed(Message),
