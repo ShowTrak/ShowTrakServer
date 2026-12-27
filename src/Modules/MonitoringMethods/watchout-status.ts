@@ -248,6 +248,9 @@ function Probe(
     Address,
     Port,
     IdleMs: Math.max(500, TimeoutMs | 0),
+    // The idle timeout restarts with every byte, so it cannot end a session with
+    // a device that keeps talking without answering.
+    DeadlineMs: Math.max(500, TimeoutMs | 0),
     OnConnect: (Session) => {
       try {
         // authenticate (level 1) then request status; append a ping so a target

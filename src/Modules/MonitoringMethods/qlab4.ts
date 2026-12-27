@@ -114,6 +114,9 @@ function QueryWorkspaces(
     Address,
     Port,
     IdleMs: Math.max(200, TimeoutMs | 0),
+    // The idle timeout restarts with every byte, so it cannot end a session with
+    // a device that keeps talking without answering.
+    DeadlineMs: Math.max(200, TimeoutMs | 0),
     OnConnect: (Session) => {
       try {
         Session.Socket.write(EncodeOscTcp('/workspaces', [], 'slip'));

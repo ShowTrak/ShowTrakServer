@@ -286,6 +286,7 @@ export async function FetchProjectorIdentity(
     Address,
     Port,
     IdleMs: Math.max(500, TimeoutMs | 0),
+    DeadlineMs: Math.max(500, TimeoutMs | 0),
     OnTimeout: () => null,
     OnError: () => null,
     OnClose: () => null,
