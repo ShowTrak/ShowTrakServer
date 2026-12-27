@@ -442,10 +442,10 @@ export interface CriticalAudioOptions {
 /**
  * Work out the critical entry a mark/update request produces.
  *
- * Baselines are captured from the live endpoint, so "guard the channel count"
- * means "guard the count it has now". An endpoint that is currently missing can
- * still have its rules edited: it keeps the baseline it was marked with rather
- * than losing it for want of a live reading. A first mark on an endpoint the
+ * Starting to guard the channel count or the sample rate means "guard the one it
+ * has now". One that was already guarded keeps its baseline, so editing another
+ * condition never quietly accepts a device that has changed; to accept it,
+ * switch the check off and on again. A first mark on an endpoint the
  * client has never reported is refused; there is nothing to take a baseline
  * from, and no way to name its direction.
  *
@@ -497,8 +497,8 @@ export function resolveCriticalAudioEntry(
       EndpointID,
       Direction: (Live?.Direction || Existing?.Direction) as AudioDirection,
       Name: Live?.Name || Existing?.Name || EndpointID,
-      Channels: CheckChannels ? (Live?.Channels ?? Existing?.Channels ?? null) : null,
-      SampleRate: CheckSampleRate ? (Live?.SampleRate ?? Existing?.SampleRate ?? null) : null,
+      Channels: CheckChannels ? (Existing?.Channels ?? Live?.Channels ?? null) : null,
+      SampleRate: CheckSampleRate ? (Existing?.SampleRate ?? Live?.SampleRate ?? null) : null,
       RequireDefault,
       RequireUnmuted,
       MinVolume,
