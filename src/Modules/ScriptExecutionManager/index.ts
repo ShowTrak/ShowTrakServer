@@ -317,6 +317,20 @@ const Manager = {
     }
   },
 
+  // The client's program started anew at some point after `Before`: whatever it was
+  // running then went down with it, and nobody is left to report on it. Settled
+  // now, so that what waits behind it does not wait for its timeout.
+  async FailInterrupted(UUID: string, Before: number): Promise<void> {
+    for (const Request of [...ScriptExecutions]) {
+      if (Request.Internal || !Request.Dispatched || Request.Status !== 'Pending') continue;
+      if (Request.Client?.UUID !== UUID || Request.Timer.Start >= Before) continue;
+      await Manager.Complete(
+        Request.RequestID,
+        'ShowTrak Client restarted while this script was running'
+      );
+    }
+  },
+
   // This client's tasks of that name that were sent before `Before` and are still
   // waiting for an answer.
   GetUnanswered(UUID: string, TaskName: string, Before: number): string[] {

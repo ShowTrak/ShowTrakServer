@@ -103,6 +103,12 @@ function RegisterClientRequestHandlers({ Namespace, socket, GuardedOn }: ClientC
       SocketValidation.Ack<AckPayloadOf<'GetLaunchConfig'>>(Callback, 'GetLaunchConfig'),
     ],
     async (Callback) => {
+      // Asked once by each run of the client's program, on its first connection:
+      // what an earlier one was sent, this one is not running.
+      const ConnectedAt = socket.handshake.issued;
+      if (typeof ConnectedAt === 'number') {
+        await ScriptExecutionManager.FailInterrupted(socket.UUID, ConnectedAt);
+      }
       // Global toggle for the on-screen abort countdown, applied to every
       // client's launch config so the operator controls it from one place.
       const ShowCountdown = !!(await SettingsManager.GetValue('CLIENT_SHOW_LAUNCH_COUNTDOWN'));

@@ -510,3 +510,28 @@ test("a client's unanswered deployments are the ones from before it connected", 
   assert.deepEqual(Manager.GetUnanswered('uuid-1', 'Deploying Scripts', Later - 60000), []);
   await DrainAll(Manager);
 });
+
+test('a client that started anew frees its queue: what it was running is settled as interrupted', async () => {
+  const Dispatched = [];
+  const { Manager, SetDispatchHandler } = load(baseMocks());
+  SetDispatchHandler((_UUID, RequestID) => Dispatched.push(RequestID));
+  const Running = await Manager.AddToQueue('uuid-1', 'long');
+  const Waiting = await Manager.AddToQueue('uuid-1', 'next');
+  const Elsewhere = await Manager.AddToQueue('uuid-2', 'long');
+  const Deploy = await Manager.AddInternalTaskToQueue('uuid-1', 'Deploying Scripts');
+  await new Promise((resolve) => setTimeout(resolve, 5));
+
+  // Before the run was sent: this connection is the one it was sent on.
+  await Manager.FailInterrupted('uuid-1', Date.now() - 60000);
+  assert.equal((await Manager.GetExecution(Running)).Status, 'Pending');
+
+  await Manager.FailInterrupted('uuid-1', Date.now());
+  const Row = await Manager.GetExecution(Running);
+  assert.equal(Row.Status, 'Failed');
+  assert.match(Row.Error, /restarted/);
+  assert.deepEqual(Dispatched, [Running, Elsewhere, Waiting]);
+  for (const ID of [Waiting, Elsewhere, Deploy]) {
+    assert.equal((await Manager.GetExecution(ID)).Status, 'Pending');
+  }
+  await DrainAll(Manager);
+});

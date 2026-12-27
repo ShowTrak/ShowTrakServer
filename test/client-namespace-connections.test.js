@@ -214,3 +214,18 @@ test('a deployment sent on the last connection is sent again on the next', async
   assert.equal(Refused.Blocked, true);
   assert.deepEqual(Refused.sent('UpdateScripts'), []);
 });
+
+test('a new run of the client settles what the last was running, a mere reconnection does not', async () => {
+  const Interrupted = [];
+  const H = await setup({
+    keys: { 'client-1': KEY_A },
+    executions: {
+      GetUnanswered: () => [],
+      FailInterrupted: async (...Args) => void Interrupted.push(Args),
+    },
+  });
+  const socket = await H.connect({ encrypted: true, key: KEY_A, issued: 5000 });
+  assert.deepEqual(Interrupted, []);
+  await socket.trigger('GetLaunchConfig', () => {});
+  assert.deepEqual(Interrupted, [['client-1', 5000]]);
+});
