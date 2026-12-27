@@ -34,6 +34,8 @@ declare module 'socket.io' {
     };
     /** When the client said it is about to reconnect over TLS (ms since epoch). */
     SecureHandoffAt: number;
+    /** The client has said whether it can run things as administrator (3.32.0 and newer do). */
+    SaidElevation?: boolean;
   }
 }
 
