@@ -105,14 +105,15 @@ export function StepResourceAlarm(
       Track.Active.Threshold = Threshold;
       return null;
     }
-    if (Track.BreachingSince === null) Track.BreachingSince = Now;
+    // Also when the clock was set back: the wait would otherwise last as long.
+    if (Track.BreachingSince === null || Now < Track.BreachingSince) Track.BreachingSince = Now;
     if (Now - Track.BreachingSince < SustainMs) return null;
     Track.Active = { Key, Value, Threshold, Since: Now };
     return 'raised';
   }
   Track.BreachingSince = null;
   if (!Track.Active) return null;
-  if (Track.ClearingSince === null) Track.ClearingSince = Now;
+  if (Track.ClearingSince === null || Now < Track.ClearingSince) Track.ClearingSince = Now;
   if (Now - Track.ClearingSince < SustainMs) return null;
   Track.ClearingSince = null;
   Track.Active = null;

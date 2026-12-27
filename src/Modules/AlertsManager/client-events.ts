@@ -5,7 +5,7 @@ import { IsArray } from '@showtrak/protocol/common';
 import { TRIGGERS } from './triggers';
 import type { AlertContext } from './evaluation';
 import { evaluateAgainstRules } from './dispatch';
-import { PendingBaselineFaults, StartedAt, clearBaselineFault, noteBaselineFault } from './state';
+import { IsSettling, PendingBaselineFaults, clearBaselineFault, noteBaselineFault } from './state';
 import type { AlertEntityLike, AlertScriptExecutionLike, ClientEventHandler } from './types';
 
 // Many alert handlers share the same "client event with optional payload" shape.
@@ -130,7 +130,7 @@ export async function HandleClientHealthEvent(Client: AlertEntityLike, Event: un
     }
   }
 
-  const Settling = Date.now() - StartedAt < ALERT_BASELINE_SETTLE_MS;
+  const Settling = IsSettling(ALERT_BASELINE_SETTLE_MS);
   for (const TriggerType of TriggerTypes) {
     const Context: AlertContext = {
       ...Details,
