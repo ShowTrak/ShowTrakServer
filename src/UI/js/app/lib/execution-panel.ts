@@ -73,6 +73,32 @@ export function ShouldAutoDismissExecutions(
   );
 }
 
+/**
+ * Whether an execution failed because no answer came within the server's time
+ * limit. Matches the text the server writes (SetTimeout in
+ * src/Modules/ScriptExecutionManager/index.ts); a test keeps the two in step.
+ */
+export function IsExecutionTimeout(
+  Request: Pick<ScriptExecutionView, 'Status' | 'Error'> | null | undefined
+): boolean {
+  return (
+    !!Request &&
+    Request.Status === 'Failed' &&
+    /^Script execution timed out after \d+ms$/.test(String(Request.Error || ''))
+  );
+}
+
+/**
+ * Whether these deployments include a failure the operator has to be told about.
+ * One that ran out of time is not: large files can take longer than the limit,
+ * so it may still be going. The client's own answer, when it comes, counts.
+ */
+export function HasDeploymentFailure(
+  Deployments: ReadonlyArray<Pick<ScriptExecutionView, 'Status' | 'Error'>>
+): boolean {
+  return Deployments.some((Request) => Request.Status === 'Failed' && !IsExecutionTimeout(Request));
+}
+
 /** The completed section's heading, e.g. "212 of 300 completed". */
 export function GetCompletedSectionLabel(Completed: number, Total: number): string {
   const Done = Math.max(0, Math.floor(Completed));

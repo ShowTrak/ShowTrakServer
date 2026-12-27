@@ -8,6 +8,7 @@ import { Settings } from './state';
 import {
   HasLaterTaskJoined,
   AllExecutionsSettled,
+  HasDeploymentFailure,
   ShouldAutoDismissExecutions,
 } from './lib/execution-panel';
 import { HandleNonFatalError } from './utils';
@@ -60,6 +61,9 @@ function ExecutionPanelDwellMs(): number {
 // The executions the panel last showed (script runs, not deployments), read
 // when the operator dismisses it.
 let LastPanelExecutions: ScriptExecutionView[] = [];
+// The deployments of the last push when one of them failed, else empty. They keep
+// the panel up like a failed script run, and go when the operator dismisses it.
+let LastFailedDeployments: ScriptExecutionView[] = [];
 // The executions push handler and the last list it saw: re-run when a console
 // view closes, so a panel that settled while it was open can now auto-dismiss.
 let ExecutionsHandler: ((All: ScriptExecutionView[]) => Promise<void>) | null = null;
@@ -73,6 +77,12 @@ let ExecutionPanelPinned = false;
 // runs, which would otherwise look like a second task joining and pin the panel.
 let LastRetryAt = 0;
 const RETRY_PIN_GRACE_MS = 3000;
+
+function IsDeployment(Request: ScriptExecutionView): boolean {
+  const Name =
+    Request && Request.Script && Request.Script.Name ? String(Request.Script.Name).trim() : '';
+  return Name === 'Deploying Scripts';
+}
 
 function CancelExecutionAutoDismiss() {
   if (window.__ShowTrakExecutionAutoDismissTimer) {
@@ -137,11 +147,9 @@ async function HandleExecutions(AllExecutions: ScriptExecutionView[]) {
     )
   );
   const uniformScriptName = names.length === 1 ? names[0] : null;
-  const nonDeploymentExecutions = Executions.filter((Request) => {
-    const Name =
-      Request && Request.Script && Request.Script.Name ? String(Request.Script.Name).trim() : '';
-    return Name !== 'Deploying Scripts';
-  });
+  const nonDeploymentExecutions = Executions.filter((Request) => !IsDeployment(Request));
+  const deployments = Executions.filter(IsDeployment);
+  LastFailedDeployments = HasDeploymentFailure(deployments) ? deployments : [];
 
   if (!window.__ShowTrakExecutionAutoDismissTimer) {
     window.__ShowTrakExecutionAutoDismissTimer = null;
@@ -153,7 +161,9 @@ async function HandleExecutions(AllExecutions: ScriptExecutionView[]) {
 
   // Suppress deployment-only execution toasts. Deployments still run server-side,
   // but they should not hijack the execution UI on app load or integrated actions.
-  if (nonDeploymentExecutions.length === 0) {
+  // One that failed does open the panel: nothing else tells the operator that a
+  // client is left without its scripts.
+  if (nonDeploymentExecutions.length === 0 && LastFailedDeployments.length === 0) {
     CancelExecutionAutoDismiss();
     HideExecutionToast();
     ExecutionPanelPinned = false;
@@ -221,6 +231,7 @@ async function HandleExecutions(AllExecutions: ScriptExecutionView[]) {
 // cancels the countdown; the panel only closes once the dwell has passed
 // since the LAST script finished. If anything failed it never closes itself:
 // the operator dismisses it (see OnExecutionToastDismissed below).
+// A failed deployment keeps it up in the same way.
 // Nor does a pinned panel (see ExecutionPanelPinned): a second task joining
 // a run still on screen pins it, so finishing that task does not sweep away
 // the first one's results while the operator may be reading them.
@@ -233,7 +244,9 @@ function UpdateExecutionAutoDismiss(nonDeploymentExecutions: ScriptExecutionView
   }
   LastPanelExecutions = nonDeploymentExecutions;
   const shouldAutoDismissNonDeployment =
-    !ExecutionPanelPinned && ShouldAutoDismissExecutions(nonDeploymentExecutions);
+    !ExecutionPanelPinned &&
+    LastFailedDeployments.length === 0 &&
+    ShouldAutoDismissExecutions(nonDeploymentExecutions);
 
   // Never close the panel under an operator who is reading a console; the
   // view re-runs this check when it closes.
@@ -443,9 +456,10 @@ export function InitExecutionPanelPush() {
 
   OnExecutionToastDismissed(() => {
     ExecutionPanelPinned = false;
-    const Settled = AllExecutionsSettled(LastPanelExecutions);
+    const Settled = AllExecutionsSettled([...LastPanelExecutions, ...LastFailedDeployments]);
     // A task started after this is a fresh run, not one joining this panel.
     LastPanelExecutions = [];
+    LastFailedDeployments = [];
     if (!Settled) return;
     window.API.ClearSettledScriptExecutions().catch((e: unknown) =>
       HandleNonFatalError('ClearSettledScriptExecutions:Dismiss', e)
