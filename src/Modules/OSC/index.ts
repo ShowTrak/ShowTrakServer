@@ -21,6 +21,7 @@ interface OSCSocketLike {
 }
 interface OSCServerInstance {
   on(event: 'message', handler: (route: unknown, info?: OSCRemoteInfo) => void): void;
+  on(event: 'bundle', handler: (bundle: unknown, info?: OSCRemoteInfo) => void): void;
   on(event: 'error', handler: (err: Error, info?: OSCRemoteInfo) => void): void;
   close(cb?: () => void): void;
   _sock?: OSCSocketLike;
@@ -49,6 +50,7 @@ function StartOSCServer(Port: number): void {
       Logger.log(`OSC Server is listening on port ${Port}`);
     });
     OSCServer!.on('message', HandleOSCMessage);
+    OSCServer!.on('bundle', HandleOSCBundle);
     // A bind failure (port already in use) or a transient network error is
     // emitted asynchronously on the underlying dgram socket, so the constructor's
     // try/catch can't catch it. Listen on the socket directly; node-osc exposes
@@ -251,6 +253,17 @@ async function HandleOSCMessage(Route: unknown, Info: OSCRemoteInfo | undefined)
     return Logger.success(`OSC Complete: ${RawPath}`);
   }
   return Logger.warn(`OSC Incomplete but has matching path: ${RawPath}`);
+}
+
+// A bundle: several messages in one packet, handled in order as if each had come
+// alone. Its time tag is not honoured: the messages run on arrival.
+async function HandleOSCBundle(Bundle: unknown, Info: OSCRemoteInfo | undefined): Promise<void> {
+  const Elements = (Bundle as { elements?: unknown } | null)?.elements;
+  if (!Array.isArray(Elements)) return;
+  for (const Element of Elements) {
+    if (Array.isArray(Element)) await HandleOSCMessage(Element, Info);
+    else await HandleOSCBundle(Element, Info);
+  }
 }
 
 const OSC = {
