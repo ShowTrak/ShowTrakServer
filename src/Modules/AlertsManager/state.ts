@@ -83,6 +83,35 @@ export function refreshHeldBaselineFault(FaultKey: string, BuildContext: () => A
   if (Existing) Existing.Context = BuildContext();
 }
 
+// Drop the conditions (an application hung, a CPU over its threshold) still held
+// for a client. What it last said describes a session that is over.
+export function clearHeldConditions(UUID: string) {
+  const Prefix = `condition:${UUID}:`;
+  for (const FaultKey of Array.from(PendingBaselineFaults.keys())) {
+    if (FaultKey.startsWith(Prefix)) PendingBaselineFaults.delete(FaultKey);
+  }
+}
+
+function forgetEntity(Key: string) {
+  EntityOnlineState.delete(Key);
+  EntityDegradedState.delete(Key);
+  EntityDegradedAnnounced.delete(Key);
+  PendingBaselineFaults.delete(`offline:${Key}`);
+  PendingBaselineFaults.delete(`degraded:${Key}`);
+}
+
+// Forget everything seen of a client (or of what is alerted on as one, a dummy
+// client or a FreeKiosk terminal): it was deleted, or its entry was read from the
+// database again and says nothing yet about the connection it has. The next
+// snapshot is a baseline, not a transition.
+export function forgetClient(UUID: string) {
+  forgetEntity(`client:${UUID}`);
+  clearHeldConditions(UUID);
+  for (const FaultKey of Array.from(PendingBaselineFaults.keys())) {
+    if (FaultKey.startsWith(`metric:fk:${UUID}:`)) PendingBaselineFaults.delete(FaultKey);
+  }
+}
+
 export function clearBaselineFault(FaultKey: string) {
   PendingBaselineFaults.delete(FaultKey);
 }

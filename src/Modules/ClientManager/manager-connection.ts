@@ -242,6 +242,12 @@ export async function Disconnected(
   });
 }
 
+// The entry of a client that is connected was read from the database again.
+export async function RestoreOnline(UUID: string): Promise<void> {
+  const [Err, Target] = await Manager.Get(UUID);
+  if (!Err && Target) Target.SetOnline(true);
+}
+
 // Fast path for frequent telemetry: update cached client or hydrate from DB
 export async function Heartbeat(
   UUID: string,

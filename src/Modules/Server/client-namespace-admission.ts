@@ -210,6 +210,9 @@ function RestoreConnections(Namespace: ClientNamespaceState): void {
 
 // A client the show now open does not know is not found, which is as it should be.
 async function RestoreConnection(socket: ClientSocket): Promise<void> {
+  // Online first: anything else announces the entry, which would read as the
+  // client having gone, and its next heartbeat as it having come back.
+  if (socket.Transport && !socket.Blocked) await ClientManager.RestoreOnline(socket.UUID);
   if (socket.Transport) await ClientManager.SetTransport(socket.UUID, socket.Transport);
   const { Actions, State } = socket.Integration ?? {};
   if (Actions) await ClientManager.SetIntegratedActions(socket.UUID, Actions);

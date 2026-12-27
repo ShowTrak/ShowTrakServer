@@ -29,6 +29,7 @@ import {
   SetAlertActionsEnabled,
   SetRuleList,
   SetStartedAt,
+  forgetClient,
   StartedAt,
 } from './state';
 import { startHistoryPruning } from './history';
@@ -88,6 +89,7 @@ interface AlertsManagerType {
   HandleFreeKioskTerminalUpdated(Terminal: AlertEntityLike): Promise<void>;
   HandleScriptExecutionUpdated(Executions: unknown): Promise<void>;
   FlushSettledBaselineFaults(MinAgeMs: number, Clients?: AlertEntityLike[]): Promise<number>;
+  ForgetClient(UUID: string): void;
   Reload(): Promise<void>;
 }
 
@@ -420,6 +422,8 @@ Manager.FlushSettledBaselineFaults = async (MinAgeMs: number, Clients: AlertEnti
   await Promise.all(Raising.map((Context) => evaluateAgainstRules(Context)));
   return Raising.length;
 };
+
+Manager.ForgetClient = forgetClient;
 
 // Rebuild in-memory rules after external bulk writes (e.g., config import).
 Manager.Reload = async () => {

@@ -65,6 +65,8 @@ export interface ClientManagerType {
     UUID: string,
     Transport: { Encrypted?: boolean | null; Block?: ClientEncryptionBlock | null }
   ): Promise<Result<boolean>>;
+  // Its entry was read from the database again while it is connected.
+  RestoreOnline(UUID: string): Promise<void>;
   ResetEncryptionKey(UUID: string): Promise<Result<boolean>>;
   // A TLS connection from this address was abandoned before it carried
   // anything (see SecureTransport/certificate-refusals).
@@ -194,6 +196,7 @@ const Manager = ManagerCache.Manager;
 
 Manager.Timeout = ManagerConnection.Timeout;
 Manager.SetTransport = ManagerConnection.SetTransport;
+Manager.RestoreOnline = ManagerConnection.RestoreOnline;
 Manager.NoteAbandonedSecureConnection = ManagerConnection.NoteAbandonedSecureConnection;
 Manager.NoteHeartbeatSource = ManagerConnection.NoteHeartbeatSource;
 Manager.ForgetHeartbeatSource = ManagerConnection.ForgetHeartbeatSource;
