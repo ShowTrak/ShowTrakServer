@@ -108,7 +108,8 @@ export function NormalizeFields(
 }
 
 // An action's number that was given but cannot be read is an error. Falling back
-// to the default, as a setting does, would act on something nobody asked for.
+// to the default, as a setting does, would act on something nobody asked for. The
+// same goes for a required one that was not given.
 export function RefuseUnreadableNumbers(Schema: MonitoringSettingField[], Input: unknown): void {
   const Source = (Input && typeof Input === 'object' ? Input : {}) as Record<string, unknown>;
   for (const Field of Schema) {
@@ -116,9 +117,11 @@ export function RefuseUnreadableNumbers(Schema: MonitoringSettingField[], Input:
     if (Field.Type !== 'number' && !IsList) continue;
     const Value = Source[Field.Key];
     const Entries: unknown[] = IsList && Array.isArray(Value) ? Value : [Value];
-    for (const Entry of Entries) {
-      if (Entry === undefined || Entry === null || Entry === '') continue;
-      if (Number.isFinite(Number(Entry))) continue;
+    const Given = Entries.filter(
+      (Entry) => Entry !== undefined && Entry !== null && String(Entry).trim() !== ''
+    );
+    const Missing = !!Field.Required && Given.length === 0;
+    if (Missing || Given.some((Entry) => !Number.isFinite(Number(Entry)))) {
       throw new Error(`${Field.Label || Field.Key} must be ${IsList ? 'numbers' : 'a number'}`);
     }
   }

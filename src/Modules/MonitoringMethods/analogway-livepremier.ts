@@ -345,7 +345,8 @@ const SCREENS_PARAM: MonitoringSettingField = {
   Label: 'Screens',
   Type: 'list',
   ItemType: 'number',
-  Default: [1],
+  // No default: a sender that names no screen must not change one it did not mean.
+  Required: true,
   Note: 'The screen numbers (1 to 24) to load the memory on.',
 };
 
@@ -378,7 +379,6 @@ const Actions: MonitoringActionDef[] = [
         Key: 'Screen',
         Label: 'Screen',
         Type: 'number',
-        Default: 1,
         Required: true,
         Note: 'The screen number, 1 to 24.',
       },
@@ -442,7 +442,7 @@ async function RunAction(
     if (Memory == null) {
       return { Success: false, Error: `Memory must be a whole number from 1 to ${MAX_MEMORY}` };
     }
-    const Screens = ParseScreens(Params.Screens == null ? [1] : Params.Screens);
+    const Screens = ParseScreens(Params.Screens);
     if (!Screens) {
       return {
         Success: false,
@@ -495,7 +495,7 @@ function DescribeAction(ActionID: string, Params: Record<string, unknown>): stri
   const P = Params || {};
   if (ActionID === 'memory.preview' || ActionID === 'memory.program') {
     const Memory = WholeNumberIn(P.Memory, 1, MAX_MEMORY);
-    const Screens = ParseScreens(P.Screens == null ? [1] : P.Screens);
+    const Screens = ParseScreens(P.Screens);
     if (Memory == null || !Screens) return null;
     const To = ActionID === 'memory.program' ? 'Program' : 'Preview';
     const On = ListText(Screens);
