@@ -82,6 +82,31 @@ test('a truncated show file is refused and the open show survives', async () => 
   );
 });
 
+test('a show switch whose state.json could not be written does not overwrite the old show', async (t) => {
+  const R = Root();
+  const { B, DB, A, Bp } = await twoShows(R);
+  const Real = fs.writeFileSync;
+  const m = t.mock.method(fs, 'writeFileSync', (F, ...X) => {
+    if (String(F).includes('state.json'))
+      throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    return Real(F, ...X);
+  });
+  await B.Open(Bp);
+  m.mock.restore();
+  await DB.Shutdown();
+  const N = load(R); // next start
+  await N.DB.Ready();
+  await N.B.EnsureCurrentFileExists();
+  await N.B.CheckCurrentFile();
+  const Path = N.B.GetCurrentFilePath();
+  await add(N.DB, 'Later');
+  if (Path) await N.B.Save(Path);
+  await N.DB.ReplaceWithFile(A);
+  // An edit made to A itself may be there; what B holds may not.
+  const InA = await titles(N.DB);
+  assert.ok(InA.includes('FromA') && !InA.includes('FromB'), `A now holds ${InA}`);
+});
+
 test('a show file whose second half is zeros (interrupted copy) is refused', async () => {
   const R = Root();
   const { B, DB, Bp } = await twoShows(R);

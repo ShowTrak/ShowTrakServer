@@ -46,16 +46,42 @@ function LoadPersistedFilePath(): string | null {
 // Loaded once on startup from the app-level state file.
 let CurrentFilePath: string | null = LoadPersistedFilePath();
 
-function PersistFilePath(Value: string | null): void {
-  CurrentFilePath = Value || null;
+function WriteStoredFilePath(Value: string | null): boolean {
   try {
     const StatePath = AppDataManager.GetStateFilePath();
     const Dir = path.dirname(StatePath);
     if (!fs.existsSync(Dir)) fs.mkdirSync(Dir, { recursive: true });
-    fs.writeFileSync(StatePath, JSON.stringify({ CurrentFilePath }, null, 2), 'utf8');
+    fs.writeFileSync(StatePath, JSON.stringify({ CurrentFilePath: Value }, null, 2), 'utf8');
+    return true;
   } catch (err) {
     Logger.error('Failed to persist show file path:', err);
+    return false;
   }
+}
+
+function PersistFilePath(Value: string | null): void {
+  CurrentFilePath = Value || null;
+  WriteStoredFilePath(CurrentFilePath);
+}
+
+// Run something that replaces the working data. The stored path is cleared
+// first and written again after: a start after a crash (or a failed write) in
+// between then finds data with no file and asks where to save it, instead of
+// saving one show over the file of another.
+async function ReplaceWorkingData(
+  Replace: () => ReturnType<typeof DB.ResetToEmpty>
+): ReturnType<typeof DB.ResetToEmpty> {
+  // Tried again for a moment: on Windows another program can hold the file.
+  let Cleared = WriteStoredFilePath(null);
+  for (const Delay of [50, 150, 300]) {
+    if (Cleared) break;
+    await new Promise((resolve) => setTimeout(resolve, Delay));
+    Cleared = WriteStoredFilePath(null);
+  }
+  if (!Cleared) return [new Error('Could not record which show file is open'), null];
+  const Result = await Replace();
+  if (Result[0]) WriteStoredFilePath(CurrentFilePath);
+  return Result;
 }
 
 // The older show file the operator is being asked whether to upgrade. Nothing
@@ -213,7 +239,7 @@ const Manager = {
   async DeclineUpgrade(): Promise<ResultTuple<string>> {
     if (!PendingUpgrade) return ['No show file upgrade is waiting for confirmation', null];
     PendingUpgrade = null;
-    const [Err] = await DB.ResetToEmpty();
+    const [Err] = await ReplaceWorkingData(() => DB.ResetToEmpty());
     if (Err) {
       Logger.error('Failed to clear working data after a declined upgrade:', Err);
       return [ErrorMessage(Err), null];
@@ -237,7 +263,7 @@ const Manager = {
     const MissingPath = CurrentFilePath;
 
     Logger.warn('Previously open show file is missing, wiping working data:', MissingPath);
-    const [Err] = await DB.ResetToEmpty();
+    const [Err] = await ReplaceWorkingData(() => DB.ResetToEmpty());
     if (Err) {
       Logger.error('Failed to wipe working data after missing show file:', Err);
       return [ErrorMessage(Err), null];
@@ -314,7 +340,7 @@ const Manager = {
       Logger.error('ShowTrak file does not exist:', Path);
       return ['ShowTrak file does not exist', null];
     }
-    const [Err] = await DB.ReplaceWithFile(Path);
+    const [Err] = await ReplaceWorkingData(() => DB.ReplaceWithFile(Path));
     if (Err) {
       Logger.error('Failed to open ShowTrak file:', Err);
       return [ErrorMessage(Err), null];
@@ -329,7 +355,7 @@ const Manager = {
   // away to Path, so a new show always has a file behind it.
   async New(Path: string): Promise<ResultTuple<string>> {
     Logger.log('Creating new ShowTrak show at:', Path);
-    const [Err] = await DB.ResetToEmpty();
+    const [Err] = await ReplaceWorkingData(() => DB.ResetToEmpty());
     if (Err) {
       Logger.error('Failed to create new show:', Err);
       return [ErrorMessage(Err), null];
