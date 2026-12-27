@@ -113,9 +113,9 @@ export function ValidateDatabaseFile(SourcePath: string): Promise<DBResult<boole
   });
 }
 
-// Copy a show file in full beside the working database, before that is touched: a
-// copy that fails part way (disk full, a share that drops) must leave the open
-// show as it is. What Use does not take away is removed again.
+// Copy a show file in full beside the working database and check it there, before
+// that is touched: a copy that fails part way (disk full, a share that drops) or a
+// damaged file must leave the open show as it is. What Use does not take away is removed again.
 export async function WithIncomingCopy(
   SourcePath: string,
   WorkingPath: string,
@@ -124,6 +124,8 @@ export async function WithIncomingCopy(
   const Incoming = `${WorkingPath}.incoming`;
   try {
     fs.copyFileSync(SourcePath, Incoming);
+    const [DamageErr] = await CheckDatabaseIntact(Incoming);
+    if (DamageErr) return [DamageErr, null];
     return await Use(Incoming);
   } catch (err) {
     Logger.databaseError('Failed to copy the show file:', err);
@@ -135,6 +137,33 @@ export async function WithIncomingCopy(
       /* intentional: replaced by the next open */
     }
   }
+}
+
+// Rows that broke a NOT NULL or CHECK rule are reported by quick_check too. An
+// old show may hold some and still opens; only a damaged file is refused.
+const CONSTRAINT_REPORT =
+  /^(NULL value in|CHECK constraint failed in|(NUMERIC|TEXT|NON-\w+) value in)/;
+
+// Read every page of a show file, which the header check above does not: a copy
+// that was cut off keeps a good header.
+export function CheckDatabaseIntact(SourcePath: string): Promise<DBResult<boolean>> {
+  const Damaged = () => new Error('This show file is damaged and cannot be opened');
+  return new Promise((resolve) => {
+    const Probe = new SqliteDatabase(SourcePath, OPEN_READONLY, (err: Error | null) => {
+      if (err) return resolve([Damaged(), null]);
+      Probe.all(
+        'PRAGMA quick_check',
+        (qErr: Error | null, rows: Array<{ quick_check?: unknown }> | undefined) => {
+          const Problems = (rows || [])
+            .map((Row) => String(Row.quick_check))
+            .filter((Text) => Text !== 'ok' && !CONSTRAINT_REPORT.test(Text));
+          if (qErr || Problems.length) Logger.error('Show file is damaged:', qErr || Problems[0]);
+          // Closed before the answer: Windows cannot rename a file that is open.
+          Probe.close(() => resolve(qErr || Problems.length ? [Damaged(), null] : [null, true]));
+        }
+      );
+    });
+  });
 }
 
 // Read the ShowFileInfo of a .ShowTrak file on disk without opening it as the
