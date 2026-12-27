@@ -57,6 +57,7 @@ import {
 } from './client-namespace-telemetry';
 import {
   RegisterExecutionHandlers,
+  ResumeDeployment,
   RegisterTerminalAndElevationHandlers,
 } from './client-namespace-operations';
 
@@ -308,6 +309,7 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
     RegisterDisconnectHandler(Connection);
     RegisterTerminalAndElevationHandlers(Connection);
     RegisterExecutionHandlers(Connection);
+    ResumeDeployment(Connection);
   });
 }
 

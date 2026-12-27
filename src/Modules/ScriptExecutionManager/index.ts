@@ -317,6 +317,19 @@ const Manager = {
     }
   },
 
+  // This client's tasks of that name that were sent before `Before` and are still
+  // waiting for an answer.
+  GetUnanswered(UUID: string, TaskName: string, Before: number): string[] {
+    return ScriptExecutions.filter(
+      (Request) =>
+        Request.Internal &&
+        Request.Status === 'Pending' &&
+        Request.Script.Name === TaskName &&
+        Request.Client?.UUID === UUID &&
+        Request.Timer.Start < Before
+    ).map((Request) => Request.RequestID);
+  },
+
   // Convert a pending request to Failed after Timeout ms, if still pending.
   // Label names what timed out in the error shown to the operator.
   SetTimeout(RequestID: string, Timeout: number, Label = 'Script execution'): void {
