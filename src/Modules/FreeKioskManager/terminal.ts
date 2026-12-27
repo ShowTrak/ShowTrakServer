@@ -183,7 +183,10 @@ class FreeKioskTerminal {
    * thing it said, not a blank panel. LastSuccessAt is what marks them stale.
    */
   async Run(): Promise<boolean> {
+    const { Address, Port } = this;
     const [Err, Reading] = await GetStatus(this.Connection());
+    // Re-addressed meanwhile: this answers for the old device.
+    if (Address !== this.Address || Port !== this.Port) return false;
     this.LastChecked = Date.now();
 
     if (Err || !Reading) {
@@ -275,8 +278,9 @@ class FreeKioskTerminal {
   async Tick(Gen: number = this._gen): Promise<void> {
     if (this._stopped || Gen !== this._gen) return;
     if (this._running) {
-      // A device slower than the interval must not stack up requests.
-      this._timer = setTimeout(() => this.Tick(Gen), this.Interval);
+      // A device slower than the interval must not stack up requests. Only a
+      // restarted loop finds the previous one's poll running: look again shortly.
+      this._timer = setTimeout(() => this.Tick(Gen), MONITORING_TICK_INTERVAL_MS);
       this._timer.unref?.();
       return;
     }
