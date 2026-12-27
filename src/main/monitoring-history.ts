@@ -160,7 +160,8 @@ function syncEntityHistoryStore<T>(
   entityType: string,
   list: readonly T[] | null | undefined,
   keyResolver: (item: T) => unknown,
-  sampleResolver: (item: T) => HistorySampleInput
+  // Null records nothing for the item but keeps its series.
+  sampleResolver: (item: T) => HistorySampleInput | null
 ): void {
   const store = getHistoryStore(entityType);
   if (!store || typeof keyResolver !== 'function' || typeof sampleResolver !== 'function') return;
@@ -172,7 +173,8 @@ function syncEntityHistoryStore<T>(
     const key = resolveEntityKey(entityType, keyResolver(item));
     if (key == null) continue;
     validKeys.add(key);
-    recordEntityHistorySample(entityType, key, sampleResolver(item));
+    const sample = sampleResolver(item);
+    if (sample) recordEntityHistorySample(entityType, key, sample);
   }
 
   for (const existingKey of store.keys()) {
@@ -254,11 +256,15 @@ function syncMonitoringHistoryStore(list: unknown): void {
     ENTITY_MONITOR_TARGET,
     checks,
     (check: MonitoringCheckLike) => check && check.CheckID,
-    (check: MonitoringCheckLike) => ({
-      online: !!(check && check.Online),
-      degraded: !!(check && check.Degraded),
-      latencyMs: check && check.LastLatencyMs,
-    })
+    // A check with no verdict yet is unknown, not down.
+    (check: MonitoringCheckLike) =>
+      check.LastChecked === null
+        ? null
+        : {
+            online: !!check.Online,
+            degraded: !!check.Degraded,
+            latencyMs: check.LastLatencyMs,
+          }
   );
 }
 
