@@ -5,6 +5,7 @@
 import { CreateLogger } from '../Logger';
 import { Manager as DB } from '../DB';
 import { CreateClientsRepository } from '../DB/repositories/clients';
+import { Manager as SecureTransport } from '../SecureTransport';
 import { Manager as BroadcastManager } from '../Broadcast';
 import * as SlugService from '../Slug';
 import { Ok, Fail } from '../Utils';
@@ -136,6 +137,10 @@ export async function ReplaceClient(
     Logger.error('Failed to replace client UUID', TxErr);
     return Fail('Failed to replace client');
   }
+
+  // As with any adoption (see Create), keys on record from before do not count.
+  SecureTransport.ForgetClientKey(OldUUID);
+  SecureTransport.ForgetClientKey(NewUUID);
 
   ExistingClient.UUID = NewUUID;
   // The transaction above already cleared the column; mirror it in the cached

@@ -344,6 +344,15 @@ test('adopting and deleting a client both discard any key on record for its UUID
   assert.deepEqual(forgotten, ['c1', 'c1']);
 });
 
+test('a machine put in the place of a client starts with no key on record', async () => {
+  const { Manager, forgotten } = await loadClientManager();
+  await Manager.Create('c1');
+  forgotten.length = 0;
+  const [Err] = await Manager.ReplaceClient('c1', 'c2');
+  assert.equal(Err, null);
+  assert.ok(forgotten.includes('c2'));
+});
+
 // --- Changing over to TLS ----------------------------------------------------------
 
 test('a client changing transport is not marked offline in the gap', async () => {
