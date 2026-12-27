@@ -8,6 +8,8 @@ import {
   MonitoringMethodsCache,
   setMonitoringEditorTargetID,
 } from '../state';
+import type { MonitoringEditorStateShape } from '../state';
+import { BuildMonitorSave, SnapshotMonitorDraft } from '../lib/monitor-save';
 import { ErrorMessage } from '../utils';
 import { Notify } from '../selection-init';
 import { RenderMonitoringCheckList } from './check-list';
@@ -114,6 +116,34 @@ export function ScheduleMonitoringAutoSave() {
   }, 500);
 }
 
+// Save what the operator changed on an existing monitor. Answers an error to
+// show, or null.
+async function SaveMonitoringChanges(State: MonitoringEditorStateShape): Promise<string | null> {
+  // Copied before anything is awaited: it is this draft that was found valid, and
+  // what is typed from here on differs from it, so the next save picks that up.
+  const Checks = State.Checks.slice();
+  const Saved = SnapshotMonitorDraft(State);
+  const Live = await window.API.GetMonitoringTarget(String(State.TargetID));
+  if (!Live) return 'Monitor not found';
+  const { Payload, Added, LostCheck } = BuildMonitorSave(State.Baseline!, Saved, Live.Checks || []);
+  if (Object.keys(Payload).length) {
+    const [Err, Updated] = await window.API.UpdateMonitoringTarget(State.TargetID!, Payload);
+    if (Err) return Err;
+    // The server answers with the checks in the order they were sent, which
+    // gives each new check its CheckID.
+    Added.forEach((Check, i) => {
+      const CheckID = Updated?.Checks?.[i]?.CheckID;
+      if (!Check || CheckID == null) return;
+      Checks[Saved.Checks.indexOf(Check)]!.CheckID = CheckID;
+      Check.CheckID = CheckID;
+    });
+  }
+  State.Baseline = Saved;
+  return LostCheck
+    ? 'This check has been deleted or moved to another monitor, so your changes to it were not saved.'
+    : null;
+}
+
 export async function PerformMonitoringAutoSave() {
   if (!MonitoringEditorState) return;
   const payload = BuildMonitoringPayload();
@@ -125,48 +155,42 @@ export async function PerformMonitoringAutoSave() {
     MonitoringEditorState.pendingSave = true;
     return;
   }
-  MonitoringEditorState.saving = true;
+  // The state this save is of: while it is in flight a check can be removed, or
+  // another monitor opened, and its result must not land on those.
+  const State = MonitoringEditorState;
+  State.saving = true;
   SetMonitoringSaveHint('', null);
   try {
-    if (MonitoringEditorState.TargetID == null) {
+    if (State.TargetID == null) {
+      const Sent = State.Checks.slice();
+      const Saved = SnapshotMonitorDraft(State);
       const [Err, Created] = await window.API.CreateMonitoringTarget(payload);
       if (Err || !Created) return SetMonitoringSaveHint(Err || 'Failed to save', 'text-danger');
-      MonitoringEditorState.TargetID = Created.TargetID;
-      setMonitoringEditorTargetID(Created.TargetID);
-      if (Array.isArray(Created.Checks)) {
-        Created.Checks.forEach((cr, i) => {
-          if (MonitoringEditorState!.Checks[i])
-            MonitoringEditorState!.Checks[i].CheckID = cr.CheckID;
-        });
+      State.TargetID = Created.TargetID;
+      (Created.Checks || []).forEach((Check, i) => {
+        if (Sent[i]) Sent[i].CheckID = Saved.Checks[i]!.CheckID = Check.CheckID;
+      });
+      State.Baseline = Saved;
+      if (MonitoringEditorState === State) {
+        setMonitoringEditorTargetID(Created.TargetID);
+        $('#MONITORING_TARGET_MODAL_TITLE').text('Edit Monitor');
+        $('#MONITORING_TARGET_DANGER_ZONE').removeClass('d-none');
+        SyncAddCheckButtonState();
       }
-      $('#MONITORING_TARGET_MODAL_TITLE').text('Edit Monitor');
-      $('#MONITORING_TARGET_DANGER_ZONE').removeClass('d-none');
-      SyncAddCheckButtonState();
     } else {
-      const [Err, Updated] = await window.API.UpdateMonitoringTarget(
-        MonitoringEditorState.TargetID,
-        payload
-      );
+      const Err = await SaveMonitoringChanges(State);
       if (Err) return SetMonitoringSaveHint(Err, 'text-danger');
-      // Reconciliation returns checks in the same order we sent them, so we can
-      // map freshly-inserted CheckIDs back onto the working state by index.
-      if (Updated && Array.isArray(Updated.Checks)) {
-        Updated.Checks.forEach((cr, i) => {
-          if (MonitoringEditorState!.Checks[i])
-            MonitoringEditorState!.Checks[i].CheckID = cr.CheckID;
-        });
-      }
     }
     SetMonitoringSaveHint('', null);
   } catch (e) {
     SetMonitoringSaveHint(ErrorMessage(e, 'Failed to save'), 'text-danger');
   } finally {
-    MonitoringEditorState.saving = false;
-    if (MonitoringEditorState.pendingSave) {
-      MonitoringEditorState.pendingSave = false;
-      ScheduleMonitoringAutoSave();
+    State.saving = false;
+    if (State.pendingSave) {
+      State.pendingSave = false;
+      if (MonitoringEditorState === State) ScheduleMonitoringAutoSave();
     }
-    if (MonitoringEditorState.View === 'list') RenderMonitoringCheckList();
+    if (MonitoringEditorState === State && State.View === 'list') RenderMonitoringCheckList();
   }
 }
 

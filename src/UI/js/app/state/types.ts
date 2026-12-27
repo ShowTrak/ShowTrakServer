@@ -3,6 +3,7 @@
 // Extracted from the old monolithic state.ts when it was partitioned into
 // this state/ folder; re-exported through the state barrel unchanged.
 import type { FreeKioskMetricSample, HistorySample } from '@showtrak/protocol';
+import type { MonitorDraft } from '../lib/monitor-save';
 
 /** One check row inside the monitoring-target editor draft. */
 export interface MonitoringEditorCheck {
@@ -30,6 +31,9 @@ export interface MonitoringEditorStateShape {
   Slug: string;
   OriginalSlug: string;
   Checks: MonitoringEditorCheck[];
+  // The draft as loaded or last saved: a save sends only what differs from it.
+  // Null until a new monitor has been created.
+  Baseline: MonitorDraft | null;
   View: string;
   EditingIndex: number | null;
   saveTimer: ReturnType<typeof setTimeout> | null;
