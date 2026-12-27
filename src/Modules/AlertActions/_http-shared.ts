@@ -37,7 +37,12 @@ function requestJson({
   Timeout = 5000,
   Body = null,
 }: RequestJsonOpts): Promise<RequestJsonResult> {
-  return new Promise<RequestJsonResult>((resolve) => {
+  return new Promise<RequestJsonResult>((Settle) => {
+    let Deadline: ReturnType<typeof setTimeout> | null = null;
+    const resolve = (Result: RequestJsonResult): void => {
+      if (Deadline) clearTimeout(Deadline);
+      Settle(Result);
+    };
     let Parsed: URL;
     try {
       Parsed = new URL(String(Url || '').trim());
@@ -88,12 +93,24 @@ function requestJson({
             Error: StatusCode >= 200 && StatusCode <= 299 ? null : `HTTP ${StatusCode}`,
           });
         });
+        // A connection lost part way through the reply gives neither 'end' here
+        // nor 'error' on the request. A no-op after either.
+        Res.on('close', () =>
+          resolve({
+            Success: false,
+            StatusCode: Res.statusCode || 0,
+            Error: 'The connection closed before the reply was complete',
+          })
+        );
       }
     );
 
-    Req.setTimeout(TimeoutMs, () => {
-      Req.destroy(new Error(`Request timed out after ${TimeoutMs}ms`));
-    });
+    // Over the whole request: the socket's own timeout restarts with every byte.
+    Deadline = setTimeout(() => {
+      const Error_ = `Request timed out after ${TimeoutMs}ms`;
+      resolve({ Success: false, StatusCode: 0, Error: Error_ });
+      Req.destroy(new Error(Error_));
+    }, TimeoutMs);
 
     Req.on('error', (Err: Error) => {
       resolve({
