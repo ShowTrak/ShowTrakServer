@@ -199,6 +199,12 @@ export async function HandleMonitoringTargetUpdated(Target: AlertTargetLike) {
   // record, not even as a start-up baseline fault.
   if (Target.LastChecked == null) return;
 
+  // Every transition below is recorded before any rule action is waited for. A
+  // slow action (an unreachable webhook) would otherwise delay the checks' own
+  // alerts, and a newer update could be handled before this one is finished.
+  const Announced: Promise<void>[] = [];
+  const Announce = (Step: Promise<void>) => void Announced.push(Step);
+
   const Key = `monitor:${Target.TargetID}`;
   const Prev = EntityOnlineState.get(Key);
   const Current = !!Target.Online;
@@ -224,43 +230,46 @@ export async function HandleMonitoringTargetUpdated(Target: AlertTargetLike) {
     if (!Current) noteBaselineFault(`offline:${Key}`, TargetOfflineContext());
   } else if (Prev !== Current) {
     if (!Current) {
-      await evaluateAgainstRules(TargetOfflineContext());
+      Announce(evaluateAgainstRules(TargetOfflineContext()));
     } else {
       clearBaselineFault(`offline:${Key}`);
-      await evaluateAgainstRules({
-        ...TargetBase,
-        TriggerType: TRIGGERS.CLIENT_ONLINE,
-        Severity: 'success',
-        RawData: Target,
-      });
+      Announce(
+        evaluateAgainstRules({
+          ...TargetBase,
+          TriggerType: TRIGGERS.CLIENT_ONLINE,
+          Severity: 'success',
+          RawData: Target,
+        })
+      );
     }
   } else if (!Current) {
     refreshBaselineFault(`offline:${Key}`, TargetOfflineContext());
   }
 
-  await settleDegradedState(
-    Key,
-    Current,
-    !!Target.Degraded,
-    () => ({
-      ...TargetBase,
-      TriggerType: TRIGGERS.CLIENT_DEGRADED,
-      Severity: 'warning',
-      Degraded: true,
-      LastLatencyMs: Target.LastLatencyMs == null ? null : Target.LastLatencyMs,
-      LastError: Target.LastError || null,
-      RawData: Target,
-    }),
-    () => ({
-      ...TargetBase,
-      TriggerType: TRIGGERS.CLIENT_RECOVERED,
-      Severity: 'success',
-      RawData: Target,
-    })
+  Announce(
+    settleDegradedState(
+      Key,
+      Current,
+      !!Target.Degraded,
+      () => ({
+        ...TargetBase,
+        TriggerType: TRIGGERS.CLIENT_DEGRADED,
+        Severity: 'warning',
+        Degraded: true,
+        LastLatencyMs: Target.LastLatencyMs == null ? null : Target.LastLatencyMs,
+        LastError: Target.LastError || null,
+        RawData: Target,
+      }),
+      () => ({
+        ...TargetBase,
+        TriggerType: TRIGGERS.CLIENT_RECOVERED,
+        Severity: 'success',
+        RawData: Target,
+      })
+    )
   );
 
   // Per-check alerts (opt-in via check:<CheckID> scope).
-  const TargetName = Target.Nickname || Target.Address || `Target ${Target.TargetID}`;
   // MonitoringTargetManager's own check views (Target.ToJSON()); holes are skipped.
   const Checks = (IsArray(Target.Checks) ? Target.Checks : []) as ReadonlyArray<
     MonitoringCheckView | null | undefined
@@ -268,51 +277,66 @@ export async function HandleMonitoringTargetUpdated(Target: AlertTargetLike) {
   for (const Check of Checks) {
     if (!Check || Check.CheckID == null) continue;
     if (Check.LastChecked == null) continue;
-    const CheckKey = `check:${Check.CheckID}`;
-    const CheckLabel =
-      Check.Name || Check.Address || `${String(Check.Method || '').toUpperCase()} check`;
-    const CheckName = `${TargetName} · ${CheckLabel}`;
-    const BaseContext = {
-      EntityType: 'monitor-check',
-      EntityName: CheckName,
-      UUID: CheckKey,
-      TargetID: Target.TargetID,
-      CheckID: Check.CheckID,
-      GroupID: Target.GroupID == null ? null : Target.GroupID,
-      IP: Check.Address || null,
-    };
+    announceCheck(Target, Check, Announce);
+  }
+  await Promise.all(Announced);
+}
 
-    const PrevCheck = EntityOnlineState.get(CheckKey);
-    const CurrentCheck = !!Check.Online;
-    EntityOnlineState.set(CheckKey, CurrentCheck);
+// One check's own transitions, for rules scoped to it.
+function announceCheck(
+  Target: AlertTargetLike,
+  Check: MonitoringCheckView,
+  Announce: (Step: Promise<void>) => void
+): void {
+  const TargetName = Target.Nickname || Target.Address || `Target ${Target.TargetID}`;
+  const CheckKey = `check:${Check.CheckID}`;
+  const CheckLabel =
+    Check.Name || Check.Address || `${String(Check.Method || '').toUpperCase()} check`;
+  const CheckName = `${TargetName} · ${CheckLabel}`;
+  const BaseContext = {
+    EntityType: 'monitor-check',
+    EntityName: CheckName,
+    UUID: CheckKey,
+    TargetID: Target.TargetID,
+    CheckID: Check.CheckID,
+    GroupID: Target.GroupID == null ? null : Target.GroupID,
+    IP: Check.Address || null,
+  };
 
-    const CheckOfflineContext = (): AlertContext => ({
-      ...BaseContext,
-      TriggerType: TRIGGERS.CLIENT_OFFLINE,
-      Severity: 'warning',
-      LastError: Check.LastError || null,
-      RawData: Check,
-    });
+  const PrevCheck = EntityOnlineState.get(CheckKey);
+  const CurrentCheck = !!Check.Online;
+  EntityOnlineState.set(CheckKey, CurrentCheck);
 
-    if (typeof PrevCheck !== 'boolean') {
-      if (!CurrentCheck) noteBaselineFault(`offline:${CheckKey}`, CheckOfflineContext());
-    } else if (PrevCheck !== CurrentCheck) {
-      if (!CurrentCheck) {
-        await evaluateAgainstRules(CheckOfflineContext());
-      } else {
-        clearBaselineFault(`offline:${CheckKey}`);
-        await evaluateAgainstRules({
+  const CheckOfflineContext = (): AlertContext => ({
+    ...BaseContext,
+    TriggerType: TRIGGERS.CLIENT_OFFLINE,
+    Severity: 'warning',
+    LastError: Check.LastError || null,
+    RawData: Check,
+  });
+
+  if (typeof PrevCheck !== 'boolean') {
+    if (!CurrentCheck) noteBaselineFault(`offline:${CheckKey}`, CheckOfflineContext());
+  } else if (PrevCheck !== CurrentCheck) {
+    if (!CurrentCheck) {
+      Announce(evaluateAgainstRules(CheckOfflineContext()));
+    } else {
+      clearBaselineFault(`offline:${CheckKey}`);
+      Announce(
+        evaluateAgainstRules({
           ...BaseContext,
           TriggerType: TRIGGERS.CLIENT_ONLINE,
           Severity: 'success',
           RawData: Check,
-        });
-      }
-    } else if (!CurrentCheck) {
-      refreshBaselineFault(`offline:${CheckKey}`, CheckOfflineContext());
+        })
+      );
     }
+  } else if (!CurrentCheck) {
+    refreshBaselineFault(`offline:${CheckKey}`, CheckOfflineContext());
+  }
 
-    await settleDegradedState(
+  Announce(
+    settleDegradedState(
       CheckKey,
       CurrentCheck,
       !!Check.Degraded,
@@ -331,6 +355,6 @@ export async function HandleMonitoringTargetUpdated(Target: AlertTargetLike) {
         Severity: 'success',
         RawData: Check,
       })
-    );
-  }
+    )
+  );
 }
