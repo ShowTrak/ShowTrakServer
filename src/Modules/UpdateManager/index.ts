@@ -278,6 +278,12 @@ function downloadFile(
           });
         }
 
+        // The connection can close before the whole file has arrived. Nothing else
+        // reports that: the response just stops, and 'finish' never comes.
+        res.on('close', () => {
+          if (res.complete === false)
+            file.destroy(new Error(`Asset download was cut off: ${fileUrl}`));
+        });
         res.pipe(file);
         file.on('finish', () => {
           file.close(() => {
