@@ -23,6 +23,7 @@ const Logger = CreateLogger('Settings');
 // operator sends back when asked, and the log console streams to the Web UI.
 // PASSWORD-typed settings are secret by definition; these two are typed STRING
 // because the settings modal shows them in the clear on purpose.
+const SDK_KEY = 'SDK_API_KEY';
 const SECRET_SETTING_KEYS = new Set(['WEBUI_PASSWORD', 'SDK_API_KEY']);
 
 const SettingsRepo = CreateSettingsRepository(DB);
@@ -327,10 +328,21 @@ const Manager: SettingsManagerShape = {
 
   // Rebuild in-memory settings cache from DB after external bulk writes.
   async Reload(): Promise<void> {
+    const PreviousSdkKey = Settings.get(SDK_KEY)?.Value;
     Settings.clear();
     Manager.Initialized = false;
     Manager.Initializing = null;
     await Manager.Init();
+
+    // A new show has no SDK key yet, and without one every integration is
+    // refused. It takes over the key this server was already using.
+    const SdkKey = Settings.get(SDK_KEY);
+    if (SdkKey && !SdkKey.Value && PreviousSdkKey) {
+      SdkKey.Value = PreviousSdkKey;
+      SdkKey.isDefault = false;
+      const [Err] = await StoreFor(SdkKey).Upsert(SDK_KEY, PreviousSdkKey);
+      if (Err) Logger.error('Failed to carry the SDK API key over to the new show:', Err);
+    }
 
     BroadcastManager.emit('SettingsUpdated');
 
