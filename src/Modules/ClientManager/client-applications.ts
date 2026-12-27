@@ -15,6 +15,7 @@ import type {
   ObservedRunningApplicationsState,
   RunningApplicationViewEntry,
 } from './client-shapes';
+import { LastGoodApplications, type ApplicationReading } from './client-working-state';
 import type { Client } from './client';
 
 // The application faults a view shows (see ApplicationFaults).
@@ -342,8 +343,9 @@ export function ApplyApplicationsSnapshot(
 
   // Read before the stored snapshot is replaced; only a report that goes on
   // to change something pays for them.
+  const Resumed = SampleTrusted && !ShouldSkipItems ? TakeLastGood(Target) : null;
   const PreviousByKey = Target._observedApplicationsByKey();
-  const PreviousFaults = Target._applicationFaults();
+  const PreviousFaults = Resumed ? Resumed.Faults : Target._applicationFaults();
   Target.HasApplicationTelemetry = SampleTrusted;
 
   const Focus = {
@@ -351,6 +353,13 @@ export function ApplyApplicationsSnapshot(
     Capabilities: NextCapabilities,
   };
   if (!ShouldSkipItems) {
+    if (!SampleTrusted && BaselineTrusted) {
+      LastGoodApplications.set(Target, {
+        Items: Target.ObservedRunningApplications.Items,
+        Faults: PreviousFaults,
+        Foreground: PreviousForeground,
+      });
+    }
     Target.ObservedRunningApplications = {
       SampledAt,
       TotalCount,
@@ -375,15 +384,27 @@ export function ApplyApplicationsSnapshot(
   }
 
   Target._rebuildRunningApplicationsView();
-  if (SampleTrusted && BaselineTrusted) {
+  if (SampleTrusted && (BaselineTrusted || Resumed)) {
     Target._emitApplicationTransitions(
       PreviousByKey,
       PreviousFaults,
-      PreviousForeground,
+      Resumed ? Resumed.Foreground : PreviousForeground,
       !ShouldSkipItems
     );
   }
   BroadcastManager.emit('ClientUpdated', Target);
+}
+
+// Go back to the applications read before a failed sample, if one just failed.
+function TakeLastGood(Target: Client): ApplicationReading | null {
+  const Reading = LastGoodApplications.get(Target);
+  if (!Reading) return null;
+  LastGoodApplications.delete(Target);
+  Target.ObservedRunningApplications = {
+    ...Target.ObservedRunningApplications,
+    Items: Reading.Items,
+  };
+  return Reading;
 }
 
 // The stored applications keyed by their case-insensitive name.
@@ -561,9 +582,12 @@ function EmitApplicationFocus(
  */
 export function MergeApplicationDelta(Target: Client, Delta: ValidatedApplicationDelta): void {
   const D = AsRecord(Delta);
+  const Resumed = TakeLastGood(Target);
   const PreviousByKey = Target._observedApplicationsByKey();
-  const PreviousFaults = Target._applicationFaults();
-  const PreviousForeground = Target.ObservedRunningApplications?.Foreground;
+  const PreviousFaults = Resumed ? Resumed.Faults : Target._applicationFaults();
+  const PreviousForeground = Resumed
+    ? Resumed.Foreground
+    : Target.ObservedRunningApplications?.Foreground;
   const byKey = new Map<string, RunningApplicationItem>(
     Array.from(PreviousByKey.entries()).map(([Key, Entry]) => [Key, { ...Entry }])
   );
@@ -627,7 +651,7 @@ export function MergeApplicationDelta(Target: Client, Delta: ValidatedApplicatio
   // stored list, so it only carries meaning when that list came from a
   // sample we trust. A client always sends a full snapshot before its first
   // delta, so this only ever suppresses a delta racing a reconnect.
-  const BaselineTrusted = Target.HasApplicationTelemetry;
+  const BaselineTrusted = Target.HasApplicationTelemetry || !!Resumed;
   Target.HasApplicationTelemetry = Status.State === 'ok';
 
   Target._rebuildRunningApplicationsView();
