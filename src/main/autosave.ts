@@ -45,6 +45,9 @@ async function scheduleAutosave(): Promise<void> {
   let Minutes = await SettingsManager.GetValue('SYSTEM_AUTOSAVE_INTERVAL_MINUTES');
   Minutes = Number(Minutes);
   if (!Number.isFinite(Minutes) || Minutes < 1) Minutes = 1;
+  // A delay past 2^31 ms runs the timer every millisecond, so cap a stored
+  // value from before the setting had limits.
+  Minutes = Math.min(Minutes, 1440);
   AutosaveTimer = setInterval(RunAutosaveTick, Minutes * 60 * 1000);
   Logger.log(`Autosave scheduled every ${Minutes} minute(s)`);
 }
