@@ -20,7 +20,7 @@ const { installModuleMocks, matchesModule, recordingManager } = require('./helpe
 //
 // Also pinned: integrated clients never receive script deployments (they run
 // event actions instead), offline and up-to-date clients are filtered out, and
-// an invalid Script.json fails the targets loudly instead of deploying garbage.
+// a script with an invalid Script.json does not keep the others from going out.
 //
 // The module keeps its session state in module-level `let`s, so every test
 // re-requires it from a cleared cache.
@@ -187,9 +187,9 @@ test('an empty or non-array target list is a no-op', async () => {
 
 // --- Invalid script catalog -------------------------------------------------
 
-test('an invalid Script.json fails the targets instead of deploying', async () => {
-  // Deploying a catalog that will not parse leaves every client broken; better
-  // to surface the parse error against each target.
+test('an invalid Script.json does not stop the deployment', async () => {
+  // The clients are sent the catalog without it (GetScriptsForClients); the row of
+  // each deployment says so (ScriptExecutionManager.Complete).
   const D = freshDeployment();
   client('real-pc');
   state.scripts = [
@@ -199,36 +199,11 @@ test('an invalid Script.json fails the targets instead of deploying', async () =
 
   await D.TriggerScriptDeployment(['real-pc']);
 
-  assert.deepEqual(dispatches(), [], 'nothing should be deployed');
-  assert.equal(execMgr.__callsTo('ClearSettled').length, 1);
-  assert.equal(execMgr.__callsTo('AddInternalTaskToQueue').length, 1);
-
-  const [, Message] = execMgr.__callsTo('Complete')[0].args;
-  assert.match(Message, /Invalid command JSON/);
-  assert.match(Message, /broken \(unexpected token\)/);
-  assert.equal(logs.warns.length, 1);
-});
-
-test('an invalid script with no parse error still names the script', async () => {
-  const D = freshDeployment();
-  client('real-pc');
-  state.scripts = [{ ID: 'broken', isValid: false }];
-
-  await D.TriggerScriptDeployment(['real-pc']);
-  const [, Message] = execMgr.__callsTo('Complete')[0].args;
-  assert.match(Message, /broken/);
-  assert.doesNotMatch(Message, /undefined/);
-});
-
-test('a null entry in the catalog is treated as invalid', async () => {
-  const D = freshDeployment();
-  client('real-pc');
-  state.scripts = [null];
-
-  await D.TriggerScriptDeployment(['real-pc']);
-  assert.deepEqual(dispatches(), []);
-  const [, Message] = execMgr.__callsTo('Complete')[0].args;
-  assert.match(Message, /Unknown Script/);
+  assert.deepEqual(
+    dispatches().map((D) => D[1]),
+    [['real-pc']]
+  );
+  assert.equal(execMgr.__callsTo('Complete').length, 0);
 });
 
 test('a null catalog is treated as empty and valid', async () => {

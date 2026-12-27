@@ -28,6 +28,7 @@ function baseMocks(overrides = {}) {
     '../Logger': noopLogger,
     '../ScriptManager': {
       Manager: {
+        GetScripts: async () => [],
         Get: async (id) => ({
           ID: id,
           Name: id,
