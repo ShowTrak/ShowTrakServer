@@ -1,7 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
 const path = require('node:path');
+const express = require('express');
 const { setUpUpdateManager } = require('../test-support/update-manager-harness');
 
 // UpdateManager.RegisterRoutes: the public LAN endpoint that serves the cached
@@ -13,9 +16,14 @@ const { setUpUpdateManager } = require('../test-support/update-manager-harness')
 // The manager runs against a temporary cache directory
 // (test-support/update-manager-harness.js).
 
-const { UpdateManager, CacheRoot, CacheDir, restore, resetCache, seedManifest } =
-  setUpUpdateManager();
-test.after(() => fs.rmSync(CacheRoot, { recursive: true, force: true }));
+// The data folder is made the way it is on Linux, ~/.local/share/ShowTrakServer/Storage:
+// express will not serve a file from below a folder whose name starts with a dot
+// unless it is told where to start.
+const Home = fs.mkdtempSync(path.join(os.tmpdir(), 'showtrak-updates-home-'));
+const { UpdateManager, CacheDir, restore, resetCache, seedManifest } = setUpUpdateManager({
+  CacheRoot: path.join(Home, '.local', 'share', 'ShowTrakServer', 'Storage'),
+});
+test.after(() => fs.rmSync(Home, { recursive: true, force: true }));
 test.after(() => restore());
 test.beforeEach(resetCache);
 
@@ -45,8 +53,9 @@ function fakeRes() {
       Res.jsonBody = body;
       return Res;
     },
-    sendFile(file) {
-      Res.sentFile = file;
+    // As express does it: the file is looked up under `root`.
+    sendFile(file, options = {}) {
+      Res.sentFile = path.resolve(options.root || '', file);
       return Res;
     },
   };
@@ -154,4 +163,36 @@ test('the file route serves nothing at all when there is no manifest', () => {
   const Res = fakeRes();
   Routes.file({ params: { fileName: 'client.exe' } }, Res);
   assert.equal(Res.statusCode, 404);
+});
+
+test('a client gets the update files from a server on Linux', async (t) => {
+  // Through express itself: what it refuses to serve only shows there. With the
+  // cache in ~/.local/share every file was a 404, so no client could be updated
+  // from a server on Linux.
+  seedManifest({
+    version: 'v3.14.0',
+    assets: [{ name: 'RELEASES' }, { name: 'client-3.14.0-full.nupkg' }],
+  });
+  const App = express();
+  UpdateManager.RegisterRoutes(App);
+  const Server = http.createServer(App);
+  await new Promise((resolve) => Server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => Server.close(resolve)));
+  const Feed = `http://127.0.0.1:${Server.address().port}/updates/client/latest`;
+  const Close = { headers: { connection: 'close' } };
+
+  // Squirrel adds its own query to the request for RELEASES.
+  for (const File of ['RELEASES?id=showtrak_client&arch=amd64', 'client-3.14.0-full.nupkg']) {
+    const Answer = await fetch(`${Feed}/${File}`, Close);
+    assert.equal(Answer.status, 200, File);
+    assert.equal(await Answer.text(), 'binary-content', File);
+  }
+
+  // What the server did not choose to download stays out of reach.
+  fs.writeFileSync(path.join(CacheDir, '.hidden'), 'not for you');
+  for (const File of ['manifest.json', '.hidden', '..%2F..%2Fsettings.json']) {
+    const Answer = await fetch(`${Feed}/${File}`, Close);
+    assert.equal(Answer.status, 404, File);
+    await Answer.text();
+  }
 });
