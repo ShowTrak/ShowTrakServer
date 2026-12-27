@@ -283,9 +283,27 @@ function Matches(Text: string, ...Fields: unknown[]): boolean {
 }
 
 /** A `*` wildcard pattern, case-insensitive, matched against the whole value. */
-function Glob(Pattern: string): RegExp {
-  const Escaped = Pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
-  return new RegExp(`^${Escaped}$`, 'i');
+function Glob(Pattern: string): { test(Value: string): boolean } {
+  const Parts = Pattern.toLowerCase().split('*');
+  return {
+    // Each part is searched for once, left to right: the time taken grows with
+    // the length of the value, never with the number of stars. (A regular
+    // expression built from the pattern can take hours over a few dozen.)
+    test(Value: string): boolean {
+      const Text = Value.toLowerCase();
+      const First = Parts[0]!;
+      if (Parts.length === 1) return Text === First;
+      const Last = Parts[Parts.length - 1]!;
+      if (!Text.startsWith(First)) return false;
+      let At = First.length;
+      for (const Part of Parts.slice(1, -1)) {
+        const Found = Text.indexOf(Part, At);
+        if (Found < 0) return false;
+        At = Found + Part.length;
+      }
+      return Text.length - Last.length >= At && Text.endsWith(Last);
+    },
+  };
 }
 
 export {
