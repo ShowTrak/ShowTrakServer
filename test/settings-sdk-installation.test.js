@@ -17,18 +17,21 @@ const KEY = 'k'.repeat(48);
 const OTHER_KEY = 'o'.repeat(48);
 const quiet = new Proxy({}, { get: () => () => {} });
 
-function tempDir(t) {
+// `close` goes first: Windows does not delete a database that is still open.
+function tempDir(t, close = async () => {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'showtrak-sdk-key-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(async () => {
+    await close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
   return dir;
 }
 
 /** An installation: its working database, its install settings, its settings. */
 async function install(t, { show = {}, file = null } = {}) {
-  const dir = tempDir(t);
+  const dir = tempDir(t, () => DB.Shutdown());
   const { Manager: DB } = loadDB(dir);
   await DB.Ready();
-  t.after(() => DB.Shutdown());
   await fillShow(DB, show);
   const installFile = path.join(dir, 'install-settings.json');
   if (file) fs.writeFileSync(installFile, JSON.stringify(file));
