@@ -106,6 +106,10 @@ async function ReadoptDevice(UUID: string): Promise<void> {
   await ServerManager.SendMessageByGroup(UUID, 'Adopt');
 }
 
+function ForgetClientStates(UUIDs: string[]): void {
+  for (const UUID of UUIDs || []) AlertsManager.ForgetClient(UUID);
+}
+
 // Full re-hydration: clear caches, re-fetch, and send authoritative lists.
 async function ReinitializeSystem(): Promise<void> {
   if (!hasMainWindow()) {
@@ -154,6 +158,10 @@ async function ReinitializeSystem(): Promise<void> {
   if (ClientsErr) return Logger.error('Failed to fetch full client list:', ClientsErr);
   const [GroupsErr, Groups] = await GroupManager.GetAll();
   if (GroupsErr) return Logger.error('Failed to fetch client groups:', GroupsErr);
+  // The new entries read as offline until their next heartbeat, which is not news.
+  // Forgotten when the list was loaded (see ClientListLoaded below), and again now
+  // that the connected ones have been announced once.
+  ForgetClientStates((Clients || []).map((Client) => Client.UUID));
 
   await UpdateSettings();
   await UpdateMonitoringTargetList();
@@ -421,6 +429,7 @@ function RegisterBroadcastBridge(): void {
   BroadcastManager.on('ReadoptDevice', ReadoptDevice);
   BroadcastManager.on('ReinitializeSystem', ReinitializeSystem);
   BroadcastManager.on('ClientUpdated', ClientUpdated);
+  BroadcastManager.on('ClientListLoaded', ForgetClientStates);
   RegisterClientPushSink(PushClientPatchesToDesktop);
   BroadcastManager.on('ScriptsUpdated', OnScriptsUpdated);
   BroadcastManager.on('GroupListChanged', CoalescedUpdateFullClientList);

@@ -86,6 +86,7 @@ async function setup({
   const state = { mode, lookupFails: false, token: 'server-token-1' };
   const calls = {
     transport: [],
+    online: [],
     disconnected: [],
     trusted: [],
     pending: [],
@@ -151,6 +152,7 @@ async function setup({
           Exists: async (uuid) => (state.lookupFails ? null : known.includes(uuid)),
           Get: async (uuid) => [null, known.includes(uuid) ? { UUID: uuid } : null],
           Heartbeat: async () => [null, 'ok'],
+          RestoreOnline: async (uuid) => void calls.online.push(uuid),
           SetTransport: async (uuid, transport) => {
             calls.transport.push([uuid, transport]);
             return [null, true];
