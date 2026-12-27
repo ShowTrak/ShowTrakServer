@@ -377,6 +377,7 @@ test('analogway-livepremier: bad params never reach the unit', async () => {
       ['memory.preview', { Memory: 1001 }, /Memory must be/],
       ['memory.preview', { Memory: '' }, /Memory must be/],
       ['memory.preview', { Memory: 1, Screens: [] }, /Screens must be/],
+      ['transition.take', {}, /Screen must be/],
       ['memory.preview', { Memory: 1, Screens: [1, 25] }, /Screens must be/],
       ['transition.take', { Screen: 0 }, /Screen must be a whole number from 1 to 24/],
       ['transition.take', { Screen: 1.5 }, /Screen must be/],

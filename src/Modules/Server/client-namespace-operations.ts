@@ -73,6 +73,9 @@ function ResumeDeployment({ socket }: ClientConnection): void {
     ConnectedAt
   );
   for (const RequestID of Unanswered) socket.emit('UpdateScripts', RequestID);
+  ScriptExecutionManager.ForgetLostDeployment(socket.UUID, ConnectedAt).catch((Err) =>
+    Logger.error('Failed to resume the script queue:', Err)
+  );
 }
 
 function RegisterExecutionHandlers({ socket, GuardedOn }: ClientConnection): void {

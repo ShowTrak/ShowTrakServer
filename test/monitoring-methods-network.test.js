@@ -387,8 +387,6 @@ test('every registered monitoring method has editor help and a group', () => {
 test('destructive monitoring actions never let normalization invent a target', () => {
   const { Manager } = loadWithMocks(methodPath('index.js'), { '../Logger': loggerStub() });
   const SafeDefaults = new Set([
-    // Take with no screen named takes the main screen; it moves no content.
-    'analogway-livepremier/transition.take/Screen',
     // The memory is required; with no screen listed it loads to the main screen.
     'analogway-livepremier/memory.program/Screens',
     // OSC fills only the first param (the instance tag), so without a channel

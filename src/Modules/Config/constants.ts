@@ -26,6 +26,11 @@ export const SCRIPT_EXECUTION_DEFAULT_TIMEOUT_MS = 15000;
 // deciding the client has gone silent.
 export const SCRIPT_ELEVATED_START_ALLOWANCE_MS = 45000;
 
+// Longest a script run waits for a newer version of the scripts to reach its
+// client before it is given up. Twice the time limit of a deployment: one that was
+// already under way, and the one that brings the change.
+export const SCRIPT_RUN_DEPLOY_WAIT_MS = 2 * SCRIPT_EXECUTION_DEFAULT_TIMEOUT_MS;
+
 // Fallback handler timeout for an integrated event when the client's SDK does
 // not declare its own `TimeoutMs`, plus the bounds a declared one is clamped to.
 export const INTEGRATED_EVENT_DEFAULT_TIMEOUT_MS = 15000;

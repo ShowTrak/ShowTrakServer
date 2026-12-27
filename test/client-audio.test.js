@@ -472,8 +472,29 @@ test('resolveCriticalAudioEntry applies requested options and keeps the rest', (
   assert.equal(entry.MinVolume, 70);
   assert.equal(entry.MaxVolume, null, 'explicit null clears the bound');
   assert.equal(entry.SampleRate, null);
-  assert.equal(entry.Channels, 64, 're-saving recaptures the live baseline');
+  assert.equal(entry.Channels, 20, 're-saving keeps the recorded baseline');
   assert.equal(entry.Timestamp, 5, 'the original mark time is kept');
+});
+
+test('ticking another condition does not accept a device that fell back to 2 channels', () => {
+  const live = endpoint({ Channels: 2, SampleRate: 44100 });
+  const resolve = (Options, Existing) =>
+    Audio.resolveCriticalAudioEntry('out-1', Options, live, Existing, FULL_CAPS, 1)[1];
+  // The whole form is sent with every tick, on the desktop and in the Web UI.
+  const form = { RequireDefault: true, RequireUnmuted: true, MinVolume: null, MaxVolume: 90 };
+  const all = { ...form, CheckChannels: true, CheckSampleRate: true };
+  const kept = resolve(all, critical({ Channels: 8, SampleRate: 48000 }));
+  assert.deepEqual([kept.Channels, kept.SampleRate], [8, 48000]);
+  assert.deepEqual(
+    Audio.evaluateAudioIssues(live, kept, FULL_CAPS).map((Issue) => Issue.Kind),
+    ['channels', 'sample_rate']
+  );
+
+  // Unticking Channels and ticking it again accepts the count, and only that.
+  const off = resolve({ ...all, CheckChannels: false }, kept);
+  assert.equal(off.Channels, null);
+  const on = resolve(all, off);
+  assert.deepEqual([on.Channels, on.SampleRate], [2, 48000]);
 });
 
 test('resolveCriticalAudioEntry lets a missing endpoint keep its baseline', () => {

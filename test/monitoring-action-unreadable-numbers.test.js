@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { installModuleMocks, matchesModule } = require('./helpers/main-mocks');
 
-test('a LivePremier Take with an unreadable screen number is refused, not sent to screen 1', async () => {
+test('a LivePremier Take with an unreadable or no screen number is refused, not sent to screen 1', async () => {
   const asked = [];
   const server = http.createServer((req, res) => {
     asked.push(`${req.method} ${req.url}`);
@@ -24,14 +24,24 @@ test('a LivePremier Take with an unreadable screen number is refused, not sent t
     for (const F of Manager.Get('analogway-livepremier').Settings || [])
       if (F.Default !== undefined) Settings[F.Key] = F.Default;
     Settings.Port = server.address().port;
-    const Result = await Manager.RunAction(
-      'analogway-livepremier',
-      { CheckID: 1, TargetID: 1, Address: '127.0.0.1', Settings },
-      'transition.take',
-      { Screen: 'S2' }
-    );
-    assert.deepEqual(asked, [], 'a Take was sent');
-    assert.equal(Result.Success, false);
+    const Run = (ActionID, Params) =>
+      Manager.RunAction(
+        'analogway-livepremier',
+        { CheckID: 1, TargetID: 1, Address: '127.0.0.1', Settings },
+        ActionID,
+        Params
+      );
+    for (const Params of [{ Screen: 'S2' }, {}, { Screen: '' }, { Screen: ' ' }, undefined]) {
+      const Result = await Run('transition.take', Params);
+      assert.deepEqual(asked, [], `a Take was sent for ${JSON.stringify(Params)}`);
+      assert.deepEqual(Result, { Success: false, Error: 'Screen must be a number' });
+    }
+    for (const ActionID of ['memory.preview', 'memory.program']) {
+      assert.equal((await Run(ActionID, { Memory: '5' })).Success, true);
+      assert.match(asked.at(-1), /screens\/1\/load-memory$/);
+    }
+    assert.equal((await Run('transition.take', { Screen: '2' })).Success, true);
+    assert.match(asked.at(-1), /screens\/2\/take$/);
   } finally {
     restore();
     server.close();

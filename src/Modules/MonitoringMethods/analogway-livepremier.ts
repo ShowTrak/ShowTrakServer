@@ -345,6 +345,7 @@ const SCREENS_PARAM: MonitoringSettingField = {
   Label: 'Screens',
   Type: 'list',
   ItemType: 'number',
+  // A sender with room for one value (Companion, an HTTP path) names the memory.
   Default: [1],
   Note: 'The screen numbers (1 to 24) to load the memory on.',
 };
@@ -378,7 +379,6 @@ const Actions: MonitoringActionDef[] = [
         Key: 'Screen',
         Label: 'Screen',
         Type: 'number',
-        Default: 1,
         Required: true,
         Note: 'The screen number, 1 to 24.',
       },

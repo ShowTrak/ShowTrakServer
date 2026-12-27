@@ -6,10 +6,21 @@ import type { Client } from '../ClientManager/client';
 import {
   SCRIPT_ELEVATED_START_ALLOWANCE_MS,
   SCRIPT_EXECUTION_DEFAULT_TIMEOUT_MS,
+  SCRIPT_RUN_DEPLOY_WAIT_MS,
 } from '../Config/constants';
 import { Manager as BroadcastManager } from '../Broadcast';
 import { Manager as UUIDManager } from '../UUID';
 import { ExecutionLog } from './output-log';
+import {
+  DEPLOY_TASK_NAME,
+  GetDeploymentFailure,
+  GetSentDeployment,
+  IsDeploymentDue,
+  NoteDeploymentAnswered,
+  NoteDeploymentSent,
+  RetryFailedDeployment,
+  SetDeploymentHoldListener,
+} from './deployment-hold';
 import type {
   ExecutionOutputView,
   ScriptExecutionTimer,
@@ -58,7 +69,8 @@ interface ScriptExecution {
   // Timeout to arm when this entry is dispatched (not while it waits in queue).
   Timeout?: number;
   // Handle for the pending timeout watchdog; cleared once the request settles
-  // so a completed execution never leaves a live timer dangling.
+  // so a completed execution never leaves a live timer dangling. Before dispatch
+  // it is the limit on waiting for a deployment (see HoldForDeployment).
   TimeoutHandle?: ReturnType<typeof setTimeout> | null;
   // Console history for the panel's console view. Never part of the public
   // projection: it is fetched on demand (GetOutput), not pushed with every
@@ -167,6 +179,78 @@ function SetDispatchHandler(Handler: DispatchHandlerFunction): void {
   DispatchHandler = Handler;
 }
 
+// The time a script is given. Invalid (unparseable) scripts have no Timeout field.
+function TimeoutOf(Script: DispatchableScript): number {
+  const { Timeout } = Script;
+  return typeof Timeout === 'number' && Number.isInteger(Timeout) && Timeout > 0
+    ? Timeout
+    : SCRIPT_EXECUTION_DEFAULT_TIMEOUT_MS;
+}
+
+// A script that will not be sent to its client after all.
+function FailUnsent(Entry: ScriptExecution, Reason: string): void {
+  Manager.ClearTimeout(Entry);
+  Entry.Dispatched = true;
+  Entry.Status = 'Failed';
+  Entry.Error = Reason;
+  Entry.StatusText = 'Failed';
+  Entry.Timer.End = Date.now();
+  Entry.Timer.Duration = 0;
+  LogOf(Entry).Result(Reason, Entry.Timer.End);
+  BroadcastManager.emit('ScriptExecutionUpdated', ScriptExecutions);
+}
+
+// The scripts still waiting to be sent: a client's, or everyone's.
+function GetUnsent(UUID?: string): ScriptExecution[] {
+  return ScriptExecutions.filter(
+    (e) =>
+      !e.Internal &&
+      !e.Dispatched &&
+      e.Status === 'Pending' &&
+      (UUID === undefined || e.Client?.UUID === UUID)
+  );
+}
+
+// The client is about to get a newer copy of the scripts, and would run the old
+// one. Its queue waits for that, each run for a limited time.
+function HoldForDeployment(UUID: string): void {
+  for (const Entry of GetUnsent(UUID)) {
+    if (Entry.TimeoutHandle) continue;
+    LogOf(Entry).Stage('Waiting for the latest scripts to be deployed', Date.now());
+    Entry.TimeoutHandle = setTimeout(() => {
+      FailUnsent(
+        Entry,
+        Entry.Client.Online
+          ? 'Not started: the latest version of the scripts was not deployed to this client ' +
+              `within ${SCRIPT_RUN_DEPLOY_WAIT_MS / 1000} seconds`
+          : 'Client is offline'
+      );
+      PumpClient(UUID);
+    }, SCRIPT_RUN_DEPLOY_WAIT_MS);
+    if (typeof Entry.TimeoutHandle.unref === 'function') Entry.TimeoutHandle.unref();
+  }
+}
+
+// A deployment has ended, or is not coming after all: send what waited for it.
+// Whatever is still queued goes out as the script is now, not as it was when the
+// run was asked for (its time limit, and whether it runs as administrator).
+async function ResumeQueues(): Promise<void> {
+  const Unsent = GetUnsent();
+  for (const Entry of Unsent) {
+    const Script = await ScriptManager.Get(Entry.Script.ID);
+    if (!Script || Entry.Dispatched) continue;
+    Entry.Script = Script;
+    Entry.Timeout = TimeoutOf(Script);
+  }
+  for (const UUID of new Set(Unsent.map((Entry) => Entry.Client.UUID))) {
+    if (!IsDeploymentDue(UUID)) PumpClient(UUID);
+  }
+}
+
+SetDeploymentHoldListener(() => {
+  ResumeQueues().catch((Err) => Logger.error('Failed to resume the script queues:', Err));
+});
+
 // Per-client sequential dispatch. Each client runs one script at a time: if the
 // client already has a dispatched-but-unsettled script, do nothing; otherwise
 // dispatch the oldest queued (not-yet-dispatched) script for that client. Called
@@ -196,20 +280,30 @@ function PumpClient(UUID: string | null | undefined): void {
     ? 'Client is offline'
     : ResolveDispatchBlockReason(Next.Script, Next.Client);
   if (BlockReason) {
-    Next.Dispatched = true;
-    Next.Status = 'Failed';
-    Next.Error = BlockReason;
-    Next.StatusText = 'Failed';
-    Next.Timer.End = Date.now();
-    Next.Timer.Duration = 0;
-    LogOf(Next).Result(BlockReason, Next.Timer.End);
-    BroadcastManager.emit('ScriptExecutionUpdated', ScriptExecutions);
+    FailUnsent(Next, BlockReason);
     // This entry is settled and no longer blocks the client; try the next
     // queued script (which is re-validated the same way). Failed/settled entries
     // are excluded from both checks above, so this recursion terminates.
     PumpClient(UUID);
     return;
   }
+
+  if (IsDeploymentDue(UUID)) {
+    HoldForDeployment(UUID);
+    return;
+  }
+  // The deployment failed, and no other is on its way: the client would run the old
+  // version.
+  const Failure = GetDeploymentFailure(UUID);
+  if (Failure !== null) {
+    FailUnsent(
+      Next,
+      `Not started: the latest version of the scripts could not be deployed to this client (${Failure})`
+    );
+    PumpClient(UUID);
+    return;
+  }
+  for (const Entry of GetUnsent(UUID)) Manager.ClearTimeout(Entry);
 
   Next.Dispatched = true;
   // Start the clock (and arm the timeout watchdog) at real dispatch time so the
@@ -331,6 +425,17 @@ const Manager = {
     }
   },
 
+  // The client connected anew at `ConnectedAt`. A deployment sent before that whose
+  // task has already been given up on will not be answered any more.
+  async ForgetLostDeployment(UUID: string, ConnectedAt: number): Promise<void> {
+    const RequestID = GetSentDeployment(UUID, ConnectedAt);
+    if (!RequestID) return;
+    const Request = ScriptExecutions.find((execution) => execution.RequestID === RequestID);
+    if (Request && Request.Status === 'Pending') return;
+    NoteDeploymentAnswered(RequestID, 'the connection to the client was lost');
+    await ResumeQueues();
+  },
+
   // This client's tasks of that name that were sent before `Before` and are still
   // waiting for an answer.
   GetUnanswered(UUID: string, TaskName: string, Before: number): string[] {
@@ -405,6 +510,7 @@ const Manager = {
       })(),
     });
 
+    if (TaskName === DEPLOY_TASK_NAME) NoteDeploymentSent(UUID, RequestID);
     Manager.SetTimeout(RequestID, SCRIPT_EXECUTION_DEFAULT_TIMEOUT_MS);
 
     BroadcastManager.emit('ScriptExecutionUpdated', ScriptExecutions);
@@ -425,17 +531,6 @@ const Manager = {
 
     const RequestID = UUIDManager.Generate();
 
-    // Invalid (unparseable) scripts have no Timeout field; `in` narrows the
-    // union to the valid variant before reading it, and they fall back to the
-    // default timeout (dispatch of invalid scripts is blocked below).
-    const Timeout =
-      'Timeout' in Script &&
-      typeof Script.Timeout === 'number' &&
-      Number.isInteger(Script.Timeout) &&
-      Script.Timeout > 0
-        ? Script.Timeout
-        : SCRIPT_EXECUTION_DEFAULT_TIMEOUT_MS;
-
     const Entry: ScriptExecution = {
       Internal: false,
       RequestID: RequestID,
@@ -450,7 +545,7 @@ const Manager = {
       },
       Client: Client,
       Script: Script,
-      Timeout: Timeout,
+      Timeout: TimeoutOf(Script),
     };
     LogOf(Entry).Stage('Queued', Entry.Timer.Start);
     ScriptExecutions.push(Entry);
@@ -461,17 +556,11 @@ const Manager = {
       ? ResolveDispatchBlockReason(Script, Client)
       : 'Client is offline';
     if (DispatchBlockReason) {
-      Entry.Status = 'Failed';
-      Entry.Error = DispatchBlockReason;
-      Entry.StatusText = 'Failed';
-      Entry.Dispatched = true;
-      Entry.Timer.End = Date.now();
-      Entry.Timer.Duration = 0;
-      LogOf(Entry).Result(DispatchBlockReason, Entry.Timer.End);
-      BroadcastManager.emit('ScriptExecutionUpdated', ScriptExecutions);
+      FailUnsent(Entry, DispatchBlockReason);
       return RequestID;
     }
 
+    RetryFailedDeployment(UUID);
     BroadcastManager.emit('ScriptExecutionUpdated', ScriptExecutions);
     // Dispatch now if the client is idle; otherwise this entry waits behind the
     // client's in-flight script and is dispatched when that one settles.
@@ -596,28 +685,35 @@ const Manager = {
 
   // Mark a request as completed or failed; compute duration and broadcast
   async Complete(RequestID: string, Err: unknown): Promise<void> {
-    const Request = ScriptExecutions.find((execution) => execution.RequestID === RequestID);
-    if (Err) Logger.error(`Script execution failed for ${Request?.Client?.UUID}`, Err);
-    if (!Request) return;
-    // The first answer stands. Only a success that arrives after its timeout
-    // corrects what is shown; a second answer (two machines on one identity)
-    // must not turn a finished run into a failure, or raise an alert for it.
-    if (Request.Status === 'Completed' || (Request.Status === 'Failed' && Err)) return;
-    Manager.ClearTimeout(Request);
-    if (Err)
-      Request.Error = typeof Err === 'string' ? Err : (Err as Error).message || 'Unknown error';
-    else Request.Error = null;
-    Request.Status = Err ? 'Failed' : 'Completed';
-    Request.Progress = Err ? Request.Progress || 0 : 100;
-    Request.StatusText = Err ? 'Failed' : 'Completed';
-    Request.Timer.End = Date.now();
-    Request.Timer.Duration = Request.Timer.End - Request.Timer.Start;
-    LogOf(Request).Result(Request.Error, Request.Timer.End);
-    BroadcastManager.emit('ScriptExecutionUpdated', ScriptExecutions);
-    // The client is free again; dispatch its next queued script (if any).
-    if (!Request.Internal) PumpClient(Request.Client ? Request.Client.UUID : null);
+    // Read first: this counts even when the task has timed out, or its row is gone.
+    const Deployed = NoteDeploymentAnswered(RequestID, Err);
+    SettleRequest(RequestID, Err);
+    if (Deployed) await ResumeQueues();
   },
 };
+
+function SettleRequest(RequestID: string, Err: unknown): void {
+  const Request = ScriptExecutions.find((execution) => execution.RequestID === RequestID);
+  if (Err) Logger.error(`Script execution failed for ${Request?.Client?.UUID}`, Err);
+  if (!Request) return;
+  // The first answer stands. Only a success that arrives after its timeout
+  // corrects what is shown; a second answer (two machines on one identity)
+  // must not turn a finished run into a failure, or raise an alert for it.
+  if (Request.Status === 'Completed' || (Request.Status === 'Failed' && Err)) return;
+  Manager.ClearTimeout(Request);
+  if (Err)
+    Request.Error = typeof Err === 'string' ? Err : (Err as Error).message || 'Unknown error';
+  else Request.Error = null;
+  Request.Status = Err ? 'Failed' : 'Completed';
+  Request.Progress = Err ? Request.Progress || 0 : 100;
+  Request.StatusText = Err ? 'Failed' : 'Completed';
+  Request.Timer.End = Date.now();
+  Request.Timer.Duration = Request.Timer.End - Request.Timer.Start;
+  LogOf(Request).Result(Request.Error, Request.Timer.End);
+  BroadcastManager.emit('ScriptExecutionUpdated', ScriptExecutions);
+  // The client is free again; dispatch its next queued script (if any).
+  if (!Request.Internal) PumpClient(Request.Client ? Request.Client.UUID : null);
+}
 
 export { Manager, ToPublicScriptExecution, SetDispatchHandler };
 export type { ScriptExecution };

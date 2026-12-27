@@ -200,13 +200,17 @@ test('a client of another server is not sent what the client of the same ID here
 });
 
 test('a deployment sent on the last connection is sent again on the next', async () => {
+  const Forgotten = [];
   const executions = {
+    ForgetLostDeployment: async (...Args) => void Forgotten.push(Args),
     GetUnanswered: (UUID, Task, Before) =>
       UUID === 'client-1' && Task === 'Deploying Scripts' && Before === 5000 ? ['req-1'] : [],
   };
   const H = await setup({ keys: { 'client-1': KEY_A }, executions });
   const socket = await H.connect({ encrypted: true, key: KEY_A, issued: 5000 });
   assert.deepEqual(socket.sent('UpdateScripts'), [['req-1']]);
+  // One whose task has timed out is not, and no run waits for it any longer.
+  assert.deepEqual(Forgotten, [['client-1', 5000]]);
 
   // One that is refused hears nothing.
   const R = await setup({ mode: 'Required', executions: { GetUnanswered: () => ['req-1'] } });
@@ -221,6 +225,7 @@ test('a new run of the client settles what the last was running, a mere reconnec
     keys: { 'client-1': KEY_A },
     executions: {
       GetUnanswered: () => [],
+      ForgetLostDeployment: async () => {},
       FailInterrupted: async (...Args) => void Interrupted.push(Args),
     },
   });
