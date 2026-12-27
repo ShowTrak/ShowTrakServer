@@ -2,6 +2,7 @@
 // client waits for it: the client would run the copy it holds, with the old settings.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const { installModuleMocks, matchesModule } = require('./helpers/main-mocks');
 
 const flush = async () => {
@@ -104,14 +105,15 @@ const ranOn = () => Runs.map(([UUID]) => UUID);
 // catalog deploys it to whoever is online.
 function startServer() {
   Handlers.length = 0;
+  // By path from dist/, with the separators of this system: Windows has backslashes.
+  const Dist = path.join(__dirname, '..', 'dist');
+  const Fresh = [
+    path.join('main', 'deployment.js'),
+    path.join('main', 'broadcast-bridge-scripts.js'),
+    path.join('Modules', 'ScriptExecutionManager') + path.sep,
+  ].map((Name) => path.join(Dist, Name));
   for (const K of Object.keys(require.cache)) {
-    if (
-      /dist\/(main\/(deployment|broadcast-bridge-scripts)|Modules\/ScriptExecutionManager\/)/.test(
-        K
-      )
-    ) {
-      delete require.cache[K];
-    }
+    if (Fresh.some((Name) => K.startsWith(Name))) delete require.cache[K];
   }
   const Exec = require('../dist/Modules/ScriptExecutionManager/index.js');
   SEM = Exec.Manager;
