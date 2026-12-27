@@ -180,3 +180,14 @@ test('DeleteScripts and UpdateScripts validate their target lists', async () => 
   const [UpdateErr] = await GetHandler('UpdateScripts')(null, ['']);
   assert.equal(typeof UpdateErr, 'string');
 });
+
+test('Scripts:RetryExecutions runs a failure once when it is asked for twice at the same moment', async () => {
+  state.executions = { [RID(1)]: Failed(1, 'uuid-a', { ID: 'my-script', Name: 'My Script' }) };
+  const Retry = GetHandler('Scripts:RetryExecutions');
+  const Results = await Promise.all([Retry(null, [RID(1)]), Retry(null, [RID(1)])]);
+  assert.deepEqual(Results, [
+    [null, { Retried: 1 }],
+    [null, { Retried: 0 }],
+  ]);
+  assert.equal(serverMgr.__callsTo('ExecuteScripts').length, 1);
+});
