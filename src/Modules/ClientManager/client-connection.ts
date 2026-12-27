@@ -31,6 +31,8 @@ export function ApplyOnline(Target: Client, Online: boolean) {
     Target.HasApplicationTelemetry = false;
     LastGoodApplications.delete(Target);
     LastGoodAudio.delete(Target);
+    Target.HasPowerTelemetry = false;
+    Target.HasTemperatureTelemetry = false;
     Target.HasAudioTelemetry = false;
     // Rebuild so a critical endpoint stops reading as "missing" now that the
     // evidence for it has gone; it reads as not reported until the next session.

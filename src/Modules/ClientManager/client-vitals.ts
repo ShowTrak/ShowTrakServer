@@ -53,10 +53,14 @@ export function EvaluateSystemChecks(Target: Client): boolean {
   const Checks = Target.SystemChecks;
   const Cpu = PercentReading(Target.Vitals.CPU.UsagePercentage);
   const Ram = PercentReading(Target.Vitals.Ram.UsagePercentage);
-  const Power = PowerBreaches(Checks.Power, Target.PowerStatus);
-  const Thermal = ThermalBreaches(Checks.Thermal, Target.Temperatures);
-  const Battery = Target.PowerStatus ? Target.PowerStatus.Battery : null;
-  const Hottest = HottestSensor(Target.Temperatures);
+  // Only a report from this connection is judged: the stored one outlives a
+  // disconnect, and heartbeats start before the collectors report again.
+  const PowerStatus = Target.HasPowerTelemetry ? Target.PowerStatus : null;
+  const Temperatures = Target.HasTemperatureTelemetry ? Target.Temperatures : null;
+  const Power = PowerBreaches(Checks.Power, PowerStatus);
+  const Thermal = ThermalBreaches(Checks.Thermal, Temperatures);
+  const Battery = PowerStatus ? PowerStatus.Battery : null;
+  const Hottest = HottestSensor(Temperatures);
   const Uptime = Target.UptimeSeconds;
   let Changed = 0;
   Changed |= Target._stepResourceAlarm(
@@ -111,7 +115,7 @@ export function EvaluateSystemChecks(Target: Client): boolean {
   Changed |= Target._stepResourceAlarm(
     'thermal',
     Thermal.thermal,
-    Target.Temperatures ? Target.Temperatures.ThermalState : null,
+    Temperatures ? Temperatures.ThermalState : null,
     Checks.Thermal ? Checks.Thermal.MaxThermalState : null,
     0
   );
@@ -283,6 +287,7 @@ export function ApplyPowerStatus(Target: Client, Snapshot: ValidatedPowerStatus)
     return;
   }
   Target.PowerStatus = Next;
+  Target.HasPowerTelemetry = true;
 
   if (Previous) {
     const Suspended = Next.LastSuspendAt !== null && Next.LastSuspendAt !== Previous.LastSuspendAt;
@@ -341,6 +346,7 @@ export function ApplyTemperatures(Target: Client, Snapshot: ValidatedTemperature
     return;
   }
   Target.Temperatures = Next;
+  Target.HasTemperatureTelemetry = true;
   if (Target._evaluateSystemChecks()) Target._refreshClientHealthState();
   BroadcastManager.emit('ClientUpdated', Target);
 }
