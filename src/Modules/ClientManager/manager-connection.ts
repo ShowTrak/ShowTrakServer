@@ -273,19 +273,26 @@ export async function Heartbeat(
     Logger.log(`Client ${UUID} reconnected within its grace period`);
   }
 
-  // Both are async (they persist a change), so they are only entered when the
-  // value actually moved; on an ordinary heartbeat neither does.
+  // Both persist a change, so they are only entered when the value actually moved;
+  // on an ordinary heartbeat neither does. The new values are in memory at once.
+  const Saving: Promise<unknown>[] = [];
   const Version = Data.Version || null;
   if (CachedClient.Version !== Version) {
-    await CachedClient.SetVersion(Version, { markUnsaved: false });
+    Saving.push(CachedClient.SetVersion(Version, { markUnsaved: false }));
   }
   if (CachedClient.IP !== (IP || null)) {
-    await CachedClient.SetIP(IP || null, { markUnsaved: false });
+    Saving.push(CachedClient.SetIP(IP || null, { markUnsaved: false }));
   }
+  // Online before anything is awaited or announced. A disconnect while a change
+  // above is being saved then has the last word (with no connection left nothing
+  // would take the client offline again), and an entry that was just read from the
+  // database (another show was opened) is never announced as offline.
+  CachedClient.SetOnline(true);
+  await Promise.all(Saving);
+
   CachedClient.SetScriptsFingerprint(
     Data && Data.ScriptsFingerprint ? Data.ScriptsFingerprint : null
   );
-  CachedClient.SetOnline(true);
   CachedClient.SetLastSeen(Date.now());
   CachedClient.SetVitals(Data.Vitals);
 
