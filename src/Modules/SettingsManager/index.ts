@@ -23,7 +23,6 @@ const Logger = CreateLogger('Settings');
 // operator sends back when asked, and the log console streams to the Web UI.
 // PASSWORD-typed settings are secret by definition; these two are typed STRING
 // because the settings modal shows them in the clear on purpose.
-const SDK_KEY = 'SDK_API_KEY';
 const SECRET_SETTING_KEYS = new Set(['WEBUI_PASSWORD', 'SDK_API_KEY']);
 
 const SettingsRepo = CreateSettingsRepository(DB);
@@ -52,6 +51,11 @@ interface SettingsManagerShape {
 
 // In-memory cache keyed by setting.Key -> setting object
 const Settings = new Map<string, Setting>();
+
+// The install-scoped values in force when another show was opened. That show has
+// no say in them, not even while the install store cannot be read or has not
+// been written yet.
+const InForce = new Map<string, SettingValue>();
 
 // Clamp an integer into a setting's optional [Min, Max] bounds.
 function ClampInteger(
@@ -204,9 +208,14 @@ const Manager: SettingsManagerShape = {
 
         // An install-scoped setting the install store has never seen used to be
         // stored per show file. Adopt the open show's value once (or the default)
-        // and record it, so later show swaps never seed it again.
+        // and record it, so later show swaps never seed it again. The row in the
+        // show file is left as it is: older versions still read it.
         if (Setting.Scope === 'INSTALL' && !ManualSetting) {
-          ManualSetting = ShowValues.get(Setting.Key) || null;
+          const Current = InForce.get(Setting.Key);
+          ManualSetting =
+            Current === undefined
+              ? ShowValues.get(Setting.Key) || null
+              : { Key: Setting.Key, Value: Current };
           Seeds[Setting.Key] = ManualSetting ? ManualSetting.Value : Setting.DefaultValue;
         }
 
@@ -328,21 +337,13 @@ const Manager: SettingsManagerShape = {
 
   // Rebuild in-memory settings cache from DB after external bulk writes.
   async Reload(): Promise<void> {
-    const PreviousSdkKey = Settings.get(SDK_KEY)?.Value;
+    for (const Setting of Settings.values()) {
+      if (Setting.Scope === 'INSTALL') InForce.set(Setting.Key, Setting.Value);
+    }
     Settings.clear();
     Manager.Initialized = false;
     Manager.Initializing = null;
     await Manager.Init();
-
-    // A new show has no SDK key yet, and without one every integration is
-    // refused. It takes over the key this server was already using.
-    const SdkKey = Settings.get(SDK_KEY);
-    if (SdkKey && !SdkKey.Value && PreviousSdkKey) {
-      SdkKey.Value = PreviousSdkKey;
-      SdkKey.isDefault = false;
-      const [Err] = await StoreFor(SdkKey).Upsert(SDK_KEY, PreviousSdkKey);
-      if (Err) Logger.error('Failed to carry the SDK API key over to the new show:', Err);
-    }
 
     BroadcastManager.emit('SettingsUpdated');
 

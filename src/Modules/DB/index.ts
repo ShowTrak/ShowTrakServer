@@ -717,9 +717,9 @@ Manager.CompactIfFragmented = async ({
 // user data. Used to detect data carried over from a previous boot (e.g. when
 // upgrading from a pre-show-file version that wrote straight to the DB).
 //
-// The SDK API key does not count: the server makes one for itself as it starts
-// (see Server/sdk-namespace-handshake), so a new installation has it before the
-// operator has done anything.
+// The SDK API key does not count: up to 3.38.1-beta06 the server made one for
+// itself in this table as it started, before the operator had done anything. It
+// is kept with the installation now (see SettingsManager).
 Manager.HasData = async (): Promise<boolean> => {
   const Tables = [
     'Groups',
