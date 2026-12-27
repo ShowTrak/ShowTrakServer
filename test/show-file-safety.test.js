@@ -82,6 +82,23 @@ test('a truncated show file is refused and the open show survives', async () => 
   );
 });
 
+test('accepting the upgrade of a file at the open path opens that file', async () => {
+  const R = Root();
+  const { B, DB, A, Bp } = await twoShows(R);
+  // A colleague saves a different show, from an older version, over the same path.
+  await DB.ReplaceWithFile(Bp);
+  await DB.Run(
+    "INSERT OR REPLACE INTO ShowFileInfo (Key, Value) VALUES ('SavedWithVersion','3.36.0')"
+  );
+  await DB.SnapshotTo(path.join(R, 'old.ShowTrak'));
+  await B.Open(A);
+  fs.copyFileSync(path.join(R, 'old.ShowTrak'), A);
+  const [, Out] = await B.RequestOpen(A);
+  assert.equal(Out.Status, 'UpgradeRequired');
+  assert.equal((await B.AcceptUpgrade())[0], null);
+  assert.deepEqual(await titles(DB), ['FromB']);
+});
+
 test('a show switch whose state.json could not be written does not overwrite the old show', async (t) => {
   const R = Root();
   const { B, DB, A, Bp } = await twoShows(R);

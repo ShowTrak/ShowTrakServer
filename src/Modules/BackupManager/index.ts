@@ -96,6 +96,9 @@ function OneAtATime<T>(Work: () => Promise<T>): Promise<T> {
 // The older show file the operator is being asked whether to upgrade. Nothing
 // writes to it, not even autosave, until they answer.
 let PendingUpgrade: ShowFileUpgrade | null = null;
+// Whether the working data is that file's own, left open last session. Not so
+// for a file the operator picks, even one at the same path.
+let PendingIsWorkingData = false;
 
 // Files this session may overwrite without looking again: already backed up,
 // or found to have been saved by this version. Keyed by SamePathKey.
@@ -118,7 +121,12 @@ function BackupTimestamp(At: Date): string {
   );
 }
 
-function HoldForUpgrade(FilePath: string, FileVersion: string | null): ShowFileUpgrade {
+function HoldForUpgrade(
+  FilePath: string,
+  FileVersion: string | null,
+  IsWorkingData: boolean
+): ShowFileUpgrade {
+  PendingIsWorkingData = IsWorkingData;
   PendingUpgrade = {
     FilePath,
     FileName: path.basename(FilePath),
@@ -190,7 +198,7 @@ const ShowFiles = {
         null,
         {
           Status: 'UpgradeRequired',
-          Upgrade: HoldForUpgrade(FilePath, Inspection.FileVersion),
+          Upgrade: HoldForUpgrade(FilePath, Inspection.FileVersion, false),
         },
       ];
     }
@@ -214,7 +222,7 @@ const ShowFiles = {
       SafeToOverwrite.add(SamePathKey(FilePath));
       return [null, null];
     }
-    return [null, HoldForUpgrade(FilePath, Inspection.FileVersion)];
+    return [null, HoldForUpgrade(FilePath, Inspection.FileVersion, true)];
   },
 
   GetPendingUpgrade(): ShowFileUpgrade | null {
@@ -239,7 +247,7 @@ const ShowFiles = {
     );
     if (BackupErr || !BackupPath) return [BackupErr, null];
     PendingUpgrade = null;
-    if (!IsSamePath(Upgrade.FilePath, CurrentFilePath)) {
+    if (!PendingIsWorkingData) {
       const [OpenErr] = await ShowFiles.Open(Upgrade.FilePath);
       if (OpenErr) return [OpenErr, null];
       const [SaveErr] = await ShowFiles.Save(Upgrade.FilePath);
