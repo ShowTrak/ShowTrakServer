@@ -80,6 +80,7 @@ async function setup({
   keys = {},
   terminal,
   elevation,
+  executions,
   loaded = Promise.resolve(),
 } = {}) {
   const state = { mode, lookupFails: false, token: 'server-token-1' };
@@ -168,7 +169,7 @@ async function setup({
       },
       '../IdentifyManager': { Manager: { HandleDisconnect: async () => {} } },
       '../ScriptManager': { Manager: { GetScripts: async () => [] } },
-      '../ScriptExecutionManager': { Manager: {} },
+      '../ScriptExecutionManager': { Manager: executions || {} },
       '../ServerIdentity': { Manager: { GetIdentityToken: () => state.token } },
     },
     { alsoEvict: [dist('SecureTransport', 'policy.js')] }

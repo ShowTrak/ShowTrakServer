@@ -218,6 +218,24 @@ test('ExecutionProgress clamps to 0-100 and bounds status text', () => {
   assert.throws(() => SocketValidation.ExecutionProgress('NaN', 'x'));
 });
 
+test('LaunchScriptFailed needs a script, and always has a reason', () => {
+  assert.deepEqual(
+    SocketValidation.LaunchScriptFailed({ ScriptID: ' Open Show ', Error: 'No helper.', Extra: 1 }),
+    { ScriptID: 'Open Show', Error: 'No helper.' }
+  );
+  assert.equal(
+    SocketValidation.LaunchScriptFailed({ ScriptID: 'a', Error: null }).Error,
+    'The script could not be started.'
+  );
+  assert.equal(
+    SocketValidation.LaunchScriptFailed({ ScriptID: 'a', Error: 'x'.repeat(5000) }).Error.length,
+    2048
+  );
+  assert.throws(() => SocketValidation.LaunchScriptFailed({ Error: 'x' }));
+  assert.throws(() => SocketValidation.LaunchScriptFailed({ ScriptID: 'x'.repeat(200) }));
+  assert.throws(() => SocketValidation.LaunchScriptFailed(null));
+});
+
 test('ExecutionError accepts strings/null and bounds length', () => {
   assert.equal(SocketValidation.ExecutionError(null), null);
   assert.equal(SocketValidation.ExecutionError('boom'), 'boom');

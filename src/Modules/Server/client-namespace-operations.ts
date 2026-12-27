@@ -1,7 +1,8 @@
 // What a client tells the client namespace (./client-namespace) about the
 // operations an operator runs on it: the Live Terminal and administrator rights
-// it can offer on this connection, identify mode ending, and script executions
-// finishing, printing and progressing.
+// it can offer on this connection, identify mode ending, script executions
+// finishing, printing and progressing, and a run-on-launch script that could not
+// be started.
 import { CreateLogger } from '../Logger';
 import { Manager as ScriptExecutionManager } from '../ScriptExecutionManager';
 import { Manager as IdentifyManager } from '../IdentifyManager';
@@ -75,6 +76,22 @@ function RegisterExecutionHandlers({ socket, GuardedOn }: ClientConnection): voi
       Logger.log(`Received Script Execution Response for RequestID: ${RequestID}`);
       ScriptExecutionManager.Complete(RequestID, Error).catch((err) =>
         Logger.error('Failed to complete script execution:', err)
+      );
+    }
+  );
+
+  // The client's run-on-launch script could not be started. The client shows
+  // nothing on its own screen, so the operator is told here, in the execution
+  // panel, like a script that failed when run from the server.
+  GuardedOn(
+    'LaunchScriptFailed',
+    (Failure) => [SocketValidation.LaunchScriptFailed(Failure)],
+    async (Failure: ReturnType<typeof SocketValidation.LaunchScriptFailed>) => {
+      if (!socket.Adopted) return;
+      await ScriptExecutionManager.RecordLaunchFailure(
+        socket.UUID,
+        Failure.ScriptID,
+        Failure.Error
       );
     }
   );

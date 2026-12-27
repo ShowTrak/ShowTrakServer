@@ -480,3 +480,28 @@ test("what a connection said goes with it, even with the client's next one alrea
   await socket.trigger('disconnect', 'ping timeout');
   assert.deepEqual(elevation.Calls, [['HandleDisconnect', socket.id]]);
 });
+
+// --- Run on Launch ------------------------------------------------------------
+
+test('a run-on-launch script that could not be started is recorded for an adopted client only', async () => {
+  const Recorded = [];
+  const executions = { RecordLaunchFailure: async (...Args) => Recorded.push(Args) };
+  const H = await setup({ executions });
+  const socket = await H.connect({ encrypted: true, key: KEY_A });
+
+  await socket.trigger('LaunchScriptFailed', {
+    ScriptID: 'Restart Playback',
+    Error: 'The administrator helper is not installed on this client.',
+  });
+  // Not something a client sends: dropped.
+  await socket.trigger('LaunchScriptFailed', { Error: 'no script' });
+  await socket.trigger('LaunchScriptFailed', 'no');
+  assert.deepEqual(Recorded, [
+    ['client-1', 'Restart Playback', 'The administrator helper is not installed on this client.'],
+  ]);
+
+  const Waiting = await setup({ executions, known: [] });
+  const Unknown = await Waiting.connect({ adopted: false, encrypted: true });
+  await Unknown.trigger('LaunchScriptFailed', { ScriptID: 'Restart Playback', Error: 'x' });
+  assert.equal(Recorded.length, 1);
+});

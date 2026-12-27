@@ -1,12 +1,14 @@
 // Integrated actions and script execution: action catalogs, integrated event
 // states and feedback, acks, request ids, console output, errors and progress.
 // Part of the client-agent namespace validation (./index).
+import type { LaunchScriptFailedPayload } from '@showtrak/protocol';
 import {
   fail,
   isPlainObject,
   normalizeBoundedArray,
   normalizeFiniteNumber,
   normalizeIdentifier,
+  normalizeNonEmptyString,
   normalizeOptionalString,
 } from '../Validation/primitives';
 import { INTEGRATED_EVENT_MAX_FEEDBACK_LENGTH } from '../Config/constants';
@@ -82,6 +84,15 @@ export function ExecutionError(value: unknown): string | null {
   if (typeof value === 'string') return value.slice(0, 2048);
   if (value instanceof Error) return String(value.message || value).slice(0, 2048);
   fail('Error must be a string or null');
+}
+
+// A client's run-on-launch script that could not be started.
+export function LaunchScriptFailed(value: unknown): LaunchScriptFailedPayload {
+  if (!isPlainObject(value)) fail('LaunchScriptFailed must be an object');
+  return {
+    ScriptID: normalizeNonEmptyString(value.ScriptID, 'ScriptID', { maxLength: 128 }),
+    Error: ExecutionError(value.Error) || 'The script could not be started.',
+  };
 }
 
 export function ExecutionProgress(progress: unknown, statusText: unknown): [number, string | null] {

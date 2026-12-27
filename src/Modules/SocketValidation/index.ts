@@ -24,6 +24,7 @@ import {
   ExecutionProgress,
   IntegratedEventFeedback,
   IntegratedState,
+  LaunchScriptFailed,
   RegisterActions,
   RequestID,
 } from './script-payloads';
@@ -265,6 +266,7 @@ export const Manager = {
   ExecutionError,
   ExecutionProgress,
   ExecutionOutput,
+  LaunchScriptFailed,
   TerminalSessionID,
   TerminalAvailability,
   ElevationAvailability,

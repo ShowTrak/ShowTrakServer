@@ -52,6 +52,9 @@ interface ScriptExecution {
   // idle, at which point it is dispatched. Internal tasks dispatch immediately
   // and are excluded from the per-client gate.
   Dispatched: boolean;
+  // The client reported it: its run-on-launch script could not be started. Never
+  // sent by this server, and settled from the start (see RecordLaunchFailure).
+  OnLaunch?: boolean;
   // Timeout to arm when this entry is dispatched (not while it waits in queue).
   Timeout?: number;
   // Handle for the pending timeout watchdog; cleared once the request settles
@@ -448,6 +451,45 @@ const Manager = {
     PumpClient(UUID);
 
     return RequestID;
+  },
+
+  // A client's run-on-launch script could not be started. Nobody asked for that
+  // run here, so it gets a row of its own, already failed: the operator sees it
+  // in the panel with the reason, can retry it, and a "script failed" alert
+  // covers it. A client that starts again and still cannot replaces its row.
+  async RecordLaunchFailure(
+    UUID: string,
+    ScriptID: string,
+    Reason: string
+  ): Promise<string | undefined> {
+    const Script = await ScriptManager.Get(ScriptID);
+    if (!Script) return;
+    const [Err, Client] = await ClientManager.Get(UUID);
+    if (Err || !Client || Client.Integrated) return;
+
+    const Now = Date.now();
+    const Message = `Run on Launch: ${Reason}`;
+    const Entry: ScriptExecution = {
+      Internal: false,
+      RequestID: UUIDManager.Generate(),
+      Status: 'Failed',
+      Dispatched: true,
+      Progress: 0,
+      StatusText: 'Failed',
+      Timer: { Start: Now, End: Now, Duration: 0 },
+      Client,
+      Script,
+      Error: Message,
+      OnLaunch: true,
+    };
+    LogOf(Entry).Result(Message, Now);
+    ScriptExecutions = ScriptExecutions.filter(
+      (Old) => !(Old.OnLaunch && Old.Client?.UUID === UUID && Old.Script.ID === ScriptID)
+    );
+    ScriptExecutions.push(Entry);
+    Logger.warn(`Run on launch failed on ${UUID}: ${Reason}`);
+    BroadcastManager.emit('ScriptExecutionUpdated', ScriptExecutions);
+    return Entry.RequestID;
   },
 
   async ShouldDispatch(RequestID: string): Promise<boolean> {

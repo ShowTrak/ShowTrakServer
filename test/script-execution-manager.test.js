@@ -427,3 +427,72 @@ test('a script blocked before dispatch explains why in its console', async () =>
   assert.deepEqual([Last.Kind, Last.Text, Last.Error], ['result', 'Client is offline', true]);
   await DrainAll(Manager);
 });
+
+test("a client's run-on-launch script that could not be started is a failed row of its own", async () => {
+  const Pushed = [];
+  const Dispatched = [];
+  const { Manager, SetDispatchHandler, ToPublicScriptExecution } = load(
+    baseMocks({
+      '../Broadcast': { Manager: { emit: (Event, Rows) => Pushed.push([Event, [...Rows]]) } },
+    })
+  );
+  SetDispatchHandler((UUID, RequestID, ScriptID) => Dispatched.push(ScriptID));
+
+  const First = await Manager.RecordLaunchFailure('uuid-1', 'script-a', 'No helper here.');
+  const [Row, ...Rest] = await Manager.GetAllExecutions();
+  assert.equal(Rest.length, 0);
+  assert.equal(Row.RequestID, First);
+  const View = ToPublicScriptExecution(Row);
+  assert.deepEqual(
+    [View.Status, View.Error, View.Script.Name, View.Client.UUID, View.Internal],
+    ['Failed', 'Run on Launch: No helper here.', 'script-a', 'uuid-1', false]
+  );
+  assert.equal('OnLaunch' in View, false);
+  assert.deepEqual(
+    Pushed.map(([Event, Rows]) => [Event, Rows.length]),
+    [['ScriptExecutionUpdated', 1]]
+  );
+  assert.equal(Manager.GetOutput(First, 0).Entries.at(-1).Text, 'Run on Launch: No helper here.');
+
+  // Nothing is sent to the client for it, and it holds up nothing that is.
+  assert.deepEqual(Dispatched, []);
+  await Manager.AddToQueue('uuid-1', 'script-b');
+  assert.deepEqual(Dispatched, ['script-b']);
+
+  // The client started again and still could not: one row, not two. Another
+  // client's, and a run asked for here, are left alone.
+  await Manager.RecordLaunchFailure('uuid-2', 'script-a', 'No helper here.');
+  const Again = await Manager.RecordLaunchFailure('uuid-1', 'script-a', 'Still none.');
+  const Rows = await Manager.GetAllExecutions();
+  assert.deepEqual(
+    Rows.map((R) => [R.Client.UUID, R.Script.ID, R.Status]),
+    [
+      ['uuid-1', 'script-b', 'Pending'],
+      ['uuid-2', 'script-a', 'Failed'],
+      ['uuid-1', 'script-a', 'Failed'],
+    ]
+  );
+  assert.equal(Rows.at(-1).RequestID, Again);
+  await DrainAll(Manager);
+});
+
+test('a run-on-launch failure for a script or client that is not here is ignored', async () => {
+  const { Manager } = load(
+    baseMocks({
+      '../ScriptManager': {
+        Manager: { Get: async (ID) => (ID === 'gone' ? null : { ID, Name: ID }) },
+      },
+      '../ClientManager': {
+        Manager: {
+          Get: async (UUID) =>
+            UUID === 'nobody' ? ['Client Not Found', null] : [null, { UUID, Integrated: true }],
+        },
+      },
+    })
+  );
+  assert.equal(await Manager.RecordLaunchFailure('uuid-1', 'gone', 'x'), undefined);
+  assert.equal(await Manager.RecordLaunchFailure('nobody', 'script-a', 'x'), undefined);
+  // An SDK client runs no scripts.
+  assert.equal(await Manager.RecordLaunchFailure('uuid-1', 'script-a', 'x'), undefined);
+  assert.deepEqual(await Manager.GetAllExecutions(), []);
+});
