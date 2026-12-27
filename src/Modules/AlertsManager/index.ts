@@ -30,6 +30,7 @@ import {
   SetRuleList,
   SetStartedAt,
   forgetClient,
+  forgetMonitor,
   IsSettling,
 } from './state';
 import { startHistoryPruning } from './history';
@@ -90,6 +91,7 @@ interface AlertsManagerType {
   HandleScriptExecutionUpdated(Executions: unknown): Promise<void>;
   FlushSettledBaselineFaults(MinAgeMs: number, Clients?: AlertEntityLike[]): Promise<number>;
   ForgetClient(UUID: string): void;
+  ForgetMonitor(TargetID: number, CheckIDs: number[]): void;
   Reload(): Promise<void>;
 }
 
@@ -428,6 +430,7 @@ Manager.FlushSettledBaselineFaults = async (MinAgeMs: number, Clients: AlertEnti
 };
 
 Manager.ForgetClient = forgetClient;
+Manager.ForgetMonitor = forgetMonitor;
 
 // Rebuild in-memory rules after external bulk writes (e.g., config import).
 Manager.Reload = async () => {

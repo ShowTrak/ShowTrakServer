@@ -270,6 +270,7 @@ const Manager = {
     const [Err] = await DummiesRepo.Delete(UUID);
     if (Err) return Fail('Failed to delete dummy client');
     DummyList.splice(Idx, 1);
+    BroadcastManager.emit('ClientDeleted', UUID);
     BroadcastManager.emit('DummyClientListChanged');
     await AuditStep(() =>
       RecordEdit({

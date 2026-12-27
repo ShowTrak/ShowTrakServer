@@ -281,6 +281,7 @@ export async function Delete(UUID: string): Promise<Result<boolean>> {
   // Remove from in-memory list
   removeClientFromCache(UUID);
   CancelPendingTimeout(UUID);
+  BroadcastManager.emit('ClientDeleted', UUID);
   SecureTransport.ForgetClientKey(UUID);
   for (const Index of CLIENT_SIDE_INDEXES) Index.clearForClient(UUID);
   Logger.success(`Client ${UUID} deleted successfully`);

@@ -91,6 +91,12 @@ export function refreshHeldBaselineFault(FaultKey: string, BuildContext: () => A
   if (Existing) Existing.Context = BuildContext();
 }
 
+// A monitor was deleted, and its checks with it.
+export function forgetMonitor(TargetID: number, CheckIDs: number[]) {
+  forgetEntity(`monitor:${TargetID}`);
+  for (const CheckID of CheckIDs) forgetEntity(`check:${CheckID}`);
+}
+
 // Drop the conditions (an application hung, a CPU over its threshold) still held
 // for a client. What it last said describes a session that is over.
 export function clearHeldConditions(UUID: string) {

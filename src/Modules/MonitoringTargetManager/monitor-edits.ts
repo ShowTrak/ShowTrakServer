@@ -277,6 +277,11 @@ export async function DeleteTarget(TargetID: unknown): Promise<Result<boolean>> 
     return Fail('Failed to delete monitor');
   }
   TargetList.splice(Idx, 1);
+  BroadcastManager.emit(
+    'MonitoringTargetDeleted',
+    ID,
+    Target.Checks.map((Check) => Check.CheckID)
+  );
   BroadcastManager.emit('MonitoringTargetListChanged');
   await AuditStep(() =>
     RecordEdit({

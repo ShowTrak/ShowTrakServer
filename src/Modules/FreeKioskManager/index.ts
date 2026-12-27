@@ -495,6 +495,7 @@ const Manager = {
     const [Err] = await TerminalsRepo.Delete(UUID);
     if (Err) return Fail('Failed to delete FreeKiosk terminal');
     TerminalList.splice(Index, 1);
+    BroadcastManager.emit('ClientDeleted', UUID);
     BroadcastManager.emit('FreeKioskTerminalListChanged');
     await AuditStep(() =>
       RecordEdit({

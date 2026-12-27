@@ -429,7 +429,11 @@ function RegisterBroadcastBridge(): void {
   BroadcastManager.on('ReadoptDevice', ReadoptDevice);
   BroadcastManager.on('ReinitializeSystem', ReinitializeSystem);
   BroadcastManager.on('ClientUpdated', ClientUpdated);
+  BroadcastManager.on('ClientDeleted', (UUID: string) => ForgetClientStates([UUID]));
   BroadcastManager.on('ClientListLoaded', ForgetClientStates);
+  BroadcastManager.on('MonitoringTargetDeleted', (TargetID: number, CheckIDs: number[]) =>
+    AlertsManager.ForgetMonitor(TargetID, CheckIDs)
+  );
   RegisterClientPushSink(PushClientPatchesToDesktop);
   BroadcastManager.on('ScriptsUpdated', OnScriptsUpdated);
   BroadcastManager.on('GroupListChanged', CoalescedUpdateFullClientList);
