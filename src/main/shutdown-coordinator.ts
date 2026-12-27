@@ -185,6 +185,7 @@ async function promptSaveBeforeClose(): Promise<boolean> {
 function abandonQuit(): void {
   quitRequested = false;
   relaunchAfterQuit = false;
+  bypassShutdownConfirmation = false;
 }
 
 // Main window 'close': confirm (show mode) then save-prompt before letting the
