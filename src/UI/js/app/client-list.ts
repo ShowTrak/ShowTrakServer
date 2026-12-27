@@ -1,3 +1,4 @@
+import { PruneSelection } from './selection';
 import {
   AppMode,
   ClientInfoOpenUUID,
@@ -340,6 +341,7 @@ function MountFullList(Filler: string) {
   } catch (e) {
     HandleNonFatalError('RenderFullClientAndMonitorList:SyncListView', e);
   }
+  PruneSelection();
   // Monitor tile widgets: fill the fresh rows from what has already streamed, and
   // open or close the tile meter stream for the monitors now on the dashboard.
   try {
