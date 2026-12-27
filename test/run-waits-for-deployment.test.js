@@ -1,0 +1,287 @@
+// A run asked for while a newer version of the scripts is still on its way to the
+// client waits for it: the client would run the copy it holds, with the old settings.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { installModuleMocks, matchesModule } = require('./helpers/main-mocks');
+
+const flush = async () => {
+  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+};
+const quiet = { error() {}, warn() {}, log() {}, debug() {}, success() {} };
+const M = (Manager) => ({ Manager });
+
+const Clients = new Map();
+const Handlers = [];
+const Broadcast = {
+  on: (e, f) => Handlers.push([e, f]),
+  emit: (e, ...a) => Handlers.filter(([n]) => n === e).forEach(([, f]) => f(...a)),
+};
+let Fingerprint;
+let Script;
+let Broken = false;
+let Deploys; // [UUID, RequestID] of every deployment sent
+let Runs; // [UUID, script timeout at that moment, Elevated] of every run sent
+let SEM;
+let Bridge;
+
+const restore = installModuleMocks([
+  { match: matchesModule('/Logger'), value: { CreateLogger: () => quiet } },
+  { match: matchesModule('/Broadcast'), value: M(Broadcast) },
+  {
+    match: matchesModule('/ClientManager'),
+    value: M({
+      Get: async (U) => (Clients.has(U) ? [null, Clients.get(U)] : ['no', null]),
+      GetAll: async () => [null, [...Clients.values()]],
+    }),
+  },
+  {
+    match: matchesModule('/ScriptManager'),
+    value: M({
+      Get: async () => Script,
+      GetScripts: async () => [Broken ? { ...Script, isValid: false } : Script],
+      GetDeploymentFingerprint: async () => Fingerprint,
+      IsCurrentDeployment: async (Reported) => Reported === Fingerprint,
+    }),
+  },
+  {
+    match: matchesModule('/ScriptWhitelistManager'),
+    value: M({ DecorateCatalog: async (x) => x }),
+  },
+  {
+    match: matchesModule('/AlertsManager'),
+    value: M({ HandleScriptExecutionUpdated: async () => {} }),
+  },
+  { match: matchesModule('/renderer-bus'), value: { PushToRenderers() {} } },
+  { match: matchesModule('/app-window'), value: { hasMainWindow: () => true } },
+  {
+    match: matchesModule('/Modules/Server'),
+    value: M({
+      ExecuteBulkRequest: async (Action, Targets, Name, Options) => {
+        if (Options.resetQueue) await SEM.ClearSettled();
+        for (const UUID of Targets) {
+          const ID = await SEM.AddInternalTaskToQueue(UUID, Name);
+          Deploys.push([UUID, ID]);
+        }
+      },
+    }),
+  },
+]);
+test.after(() => restore());
+
+const script = (o = {}) => ({
+  ID: 's',
+  Name: 's',
+  isValid: true,
+  Timeout: 60000,
+  Platforms: { Linux: 'r.sh' },
+  CompatiblePlatforms: ['Linux'],
+  ...o,
+});
+
+// A save, as the script manager reports it. The new version goes out 450 ms later.
+function save(o) {
+  Script = script(o);
+  Fingerprint += '+';
+  Broadcast.emit('ScriptsUpdated');
+}
+async function afterDebounce(t) {
+  await flush();
+  t.mock.timers.tick(450);
+  await flush();
+}
+const answer = async (i, Err = null) => {
+  await SEM.Complete(Deploys[i][1], Err);
+  await flush();
+};
+const row = (ID) => SEM.GetExecution(ID);
+const ranOn = () => Runs.map(([UUID]) => UUID);
+
+test.beforeEach(async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1e12 });
+  Handlers.length = 0;
+  Clients.clear();
+  for (const UUID of ['a', 'b']) {
+    Clients.set(UUID, {
+      UUID,
+      OperatingSystem: 'Linux',
+      Online: true,
+      ScriptsFingerprint: 'fp',
+      Elevation: { Available: true, Mode: 'native' },
+    });
+  }
+  Fingerprint = 'fp';
+  Broken = false;
+  Script = script();
+  Deploys = [];
+  Runs = [];
+  for (const K of Object.keys(require.cache)) {
+    if (
+      /dist\/(main\/(deployment|broadcast-bridge-scripts)|Modules\/ScriptExecutionManager\/)/.test(
+        K
+      )
+    ) {
+      delete require.cache[K];
+    }
+  }
+  const Exec = require('../dist/Modules/ScriptExecutionManager/index.js');
+  SEM = Exec.Manager;
+  Exec.SetDispatchHandler((UUID, _RequestID, _ScriptID, Options) =>
+    Runs.push([UUID, Script.Timeout, Options.Elevated])
+  );
+  require('../dist/main/deployment.js');
+  Bridge = require('../dist/main/broadcast-bridge-scripts.js');
+  Broadcast.on('ScriptExecutionUpdated', Bridge.OnScriptExecutionUpdated);
+  Broadcast.on('ScriptsUpdated', Bridge.OnScriptsUpdated);
+  // The catalog as it was at startup, already on both clients.
+  Broadcast.emit('ScriptsUpdated');
+  await afterDebounce(t);
+  for (const [, ID] of Deploys) await SEM.Complete(ID, null);
+  t.mock.timers.tick(1000);
+  await flush();
+  Deploys.length = 0;
+});
+
+test('a run with no deployment due starts at once', async () => {
+  await SEM.AddToQueue('a', 's');
+  assert.deepEqual(ranOn(), ['a']);
+});
+
+test('a run right after a save starts once the new version is on the client', async (t) => {
+  save({ Timeout: 5000 });
+  const ID = await SEM.AddToQueue('a', 's');
+  assert.deepEqual(Runs, [], 'before anything was sent');
+  await afterDebounce(t);
+  assert.deepEqual(
+    Deploys.map(([UUID]) => UUID),
+    ['a', 'b']
+  );
+  assert.deepEqual(Runs, [], 'while the client is getting it');
+  const Waiting = await row(ID);
+  assert.equal(Waiting.Status, 'Pending');
+  assert.equal(Waiting.StatusText, 'Queued');
+  await answer(0);
+  assert.deepEqual(ranOn(), ['a']);
+  assert.equal((await row(ID)).Status, 'Pending');
+  // Its own time limit counts from here, not from when it was asked for.
+  t.mock.timers.tick(4999);
+  assert.equal((await row(ID)).Status, 'Pending');
+  t.mock.timers.tick(1);
+  assert.match((await row(ID)).Error, /timed out after 5000ms/);
+});
+
+test('one slow client does not hold a run on another, not even after a second save', async (t) => {
+  save();
+  await SEM.AddToQueue('a', 's');
+  await SEM.AddToQueue('b', 's');
+  await afterDebounce(t);
+  await answer(1);
+  assert.deepEqual(ranOn(), ['b']);
+  await SEM.Complete((await SEM.GetAllExecutions()).filter((E) => !E.Internal)[1].RequestID, null);
+  t.mock.timers.tick(200);
+  await flush();
+  save();
+  await SEM.AddToQueue('b', 's');
+  await afterDebounce(t);
+  assert.deepEqual(ranOn(), ['b']);
+  assert.equal(Deploys.at(-1)[0], 'b', 'b got the second one while a is still busy');
+  await answer(Deploys.length - 1);
+  assert.deepEqual(ranOn(), ['b', 'b']);
+});
+
+test('a run is given up on after 30 seconds, and so is one queued behind it', async (t) => {
+  save();
+  const First = await SEM.AddToQueue('a', 's');
+  const Second = await SEM.AddToQueue('a', 's');
+  await afterDebounce(t);
+  t.mock.timers.tick(29000);
+  await flush();
+  assert.equal((await row(First)).Status, 'Pending', 'a deployment may take over 15 seconds');
+  t.mock.timers.tick(1000);
+  await flush();
+  for (const ID of [First, Second]) {
+    assert.equal((await row(ID)).Status, 'Failed');
+    assert.equal(
+      (await row(ID)).Error,
+      'Not started: the latest version of the scripts was not deployed to this client within 30 seconds'
+    );
+  }
+  await answer(0);
+  assert.deepEqual(Runs, [], 'nor does it start late');
+  await SEM.AddToQueue('a', 's');
+  assert.deepEqual(ranOn(), ['a'], 'a new one does');
+});
+
+test('a deployment that is answered after its own time limit still lets the run start', async (t) => {
+  save();
+  await SEM.AddToQueue('a', 's');
+  await afterDebounce(t);
+  t.mock.timers.tick(20000);
+  await flush();
+  await SEM.ClearSettled();
+  await answer(0);
+  assert.deepEqual(ranOn(), ['a']);
+});
+
+test('a run is not started when the deployment it waits for fails', async (t) => {
+  save();
+  const ID = await SEM.AddToQueue('a', 's');
+  await afterDebounce(t);
+  await answer(0, 'disk full');
+  assert.deepEqual(Runs, []);
+  assert.equal(
+    (await row(ID)).Error,
+    'Not started: the latest version of the scripts could not be deployed to this client (disk full)'
+  );
+});
+
+test('a run is not started when a broken Script.json stops the deployment', async (t) => {
+  save();
+  Broken = true;
+  const ID = await SEM.AddToQueue('a', 's');
+  await afterDebounce(t);
+  assert.deepEqual(Runs, []);
+  assert.match((await row(ID)).Error, /Not started: .*Invalid command JSON/);
+});
+
+test('a client that is or goes offline is said to be offline', async (t) => {
+  save();
+  const Held = await SEM.AddToQueue('a', 's');
+  Clients.get('a').Online = false;
+  const Late = await SEM.AddToQueue('a', 's');
+  assert.equal((await row(Late)).Error, 'Client is offline');
+  await afterDebounce(t);
+  assert.equal((await row(Held)).Error, 'Client is offline');
+  assert.deepEqual(Runs, []);
+});
+
+test('a save that changes nothing holds nothing back', async () => {
+  Broadcast.emit('ScriptsUpdated');
+  await SEM.AddToQueue('a', 's');
+  await flush();
+  assert.deepEqual(ranOn(), ['a']);
+  assert.deepEqual(Deploys, []);
+});
+
+test('a run queued before a save goes out as the script is now', async (t) => {
+  const First = await SEM.AddToQueue('a', 's');
+  await SEM.AddToQueue('a', 's');
+  save({ Elevated: true });
+  await afterDebounce(t);
+  await answer(0);
+  await SEM.Complete(First, null);
+  assert.deepEqual(Runs[1], ['a', 60000, true]);
+});
+
+test('a deployment lost with the connection fails the run that waited for it', async (t) => {
+  save();
+  const ID = await SEM.AddToQueue('a', 's');
+  await afterDebounce(t);
+  t.mock.timers.tick(5000);
+  await SEM.ForgetLostDeployment('a', Date.now());
+  assert.equal((await row(ID)).Status, 'Pending', 'its task is still open: it is sent again');
+  t.mock.timers.tick(15000);
+  await flush();
+  await SEM.ForgetLostDeployment('a', Date.now());
+  assert.match((await row(ID)).Error, /connection to the client was lost/);
+  assert.deepEqual(Runs, []);
+});

@@ -529,9 +529,12 @@ test('a client that started anew frees its queue: what it was running is settled
   const Row = await Manager.GetExecution(Running);
   assert.equal(Row.Status, 'Failed');
   assert.match(Row.Error, /restarted/);
-  assert.deepEqual(Dispatched, [Running, Elsewhere, Waiting]);
   for (const ID of [Waiting, Elsewhere, Deploy]) {
     assert.equal((await Manager.GetExecution(ID)).Status, 'Pending');
   }
+  // Only the deployment that is still open is waited for.
+  assert.deepEqual(Dispatched, [Running, Elsewhere]);
+  await Manager.Complete(Deploy, null);
+  assert.deepEqual(Dispatched, [Running, Elsewhere, Waiting]);
   await DrainAll(Manager);
 });

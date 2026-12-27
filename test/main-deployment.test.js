@@ -15,8 +15,8 @@ const { installModuleMocks, matchesModule, recordingManager } = require('./helpe
 //     already in flight, and does NOT reset the queue (resetting would wipe the
 //     deployment already running);
 //   - a duplicate trigger with no new targets is dropped entirely;
-//   - a trigger with a DIFFERENT fingerprint is queued until the current session
-//     drains, then flushed exactly once.
+//   - a trigger with a DIFFERENT fingerprint is queued, per client, until that
+//     client is done with the current one, then flushed exactly once.
 //
 // Also pinned: integrated clients never receive script deployments (they run
 // event actions instead), offline and up-to-date clients are filtered out, and
@@ -107,6 +107,13 @@ function freshDeployment() {
   delete require.cache[Resolved];
   return require(Resolved);
 }
+
+/** The row of a deployment this client has not answered yet. */
+const deploying = (UUID) => ({
+  Script: { Name: 'Deploying Scripts' },
+  Status: 'Pending',
+  Client: { UUID },
+});
 
 /** The [command, targets, label, options] of each dispatched bulk request. */
 const dispatches = () => serverMgr.__callsTo('ExecuteBulkRequest').map((C) => C.args);
@@ -302,7 +309,7 @@ test('a duplicate trigger with no new targets is dropped', async () => {
   assert.equal(dispatches().length, 1);
 });
 
-test('a different-fingerprint trigger is queued instead of dispatched', async () => {
+test('a different-fingerprint trigger is queued for a client that is still busy', async () => {
   const D = freshDeployment();
   client('pc-1');
   await D.TriggerScriptDeployment(['pc-1']);
@@ -310,10 +317,26 @@ test('a different-fingerprint trigger is queued instead of dispatched', async ()
 
   // The catalog changed mid-deployment.
   state.serverFingerprint = 'fp-server-v2';
-  client('pc-2');
-  await D.TriggerScriptDeployment(['pc-2']);
+  await D.TriggerScriptDeployment(['pc-1']);
 
-  assert.equal(dispatches().length, 1, 'the new fingerprint must wait for the current session');
+  assert.equal(dispatches().length, 1, 'the new fingerprint must wait for the current one');
+});
+
+test('a busy client does not hold back the next deployment of the others', async () => {
+  const D = freshDeployment();
+  client('slow');
+  client('quick');
+  await D.TriggerScriptDeployment(['slow', 'quick']);
+  D.ReconcileDeploymentQueueAfterExecutions([deploying('slow')]);
+
+  state.serverFingerprint = 'fp-server-v2';
+  await D.TriggerScriptDeployment(['slow', 'quick']);
+  assert.deepEqual(dispatches()[1][1], ['quick']);
+  assert.deepEqual(dispatches()[1][3], { resetQueue: false });
+
+  D.ReconcileDeploymentQueueAfterExecutions([deploying('quick')]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(dispatches()[2][1], ['slow'], 'and it gets its own once it is done');
 });
 
 // --- Draining the session ---------------------------------------------------
@@ -324,9 +347,7 @@ test('the session clears once no Deploying Scripts task is pending', async () =>
   await D.TriggerScriptDeployment(['pc-1']);
 
   // Still pending: the session stays in flight, so a retrigger is suppressed.
-  D.ReconcileDeploymentQueueAfterExecutions([
-    { Script: { Name: 'Deploying Scripts' }, Status: 'Pending' },
-  ]);
+  D.ReconcileDeploymentQueueAfterExecutions([deploying('pc-1')]);
   await D.TriggerScriptDeployment(['pc-1']);
   assert.equal(dispatches().length, 1);
 
@@ -364,10 +385,10 @@ test('an empty or missing execution list clears the session', async () => {
 test('a queued deployment is flushed exactly once when the session drains', async () => {
   const D = freshDeployment();
   client('pc-1');
-  await D.TriggerScriptDeployment(['pc-1']);
+  client('pc-2');
+  await D.TriggerScriptDeployment(['pc-1', 'pc-2']);
 
   state.serverFingerprint = 'fp-server-v2';
-  client('pc-2');
   await D.TriggerScriptDeployment(['pc-2']);
   assert.equal(dispatches().length, 1);
 
@@ -386,11 +407,11 @@ test('a queued deployment is flushed exactly once when the session drains', asyn
 test('multiple queued triggers coalesce into one flush', async () => {
   const D = freshDeployment();
   client('pc-1');
-  await D.TriggerScriptDeployment(['pc-1']);
-
-  state.serverFingerprint = 'fp-server-v2';
   client('pc-2');
   client('pc-3');
+  await D.TriggerScriptDeployment(['pc-1', 'pc-2', 'pc-3']);
+
+  state.serverFingerprint = 'fp-server-v2';
   await D.TriggerScriptDeployment(['pc-2']);
   await D.TriggerScriptDeployment(['pc-3']);
   await D.TriggerScriptDeployment(['pc-2']); // duplicate
@@ -406,10 +427,10 @@ test('multiple queued triggers coalesce into one flush', async () => {
 test('a failing queued flush is caught and logged', async () => {
   const D = freshDeployment();
   client('pc-1');
-  await D.TriggerScriptDeployment(['pc-1']);
+  client('pc-2');
+  await D.TriggerScriptDeployment(['pc-1', 'pc-2']);
 
   state.serverFingerprint = 'fp-server-v2';
-  client('pc-2');
   await D.TriggerScriptDeployment(['pc-2']);
 
   // The flush is fire-and-forget; without its .catch this is an unhandled

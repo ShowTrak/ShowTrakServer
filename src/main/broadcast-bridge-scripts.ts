@@ -7,6 +7,7 @@ import { Manager as AlertsManager } from '../Modules/AlertsManager';
 import { Manager as ScriptManager } from '../Modules/ScriptManager';
 import { ToPublicScriptExecution } from '../Modules/ScriptExecutionManager';
 import type { ScriptExecution } from '../Modules/ScriptExecutionManager';
+import { ExpectDeployment } from '../Modules/ScriptExecutionManager/deployment-hold';
 import { Manager as ScriptWhitelistManager } from '../Modules/ScriptWhitelistManager';
 import { PushToRenderers } from './renderer-bus';
 import { hasMainWindow } from './app-window';
@@ -20,6 +21,7 @@ const Logger = CreateLogger('Main');
 // Mirrors deployment.ts's (unexported) DeploymentExecutionInfo; structurally
 // assignable so ReconcileDeploymentQueueAfterExecutions accepts it.
 interface ScriptExecutionInfo {
+  Client?: { UUID?: unknown } | null;
   Script?: { Name?: unknown } | null;
   Status?: unknown;
 }
@@ -79,6 +81,8 @@ function OnScriptExecutionUpdated(Executions: ScriptExecutionInfo[]): void {
 
 // Execution queue status updates (progress, completion, errors).
 async function UpdateScriptExecutions(Executions: ScriptExecutionInfo[]): Promise<void> {
+  // With or without a window: runs wait for the deployments this lets through.
+  ReconcileDeploymentQueueAfterExecutions(Executions);
   if (!hasMainWindow()) return;
   // Push a structured-clone-safe projection: the raw entries carry a Client class
   // instance and a Node timer handle that Electron's IPC cannot serialize (the
@@ -88,8 +92,6 @@ async function UpdateScriptExecutions(Executions: ScriptExecutionInfo[]): Promis
     'UpdateScriptExecutions',
     (Executions as unknown as ScriptExecution[]).map(ToPublicScriptExecution)
   );
-
-  ReconcileDeploymentQueueAfterExecutions(Executions);
 
   AlertsManager.HandleScriptExecutionUpdated(Executions).catch((Err: unknown) =>
     Logger.error('AlertsManager.HandleScriptExecutionUpdated failed', Err)
@@ -103,11 +105,18 @@ async function UpdateScriptExecutions(Executions: ScriptExecutionInfo[]): Promis
 // watcher without any script content changing.
 let LastScriptDeploymentFingerprint: string | null = null;
 async function OnScriptsUpdated(): Promise<void> {
-  await UpdateScriptList();
-  const CurrentFingerprint = await ScriptManager.GetDeploymentFingerprint();
-  if (CurrentFingerprint !== LastScriptDeploymentFingerprint) {
-    LastScriptDeploymentFingerprint = CurrentFingerprint;
-    ScheduleScriptChangeDeployment();
+  // From the first moment: a run asked for right after a save is not to be sent
+  // before this has found out that there is something to deploy.
+  const Expected = ExpectDeployment(null);
+  try {
+    await UpdateScriptList();
+    const CurrentFingerprint = await ScriptManager.GetDeploymentFingerprint();
+    if (CurrentFingerprint !== LastScriptDeploymentFingerprint) {
+      LastScriptDeploymentFingerprint = CurrentFingerprint;
+      ScheduleScriptChangeDeployment();
+    }
+  } finally {
+    Expected.Release();
   }
 }
 

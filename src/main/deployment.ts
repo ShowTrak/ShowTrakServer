@@ -5,7 +5,7 @@
 // module owns that machinery: fingerprint comparison, the in-flight/queued
 // deployment state machine (so overlapping triggers coalesce instead of
 // stampeding the execution queue), and the debounce timer for filesystem-driven
-// catalog changes. Extracted verbatim from main.ts; behavior is unchanged.
+// catalog changes.
 
 import { CreateLogger } from '../Modules/Logger';
 import { SCRIPT_DEPLOY_DEBOUNCE_MS } from '../Modules/Config/constants';
@@ -14,6 +14,11 @@ import { Manager as ScriptManager } from '../Modules/ScriptManager';
 import { Manager as ClientManager } from '../Modules/ClientManager';
 import { Manager as ServerManager } from '../Modules/Server';
 import { Manager as ScriptExecutionManager } from '../Modules/ScriptExecutionManager';
+import {
+  DEPLOY_TASK_NAME,
+  ExpectDeployment,
+} from '../Modules/ScriptExecutionManager/deployment-hold';
+import type { ExpectedDeployment } from '../Modules/ScriptExecutionManager/deployment-hold';
 
 const Logger = CreateLogger('Main');
 
@@ -28,23 +33,27 @@ interface DeploymentScriptInfo {
   isValid?: boolean;
 }
 interface DeploymentExecutionInfo {
+  Client?: { UUID?: unknown } | null;
   Script?: { Name?: unknown } | null;
   Status?: unknown;
 }
 
 let ScriptChangeDeployTimer: ReturnType<typeof setTimeout> | null = null;
-const ActiveScriptDeployment = {
-  inFlight: false,
-  // The requests are still being handed out. Clearing the finished rows and
-  // adding the new ones both report the list, and until the last has gone out
-  // that list says nothing about whether the deployment is over.
-  dispatching: false,
-  updateSkipped: false,
-  serverFingerprint: '',
-  targets: new Set<string>(),
-  queuedServerFingerprint: '',
-  queuedTargets: new Set<string>(),
-};
+// Set from the first change until the deployment it leads to has been decided on.
+let ScriptChangeExpected: ExpectedDeployment | null = null;
+
+// Requests handed out together. While they still are, clearing the finished rows
+// and adding the new ones both report the list, and that list says nothing yet
+// about whether a client is done.
+interface DeploymentBatch {
+  dispatching: boolean;
+}
+// The clients that are being sent a deployment or are still busy with one, each on
+// its own: a slow client does not keep the others from getting the next one.
+const ActiveDeployments = new Map<string, { fingerprint: string; batch: DeploymentBatch }>();
+// Clients that need another one once they are done with the one they are on.
+const QueuedTargets = new Map<string, ExpectedDeployment>();
+let ReconcileSkipped = false;
 
 function normalizeDeploymentTargets(TargetUUIDs: unknown): string[] {
   if (!IsArray(TargetUUIDs)) return [];
@@ -78,9 +87,9 @@ function IsAutomatic(Reason: string): boolean {
 }
 
 // The finished rows a deployment replaces: all of them for one that is a new
-// batch, only these clients' own last deployment for an automatic one.
-async function ClearRowsBefore(Targets: string[], Reason: string): Promise<void> {
-  if (!IsAutomatic(Reason)) {
+// batch, only these clients' own last deployment for any other.
+async function ClearRowsBefore(Targets: string[], Everything: boolean): Promise<void> {
+  if (Everything) {
     await ScriptExecutionManager.ClearSettled();
     return;
   }
@@ -88,7 +97,7 @@ async function ClearRowsBefore(Targets: string[], Reason: string): Promise<void>
   const Previous = Executions.filter(
     (Execution) =>
       Execution.Internal &&
-      Execution.Script?.Name === 'Deploying Scripts' &&
+      Execution.Script?.Name === DEPLOY_TASK_NAME &&
       Execution.Status !== 'Pending' &&
       Targets.includes(String(Execution.Client?.UUID || ''))
   );
@@ -102,12 +111,9 @@ async function MarkDeploymentFailedForTargets(
   ErrorMessage: string,
   Reason: string
 ): Promise<void> {
-  await ClearRowsBefore(Targets, Reason);
+  await ClearRowsBefore(Targets, !IsAutomatic(Reason));
   for (const UUID of Targets) {
-    const RequestID = await ScriptExecutionManager.AddInternalTaskToQueue(
-      UUID,
-      'Deploying Scripts'
-    );
+    const RequestID = await ScriptExecutionManager.AddInternalTaskToQueue(UUID, DEPLOY_TASK_NAME);
     if (!RequestID) continue;
     await ScriptExecutionManager.Complete(RequestID, ErrorMessage);
   }
@@ -167,7 +173,20 @@ async function ResolveOutOfDateDeploymentTargets(TargetUUIDs: string[], Force: b
 async function TriggerScriptDeployment(TargetUUIDs: unknown, Reason = 'manual'): Promise<void> {
   const Targets = normalizeDeploymentTargets(TargetUUIDs);
   if (Targets.length === 0) return;
+  // Runs on these clients wait until it is known whether they get anything.
+  const Expected = ExpectDeployment(Targets);
+  try {
+    await DeployTo(Targets, Reason, Expected);
+  } finally {
+    Expected.Release();
+  }
+}
 
+async function DeployTo(
+  Targets: string[],
+  Reason: string,
+  Expected: ExpectedDeployment
+): Promise<void> {
   const DeploymentTargetInfo = await ResolveOutOfDateDeploymentTargets(
     Targets,
     ALWAYS_DEPLOYED.has(Reason)
@@ -215,62 +234,53 @@ async function TriggerScriptDeployment(TargetUUIDs: unknown, Reason = 'manual'):
     serverFingerprint: DeploymentTargetInfo.serverFingerprint,
   });
 
-  const IsSameDeploymentSession =
-    ActiveScriptDeployment.inFlight &&
-    ActiveScriptDeployment.serverFingerprint === DeploymentTargetInfo.serverFingerprint;
-
-  if (IsSameDeploymentSession) {
-    const AdditionalTargets = DeployTargets.filter(
-      (UUID) => !ActiveScriptDeployment.targets.has(UUID)
-    );
-    if (AdditionalTargets.length === 0) {
-      Logger.log('Skipping duplicate in-flight deployment dispatch', {
-        reason: Reason,
-        targets: DeployTargets.length,
-        serverFingerprint: DeploymentTargetInfo.serverFingerprint,
-      });
-      return;
-    }
-    await ServerManager.ExecuteBulkRequest(
-      'UpdateScripts',
-      AdditionalTargets,
-      'Deploying Scripts',
-      {
-        resetQueue: false,
-      }
-    );
-    AdditionalTargets.forEach((UUID) => ActiveScriptDeployment.targets.add(UUID));
-    return;
+  const Fingerprint = DeploymentTargetInfo.serverFingerprint;
+  const FreeTargets = DeployTargets.filter((UUID) => !ActiveDeployments.has(UUID));
+  // Busy with an older version: next in line. Busy with this one: nothing to add.
+  const BusyTargets = DeployTargets.filter((UUID) => {
+    const Active = ActiveDeployments.get(UUID);
+    return !!Active && Active.fingerprint !== Fingerprint;
+  });
+  for (const UUID of BusyTargets) {
+    const Earlier = QueuedTargets.get(UUID);
+    QueuedTargets.set(UUID, ExpectDeployment([UUID]));
+    Earlier?.Release();
   }
-
-  if (ActiveScriptDeployment.inFlight) {
-    DeployTargets.forEach((UUID) => ActiveScriptDeployment.queuedTargets.add(UUID));
-    ActiveScriptDeployment.queuedServerFingerprint = DeploymentTargetInfo.serverFingerprint;
-    Logger.log('Queued deployment while another deployment is active', {
+  if (FreeTargets.length < DeployTargets.length) {
+    Logger.log('Some clients are still busy with a deployment', {
       reason: Reason,
-      queuedTargets: ActiveScriptDeployment.queuedTargets.size,
-      queuedServerFingerprint: ActiveScriptDeployment.queuedServerFingerprint,
-      activeServerFingerprint: ActiveScriptDeployment.serverFingerprint,
+      queued: BusyTargets.length,
+      alreadyInFlight: DeployTargets.length - FreeTargets.length - BusyTargets.length,
+      serverFingerprint: Fingerprint,
     });
-    return;
   }
+  if (FreeTargets.length > 0) await SendDeployment(FreeTargets, Fingerprint, Reason, Expected);
+}
 
-  ActiveScriptDeployment.inFlight = true;
-  ActiveScriptDeployment.serverFingerprint = DeploymentTargetInfo.serverFingerprint;
-  ActiveScriptDeployment.targets = new Set(DeployTargets);
-
-  const Automatic = IsAutomatic(Reason);
-  ActiveScriptDeployment.dispatching = true;
-  ActiveScriptDeployment.updateSkipped = false;
+async function SendDeployment(
+  Targets: string[],
+  Fingerprint: string,
+  Reason: string,
+  Expected: ExpectedDeployment
+): Promise<void> {
+  const NewBatch = !IsAutomatic(Reason) && ActiveDeployments.size === 0;
+  const Batch: DeploymentBatch = { dispatching: true };
+  for (const UUID of Targets) {
+    ActiveDeployments.set(UUID, { fingerprint: Fingerprint, batch: Batch });
+  }
   try {
-    if (Automatic) await ClearRowsBefore(DeployTargets, Reason);
-    await ServerManager.ExecuteBulkRequest('UpdateScripts', DeployTargets, 'Deploying Scripts', {
-      resetQueue: !Automatic,
+    if (!NewBatch) await ClearRowsBefore(Targets, false);
+    const Going = ServerManager.ExecuteBulkRequest('UpdateScripts', Targets, DEPLOY_TASK_NAME, {
+      resetQueue: NewBatch,
     });
+    // The other clients' runs go on now, not when the last request is out. Not
+    // before this either: a run that then fails would be cleared with the old rows.
+    Expected.Narrow(Targets);
+    await Going;
   } finally {
-    ActiveScriptDeployment.dispatching = false;
+    Batch.dispatching = false;
     // Every client may have answered already, with no further update to come.
-    if (ActiveScriptDeployment.updateSkipped) {
+    if (ReconcileSkipped) {
       ReconcileDeploymentQueueAfterExecutions(
         ((await ScriptExecutionManager.GetAllExecutions()) || []) as DeploymentExecutionInfo[]
       );
@@ -280,46 +290,50 @@ async function TriggerScriptDeployment(TargetUUIDs: unknown, Reason = 'manual'):
 
 function ScheduleScriptChangeDeployment(): void {
   if (ScriptChangeDeployTimer) clearTimeout(ScriptChangeDeployTimer);
+  if (!ScriptChangeExpected) ScriptChangeExpected = ExpectDeployment(null);
   ScriptChangeDeployTimer = setTimeout(async () => {
     ScriptChangeDeployTimer = null;
-    const Targets = await GetAllAdoptedClientUUIDs();
-    await TriggerScriptDeployment(Targets, 'scripts-changed');
+    const Expected = ScriptChangeExpected;
+    ScriptChangeExpected = null;
+    try {
+      const Targets = await GetAllAdoptedClientUUIDs();
+      // Says itself, from the start, which clients it is for.
+      const Going = TriggerScriptDeployment(Targets, 'scripts-changed');
+      Expected?.Release();
+      await Going;
+    } finally {
+      Expected?.Release();
+    }
   }, SCRIPT_DEPLOY_DEBOUNCE_MS);
 }
 
-// Called from the ScriptExecutionUpdated fan-out: once no 'Deploying Scripts'
-// tasks remain pending, the in-flight session is complete, so clear it and flush
-// any deployment that was queued while it ran.
+// Called from the ScriptExecutionUpdated fan-out: a client with no pending
+// 'Deploying Scripts' task is done with it, and gets the one that was queued for
+// it meanwhile, if any.
 function ReconcileDeploymentQueueAfterExecutions(Executions: DeploymentExecutionInfo[]): void {
-  if (ActiveScriptDeployment.dispatching) {
-    ActiveScriptDeployment.updateSkipped = true;
-    return;
-  }
-  const PendingScriptDeployments = (Executions || []).filter(
-    (Execution: DeploymentExecutionInfo) => {
-      return (
-        Execution &&
-        Execution.Script &&
-        Execution.Script.Name === 'Deploying Scripts' &&
-        Execution.Status === 'Pending'
-      );
-    }
+  const Pending = new Set(
+    (Executions || [])
+      .filter(
+        (Execution) =>
+          Execution?.Script?.Name === DEPLOY_TASK_NAME && Execution.Status === 'Pending'
+      )
+      .map((Execution) => Execution.Client?.UUID)
   );
 
-  if (PendingScriptDeployments.length === 0) {
-    const QueuedTargets = [...ActiveScriptDeployment.queuedTargets];
-    ActiveScriptDeployment.inFlight = false;
-    ActiveScriptDeployment.serverFingerprint = '';
-    ActiveScriptDeployment.targets.clear();
+  ReconcileSkipped = false;
+  for (const [UUID, { batch }] of ActiveDeployments) {
+    if (batch.dispatching) ReconcileSkipped = true;
+    else if (!Pending.has(UUID)) ActiveDeployments.delete(UUID);
+  }
 
-    ActiveScriptDeployment.queuedTargets.clear();
-    ActiveScriptDeployment.queuedServerFingerprint = '';
-
-    if (QueuedTargets.length > 0) {
-      TriggerScriptDeployment(QueuedTargets, 'queued-after-inflight').catch((Err) =>
-        Logger.error('Queued deployment trigger failed', Err)
-      );
-    }
+  const Ready = [...QueuedTargets.keys()].filter((UUID) => !ActiveDeployments.has(UUID));
+  if (Ready.length === 0) return;
+  TriggerScriptDeployment(Ready, 'queued-after-inflight').catch((Err) =>
+    Logger.error('Queued deployment trigger failed', Err)
+  );
+  for (const UUID of Ready) {
+    QueuedTargets.get(UUID)?.Release();
+    QueuedTargets.delete(UUID);
   }
 }
 
