@@ -35,6 +35,11 @@ interface DeploymentExecutionInfo {
 let ScriptChangeDeployTimer: ReturnType<typeof setTimeout> | null = null;
 const ActiveScriptDeployment = {
   inFlight: false,
+  // The requests are still being handed out. Clearing the finished rows and
+  // adding the new ones both report the list, and until the last has gone out
+  // that list says nothing about whether the deployment is over.
+  dispatching: false,
+  updateSkipped: false,
   serverFingerprint: '',
   targets: new Set<string>(),
   queuedServerFingerprint: '',
@@ -108,6 +113,13 @@ async function MarkDeploymentFailedForTargets(
   }
 }
 
+// Deployments that go out whatever the clients last reported holding. One an
+// operator asks for also puts back files that were changed or deleted on the
+// client. After a change, the report may be from before a deployment that has only
+// just ended: scripts changed and changed back would then leave the client with
+// the version in between.
+const ALWAYS_DEPLOYED = new Set(['manual-request', 'scripts-changed', 'queued-after-inflight']);
+
 async function ResolveOutOfDateDeploymentTargets(TargetUUIDs: string[], Force: boolean) {
   const ServerFingerprint = await ScriptManager.GetDeploymentFingerprint();
   const OnlineOutOfDateTargets = [];
@@ -158,9 +170,7 @@ async function TriggerScriptDeployment(TargetUUIDs: unknown, Reason = 'manual'):
 
   const DeploymentTargetInfo = await ResolveOutOfDateDeploymentTargets(
     Targets,
-    // An operator who asks for a deployment gets one: it also puts back files
-    // that were changed or deleted on the client.
-    Reason === 'manual-request'
+    ALWAYS_DEPLOYED.has(Reason)
   );
   const DeployTargets = DeploymentTargetInfo.onlineOutOfDateTargets;
   if (DeployTargets.length === 0) {
@@ -250,10 +260,22 @@ async function TriggerScriptDeployment(TargetUUIDs: unknown, Reason = 'manual'):
   ActiveScriptDeployment.targets = new Set(DeployTargets);
 
   const Automatic = IsAutomatic(Reason);
-  if (Automatic) await ClearRowsBefore(DeployTargets, Reason);
-  await ServerManager.ExecuteBulkRequest('UpdateScripts', DeployTargets, 'Deploying Scripts', {
-    resetQueue: !Automatic,
-  });
+  ActiveScriptDeployment.dispatching = true;
+  ActiveScriptDeployment.updateSkipped = false;
+  try {
+    if (Automatic) await ClearRowsBefore(DeployTargets, Reason);
+    await ServerManager.ExecuteBulkRequest('UpdateScripts', DeployTargets, 'Deploying Scripts', {
+      resetQueue: !Automatic,
+    });
+  } finally {
+    ActiveScriptDeployment.dispatching = false;
+    // Every client may have answered already, with no further update to come.
+    if (ActiveScriptDeployment.updateSkipped) {
+      ReconcileDeploymentQueueAfterExecutions(
+        ((await ScriptExecutionManager.GetAllExecutions()) || []) as DeploymentExecutionInfo[]
+      );
+    }
+  }
 }
 
 function ScheduleScriptChangeDeployment(): void {
@@ -269,6 +291,10 @@ function ScheduleScriptChangeDeployment(): void {
 // tasks remain pending, the in-flight session is complete, so clear it and flush
 // any deployment that was queued while it ran.
 function ReconcileDeploymentQueueAfterExecutions(Executions: DeploymentExecutionInfo[]): void {
+  if (ActiveScriptDeployment.dispatching) {
+    ActiveScriptDeployment.updateSkipped = true;
+    return;
+  }
   const PendingScriptDeployments = (Executions || []).filter(
     (Execution: DeploymentExecutionInfo) => {
       return (
