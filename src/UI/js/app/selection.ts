@@ -194,6 +194,22 @@ export function ClearSelection() {
   return;
 }
 
+/**
+ * After the list is redrawn: drop what is no longer on it, such as a dummy client
+ * deleted from another surface, or it stays in the count and in every action.
+ * Check rows come and go with the list view, which looks after them itself.
+ */
+export function PruneSelection() {
+  if (!Selected.length) return;
+  const Tiles = TileMap();
+  const Gone = Selected.map(String).filter(
+    (UUID) => !UUID.startsWith('check:') && !Tiles.has(UUID)
+  );
+  if (!Gone.length) return;
+  RemoveFromSelected(new Set(Gone));
+  UpdateSelectionCount();
+}
+
 // Select every selectable tile: adopted clients plus monitoring and dummy
 // tiles (which carry prefixed data-uuid values). Groups are not selectable, and
 // nor are the list view's check rows: their target is already being selected,

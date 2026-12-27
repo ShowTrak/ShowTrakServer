@@ -330,3 +330,16 @@ test('handleMainWindowClosed resets the per-window handshake flags', async () =>
   await C.handleMainWindowClose(mainWindowStub, cancelableEvent());
   assert.equal(calls.preventDefault, 2);
 });
+
+test('a cancelled Shutdown request leaves the show-mode confirmation in place', async () => {
+  const C = freshCoordinator({ mode: 'SHOW', hasUnsavedChanges: true, messageBoxResponse: 2 });
+  C.setAccidentalShutdownProtection(true);
+  await C.handleRpcShutdown(true);
+  // The operator cancels at "You have unsaved show changes."
+  await C.handleMainWindowClose(mainWindowStub, cancelableEvent());
+  assert.equal(calls.messageBox.length, 1);
+
+  // Later, an accidental Alt+F4 must ask again.
+  await C.handleMainWindowClose(mainWindowStub, cancelableEvent());
+  assert.match(calls.messageBox[1].options.message, /Close ShowTrak Server\?/);
+});

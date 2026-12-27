@@ -47,6 +47,7 @@ import { hasMainWindow } from './app-window';
 import {
   recordDummyHistorySample,
   syncDummyHistoryStore,
+  syncMonitoringHistoryStore,
   recordClientHistorySample,
 } from './monitoring-history';
 import {
@@ -132,6 +133,9 @@ async function ReinitializeSystem(): Promise<void> {
   if (typeof MonitoringTargetManager.Reload === 'function') {
     await MonitoringTargetManager.Reload();
   }
+  // Check ids start again at 1 in every show file, so the old show's timelines
+  // would otherwise be drawn for the new show's checks.
+  syncMonitoringHistoryStore([]);
   if (typeof MonitoringActionFavourites.Reload === 'function') {
     await MonitoringActionFavourites.Reload();
   }
@@ -153,6 +157,23 @@ async function ReinitializeSystem(): Promise<void> {
   }
 
   await ClientManager.ClearCache();
+  // A show saved before slugs existed has none until they are filled in, and
+  // its clients could not be addressed until the next start.
+  for (const Owner of [
+    ClientManager,
+    MonitoringTargetManager,
+    FreeKioskManager,
+    GroupManager,
+    TagManager,
+  ]) {
+    if (typeof Owner.BackfillSlugs !== 'function') continue;
+    try {
+      await Owner.BackfillSlugs();
+    } catch (Err: unknown) {
+      Logger.error('Failed to back-fill slugs:', Err);
+    }
+  }
+
   await AdoptionManager.ClearAllDevicesPendingAdoption();
   const [ClientsErr, Clients] = await ClientManager.GetAll();
   if (ClientsErr) return Logger.error('Failed to fetch full client list:', ClientsErr);
@@ -429,7 +450,11 @@ function RegisterBroadcastBridge(): void {
   BroadcastManager.on('ReadoptDevice', ReadoptDevice);
   BroadcastManager.on('ReinitializeSystem', ReinitializeSystem);
   BroadcastManager.on('ClientUpdated', ClientUpdated);
+  BroadcastManager.on('ClientDeleted', (UUID: string) => ForgetClientStates([UUID]));
   BroadcastManager.on('ClientListLoaded', ForgetClientStates);
+  BroadcastManager.on('MonitoringTargetDeleted', (TargetID: number, CheckIDs: number[]) =>
+    AlertsManager.ForgetMonitor(TargetID, CheckIDs)
+  );
   RegisterClientPushSink(PushClientPatchesToDesktop);
   BroadcastManager.on('ScriptsUpdated', OnScriptsUpdated);
   BroadcastManager.on('GroupListChanged', CoalescedUpdateFullClientList);

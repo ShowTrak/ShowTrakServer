@@ -268,3 +268,23 @@ test('Socket.IO answers over both, and can tell which a connection is', async (t
 
   assert.deepEqual(Seen, [false, true]);
 });
+
+test('a handshake that never finishes is dropped at the time limit, not only reported', async (t) => {
+  const Real = tls.createServer;
+  t.mock.method(tls, 'createServer', (Options, ...Rest) =>
+    Real.call(tls, { ...Options, handshakeTimeout: 200 }, ...Rest)
+  );
+  const { Server, Port } = await startServer(t);
+  const Peer = net.connect(Port, '127.0.0.1');
+  t.after(() => Peer.destroy());
+  Peer.on('error', () => {});
+  Peer.resume();
+  const Closed = new Promise((resolve) => Peer.once('close', () => resolve('closed')));
+  Peer.write(Buffer.from([0x16, 3, 1, 0x10, 0, 1, 0, 0x0f, 0xfc, 3, 3]));
+  const Limit = new Promise((resolve) => setTimeout(resolve, 2000, 'still open'));
+  assert.equal(await Promise.race([Closed, Limit]), 'closed');
+  const Open = await new Promise((resolve) =>
+    Server.getConnections((_Err, Count) => resolve(Count))
+  );
+  assert.equal(Open, 0);
+});

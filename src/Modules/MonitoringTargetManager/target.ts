@@ -19,6 +19,7 @@ import { Manager as DB } from '../DB';
 import { CreateMonitoringChecksRepository } from '../DB/repositories/monitoring-checks';
 import { Manager as BroadcastManager } from '../Broadcast';
 import { Manager as MonitoringMethods } from '../MonitoringMethods';
+import { IsSharedProbe } from '../MonitoringMethods/_registry-run-cache';
 import type {
   MonitoringActionOptions,
   MonitoringSettingOptions,
@@ -71,6 +72,15 @@ interface MonitoringTargetInput {
   Timestamp: number;
 }
 
+// A check's own judgement, as the monitor's aggregate reads it.
+interface CheckVerdict {
+  Online: boolean;
+  Degraded: boolean;
+  LastChecked: number;
+  LastLatencyMs: number | null;
+  LastError: string | null;
+}
+
 // A single probe within a target. Owns its own address/settings/threshold and
 // its own runtime state. Does not own timing; the parent target ticks it.
 class MonitoringCheck {
@@ -102,6 +112,14 @@ class MonitoringCheck {
   LastRunTarget: { Address: string; Settings: Record<string, unknown> } | null;
   // Counts finished probes; the rendered panel belongs to probe _debugHtmlRun.
   _runCount: number;
+  // Bumped when an edit changes what is probed (see ResetRuntimeState).
+  _probeGen: number;
+  // The verdict held before an edit changed what is probed, until the first new
+  // one. The monitor as a whole goes on being judged by it (RecomputeAggregate),
+  // so the gap an edit leaves is not announced as an outage or a recovery.
+  PriorVerdict: CheckVerdict | null;
+  // The probe result last counted (see Run).
+  _countedResult: MonitoringResult | null;
   _debugHtmlRun: number;
   _debugHtml: string | null;
   LastActionOptions: MonitoringActionOptions;
@@ -151,6 +169,9 @@ class MonitoringCheck {
     this.LastRunMethod = null;
     this.LastRunTarget = null;
     this._runCount = 0;
+    this._probeGen = 0;
+    this._countedResult = null;
+    this.PriorVerdict = null;
     this._debugHtmlRun = 0;
     this._debugHtml = null;
     // Dynamic choices for this check's action parameters, refreshed on every
@@ -166,15 +187,25 @@ class MonitoringCheck {
     return this.FailureThreshold ?? Inherited;
   }
 
-  // Forget any run of misses, e.g. when the check is re-pointed at a different
-  // method and the old failures no longer describe it.
+  // Forget the verdict and any run of misses when what the check probes changes
+  // and they no longer describe it, and disown a probe already under way.
   ResetRuntimeState() {
+    this._probeGen++;
+    this._countedResult = null;
+    this.PriorVerdict = this.Verdict();
     this.ConsecutiveFailures = 0;
     this.Online = false;
     this.Degraded = false;
     this.LastLatencyMs = null;
     this.LastError = null;
     this.LastChecked = null;
+  }
+
+  // What the monitor counts this check as; null when it never had a verdict.
+  Verdict(): CheckVerdict | null {
+    if (this.LastChecked == null) return this.PriorVerdict;
+    const { Online, Degraded, LastChecked, LastLatencyMs, LastError } = this;
+    return { Online, Degraded, LastChecked, LastLatencyMs, LastError };
   }
 
   ToJSON(InheritedFailureThreshold: number = GetDefaultFailureThreshold()): MonitoringCheckView {
@@ -218,7 +249,14 @@ class MonitoringCheck {
       Previous && Previous.Address === this.Address && Previous.Settings === this.Settings
         ? Previous
         : { Address: this.Address, Settings: this.Settings };
+    const Gen = this._probeGen;
     const Result = await MonitoringMethods.Run(Method, this);
+    // Edited meanwhile: this answers for the old address or settings.
+    if (Gen !== this._probeGen) return;
+    // A tick and a Run Now close together share one probe (the registry's run
+    // cache), which must count as one miss, not two.
+    if (Result === this._countedResult && IsSharedProbe(Result)) return;
+    this._countedResult = Result;
     const Now = Date.now();
     if (Result && Result.Success) {
       // Recovering (or never confirmed up): its LastSuccessAt is written at once.
@@ -450,8 +488,8 @@ class MonitoringTarget {
   // Recompute the aggregated Online/Degraded/Latency/Error/LastChecked from the
   // checks that have reached a verdict.
   RecomputeAggregate() {
-    const Checks = this.Checks.filter((C) => C.LastChecked != null);
-    this.LastChecked = Checks.length ? Math.max(...Checks.map((C) => C.LastChecked!)) : null;
+    const Checks = this.Checks.map((C) => C.Verdict()).filter((V) => V !== null);
+    this.LastChecked = Checks.length ? Math.max(...Checks.map((C) => C.LastChecked)) : null;
     if (!Checks.length) {
       // No checks (idle) or none answered yet; either way, no verdict.
       this.Online = false;
@@ -544,8 +582,9 @@ class MonitoringTarget {
   async Tick(Gen: number = this._gen) {
     if (this._stopped || Gen !== this._gen) return;
     if (this._running) {
-      // overlap protection: schedule next tick and bail
-      this._timer = setTimeout(() => this.Tick(Gen), this.Interval);
+      // The previous loop's checks are still running (an edit restarted this
+      // one): look again shortly, not a whole interval later.
+      this._timer = setTimeout(() => this.Tick(Gen), MONITORING_TICK_INTERVAL_MS);
       return;
     }
     this._running = true;

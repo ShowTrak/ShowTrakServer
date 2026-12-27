@@ -71,7 +71,8 @@ function Dedupe(Base: string, TakenLower: Set<string>): string {
   const Root = Base || 'item';
   if (!TakenLower.has(Root.toLowerCase())) return Root;
   for (let i = 2; i < 100000; i++) {
-    const Candidate = `${Root}-${i}`;
+    const Suffix = `-${i}`;
+    const Candidate = `${Root.slice(0, MAX_SLUG_LENGTH - Suffix.length)}${Suffix}`;
     if (!TakenLower.has(Candidate.toLowerCase())) return Candidate;
   }
   // Practically unreachable; append entropy as a last resort.

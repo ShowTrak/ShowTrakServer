@@ -199,6 +199,7 @@ export async function UpdateTarget(
   Target.FailureThreshold = NextFailureThreshold;
 
   if (NextChecks) await ReconcileChecks(Target, NextChecks);
+  if (!Target.Checks.length) await TargetsRepo.ClearLegacyMethod(ID);
 
   Target.StartLoop();
   BroadcastManager.emit('MonitoringTargetUpdated', Target.ToJSON());
@@ -238,6 +239,7 @@ export async function MoveCheck(
   if (Err) return Fail('Failed to move check');
 
   From.Checks = From.Checks.filter((C) => C !== Check);
+  if (!From.Checks.length) await TargetsRepo.ClearLegacyMethod(From.TargetID);
   Check.TargetID = To.TargetID;
   Check.Weight = Weight;
   To.Checks.push(Check);
@@ -277,6 +279,11 @@ export async function DeleteTarget(TargetID: unknown): Promise<Result<boolean>> 
     return Fail('Failed to delete monitor');
   }
   TargetList.splice(Idx, 1);
+  BroadcastManager.emit(
+    'MonitoringTargetDeleted',
+    ID,
+    Target.Checks.map((Check) => Check.CheckID)
+  );
   BroadcastManager.emit('MonitoringTargetListChanged');
   await AuditStep(() =>
     RecordEdit({

@@ -179,11 +179,11 @@ function RegisterInventoryHandlers({ socket, GuardedOn }: ClientConnection): voi
       await ClientManager.SetRunningApplications(socket.UUID, Snapshot);
       const [ClientErr, Client] = await ClientManager.Get(socket.UUID);
       if (!ClientErr && Client) {
-        recordClientApplicationHistorySamples(Client, Snapshot.SampledAt);
-        recordClientUSBHistorySamples(Client, Snapshot.SampledAt);
-        recordClientDisplayHistorySamples(Client, Snapshot.SampledAt);
-        recordClientAudioHistorySamples(Client, Snapshot.SampledAt);
-        recordClientNetworkHistorySamples(Client, Snapshot.SampledAt);
+        recordClientApplicationHistorySamples(Client);
+        recordClientUSBHistorySamples(Client);
+        recordClientDisplayHistorySamples(Client);
+        recordClientAudioHistorySamples(Client);
+        recordClientNetworkHistorySamples(Client);
       }
     },
     { serial: true }
@@ -288,7 +288,7 @@ function RegisterDeltaHandlers({ socket, GuardedOn }: ClientConnection): void {
       await ClientManager.ApplyApplicationDelta(socket.UUID, Delta);
       const [ClientErr, Client] = await ClientManager.Get(socket.UUID);
       if (!ClientErr && Client) {
-        recordClientApplicationHistorySamples(Client, Delta.SampledAt);
+        recordClientApplicationHistorySamples(Client);
       }
     },
     { serial: true }

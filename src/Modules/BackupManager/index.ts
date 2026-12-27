@@ -84,9 +84,21 @@ async function ReplaceWorkingData(
   return Result;
 }
 
+// Saving, opening and the rest run one at a time. An autosave of one show that
+// overlapped the opening of another wrote the new show into the old file.
+let Queue: Promise<unknown> = Promise.resolve();
+function OneAtATime<T>(Work: () => Promise<T>): Promise<T> {
+  const Run = Queue.then(Work);
+  Queue = Run.catch(() => {});
+  return Run;
+}
+
 // The older show file the operator is being asked whether to upgrade. Nothing
 // writes to it, not even autosave, until they answer.
 let PendingUpgrade: ShowFileUpgrade | null = null;
+// Whether the working data is that file's own, left open last session. Not so
+// for a file the operator picks, even one at the same path.
+let PendingIsWorkingData = false;
 
 // Files this session may overwrite without looking again: already backed up,
 // or found to have been saved by this version. Keyed by SamePathKey.
@@ -109,7 +121,12 @@ function BackupTimestamp(At: Date): string {
   );
 }
 
-function HoldForUpgrade(FilePath: string, FileVersion: string | null): ShowFileUpgrade {
+function HoldForUpgrade(
+  FilePath: string,
+  FileVersion: string | null,
+  IsWorkingData: boolean
+): ShowFileUpgrade {
+  PendingIsWorkingData = IsWorkingData;
   PendingUpgrade = {
     FilePath,
     FileName: path.basename(FilePath),
@@ -120,7 +137,7 @@ function HoldForUpgrade(FilePath: string, FileVersion: string | null): ShowFileU
   return PendingUpgrade;
 }
 
-const Manager = {
+const ShowFiles = {
   GetCurrentFilePath(): string | null {
     return CurrentFilePath;
   },
@@ -174,15 +191,18 @@ const Manager = {
       Logger.error('ShowTrak file does not exist:', FilePath);
       return ['ShowTrak file does not exist', null];
     }
-    const [InspectErr, Inspection] = await Manager.InspectFile(FilePath);
+    const [InspectErr, Inspection] = await ShowFiles.InspectFile(FilePath);
     if (InspectErr || !Inspection) return [InspectErr, null];
     if (Inspection.NeedsUpgrade) {
       return [
         null,
-        { Status: 'UpgradeRequired', Upgrade: HoldForUpgrade(FilePath, Inspection.FileVersion) },
+        {
+          Status: 'UpgradeRequired',
+          Upgrade: HoldForUpgrade(FilePath, Inspection.FileVersion, false),
+        },
       ];
     }
-    const [OpenErr] = await Manager.Open(FilePath);
+    const [OpenErr] = await ShowFiles.Open(FilePath);
     if (OpenErr) return [OpenErr, null];
     return [null, { Status: 'Opened', FilePath }];
   },
@@ -196,13 +216,13 @@ const Manager = {
     const FilePath = CurrentFilePath;
     if (!FilePath || !fs.existsSync(FilePath)) return [null, null];
     if (SafeToOverwrite.has(SamePathKey(FilePath))) return [null, null];
-    const [Err, Inspection] = await Manager.InspectFile(FilePath);
+    const [Err, Inspection] = await ShowFiles.InspectFile(FilePath);
     if (Err || !Inspection) return [Err, null];
     if (!Inspection.NeedsUpgrade) {
       SafeToOverwrite.add(SamePathKey(FilePath));
       return [null, null];
     }
-    return [null, HoldForUpgrade(FilePath, Inspection.FileVersion)];
+    return [null, HoldForUpgrade(FilePath, Inspection.FileVersion, true)];
   },
 
   GetPendingUpgrade(): ShowFileUpgrade | null {
@@ -221,13 +241,16 @@ const Manager = {
       PendingUpgrade = null;
       return ['ShowTrak file does not exist', null];
     }
-    const [BackupErr, BackupPath] = await Manager.BackupFile(Upgrade.FilePath, Upgrade.FileVersion);
+    const [BackupErr, BackupPath] = await ShowFiles.BackupFile(
+      Upgrade.FilePath,
+      Upgrade.FileVersion
+    );
     if (BackupErr || !BackupPath) return [BackupErr, null];
     PendingUpgrade = null;
-    if (!IsSamePath(Upgrade.FilePath, CurrentFilePath)) {
-      const [OpenErr] = await Manager.Open(Upgrade.FilePath);
+    if (!PendingIsWorkingData) {
+      const [OpenErr] = await ShowFiles.Open(Upgrade.FilePath);
       if (OpenErr) return [OpenErr, null];
-      const [SaveErr] = await Manager.Save(Upgrade.FilePath);
+      const [SaveErr] = await ShowFiles.Save(Upgrade.FilePath);
       if (SaveErr) return [SaveErr, null];
     }
     return [null, { FilePath: Upgrade.FilePath, BackupPath }];
@@ -304,13 +327,13 @@ const Manager = {
     const Key = SamePathKey(Path);
     if (!SafeToOverwrite.has(Key) && fs.existsSync(Path)) {
       // A file that is not a show file at all is left to the save dialog.
-      const [, Inspection] = await Manager.InspectFile(Path);
+      const [, Inspection] = await ShowFiles.InspectFile(Path);
       if (Inspection && Inspection.NeedsUpgrade) {
         if (IsSamePath(Path, CurrentFilePath)) {
           Logger.warn('Refusing to save over an older show file before its upgrade is confirmed');
           return ['Confirm the show file upgrade before saving', null];
         }
-        const [BackupErr] = await Manager.BackupFile(Path, Inspection.FileVersion);
+        const [BackupErr] = await ShowFiles.BackupFile(Path, Inspection.FileVersion);
         if (BackupErr) return [BackupErr, null];
       }
     }
@@ -365,9 +388,31 @@ const Manager = {
     Broadcast.emit('ReinitializeSystem');
     const [StampErr] = await ShowFileInfo.Set('CreatedWithVersion', Config.Application.Version);
     if (StampErr) Logger.error('Failed to stamp the show file creation version:', StampErr);
-    const [SaveErr] = await Manager.Save(Path);
+    const [SaveErr] = await ShowFiles.Save(Path);
     if (SaveErr) return [SaveErr, null];
     return [null, 'New show created'];
+  },
+};
+
+const Manager = {
+  ...ShowFiles,
+  RequestOpen: (Path: string) => OneAtATime(() => ShowFiles.RequestOpen(Path)),
+  CheckCurrentFile: () => OneAtATime(() => ShowFiles.CheckCurrentFile()),
+  AcceptUpgrade: () => OneAtATime(() => ShowFiles.AcceptUpgrade()),
+  DeclineUpgrade: () => OneAtATime(() => ShowFiles.DeclineUpgrade()),
+  EnsureCurrentFileExists: () => OneAtATime(() => ShowFiles.EnsureCurrentFileExists()),
+  Open: (Path: string) => OneAtATime(() => ShowFiles.Open(Path)),
+  New: (Path: string) => OneAtATime(() => ShowFiles.New(Path)),
+  Save(Path: string): Promise<ResultTuple<string>> {
+    // A save of the open show that waited while another was opened is dropped:
+    // the data it was asked to save is no longer there.
+    const OfOpenShow = IsSamePath(Path, CurrentFilePath);
+    return OneAtATime(async () => {
+      if (OfOpenShow && !IsSamePath(Path, CurrentFilePath)) {
+        return ['Another show was opened before this one could be saved', null];
+      }
+      return ShowFiles.Save(Path);
+    });
   },
 };
 

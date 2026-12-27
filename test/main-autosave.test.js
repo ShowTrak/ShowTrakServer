@@ -133,6 +133,18 @@ test('scheduleAutosave clamps a nonsensical interval to one minute', async () =>
   }
 });
 
+test('scheduleAutosave caps an interval the timer cannot hold at a day', async () => {
+  const A = freshAutosave({ intervalMinutes: 999999999 });
+  await A.scheduleAutosave();
+  mock.timers.tick(100);
+  await flush();
+  assert.deepEqual(calls.save, [], 'a huge interval must not run the timer constantly');
+  mock.timers.tick(1440 * MINUTE);
+  await flush();
+  assert.equal(calls.save.length, 1);
+  A.stopAutosave();
+});
+
 test('scheduleAutosave coerces a numeric string interval', async () => {
   const A = freshAutosave({ intervalMinutes: '3' });
   await A.scheduleAutosave();

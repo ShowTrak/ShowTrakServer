@@ -57,6 +57,14 @@ export function SetStartedAt(Timestamp: number): void {
   StartedAt = Timestamp;
 }
 
+// Whether the settle period that began at StartedAt is still running. A clock
+// set back since then starts it again: measured against a start that now lies in
+// the future, it would hold alerts for as long as the clock was set back.
+export function IsSettling(PeriodMs: number, Now = Date.now()): boolean {
+  if (Now < StartedAt) StartedAt = Now;
+  return Now - StartedAt < PeriodMs;
+}
+
 export function noteBaselineFault(FaultKey: string, Context: AlertContext) {
   const Existing = PendingBaselineFaults.get(FaultKey);
   if (Existing) {
@@ -81,6 +89,12 @@ export function refreshBaselineFault(FaultKey: string, Context: AlertContext) {
 export function refreshHeldBaselineFault(FaultKey: string, BuildContext: () => AlertContext) {
   const Existing = PendingBaselineFaults.get(FaultKey);
   if (Existing) Existing.Context = BuildContext();
+}
+
+// A monitor was deleted, and its checks with it.
+export function forgetMonitor(TargetID: number, CheckIDs: number[]) {
+  forgetEntity(`monitor:${TargetID}`);
+  for (const CheckID of CheckIDs) forgetEntity(`check:${CheckID}`);
 }
 
 // Drop the conditions (an application hung, a CPU over its threshold) still held

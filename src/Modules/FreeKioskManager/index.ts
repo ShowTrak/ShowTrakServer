@@ -455,6 +455,7 @@ const Manager = {
       Terminal.Slug = NextSlug;
     }
 
+    const Readdressed = Terminal.Address !== NextAddress || Terminal.Port !== NextPort;
     Terminal.Nickname = NextNickname;
     Terminal.Address = NextAddress;
     Terminal.Port = NextPort;
@@ -462,6 +463,8 @@ const Manager = {
     Terminal.Settings = NextSettings;
     Terminal.GroupID = NextGroupID == null ? null : NextGroupID;
     Terminal.SetInterval(NextInterval);
+    // Another device: poll it now rather than at the end of the current interval.
+    if (Readdressed) Terminal.StartLoop();
     // Judge the readings already on screen against the edited conditions, so an
     // alarm raises or clears as the editor saves instead of on the next poll.
     // The broadcast below carries the new verdict to the tile and the alerts.
@@ -495,6 +498,7 @@ const Manager = {
     const [Err] = await TerminalsRepo.Delete(UUID);
     if (Err) return Fail('Failed to delete FreeKiosk terminal');
     TerminalList.splice(Index, 1);
+    BroadcastManager.emit('ClientDeleted', UUID);
     BroadcastManager.emit('FreeKioskTerminalListChanged');
     await AuditStep(() =>
       RecordEdit({

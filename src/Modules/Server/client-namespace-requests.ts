@@ -15,6 +15,32 @@ import type { AckPayloadOf, ClientConnection } from './client-namespace-context'
 
 const Logger = CreateLogger('WebServer');
 
+// How long a client is given to say whether it knows about administrator rights
+// before it is taken for one that does not (3.31.0 and older never say). A
+// client that does says so in answer to the capability reply, right after
+// connecting; the launch sequence has no deadline of its own for this answer.
+const ELEVATION_ANSWER_MS = 5_000;
+const ELEVATION_ANSWER_POLL_MS = 100;
+
+// Clients know about administrator rights from 3.32.0, its pre-releases included.
+function PredatesElevation(Version: string | null): boolean {
+  const Match = /^v?(\d+)\.(\d+)\./.exec(Version || '');
+  if (!Match) return false;
+  const Major = Number(Match[1]);
+  return Major < 3 || (Major === 3 && Number(Match[2]) < 32);
+}
+
+// Whether this client has said anything about administrator rights on this
+// connection, waiting a moment for it to.
+async function KnowsAboutElevation(socket: ClientConnection['socket']): Promise<boolean> {
+  for (let Waited = 0; Waited < ELEVATION_ANSWER_MS; Waited += ELEVATION_ANSWER_POLL_MS) {
+    if (socket.SaidElevation) return true;
+    if (socket.connected === false) return false;
+    await new Promise((resolve) => setTimeout(resolve, ELEVATION_ANSWER_POLL_MS));
+  }
+  return socket.SaidElevation === true;
+}
+
 // The TLS handoff notice, adoption presence, and what a client fetches when it
 // connects (its scripts, launch config and show variables).
 function RegisterClientRequestHandlers({ Namespace, socket, GuardedOn }: ClientConnection): void {
@@ -77,11 +103,38 @@ function RegisterClientRequestHandlers({ Namespace, socket, GuardedOn }: ClientC
       SocketValidation.Ack<AckPayloadOf<'GetLaunchConfig'>>(Callback, 'GetLaunchConfig'),
     ],
     async (Callback) => {
+      // Asked once by each run of the client's program, on its first connection:
+      // what an earlier one was sent, this one is not running.
+      const ConnectedAt = socket.handshake.issued;
+      if (typeof ConnectedAt === 'number') {
+        await ScriptExecutionManager.FailInterrupted(socket.UUID, ConnectedAt);
+      }
       // Global toggle for the on-screen abort countdown, applied to every
       // client's launch config so the operator controls it from one place.
       const ShowCountdown = !!(await SettingsManager.GetValue('CLIENT_SHOW_LAUNCH_COUNTDOWN'));
       const [Err, Client] = await ClientManager.Get(socket.UUID);
       if (Err || !Client || Client.Integrated === true) {
+        return Callback({ ScriptID: null, DelaySeconds: null, ShowCountdown });
+      }
+      // A client that predates "Run as administrator" would run such a script
+      // without the rights it was written for, and say nothing of it. It is not
+      // told to, as it is not when an operator runs one (ScriptExecutionManager).
+      const LaunchScript = Client.RunOnLaunchScriptID
+        ? await ScriptManager.Get(Client.RunOnLaunchScriptID)
+        : null;
+      // Silence alone is not proof: a busy machine may be slow to say it. By the time
+      // the wait is over its first heartbeat has brought the version it runs now
+      // (the one stored before that can be from before an update).
+      if (
+        LaunchScript &&
+        LaunchScript.Elevated === true &&
+        !(await KnowsAboutElevation(socket)) &&
+        PredatesElevation(Client.Version)
+      ) {
+        Logger.warn(
+          `Client ${socket.UUID} is not told to run ${LaunchScript.ID} on launch: ` +
+            'the script runs as administrator, which needs ShowTrak Client 3.32.0 or newer'
+        );
         return Callback({ ScriptID: null, DelaySeconds: null, ShowCountdown });
       }
       Callback({

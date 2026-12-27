@@ -49,6 +49,9 @@ let TagManagerEditingDisplay: TagDisplayMode = DEFAULT_TAG_DISPLAY;
 // Where to go back to when the Tag Manager closes: the entity editor it was
 // opened from. Null when it was opened from the menu.
 let TagManagerReturnTo: (() => unknown) | null = null;
+// The editor's fields as they were filled in. Save sends only what differs, so a
+// tag that was given a member or a colour elsewhere meanwhile keeps it.
+let TagManagerFilled: TagEditorFields | null = null;
 
 // --- Tag scope ("client selector") editor state ----------------------------
 // The membership picker reuses the shared scope picker across every client
@@ -234,6 +237,24 @@ export async function OpenTagManagerEditor(TagID: number) {
   PopulateTagManagerEditor(Tag);
 }
 
+interface TagEditorFields {
+  Slug: string;
+  Colour: number;
+  Icon: string;
+  Display: TagDisplayMode;
+  Scope: string;
+}
+
+function ReadTagEditorFields(): TagEditorFields {
+  return {
+    Slug: String($('#TAG_MANAGER_FIELD_SLUG').val() || '').trim(),
+    Colour: SelectedColourIndex(document.getElementById('TAG_MANAGER_COLOUR_SWATCHES')),
+    Icon: NormalizeIconName(TagManagerEditingIcon) || DEFAULT_TAG_ICON,
+    Display: NormalizeTagDisplay(TagManagerEditingDisplay),
+    Scope: JSON.stringify([...TagScopeSelected].sort()),
+  };
+}
+
 export function PopulateTagManagerEditor(Tag: TagView) {
   $('#TAG_MANAGER_FIELD_SLUG').val(Tag.Slug || '');
 
@@ -250,6 +271,7 @@ export function PopulateTagManagerEditor(Tag: TagView) {
   SetTagManagerEditorDisplay(Tag.Display);
 
   renderScopeButton(TagScopeConfig);
+  TagManagerFilled = ReadTagEditorFields();
 }
 
 /** Coerce anything to a known display mode; unknown/absent means 'name'. */
@@ -304,8 +326,12 @@ export async function SaveTagManagerConfig() {
 
   // Slug first: it can be rejected (empty or colliding), in which case nothing
   // else is persisted and the reason is surfaced inline.
-  const Slug = String($('#TAG_MANAGER_FIELD_SLUG').val() || '').trim();
-  const [SlugErr] = await window.API.SetTagSlug(TagID, Slug);
+  const Fields = ReadTagEditorFields();
+  const Changed = (Key: keyof TagEditorFields) =>
+    !TagManagerFilled || Fields[Key] !== TagManagerFilled[Key];
+  const Scope = parseScopeSelection(TagScopeSelected);
+  const [SlugErr] =
+    Changed('Slug') || !Fields.Slug ? await window.API.SetTagSlug(TagID, Fields.Slug) : [null];
   if (SlugErr) {
     SaveBtn.prop('disabled', false);
     if (TagManagerEditingId !== TagID) return;
@@ -314,19 +340,14 @@ export async function SaveTagManagerConfig() {
     return;
   }
 
-  const [ColourErr] = await window.API.SetTagColour(
-    TagID,
-    SelectedColourIndex(document.getElementById('TAG_MANAGER_COLOUR_SWATCHES'))
-  );
-  const [IconErr] = await window.API.SetTagIcon(
-    TagID,
-    NormalizeIconName(TagManagerEditingIcon) || DEFAULT_TAG_ICON
-  );
-  const [DisplayErr] = await window.API.SetTagDisplay(
-    TagID,
-    NormalizeTagDisplay(TagManagerEditingDisplay)
-  );
-  const [ScopeErr] = await window.API.SetTagScope(TagID, parseScopeSelection(TagScopeSelected));
+  const [ColourErr] = Changed('Colour')
+    ? await window.API.SetTagColour(TagID, Fields.Colour)
+    : [null];
+  const [IconErr] = Changed('Icon') ? await window.API.SetTagIcon(TagID, Fields.Icon) : [null];
+  const [DisplayErr] = Changed('Display')
+    ? await window.API.SetTagDisplay(TagID, Fields.Display)
+    : [null];
+  const [ScopeErr] = Changed('Scope') ? await window.API.SetTagScope(TagID, Scope) : [null];
 
   SaveBtn.prop('disabled', false);
   if (TagManagerEditingId !== TagID) return;

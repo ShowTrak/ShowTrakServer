@@ -363,8 +363,10 @@ export function CollectMonitoringCheckDynamicSettings(
       if (type === 'boolean') {
         out[key] = $el.is(':checked');
       } else if (type === 'number') {
-        const n = Number($el.val());
-        out[key] = Number.isFinite(n) ? n : null;
+        // A cleared box is not a zero: the server puts the default back for null.
+        const text = String($el.val() ?? '').trim();
+        const n = Number(text);
+        out[key] = text && Number.isFinite(n) ? n : null;
       } else if (type === 'channels') {
         out[key] = $el
           .find('.monitoring-channels-box:checked')

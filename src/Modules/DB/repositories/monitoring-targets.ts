@@ -80,6 +80,12 @@ export function CreateMonitoringTargetsRepository(DB: DBManager) {
       return DB.Run('UPDATE MonitoringTargets SET Slug = ? WHERE TargetID = ?', [Slug, TargetID]);
     },
 
+    // Forget the legacy single-check method, so a target left with no checks is
+    // not given one again by the migration at the next start.
+    ClearLegacyMethod(TargetID: number): Promise<DBResult<unknown>> {
+      return DB.Run("UPDATE MonitoringTargets SET Method = '' WHERE TargetID = ?", [TargetID]);
+    },
+
     // Group-ordering statements consumed via the Shared/group-ordering helper.
     SetGroupAndWeight(
       GroupID: number | null,

@@ -52,14 +52,26 @@ async function RecursiveFileList(
   Files: WalkedFile[] = []
 ): Promise<ScriptFileEntry[]> {
   const results: ScriptFileEntry[] = [];
-  const list = await fs.promises.readdir(dir);
+  const list = await fs.promises.readdir(dir).catch((err: Error) => {
+    Logger.warn(`Left out of the script catalog: ${err.message}`);
+    return [] as string[];
+  });
   // Stat siblings together, then walk them in listing order.
-  const stats = await Promise.all(list.map((file) => fs.promises.stat(path.join(dir, file))));
+  // One that cannot be read (a dangling link, a temporary file already gone
+  // again) is left out; it must not cost the show its whole catalog.
+  const stats = await Promise.all(
+    list.map((file) =>
+      fs.promises.stat(path.join(dir, file)).catch((err: Error) => {
+        Logger.warn(`Left out of the script catalog: ${err.message}`);
+        return null;
+      })
+    )
+  );
   for (let i = 0; i < list.length; i++) {
     const filePath = path.join(dir, list[i]!);
-    const stat = stats[i]!;
+    const stat = stats[i];
     // Finder writes a .DS_Store in every folder it shows; it is no part of a script.
-    if (list[i] === '.DS_Store') continue;
+    if (!stat || list[i] === '.DS_Store') continue;
     if (stat.isDirectory()) {
       results.push({ Path: path.relative(baseDir, filePath), Type: 'directory' });
       results.push(...(await RecursiveFileList(filePath, baseDir, Files)));
@@ -202,7 +214,10 @@ export async function ListScriptFolders(ScriptsDirectory: string): Promise<strin
   const Names = (await fs.promises.readdir(ScriptsDirectory)).filter(IsValidScriptFolderName);
   const IsFolder = await Promise.all(
     Names.map((file) =>
-      fs.promises.stat(path.join(ScriptsDirectory, file)).then((stat) => stat.isDirectory())
+      fs.promises.stat(path.join(ScriptsDirectory, file)).then(
+        (stat) => stat.isDirectory(),
+        () => false
+      )
     )
   );
   return Names.filter((_file, i) => IsFolder[i]);

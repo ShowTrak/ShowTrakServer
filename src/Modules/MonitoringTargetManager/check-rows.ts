@@ -166,8 +166,11 @@ export async function ReconcileChecks(
     if (Number.isFinite(CID) && ExistingById.has(CID)) {
       KeepIds.add(CID);
       const Instance = ExistingById.get(CID)!;
-      const MethodChanged = Instance.Method !== C.Method;
       const SettingsJson = ToRowSettings(C.Method, C.Settings);
+      const ProbeChanged =
+        Instance.Method !== C.Method ||
+        Instance.Address !== (C.Address || '') ||
+        ToRowSettings(Instance.Method, Instance.Settings) !== SettingsJson;
       const Threshold = ClampThreshold(C.DegradedThresholdMs);
       const FailureThreshold = ClampFailureThreshold(C.FailureThreshold);
       await ChecksRepo.UpdateDetails(
@@ -187,8 +190,8 @@ export async function ReconcileChecks(
       Instance.DegradedThresholdMs = Threshold;
       Instance.FailureThreshold = FailureThreshold;
       Instance.Weight = CheckWeight;
-      if (MethodChanged) {
-        // Drop stale status so the tile doesn't show the previous method's state
+      if (ProbeChanged) {
+        // The verdict and any run of misses describe what was probed before
         Instance.ResetRuntimeState();
       }
       NextChecks.push(Instance);

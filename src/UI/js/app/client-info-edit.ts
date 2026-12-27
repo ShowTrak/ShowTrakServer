@@ -46,6 +46,7 @@ import {
 import { GetActiveClientInfoTab, OnClientInfoTabShown } from './client-info-nav';
 import {
   BuildClientUpdatePayload,
+  ChangedClientFields,
   ClientSettingsDraftChanged,
   IsClientInfoEditable,
   MAX_OFFLINE_GRACE_SECONDS,
@@ -415,15 +416,18 @@ async function OpenVariableManagerFromClient(): Promise<void> {
 
 async function SaveClientSettings(): Promise<void> {
   if (!Mounted || !Editing) return;
-  const { UUID, Client, Integrated } = Mounted;
-  const Payload = BuildClientUpdatePayload(CollectDraft(), {
-    Slug: Client.Slug,
-    Hostname: Client.Hostname,
-    Integrated,
-  });
+  const { UUID, Client, Integrated, Baseline } = Mounted;
+  if (!Baseline) return;
+  // Against the form as it was filled, not the client as it is now: a rename
+  // made elsewhere meanwhile must not be undone by the old name in the box.
+  const Original = { Slug: null, Hostname: Client.Hostname, Integrated };
+  const Payload = ChangedClientFields(
+    BuildClientUpdatePayload(Baseline, Original),
+    BuildClientUpdatePayload(CollectDraft(), Original)
+  );
 
   const $Save = $('#CLIENT_INFO_SAVE').prop('disabled', true);
-  const [Err] = await window.API.UpdateClient(UUID, Payload);
+  const [Err] = Object.keys(Payload).length ? await window.API.UpdateClient(UUID, Payload) : [null];
   if (Err) {
     // The form keeps everything typed, so the operator can correct and retry.
     await Notify(`Failed to update client: ${Err}`, 'error');

@@ -99,6 +99,8 @@ export const DefaultSettings: SettingDefinition[] = [
     Description: '',
     Type: 'INTEGER',
     DefaultValue: 5,
+    Min: 1,
+    Max: 1440,
     ShowWhen: ['SYSTEM_AUTOSAVE_ENABLED'],
     Unit: 'minutes',
     OnUpdateEvent: 'AutosaveSettingsChanged',

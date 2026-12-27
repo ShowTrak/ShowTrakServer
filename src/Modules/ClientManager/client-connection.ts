@@ -6,7 +6,7 @@
 import type { ClientEncryptionBlock, IntegratedAction } from '@showtrak/protocol';
 import { CreateLogger } from '../Logger';
 import { Manager as BroadcastManager } from '../Broadcast';
-import { ReportSignatures } from './client-working-state';
+import { LastGoodApplications, LastGoodAudio, ReportSignatures } from './client-working-state';
 import type { Client } from './client';
 
 const Logger = CreateLogger('ClientManager');
@@ -29,6 +29,10 @@ export function ApplyOnline(Target: Client, Online: boolean) {
     Target.HasDisplayTelemetry = false;
     Target._rebuildDisplayView(false);
     Target.HasApplicationTelemetry = false;
+    LastGoodApplications.delete(Target);
+    LastGoodAudio.delete(Target);
+    Target.HasPowerTelemetry = false;
+    Target.HasTemperatureTelemetry = false;
     Target.HasAudioTelemetry = false;
     // Rebuild so a critical endpoint stops reading as "missing" now that the
     // evidence for it has gone; it reads as not reported until the next session.

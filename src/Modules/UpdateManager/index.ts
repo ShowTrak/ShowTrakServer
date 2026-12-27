@@ -115,6 +115,8 @@ const DOWNLOAD_TIMEOUT_MS = 45000;
 const MINIMUM_LISTED_RELEASE = [3, 4, 0];
 
 const UpdateCacheDirectory = path.join(AppDataManager.GetStorageDirectory(), 'ClientUpdateCache');
+// Where a release is downloaded before it replaces the one being served.
+const StagingDirectory = path.join(AppDataManager.GetStorageDirectory(), 'ClientUpdateStaging');
 const ManifestPath = path.join(UpdateCacheDirectory, 'manifest.json');
 
 const Manager = {} as UpdateManagerType;
@@ -278,6 +280,12 @@ function downloadFile(
           });
         }
 
+        // The connection can close before the whole file has arrived. Nothing else
+        // reports that: the response just stops, and 'finish' never comes.
+        res.on('close', () => {
+          if (res.complete === false)
+            file.destroy(new Error(`Asset download was cut off: ${fileUrl}`));
+        });
         res.pipe(file);
         file.on('finish', () => {
           file.close(() => {
@@ -432,7 +440,21 @@ Manager.GetStatus = async () => {
   };
 };
 
+// One at a time: a second download would empty the staging folder under the first.
+let Downloading = false;
+
 Manager.DownloadRelease = async (Tag: unknown = null, Options: DownloadOptions = {}) => {
+  if (Downloading) throw new Error('A client release is already being downloaded');
+  Downloading = true;
+  try {
+    return await DownloadIntoCache(Tag, Options);
+  } finally {
+    Downloading = false;
+    fs.rmSync(StagingDirectory, { recursive: true, force: true });
+  }
+};
+
+async function DownloadIntoCache(Tag: unknown, Options: DownloadOptions) {
   ensureCacheDirectory();
 
   const reportProgress =
@@ -471,6 +493,10 @@ Manager.DownloadRelease = async (Tag: unknown = null, Options: DownloadOptions =
     assets: assets.length,
   });
 
+  // Into a folder of its own: the release being served stays whole until this
+  // one has arrived, and stays in place if it never does.
+  fs.rmSync(StagingDirectory, { recursive: true, force: true });
+  fs.mkdirSync(StagingDirectory, { recursive: true });
   const downloadedAssets: UpdateManifestAsset[] = [];
   const totalBytes = assets.reduce((sum: number, asset: GithubAsset) => {
     const size = Number(asset && asset.size);
@@ -485,7 +511,7 @@ Manager.DownloadRelease = async (Tag: unknown = null, Options: DownloadOptions =
     const downloadUrl =
       asset && asset.browser_download_url ? String(asset.browser_download_url) : '';
     if (!downloadUrl) continue;
-    const destination = path.join(UpdateCacheDirectory, safeName);
+    const destination = path.join(StagingDirectory, safeName);
     pushProgress(
       totalBytes > 0
         ? (downloadedBytes / totalBytes) * 100
@@ -531,6 +557,12 @@ Manager.DownloadRelease = async (Tag: unknown = null, Options: DownloadOptions =
     throw new Error('No release assets were downloaded');
   }
 
+  // Not ready while the files change over.
+  fs.rmSync(ManifestPath, { force: true });
+  for (const { name } of downloadedAssets) {
+    fs.renameSync(path.join(StagingDirectory, name), path.join(UpdateCacheDirectory, name));
+  }
+
   const keep = new Set(downloadedAssets.map((asset) => asset.name));
   const cacheFiles = fs.readdirSync(UpdateCacheDirectory);
   for (const fileName of cacheFiles) {
@@ -559,7 +591,7 @@ Manager.DownloadRelease = async (Tag: unknown = null, Options: DownloadOptions =
     FeedPath: Manager.GetPublicFeedURLPath(),
     AssetCount: downloadedAssets.length,
   };
-};
+}
 
 Manager.DownloadLatestRelease = async (Options: DownloadOptions = {}) => {
   return Manager.DownloadRelease(null, Options);

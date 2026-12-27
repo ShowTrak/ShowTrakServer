@@ -5,6 +5,7 @@
 import { CreateLogger } from '../Logger';
 import { Manager as DB } from '../DB';
 import { CreateClientsRepository } from '../DB/repositories/clients';
+import { Manager as SecureTransport } from '../SecureTransport';
 import { Manager as BroadcastManager } from '../Broadcast';
 import * as SlugService from '../Slug';
 import { Ok, Fail } from '../Utils';
@@ -126,8 +127,6 @@ export async function ReplaceClient(
   if (NewExists === null) return Fail('Replacement client could not be looked up');
   if (NewExists) return Fail('Replacement client is already adopted');
 
-  const oldClientRows = ClientList.slice();
-
   const [TxErr] = await ClientsRepo.ReplaceClientUUID(OldUUID, NewUUID, (Value) =>
     replaceUUIDInValue(Value, OldUUID, NewUUID)
   );
@@ -137,12 +136,17 @@ export async function ReplaceClient(
     return Fail('Failed to replace client');
   }
 
+  // As with any adoption (see Create), keys on record from before do not count.
+  SecureTransport.ForgetClientKey(OldUUID);
+  SecureTransport.ForgetClientKey(NewUUID);
+
   ExistingClient.UUID = NewUUID;
   // The transaction above already cleared the column; mirror it in the cached
   // entity so the slot stops rendering as unassigned without waiting for a
   // restart to re-hydrate from the row.
   ExistingClient.SetUnassigned(false);
-  ClientList = oldClientRows.filter((Client) => Client.UUID !== OldUUID && Client.UUID !== NewUUID);
+  // The list as it is now: a client may have been adopted during the transaction.
+  ClientList = ClientList.filter((Client) => Client.UUID !== OldUUID && Client.UUID !== NewUUID);
   ClientList.push(ExistingClient);
   rebuildClientIndex();
 

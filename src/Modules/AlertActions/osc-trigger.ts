@@ -11,7 +11,7 @@ import { Client, Message } from 'node-osc';
 
 // Minimal surface of the node-osc client used below (node-osc ships no types).
 interface OscClient {
-  send(message: unknown, callback: () => void): void;
+  send(message: unknown, callback: (err?: Error | null) => void): void;
   close(): void;
 }
 
@@ -70,11 +70,15 @@ async function Execute(
       const Connection: OscClient = new Client(S.TargetIP, S.Port);
       ClientRef = Connection;
       const MessageRef = new Message(MsgPath);
-      Connection.send(MessageRef, () => {
+      Connection.send(MessageRef, (Err) => {
         try {
           Connection.close();
         } catch (_closeErr) {
           void 0;
+        }
+        if (Err) {
+          resolve({ Success: false, Error: Err.message || String(Err) });
+          return;
         }
         Logger.info(`OSC alert sent to ${S.TargetIP}:${S.Port} (${MsgPath})`);
         resolve({ Success: true });

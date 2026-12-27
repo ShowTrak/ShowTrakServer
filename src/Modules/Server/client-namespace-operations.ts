@@ -31,6 +31,7 @@ function RegisterTerminalAndElevationHandlers({ socket, GuardedOn }: ClientConne
     'ElevationAvailability',
     (Availability) => [SocketValidation.ElevationAvailability(Availability)],
     (Availability: ReturnType<typeof SocketValidation.ElevationAvailability>) => {
+      socket.SaidElevation = true;
       if (!socket.Adopted) return;
       ElevationManager.SetAvailability(socket, Availability);
     }

@@ -151,7 +151,7 @@ class SscProbe {
   private Socket: dgram.Socket | null = null;
   private readonly Timers = new Set<ReturnType<typeof setTimeout>>();
   // Wakes the phase currently waiting for replies.
-  private OnReply: (() => void) | null = null;
+  private OnReply: ((Reply: Json | null) => void) | null = null;
 
   constructor(Config: ReceiverConfig, Resolve: (Outcome: ProbeOutcome) => void) {
     this.Config = Config;
@@ -212,7 +212,10 @@ class SscProbe {
   // answer, or the deadline. Unanswered queries are re-sent once, halfway.
   private Exchange(Messages: Json[]): Promise<{ Answered: number }> {
     return new Promise((Done) => {
-      const Before = this.Total();
+      // A late or repeated answer to the previous batch is not one to this batch:
+      // counted, it would end the wait with a query still unanswered.
+      const Asked = new Set(Messages.flatMap((Message) => Object.keys(Message)));
+      let Answered = 0;
       let Finished = false;
       let QuietTimer: ReturnType<typeof setTimeout> | null = null;
       const End = (): void => {
@@ -223,10 +226,11 @@ class SscProbe {
           this.Timers.delete(QuietTimer);
         }
         this.OnReply = null;
-        Done({ Answered: this.Total() - Before });
+        Done({ Answered });
       };
-      this.OnReply = () => {
-        const Answered = this.Total() - Before;
+      this.OnReply = (Reply) => {
+        if (Reply && !Object.keys(Reply).some((Key) => Key === 'osc' || Asked.has(Key))) return;
+        Answered++;
         if (Answered >= Messages.length) return End();
         if (QuietTimer) {
           clearTimeout(QuietTimer);
@@ -240,7 +244,7 @@ class SscProbe {
       };
       const Remaining = this.DeadlineAt - Date.now();
       this.Later(() => {
-        if (!Finished && this.Total() - Before < Messages.length) this.Send(Messages);
+        if (!Finished && Answered < Messages.length) this.Send(Messages);
       }, Remaining / 2);
       this.Later(End, Remaining);
       this.Send(Messages);
@@ -283,7 +287,7 @@ class SscProbe {
           this.JsonReplies++;
           MergeReply(this.State, Reply);
         } else this.OtherReplies++;
-        this.OnReply?.();
+        this.OnReply?.(Reply);
       } catch (Err) {
         this.Finish({
           Ok: false,

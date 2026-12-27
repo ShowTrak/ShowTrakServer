@@ -24,6 +24,7 @@ import {
 import {
   getMethodRunCacheKey,
   getMethodRunCacheTtlMs,
+  MarkProbeResult,
   stableStringify,
 } from './_registry-run-cache';
 import {
@@ -501,8 +502,10 @@ const Manager = {
         CacheKey,
         () =>
           UNLIMITED_METHODS.has(ID)
-            ? Promise.resolve().then(() => Method.Run(Target))
-            : PROBES.Run(ID, async () => Method.Run(Target)),
+            ? Promise.resolve()
+                .then(() => Method.Run(Target))
+                .then(MarkProbeResult)
+            : PROBES.Run(ID, async () => Method.Run(Target)).then(MarkProbeResult),
         {
           ttlMs: CacheTtlMs,
         }

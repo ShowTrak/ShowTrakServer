@@ -5,21 +5,26 @@ import type { ValidatedAudioDevices } from '../SocketValidation';
 import type { AudioEndpointView } from '@showtrak/protocol';
 import { Manager as BroadcastManager } from '../Broadcast';
 import { TRIGGERS } from '../AlertsManager/triggers';
-import { buildAudioView, diffAudioEndpoints, normalizeAudioSnapshot } from './audio';
+import {
+  buildAudioView,
+  diffAudioEndpoints,
+  normalizeAudioSnapshot,
+  type ObservedAudio,
+} from './audio';
+import { LastGoodAudio, type AudioReading } from './client-working-state';
 import type { Client } from './client';
 
 /**
  * Store an audio report and derive what changed since the last one.
  *
  * Transitions (a device appearing, going, being muted, changing format, a new
- * default) are only derived between two TRUSTED samples, for the reason the
- * application diff gives: the first report of a connection would otherwise
- * announce every device as freshly connected, and a failed sample (an empty
- * list) every device as gone.
+ * default) are only derived between two TRUSTED samples of the same audio
+ * system, for the reason the application diff gives: the first report of a
+ * connection would otherwise announce every device as freshly connected, and a
+ * failed sample (an empty list) every device as gone.
  */
 export function ApplyAudioDevices(Target: Client, Snapshot: ValidatedAudioDevices): void {
   const Previous = Target.ObservedAudio;
-  const PreviousOutOfRange = Target._audioLevelsOutOfRange();
   const Next = normalizeAudioSnapshot(Snapshot);
   const BaselineTrusted = Target.HasAudioTelemetry;
   const SampleTrusted = Next.Status.State === 'ok';
@@ -31,14 +36,16 @@ export function ApplyAudioDevices(Target: Client, Snapshot: ValidatedAudioDevice
   Target.ObservedAudio = Next;
   Target.HasAudioTelemetry = SampleTrusted;
   Target._rebuildAudioView();
-  if (BaselineTrusted && SampleTrusted) {
-    for (const Change of diffAudioEndpoints(Previous.Endpoints, Next.Endpoints)) {
+  const Baseline = SampleTrusted ? TakeAudioBaseline(Target, Next) : null;
+  if (Baseline) {
+    for (const Change of diffAudioEndpoints(Baseline.Endpoints, Next.Endpoints)) {
       BroadcastManager.emit('AudioDeviceChanged', Target, {
         ...Change,
         IsCritical: Target.IsAudioDeviceCritical(Change.Endpoint.EndpointID),
       });
     }
     // A critical endpoint's level leaving (or returning to) its allowed range.
+    const PreviousOutOfRange = Baseline.OutOfRange;
     const OutOfRange = Target._audioLevelsOutOfRange();
     for (const [EndpointID, Endpoint] of OutOfRange) {
       if (PreviousOutOfRange.has(EndpointID)) continue;
@@ -60,6 +67,19 @@ export function ApplyAudioDevices(Target: Client, Snapshot: ValidatedAudioDevice
     }
   }
   BroadcastManager.emit('ClientUpdated', Target);
+}
+
+// The last good reading of this audio system, replaced by this one.
+function TakeAudioBaseline(Target: Client, Next: ObservedAudio): AudioReading | null {
+  const Readings = LastGoodAudio.get(Target) || new Map<string, AudioReading>();
+  LastGoodAudio.set(Target, Readings);
+  const System = Next.Status.Backend || '';
+  const Before = Readings.get(System) || null;
+  Readings.set(System, {
+    Endpoints: Next.Endpoints,
+    OutOfRange: Target._audioLevelsOutOfRange(),
+  });
+  return Before;
 }
 
 // Critical endpoints whose level is outside the range they must keep.

@@ -115,6 +115,32 @@ function BackUpCurrent(Now: Date): string | null {
   return Folder;
 }
 
+// Undo a replacement that stopped part way: what was kept goes back, and a file
+// there was none of goes. Each on its own, so that one that will not does not
+// stop the rest.
+function PutBack(Folder: string | null): void {
+  for (const Name of [TLS_FILE, IDENTITY_FILE, CLIENT_KEYS_FILE, INSTALL_SETTINGS_FILE]) {
+    const Kept = Folder ? path.join(Folder, Name) : null;
+    try {
+      if (Kept && fs.existsSync(Kept)) {
+        const Text = fs.readFileSync(Kept, 'utf8');
+        if (fs.existsSync(InStorage(Name)) && fs.readFileSync(InStorage(Name), 'utf8') === Text) {
+          continue;
+        }
+        if (Name === IDENTITY_FILE || Name === INSTALL_SETTINGS_FILE) {
+          ReplaceFileSync(InStorage(Name), Text);
+        } else {
+          WritePrivateFile(InStorage(Name), Text);
+        }
+      } else {
+        fs.rmSync(InStorage(Name), { force: true });
+      }
+    } catch (Err) {
+      Logger.error(`Could not put back ${Name} after an import that failed:`, Err);
+    }
+  }
+}
+
 export interface AppliedImport {
   Fingerprint: string;
   /** Where the identity it replaced was kept, or null when there was none. */
@@ -202,8 +228,11 @@ export const Manager = {
       fs.rmSync(PendingPath, { force: true });
       return null;
     }
+    let BackupDirectory: string | null = null;
+    let Replacing = false;
     try {
-      const BackupDirectory = BackUpCurrent(Now);
+      BackupDirectory = BackUpCurrent(Now);
+      Replacing = true;
       // The pending file goes last: a start that is cut short part way does
       // the whole thing again, rather than leaving a certificate of one
       // server beside the token of another.
@@ -239,6 +268,9 @@ export const Manager = {
       return { Fingerprint, BackupDirectory, ClientEncryption: Payload.ClientEncryption };
     } catch (Err) {
       Logger.error('The imported server identity could not be put in place:', Err);
+      // This run goes on with whatever is there. The certificate of one server
+      // beside the token of another would turn every client of both away.
+      if (Replacing) PutBack(BackupDirectory);
       return null;
     }
   },

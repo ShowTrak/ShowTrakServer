@@ -35,6 +35,11 @@ interface DeploymentExecutionInfo {
 let ScriptChangeDeployTimer: ReturnType<typeof setTimeout> | null = null;
 const ActiveScriptDeployment = {
   inFlight: false,
+  // The requests are still being handed out. Clearing the finished rows and
+  // adding the new ones both report the list, and until the last has gone out
+  // that list says nothing about whether the deployment is over.
+  dispatching: false,
+  updateSkipped: false,
   serverFingerprint: '',
   targets: new Set<string>(),
   queuedServerFingerprint: '',
@@ -66,11 +71,38 @@ async function GetAllAdoptedClientUUIDs(): Promise<string[]> {
   return normalizeDeploymentTargets(Clients.map((Client) => Client.UUID));
 }
 
+// Deployments nobody asked for, made because of one client's connection. What
+// the other clients' finished runs say is not theirs to clear.
+function IsAutomatic(Reason: string): boolean {
+  return Reason === 'client-online' || Reason === 'queued-after-inflight';
+}
+
+// The finished rows a deployment replaces: all of them for one that is a new
+// batch, only these clients' own last deployment for an automatic one.
+async function ClearRowsBefore(Targets: string[], Reason: string): Promise<void> {
+  if (!IsAutomatic(Reason)) {
+    await ScriptExecutionManager.ClearSettled();
+    return;
+  }
+  const Executions = (await ScriptExecutionManager.GetAllExecutions()) || [];
+  const Previous = Executions.filter(
+    (Execution) =>
+      Execution.Internal &&
+      Execution.Script?.Name === 'Deploying Scripts' &&
+      Execution.Status !== 'Pending' &&
+      Targets.includes(String(Execution.Client?.UUID || ''))
+  );
+  if (Previous.length > 0) {
+    await ScriptExecutionManager.RemoveSettled(Previous.map((Execution) => Execution.RequestID));
+  }
+}
+
 async function MarkDeploymentFailedForTargets(
   Targets: string[],
-  ErrorMessage: string
+  ErrorMessage: string,
+  Reason: string
 ): Promise<void> {
-  await ScriptExecutionManager.ClearSettled();
+  await ClearRowsBefore(Targets, Reason);
   for (const UUID of Targets) {
     const RequestID = await ScriptExecutionManager.AddInternalTaskToQueue(
       UUID,
@@ -81,7 +113,14 @@ async function MarkDeploymentFailedForTargets(
   }
 }
 
-async function ResolveOutOfDateDeploymentTargets(TargetUUIDs: string[]) {
+// Deployments that go out whatever the clients last reported holding. One an
+// operator asks for also puts back files that were changed or deleted on the
+// client. After a change, the report may be from before a deployment that has only
+// just ended: scripts changed and changed back would then leave the client with
+// the version in between.
+const ALWAYS_DEPLOYED = new Set(['manual-request', 'scripts-changed', 'queued-after-inflight']);
+
+async function ResolveOutOfDateDeploymentTargets(TargetUUIDs: string[], Force: boolean) {
   const ServerFingerprint = await ScriptManager.GetDeploymentFingerprint();
   const OnlineOutOfDateTargets = [];
   const OfflineOutOfDateTargets = [];
@@ -101,7 +140,7 @@ async function ResolveOutOfDateDeploymentTargets(TargetUUIDs: string[]) {
 
     const ClientFingerprint =
       typeof Client.ScriptsFingerprint === 'string' ? Client.ScriptsFingerprint.trim() : '';
-    const IsOutOfDate = !ClientFingerprint || ClientFingerprint !== ServerFingerprint;
+    const IsOutOfDate = Force || !(await ScriptManager.IsCurrentDeployment(ClientFingerprint));
 
     if (!IsOutOfDate) {
       UpToDateTargets.push(UUID);
@@ -129,7 +168,10 @@ async function TriggerScriptDeployment(TargetUUIDs: unknown, Reason = 'manual'):
   const Targets = normalizeDeploymentTargets(TargetUUIDs);
   if (Targets.length === 0) return;
 
-  const DeploymentTargetInfo = await ResolveOutOfDateDeploymentTargets(Targets);
+  const DeploymentTargetInfo = await ResolveOutOfDateDeploymentTargets(
+    Targets,
+    ALWAYS_DEPLOYED.has(Reason)
+  );
   const DeployTargets = DeploymentTargetInfo.onlineOutOfDateTargets;
   if (DeployTargets.length === 0) {
     Logger.log('Skipping script deployment; no out-of-date online clients', {
@@ -159,7 +201,7 @@ async function TriggerScriptDeployment(TargetUUIDs: unknown, Reason = 'manual'):
       targets: DeployTargets.length,
       invalidScripts: InvalidIDs,
     });
-    await MarkDeploymentFailedForTargets(DeployTargets, ReasonMessage);
+    await MarkDeploymentFailedForTargets(DeployTargets, ReasonMessage, Reason);
     return;
   }
 
@@ -217,9 +259,23 @@ async function TriggerScriptDeployment(TargetUUIDs: unknown, Reason = 'manual'):
   ActiveScriptDeployment.serverFingerprint = DeploymentTargetInfo.serverFingerprint;
   ActiveScriptDeployment.targets = new Set(DeployTargets);
 
-  await ServerManager.ExecuteBulkRequest('UpdateScripts', DeployTargets, 'Deploying Scripts', {
-    resetQueue: true,
-  });
+  const Automatic = IsAutomatic(Reason);
+  ActiveScriptDeployment.dispatching = true;
+  ActiveScriptDeployment.updateSkipped = false;
+  try {
+    if (Automatic) await ClearRowsBefore(DeployTargets, Reason);
+    await ServerManager.ExecuteBulkRequest('UpdateScripts', DeployTargets, 'Deploying Scripts', {
+      resetQueue: !Automatic,
+    });
+  } finally {
+    ActiveScriptDeployment.dispatching = false;
+    // Every client may have answered already, with no further update to come.
+    if (ActiveScriptDeployment.updateSkipped) {
+      ReconcileDeploymentQueueAfterExecutions(
+        ((await ScriptExecutionManager.GetAllExecutions()) || []) as DeploymentExecutionInfo[]
+      );
+    }
+  }
 }
 
 function ScheduleScriptChangeDeployment(): void {
@@ -235,6 +291,10 @@ function ScheduleScriptChangeDeployment(): void {
 // tasks remain pending, the in-flight session is complete, so clear it and flush
 // any deployment that was queued while it ran.
 function ReconcileDeploymentQueueAfterExecutions(Executions: DeploymentExecutionInfo[]): void {
+  if (ActiveScriptDeployment.dispatching) {
+    ActiveScriptDeployment.updateSkipped = true;
+    return;
+  }
   const PendingScriptDeployments = (Executions || []).filter(
     (Execution: DeploymentExecutionInfo) => {
       return (

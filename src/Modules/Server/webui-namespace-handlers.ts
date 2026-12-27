@@ -213,7 +213,7 @@ async function GreetWebUiSocket(socket: WebSocket, SendInitialState: InitialStat
   // an async settings lookup on the hot push path.
   try {
     const Cfg = await GetWebConfig();
-    if (!Cfg.RequireAuth) socket.Authed = true;
+    if (Cfg.Enabled && !Cfg.RequireAuth) socket.Authed = true;
   } catch {
     /* intentional: leave socket.Authed as-is (default false) if config can't be read */
   }

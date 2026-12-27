@@ -171,6 +171,15 @@ function RegisterDisconnectHandler({ Namespace, socket, GuardedOn }: ClientConne
   });
 }
 
+function HasAdmittedConnection(io: ClientNamespaceServer, socket: ClientSocket): boolean {
+  for (const Other of io.sockets.sockets.values()) {
+    if (Other !== socket && Other.UUID === socket.UUID && Other.Transport && !Other.Blocked) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Wire the default namespace (ShowTrak client agents) onto the Socket.IO server.
 function SetupClientNamespace(io: ClientNamespaceServer) {
   const Namespace: ClientNamespaceState = {
@@ -276,7 +285,11 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
         // phase, before this await), and nothing below is.
         const Refused = ApplyClientEncryption(Connection);
         if (Refused) {
-          await ClientManager.SetTransport(socket.UUID, { Block: Refused });
+          // Not said of a client that is here on another connection, let in: this
+          // one is a copy of it, or something else using its ID.
+          if (!HasAdmittedConnection(io, socket)) {
+            await ClientManager.SetTransport(socket.UUID, { Block: Refused });
+          }
           return;
         }
       }

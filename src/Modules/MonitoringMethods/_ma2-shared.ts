@@ -137,6 +137,8 @@ export async function QueryMa2Status(
   let Raw = '';
   let Phase: 'banner' | 'login' | 'version' = 'banner';
   let MarkLen = 0; // index into Clean at the current phase's start
+  // The prompt that ends the login reply has not arrived yet.
+  let LoginPromptDue = false;
   let IsGrandMa2 = false;
   let Banner: string | null = null;
 
@@ -217,6 +219,7 @@ export async function QueryMa2Status(
             return;
           }
           Phase = 'version';
+          LoginPromptDue = !PROMPT_RE.test(Seg.slice(Seg.search(/logged in as user/i)));
           MarkLen = Clean().length;
           return;
         }
@@ -227,11 +230,20 @@ export async function QueryMa2Status(
       }
 
       // version phase; wait for the response to be prompt-terminated.
-      const Seg = Clean().slice(MarkLen);
-      if (PROMPT_RE.test(Seg)) {
-        const Parsed = ParseVersionReply(Seg);
-        Session.Finish(Reachable(Session, 'ok', Parsed));
+      let Seg = Clean().slice(MarkLen);
+      let Prompt = PROMPT_RE.exec(Seg);
+      if (Prompt && LoginPromptDue) {
+        LoginPromptDue = false;
+        const End = Prompt.index + Prompt[0].length;
+        const Before = ParseVersionReply(Seg.slice(0, End));
+        if (!Before.Version && !Before.ShowFile) {
+          // Only the end of the login reply: the version is still to come.
+          MarkLen += End;
+          Seg = Seg.slice(End);
+          Prompt = PROMPT_RE.exec(Seg);
+        }
       }
+      if (Prompt) Session.Finish(Reachable(Session, 'ok', ParseVersionReply(Seg)));
     },
     OnTimeout: (Session) => Unfinished(Session, `No banner from grandMA2 after ${BudgetMs}ms`),
     OnError: (Message) => Failed(Message),

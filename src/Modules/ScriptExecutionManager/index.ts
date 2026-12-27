@@ -317,6 +317,20 @@ const Manager = {
     }
   },
 
+  // The client's program started anew at some point after `Before`: whatever it was
+  // running then went down with it, and nobody is left to report on it. Settled
+  // now, so that what waits behind it does not wait for its timeout.
+  async FailInterrupted(UUID: string, Before: number): Promise<void> {
+    for (const Request of [...ScriptExecutions]) {
+      if (Request.Internal || !Request.Dispatched || Request.Status !== 'Pending') continue;
+      if (Request.Client?.UUID !== UUID || Request.Timer.Start >= Before) continue;
+      await Manager.Complete(
+        Request.RequestID,
+        'ShowTrak Client restarted while this script was running'
+      );
+    }
+  },
+
   // This client's tasks of that name that were sent before `Before` and are still
   // waiting for an answer.
   GetUnanswered(UUID: string, TaskName: string, Before: number): string[] {
@@ -585,6 +599,10 @@ const Manager = {
     const Request = ScriptExecutions.find((execution) => execution.RequestID === RequestID);
     if (Err) Logger.error(`Script execution failed for ${Request?.Client?.UUID}`, Err);
     if (!Request) return;
+    // The first answer stands. Only a success that arrives after its timeout
+    // corrects what is shown; a second answer (two machines on one identity)
+    // must not turn a finished run into a failure, or raise an alert for it.
+    if (Request.Status === 'Completed' || (Request.Status === 'Failed' && Err)) return;
     Manager.ClearTimeout(Request);
     if (Err)
       Request.Error = typeof Err === 'string' ? Err : (Err as Error).message || 'Unknown error';

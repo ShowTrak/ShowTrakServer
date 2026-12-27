@@ -1,3 +1,4 @@
+import { ChangedFields } from './lib/changed-fields';
 import { openModal, closeModal } from './lib/modal';
 import { buildModalHeader } from '@showtrak/protocol/ui/modal-header';
 import { HELP_PAGES } from './lib/help-links';
@@ -267,6 +268,10 @@ export function ResetAlertRuleEditor() {
   ShowAlertRuleMainContent();
 }
 
+// The rule as the editor was filled with it: leaving the editor saves only what
+// was changed in it, and nothing when nothing was.
+let AlertRuleBaseline: ReturnType<typeof BuildAlertRulePayloadFromEditor> | null = null;
+
 export function OpenAlertRuleEditor(Rule: AlertRuleView | null) {
   if (!Rule) {
     ResetAlertRuleEditor();
@@ -280,6 +285,9 @@ export function OpenAlertRuleEditor(Rule: AlertRuleView | null) {
   $('#ALERT_RULE_TITLE').val(Rule.Title || '');
   $('#ALERT_RULE_DELETE').removeClass('d-none');
 
+  setAlertScopeSelected(
+    alertScopeToSelectedValues(Rule.Scope || { Workspace: false, Groups: [], Clients: [] })
+  );
   PopulateAlertScopeOptions(Rule);
 
   const TriggerTypes = NormalizeAlertTriggerTypes(Rule.TriggerTypes);
@@ -295,6 +303,9 @@ export function OpenAlertRuleEditor(Rule: AlertRuleView | null) {
     }))
   );
   RenderAlertActionsList();
+  AlertRuleBaseline = JSON.parse(
+    JSON.stringify(BuildAlertRulePayloadFromEditor())
+  ) as typeof AlertRuleBaseline;
   ShowAlertRuleMainContent();
   ShowAlertEditorPanel();
 }
@@ -385,7 +396,12 @@ export async function AutoSaveAlertRuleFromEditor() {
   }
 
   if (IsExisting) {
-    const [Err] = await window.API.UpdateAlertRule(String(AlertRuleEditorRuleID), Payload);
+    // The triggers and their settings are one choice.
+    const Changes = AlertRuleBaseline
+      ? ChangedFields(AlertRuleBaseline, Payload, [['TriggerTypes', 'TriggerConfig']])
+      : Payload;
+    if (!Object.keys(Changes).length) return;
+    const [Err] = await window.API.UpdateAlertRule(String(AlertRuleEditorRuleID), Changes);
     if (Err) return Notify(Err, 'error');
     Notify('Alert rule saved.', 'success', 1200);
   } else {

@@ -1,6 +1,21 @@
 // The key and lifetime a probe result is cached under in the MonitoringMethods
 // registry's (./index) run cache.
-import type { MonitoringMethod, MonitoringTargetLike } from './types';
+import type { MonitoringMethod, MonitoringResult, MonitoringTargetLike } from './types';
+
+// Results handed out by the registry's run cache. Each is a fresh object per
+// probe, so two callers holding the same one were answered by the same probe.
+const ProbeResults = new WeakSet<object>();
+
+export function MarkProbeResult(Result: MonitoringResult): MonitoringResult {
+  if (!Result || typeof Result !== 'object') return Result;
+  const Own = { ...Result };
+  ProbeResults.add(Own);
+  return Own;
+}
+
+export function IsSharedProbe(Result: unknown): boolean {
+  return !!Result && typeof Result === 'object' && ProbeResults.has(Result);
+}
 
 export function stableStringify(Value: unknown): string {
   if (Value == null) return 'null';

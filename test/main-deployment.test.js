@@ -33,6 +33,7 @@ const state = {
   allClients: [null, []],
   scripts: [{ ID: 'a', isValid: true }],
   addTaskId: 1,
+  executions: [],
   clientGetThrows: false,
 };
 
@@ -44,6 +45,7 @@ function client(UUID, { Online = true, ScriptsFingerprint = 'fp-old', Integrated
 
 const scriptMgr = recordingManager({
   GetDeploymentFingerprint: () => state.serverFingerprint,
+  IsCurrentDeployment: async (Reported) => !!Reported && Reported === state.serverFingerprint,
   GetScripts: () => state.scripts,
 });
 const clientMgr = recordingManager({
@@ -58,6 +60,8 @@ const execMgr = recordingManager({
   ClearSettled: async () => undefined,
   AddInternalTaskToQueue: async () => `req-${state.addTaskId++}`,
   Complete: async () => undefined,
+  GetAllExecutions: async () => state.executions,
+  RemoveSettled: async () => 0,
 });
 
 const loggerStub = {
@@ -241,6 +245,36 @@ test('a fresh deployment resets the execution queue', async () => {
   assert.deepEqual(Targets, ['pc-1']);
   assert.equal(Label, 'Deploying Scripts');
   assert.deepEqual(Options, { resetQueue: true });
+});
+
+test("a client coming online clears only its own last deployment, nobody else's runs", async () => {
+  const D = freshDeployment();
+  client('back');
+  const row = (RequestID, UUID, Name, Internal, Status = 'Completed') => ({
+    RequestID,
+    Status,
+    Internal,
+    Script: { Name },
+    Client: { UUID },
+  });
+  state.executions = [
+    row('own-deploy', 'back', 'Deploying Scripts', true),
+    row('own-run', 'back', 'Show Start', false, 'Failed'),
+    row('other-deploy', 'other', 'Deploying Scripts', true),
+    row('other-run', 'other', 'Show Start', false, 'Failed'),
+  ];
+  await D.TriggerScriptDeployment(['back'], 'client-online');
+  state.executions = [];
+  assert.equal(execMgr.__callsTo('ClearSettled').length, 0);
+  assert.deepEqual(execMgr.__callsTo('RemoveSettled').at(-1).args, [['own-deploy']]);
+  assert.equal(dispatches().at(-1)[3].resetQueue, false);
+});
+
+test('a deployment an operator asks for goes out to an up-to-date client too', async () => {
+  const D = freshDeployment();
+  client('current', { ScriptsFingerprint: 'fp-server' });
+  await D.TriggerScriptDeployment(['current'], 'manual-request');
+  assert.equal(dispatches().length, 1);
 });
 
 test('a same-fingerprint retrigger dispatches only the NEW targets, without resetting', async () => {

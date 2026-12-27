@@ -1,6 +1,8 @@
 // The Client's per-instance working state (used by ./client and its client-*
 // siblings), held in WeakMaps beside the instance rather than on it, and the
 // record of each domain's last full report kept in one of them.
+import type { AudioEndpoint, AudioEndpointView, RunningApplicationItem } from '@showtrak/protocol';
+import type { ApplicationFaultMaps } from './client-applications';
 import type { Client } from './client';
 import type { ResourceAlarmState, USBMemory } from './health';
 
@@ -18,6 +20,28 @@ export const StartupGraceTimers = new WeakMap<Client, ReturnType<typeof setTimeo
 // not something any surface displays (ResourceAlarms is the displayed result).
 export const ResourceAlarmStates = new WeakMap<Client, ResourceAlarmState>();
 export const USBMemories = new WeakMap<Client, USBMemory>();
+
+// The applications as last read before a failed sample emptied the stored list,
+// on this connection. What the next good report changes is worked out from this,
+// so an application that stops while a sample fails is still announced. A client
+// before 3.32.1 also keeps its own baseline across a failed sample and carries
+// on with deltas against it, which only make sense against this list.
+export interface ApplicationReading {
+  Items: RunningApplicationItem[];
+  Faults: ApplicationFaultMaps;
+  Foreground: string | null | undefined;
+}
+export const LastGoodApplications = new WeakMap<Client, ApplicationReading>();
+
+// The last good audio reading per audio system on this connection. What changed
+// is worked out from this rather than from the report before, so a device that
+// goes while a sample fails is still announced. Per system because a Linux
+// client names the same device differently when it falls back to ALSA.
+export interface AudioReading {
+  Endpoints: AudioEndpoint[];
+  OutOfRange: Map<string, AudioEndpointView>;
+}
+export const LastGoodAudio = new WeakMap<Client, Map<string, AudioReading>>();
 
 // The signature of the last full report per telemetry domain on this
 // connection (see ReportSignature). Working state like the above, so held off

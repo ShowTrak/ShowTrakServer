@@ -105,10 +105,13 @@ export function AttachSecureListener(Server: http.Server, Options: SecureListene
       DeliverToHttp(Secured);
     });
     // A failed handshake (a port scan, a client with the wrong pin) is the
-    // peer's problem. The socket is already being torn down, and its closing
-    // is where it is counted.
-    TlsServer.on('tlsClientError', (Err: Error & { code?: string }) => {
+    // peer's problem, and its closing is where it is counted. Closing it is up
+    // to us: a bare TLS server only reports one that failed or ran out of time
+    // (an HTTPS server closes it), and a peer that had stopped half way would
+    // otherwise keep its socket open here for good.
+    TlsServer.on('tlsClientError', (Err: Error & { code?: string }, Secured: tls.TLSSocket) => {
       Logger.debug('TLS handshake failed:', Err.code || Err.message);
+      Secured.destroy();
     });
     return TlsServer;
   };

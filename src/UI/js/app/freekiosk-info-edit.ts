@@ -15,6 +15,7 @@
 // (freekiosk-monitoring.ts), which save as they change. This tab owns only the
 // display mode among the terminal's Settings, and its Save merges that over the
 // stored settings so it can never undo a monitoring change made meanwhile.
+import { ChangedFields } from './lib/changed-fields';
 import type { FreeKioskTerminalView } from '@showtrak/protocol';
 import { AppMode, Capabilities, FreeKioskTerminals } from './state';
 import { HandleNonFatalError } from './utils';
@@ -270,14 +271,22 @@ async function SaveTerminal(): Promise<void> {
     await Notify(Invalid, 'error');
     return;
   }
+  // Only what was changed here, so a change made elsewhere meanwhile stands.
+  const Changes = Mounted.Baseline
+    ? ChangedFields(JSON.parse(Mounted.Baseline) as Record<string, unknown>, Payload)
+    : Payload;
   // Over the latest stored settings (and any monitoring save still in flight),
   // not the copy this form was filled from.
-  Payload.Settings = {
-    ...EffectiveFreeKioskSettings(UUID, CachedTerminal(UUID)?.Settings ?? Mounted.Source.Settings),
-    ...(Payload.Settings as object),
-  };
+  if (Changes.Settings)
+    Changes.Settings = {
+      ...EffectiveFreeKioskSettings(
+        UUID,
+        CachedTerminal(UUID)?.Settings ?? Mounted.Source.Settings
+      ),
+      ...(Changes.Settings as object),
+    };
   $('#CLIENT_INFO_SAVE').prop('disabled', true);
-  const [Err] = await window.API.UpdateFreeKioskTerminal(UUID, Payload);
+  const [Err] = await window.API.UpdateFreeKioskTerminal(UUID, Changes);
   if (Err) {
     // The form keeps everything typed, so the operator can correct and retry.
     await Notify(Err, 'error');

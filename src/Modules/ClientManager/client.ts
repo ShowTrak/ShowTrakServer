@@ -171,6 +171,8 @@ class Client {
   // Applications additionally carry their own sampler status, so this tracks
   // whether the stored snapshot came from a sample that actually succeeded.
   HasApplicationTelemetry: boolean = false;
+  HasPowerTelemetry: boolean = false;
+  HasTemperatureTelemetry: boolean = false;
   // Same rule for audio: only a sample whose collector reported `ok` is evidence.
   // An `error` or `unsupported` report says nothing about whether a device is
   // there, so it holds the critical audio checks rather than failing them.

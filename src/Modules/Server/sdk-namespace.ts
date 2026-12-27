@@ -226,11 +226,13 @@ function SetupSdkNamespace(io: SdkIOServer) {
       socket.emit('paired', { deviceId: socket.DeviceID as string, deviceToken: DeviceToken });
     }
 
-    await SendSdkInitialState(socket);
-
+    // Before anything is awaited: Socket.IO drops an event that arrives while
+    // nothing listens for it, and its ack is then never called.
     RegisterSdkCommandHandler(socket);
     RegisterSdkRpcBridge(socket);
     RegisterSdkLiveLevelHandlers(socket);
+
+    await SendSdkInitialState(socket);
   });
 
   return sdk;

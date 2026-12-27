@@ -293,10 +293,12 @@ export function buildUSBView(
   for (const Entry of Names)
     if (Entry && !ByName.has(Entry.NameKey)) ByName.set(Entry.NameKey, Entry);
 
-  // Name-based guarding counts every connected device of the name, but only
-  // devices without a serial can be guarded by it (a serial is the better key).
+  // Name-based guarding covers, and so counts, only devices without a serial (a
+  // serial is the better key). Counting a serialised device of the same make and
+  // model would let it stand in for a guarded one that was unplugged.
   const CountByName = new Map<string, number>();
   for (const Device of Reported) {
+    if (normalizeSerialNumber(Device.SerialNumber)) continue;
     const Key = normalizeUSBNameKey(Device.ManufacturerName, Device.ProductName);
     CountByName.set(Key, (CountByName.get(Key) || 0) + 1);
   }

@@ -84,13 +84,10 @@ async function getAllClients(): Promise<ResolvedClient[]> {
 // A group by slug, or by numeric GroupID as the transitional fallback.
 async function resolveGroup(Key: string) {
   const Trimmed = String(Key ?? '').trim();
-  let Group = null;
-  if (/^\d+$/.test(Trimmed)) {
+  let Group = await GroupManager.GetBySlug(Trimmed);
+  if (!Group && /^\d+$/.test(Trimmed)) {
     const [GroupErr, ByID] = await GroupManager.Get(Number(Trimmed));
     if (!GroupErr && ByID) Group = ByID;
-  }
-  if (!Group && typeof GroupManager.GetBySlug === 'function') {
-    Group = await GroupManager.GetBySlug(Trimmed);
   }
   return Group || null;
 }
@@ -98,13 +95,10 @@ async function resolveGroup(Key: string) {
 // A tag by slug, or by numeric TagID as the transitional fallback.
 async function resolveTag(Key: string) {
   const Trimmed = String(Key ?? '').trim();
-  let Tag = null;
-  if (/^\d+$/.test(Trimmed)) {
+  let Tag = await TagManager.GetBySlug(Trimmed);
+  if (!Tag && /^\d+$/.test(Trimmed)) {
     const [TagErr, ByID] = await TagManager.Get(Number(Trimmed));
     if (!TagErr && ByID) Tag = ByID;
-  }
-  if (!Tag && typeof TagManager.GetBySlug === 'function') {
-    Tag = await TagManager.GetBySlug(Trimmed);
   }
   return Tag || null;
 }

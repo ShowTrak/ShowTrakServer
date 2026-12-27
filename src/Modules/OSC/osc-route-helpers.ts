@@ -84,12 +84,12 @@ export async function resolveClientByKey(Key: string): Promise<OSCClient | null>
 // Resolve a group addressed over OSC by either its numeric GroupID or its slug.
 export async function resolveGroupByKey(Key: string): Promise<OSCGroup | null> {
   const Trimmed = String(Key ?? '').trim();
+  // Slug first: a slug may itself be a number ("2").
+  const BySlug = await GroupManager.GetBySlug(Trimmed);
+  if (BySlug) return BySlug;
   if (/^\d+$/.test(Trimmed)) {
     const [GroupErr, Group] = await GroupManager.Get(Number(Trimmed));
     if (!GroupErr && Group) return Group;
-  }
-  if (typeof GroupManager.GetBySlug === 'function') {
-    return await GroupManager.GetBySlug(Trimmed);
   }
   return null;
 }
@@ -116,12 +116,12 @@ export async function getGroupClients(
 // Resolve a tag addressed over OSC by either its numeric TagID or its slug.
 export async function resolveTagByKey(Key: string): Promise<OSCTag | null> {
   const Trimmed = String(Key ?? '').trim();
+  // Slug first: a slug may itself be a number ("2").
+  const BySlug = await TagManager.GetBySlug(Trimmed);
+  if (BySlug) return BySlug;
   if (/^\d+$/.test(Trimmed)) {
     const [TagErr, Tag] = await TagManager.Get(Number(Trimmed));
     if (!TagErr && Tag) return Tag;
-  }
-  if (typeof TagManager.GetBySlug === 'function') {
-    return await TagManager.GetBySlug(Trimmed);
   }
   return null;
 }

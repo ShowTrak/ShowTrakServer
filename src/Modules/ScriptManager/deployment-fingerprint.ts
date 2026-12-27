@@ -19,7 +19,7 @@ interface FingerprintScriptEntry {
   Name: string;
   Description: string;
   Colour: number;
-  Icon: string;
+  Icon?: string;
   Weight: number;
   Confirmation: boolean;
   Timeout: number;
@@ -43,7 +43,15 @@ function NormalizeFileEntryForFingerprint(File: ScriptFileEntry): FingerprintFil
   };
 }
 
-export function BuildDeploymentFingerprint(ScriptList: ScriptCatalogEntry[]): string {
+/**
+ * `WithIcon: false` is the form every client reports: they hash the catalog without
+ * the icon, which is no reason to send anything again (the icon is also in
+ * Script.json, whose checksum both forms hash).
+ */
+export function BuildDeploymentFingerprint(
+  ScriptList: ScriptCatalogEntry[],
+  { WithIcon = true }: { WithIcon?: boolean } = {}
+): string {
   const Normalized = (Array.isArray(ScriptList) ? ScriptList : [])
     .map((Script): FingerprintScriptEntry | null => {
       if (!Script || typeof Script !== 'object') return null;
@@ -60,7 +68,9 @@ export function BuildDeploymentFingerprint(ScriptList: ScriptCatalogEntry[]): st
         Name: String(Script.Name || ''),
         Description: String(Script.Description || ''),
         Colour: typeof Script.Colour === 'number' ? Script.Colour : 6,
-        Icon: typeof Script.Icon === 'string' && Script.Icon ? Script.Icon : 'terminal',
+        ...(WithIcon
+          ? { Icon: typeof Script.Icon === 'string' && Script.Icon ? Script.Icon : 'terminal' }
+          : {}),
         Weight: typeof Script.Weight === 'number' ? Script.Weight : 0,
         Confirmation: !!Script.Confirmation,
         Timeout:

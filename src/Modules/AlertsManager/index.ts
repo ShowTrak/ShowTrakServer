@@ -30,7 +30,8 @@ import {
   SetRuleList,
   SetStartedAt,
   forgetClient,
-  StartedAt,
+  forgetMonitor,
+  IsSettling,
 } from './state';
 import { startHistoryPruning } from './history';
 import { evaluateAgainstRules } from './dispatch';
@@ -45,6 +46,7 @@ import {
   HandleClientUpdated,
   HandleFreeKioskTerminalUpdated,
   HandleMonitoringTargetUpdated,
+  ResetFreeKioskAlarmState,
 } from './status-updates';
 import type {
   AlertEntityLike,
@@ -90,6 +92,7 @@ interface AlertsManagerType {
   HandleScriptExecutionUpdated(Executions: unknown): Promise<void>;
   FlushSettledBaselineFaults(MinAgeMs: number, Clients?: AlertEntityLike[]): Promise<number>;
   ForgetClient(UUID: string): void;
+  ForgetMonitor(TargetID: number, CheckIDs: number[]): void;
   Reload(): Promise<void>;
 }
 
@@ -379,9 +382,13 @@ Manager.FlushSettledBaselineFaults = async (MinAgeMs: number, Clients: AlertEnti
   if (!Initialized) await Manager.Init();
 
   const Now = Date.now();
+  // A clock set back since a fault was held would hold it for just as long.
+  for (const Fault of PendingBaselineFaults.values()) {
+    if (Now < Fault.FirstSeenAt) Fault.FirstSeenAt = Now;
+  }
   // The server's own start counts as the beginning of the settle period, so a
   // sweep that runs early (a fault seen seconds after boot) waits its turn.
-  if (Now - StartedAt < MinAgeMs) return 0;
+  if (IsSettling(MinAgeMs, Now)) return 0;
 
   // The faults are raised together, not one at a time: awaited in turn, 100
   // clients that were offline at start-up and one unreachable webhook meant the
@@ -424,6 +431,7 @@ Manager.FlushSettledBaselineFaults = async (MinAgeMs: number, Clients: AlertEnti
 };
 
 Manager.ForgetClient = forgetClient;
+Manager.ForgetMonitor = forgetMonitor;
 
 // Rebuild in-memory rules after external bulk writes (e.g., config import).
 Manager.Reload = async () => {
@@ -433,6 +441,7 @@ Manager.Reload = async () => {
   EntityDegradedState.clear();
   EntityDegradedAnnounced.clear();
   PendingBaselineFaults.clear();
+  ResetFreeKioskAlarmState();
   // The reloaded state is as fresh as a boot, so give it the same settle period
   // rather than announcing everything the first sweep finds.
   SetStartedAt(Date.now());

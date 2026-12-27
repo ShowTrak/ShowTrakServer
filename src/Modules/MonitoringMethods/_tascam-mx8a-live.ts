@@ -302,6 +302,9 @@ async function MeterLiveConnection(
       if (Syncing === Run) Syncing = null;
     });
   };
+  // A viewer that came while the first Sync was waiting for the unit found no
+  // Resync to call. Sends nothing when the viewers are still the same.
+  if (Live.Subscribers.size) Live.Resync();
   let Release: () => void = () => undefined;
   const Released = new Promise<void>((Resolve) => (Release = Resolve));
   Live.End = Release;

@@ -52,6 +52,9 @@ const Logger = CreateLogger('TerminalManager');
 
 // How long a client gets to start the shell and say so.
 const OPEN_TIMEOUT_MS = 10_000;
+// The same for a shell with administrator rights: the client may have to start
+// its helper first, and gives that up to 35 seconds, a second try included.
+const OPEN_ELEVATED_TIMEOUT_MS = 40_000;
 
 /** The part of a client's socket this module uses. */
 export interface TerminalSocket {
@@ -90,6 +93,8 @@ interface Session {
   StartedAt: number;
   ClientName: string;
   AuditSource: string | null;
+  /** Whether its opening is in the audit log: only then is its end. */
+  Recorded: boolean;
 }
 
 // What each client's live connection last said it can offer.
@@ -97,8 +102,9 @@ const Offers = new Map<string, { Socket: TerminalSocket; Availability: TerminalA
 const Sessions = new Map<string, Session>();
 // One session per client.
 const SessionByClient = new Map<string, string>();
-// Clients with an open request still waiting on the client's answer.
-const Opening = new Set<string>();
+// Clients with an open request still waiting on the client's answer, and the
+// session it is for.
+const Opening = new Map<string, string>();
 
 async function FeatureEnabled(): Promise<boolean> {
   // On unless switched off: a setting that cannot be read is not a "no".
@@ -194,6 +200,8 @@ function End(Entry: Session, Info: TerminalExitInfo, TellClient: boolean): Promi
   if (Sessions.get(Entry.ID) !== Entry) return Promise.resolve();
   Sessions.delete(Entry.ID);
   if (SessionByClient.get(Entry.UUID) === Entry.ID) SessionByClient.delete(Entry.UUID);
+  // Over before the client answered: another may be opened without waiting for that.
+  if (Opening.get(Entry.UUID) === Entry.ID) Opening.delete(Entry.UUID);
   if (TellClient && Entry.Socket.connected) {
     try {
       Entry.Socket.emit('TerminalClose', Entry.ID);
@@ -217,6 +225,7 @@ function End(Entry: Session, Info: TerminalExitInfo, TellClient: boolean): Promi
     // The window that opened it has gone; there is nobody to tell.
   }
   PublishView(Entry.UUID);
+  if (!Entry.Recorded) return Promise.resolve();
   return RecordClosed(Entry, Exit).catch((Err: unknown) => {
     Logger.error('Failed to record the end of a terminal session:', Err);
   });
@@ -363,20 +372,22 @@ export const Manager = {
       StartedAt: Date.now(),
       ClientName: ClientDisplayName(Client),
       AuditSource: CurrentAuditSource(),
+      Recorded: false,
     };
     Sessions.set(SessionID, Entry);
     SessionByClient.set(UUID, SessionID);
-    Opening.add(UUID);
+    Opening.set(UUID, SessionID);
 
     const Forget = () => {
       if (Sessions.get(SessionID) === Entry) Sessions.delete(SessionID);
       if (SessionByClient.get(UUID) === SessionID) SessionByClient.delete(UUID);
     };
 
+    const OpenTimeoutMs = Offered?.Elevated === true ? OPEN_ELEVATED_TIMEOUT_MS : OPEN_TIMEOUT_MS;
     let Answer: TerminalOpenResult;
     try {
       Answer = await new Promise<TerminalOpenResult>((Resolve) => {
-        Socket.timeout(OPEN_TIMEOUT_MS).emit('TerminalOpen', Request, (TimeoutErr, Reply) => {
+        Socket.timeout(OpenTimeoutMs).emit('TerminalOpen', Request, (TimeoutErr, Reply) => {
           if (TimeoutErr) {
             Resolve({ Ok: false, Error: 'The client did not answer in time.' });
             return;
@@ -391,7 +402,7 @@ export const Manager = {
     } catch (EmitErr) {
       Answer = { Ok: false, Error: EmitErr instanceof Error ? EmitErr.message : String(EmitErr) };
     } finally {
-      Opening.delete(UUID);
+      if (Opening.get(UUID) === SessionID) Opening.delete(UUID);
     }
 
     if (!Answer.Ok) {
@@ -418,6 +429,7 @@ export const Manager = {
     Entry.StartedAt = Date.now();
     Logger.log(`Terminal session opened on ${UUID} (${Entry.Shell.Label})`);
     PublishView(UUID);
+    Entry.Recorded = true;
     await RecordOpened(Entry);
     return Ok({ SessionID, UUID, Shell: Entry.Shell });
   },

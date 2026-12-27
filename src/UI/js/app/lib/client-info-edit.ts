@@ -8,6 +8,7 @@
 // changes. Every kind of entity is edited this way; none has an editor modal of
 // its own any more (the Add flows for monitors, dummies and FreeKiosk terminals
 // aside, which create rather than edit).
+import { ChangedFields } from './changed-fields';
 import type { ClientInfoKind } from './client-info-tabs';
 import { ArrayOrEmpty } from '@showtrak/protocol/common';
 import { NormalizeMacAddress, ZERO_MAC } from '../../../../common/mac-address';
@@ -206,4 +207,23 @@ export function BuildClientUpdatePayload(
   }
 
   return Payload;
+}
+
+/**
+ * The part of the payload the operator changed: `Before` is the payload of the
+ * form as it was filled. Empty when nothing really changed.
+ */
+export function ChangedClientFields(
+  Before: Record<string, unknown>,
+  After: Record<string, unknown>
+): Record<string, unknown> {
+  // The script and its delay are one setting.
+  const Changed = ChangedFields(Before, After, [
+    ['RunOnLaunchScriptID', 'RunOnLaunchDelaySeconds'],
+  ]);
+  // One variable's value does not carry the others with it.
+  if (Changed.Variables && Before.Variables) {
+    Changed.Variables = ChangedFields(Before.Variables, Changed.Variables);
+  }
+  return Changed;
 }

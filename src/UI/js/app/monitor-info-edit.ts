@@ -22,6 +22,7 @@ import { FormatInterval } from './lib/monitor-format';
 import { IsClientInfoEditable } from './lib/client-info-edit';
 import {
   BuildMonitorUpdatePayload,
+  ChangedMonitorSettings,
   CheckOrderChanged,
   ParseMonitorInterval,
   ReorderChecks,
@@ -51,6 +52,8 @@ const MONITOR_INFO_TAG_PICKER: TagPickerMount = {
 interface MountedMonitor {
   TargetID: number;
   Target: MonitoringTargetView;
+  /** The fields as they were filled or last saved. */
+  Baseline: MonitorSettingsEdits | null;
   /** The server-wide failure threshold a monitor with no override inherits. */
   GlobalThreshold: number;
 }
@@ -101,7 +104,7 @@ export async function MountMonitorInfoEditor(TargetID: number): Promise<void> {
   const GlobalThreshold = await Module.LoadGlobalFailureThreshold();
   if (Token !== MountToken) return;
 
-  Mounted = { TargetID: Number(TargetID), Target, GlobalThreshold };
+  Mounted = { TargetID: Number(TargetID), Target, Baseline: null, GlobalThreshold };
   Editing = CanEdit();
   $(`#${MODAL_ID}`).toggleClass(EDITING_CLASS, Editing);
   PopulateFields();
@@ -209,6 +212,7 @@ function PopulateFields(): void {
     GlobalThreshold,
     Target.FailureThreshold ?? null
   );
+  Mounted.Baseline = CollectEdits();
 }
 
 function RenderReadOnlyFields(): void {
@@ -251,35 +255,41 @@ function FlushPendingSave(): void {
 }
 
 /**
- * Save the fields as they stand (read now, not when the save runs) with every
- * check, in `Order` if given. Returns once this save has settled.
+ * Save the fields changed here as they stand (read now, not when the save runs),
+ * and the checks in `Order` if given. Returns once this save has settled.
  */
 function QueueSave(Order: number[] | null): Promise<void> {
   if (!Mounted || !Editing) return SaveChain;
-  const TargetID = Mounted.TargetID;
+  const Monitor = Mounted;
   const Edits = CollectEdits();
-  SaveChain = SaveChain.then(() => SaveNow(TargetID, Edits, Order)).catch((err) =>
+  SaveChain = SaveChain.then(() => SaveNow(Monitor, Edits, Order)).catch((err) =>
     HandleNonFatalError('MonitorInfoEdit:Save', err)
   );
   return SaveChain;
 }
 
 async function SaveNow(
-  TargetID: number,
+  Monitor: MountedMonitor,
   Edits: MonitorSettingsEdits,
   Order: number[] | null
 ): Promise<void> {
-  // The full monitor, not the cached list entry: every check must travel, with
-  // all of its settings, or the save would delete or blank it.
+  const { TargetID, Baseline } = Monitor;
+  if (!Baseline) return;
+  // The full monitor, not the cached list entry: a new order sends every check,
+  // with all of its settings, or the save would delete or blank it.
   const Full = await window.API.GetMonitoringTarget(String(TargetID));
   if (!Full) return;
-  const Payload = BuildMonitorUpdatePayload(Full, Edits, Order);
-  if (!Payload) {
+  const Whole = BuildMonitorUpdatePayload(Full, Edits, Order);
+  if (!Whole) {
     await Notify('Enter a name to save this monitor.', 'info');
     return;
   }
+  // A setting changed elsewhere while this tab was open is left alone.
+  const Payload = ChangedMonitorSettings(Whole, Baseline, Edits, !!Order);
+  if (!Object.keys(Payload).length) return;
   const [Err] = await window.API.UpdateMonitoringTarget(TargetID, Payload);
   if (Err) await Notify(String(Err), 'error');
+  else Monitor.Baseline = Edits;
 }
 
 // --- Tags ----------------------------------------------------------------------

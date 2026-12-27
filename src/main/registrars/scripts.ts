@@ -185,6 +185,9 @@ function registerScriptDispatch(): void {
 
 // The execution panel: retrying failed runs, a run's console output, and
 // clearing the finished rows.
+// The failed rows a retry is replacing right now.
+const RetryingRows = new Set<string>();
+
 function registerExecutionPanel(): void {
   // Retry failed executions from the execution panel. Each retryable failure
   // (see ScriptExecutionManager/retry) has its row dropped and its action
@@ -199,15 +202,23 @@ function registerExecutionPanel(): void {
     } catch (error) {
       return validationErrorTuple(error);
     }
-    const Executions = await Promise.all(
-      ValidIDs.map((RequestID) => ScriptExecutionManager.GetExecution(RequestID))
-    );
-    const Groups = [];
-    for (const Group of PlanRetries(Executions)) {
-      if (Group.Kind === 'script' && !(await ScriptManager.Get(Group.ID))) continue;
-      Groups.push(Group);
+    // Two retries of the same failure (two operators, or a surface that sends
+    // it twice) are one: the second finds its rows taken.
+    const Taken = ValidIDs.filter((RequestID) => !RetryingRows.has(RequestID));
+    for (const RequestID of Taken) RetryingRows.add(RequestID);
+    const Groups: ReturnType<typeof PlanRetries> = [];
+    try {
+      const Executions = await Promise.all(
+        Taken.map((RequestID) => ScriptExecutionManager.GetExecution(RequestID))
+      );
+      for (const Group of PlanRetries(Executions)) {
+        if (Group.Kind === 'script' && !(await ScriptManager.Get(Group.ID))) continue;
+        Groups.push(Group);
+      }
+      await ScriptExecutionManager.RemoveSettled(Groups.flatMap((Group) => Group.RequestIDs));
+    } finally {
+      for (const RequestID of Taken) RetryingRows.delete(RequestID);
     }
-    await ScriptExecutionManager.RemoveSettled(Groups.flatMap((Group) => Group.RequestIDs));
     let Retried = 0;
     for (const Group of Groups) {
       Retried += Group.Targets.length;
