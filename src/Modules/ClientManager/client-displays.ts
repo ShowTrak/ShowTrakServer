@@ -8,7 +8,7 @@ import { Manager as BroadcastManager } from '../Broadcast';
 import { TRIGGERS } from '../AlertsManager/triggers';
 import { normalizeDisplayID } from './normalizers';
 import { buildDisplayView, type DisplayViewEntry } from './display';
-import { diffDisplays } from './health';
+import { diffDisplays, type DisplayTransitions } from './health';
 import type { Client } from './client';
 
 const Logger = CreateLogger('ClientManager');
@@ -77,6 +77,30 @@ export function MergeDisplayDelta(Target: Client, Delta: ValidatedDisplayDelta):
   BroadcastManager.emit('ClientUpdated', Target);
 }
 
+// A weakly identified display takes a new id when its mode changes, so the diff
+// reads it as one gone and another arrived. Where both are matched to the same
+// critical entry it is one display that changed.
+function PairRenamedDisplays(
+  Transitions: DisplayTransitions,
+  PreviousView: DisplayViewEntry[],
+  View: DisplayViewEntry[]
+): void {
+  const EntryIn = (In: DisplayViewEntry[], DisplayID: unknown) => {
+    const ID = normalizeDisplayID(DisplayID);
+    const Found = In.find((Entry) => Entry.IsConnected && Entry.DisplayID === ID);
+    return Found?.Critical?.DisplayID ?? null;
+  };
+  for (const Removed of Transitions.Removed.slice()) {
+    const Critical = EntryIn(PreviousView, Removed.DisplayID);
+    if (!Critical) continue;
+    const Added = Transitions.Added.find((One) => EntryIn(View, One.DisplayID) === Critical);
+    if (!Added) continue;
+    Transitions.Removed.splice(Transitions.Removed.indexOf(Removed), 1);
+    Transitions.Added.splice(Transitions.Added.indexOf(Added), 1);
+    Transitions.Changed.push({ Previous: Removed, Display: Added });
+  }
+}
+
 // Displays that appeared, went or changed between two trusted lists. Whether
 // one is critical is read from the view it was judged in: before the change
 // for one that went, after it for one that arrived or changed.
@@ -86,6 +110,7 @@ export function EmitDisplayTransitions(
   PreviousView: DisplayViewEntry[]
 ): void {
   const Transitions = diffDisplays(Previous, Target.ConnectedDisplayList);
+  PairRenamedDisplays(Transitions, PreviousView, Target.DisplayList);
   const CriticalIn = (View: DisplayViewEntry[], DisplayID: unknown) => {
     const ID = normalizeDisplayID(DisplayID);
     return !!ID && View.some((Entry) => Entry.IsCritical && Entry.DisplayID === ID);
