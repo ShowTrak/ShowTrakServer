@@ -157,6 +157,23 @@ async function ReinitializeSystem(): Promise<void> {
   }
 
   await ClientManager.ClearCache();
+  // A show saved before slugs existed has none until they are filled in, and
+  // its clients could not be addressed until the next start.
+  for (const Owner of [
+    ClientManager,
+    MonitoringTargetManager,
+    FreeKioskManager,
+    GroupManager,
+    TagManager,
+  ]) {
+    if (typeof Owner.BackfillSlugs !== 'function') continue;
+    try {
+      await Owner.BackfillSlugs();
+    } catch (Err: unknown) {
+      Logger.error('Failed to back-fill slugs:', Err);
+    }
+  }
+
   await AdoptionManager.ClearAllDevicesPendingAdoption();
   const [ClientsErr, Clients] = await ClientManager.GetAll();
   if (ClientsErr) return Logger.error('Failed to fetch full client list:', ClientsErr);
