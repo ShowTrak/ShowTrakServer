@@ -52,6 +52,9 @@ const Logger = CreateLogger('TerminalManager');
 
 // How long a client gets to start the shell and say so.
 const OPEN_TIMEOUT_MS = 10_000;
+// The same for a shell with administrator rights: the client may have to start
+// its helper first, and gives that up to 35 seconds, a second try included.
+const OPEN_ELEVATED_TIMEOUT_MS = 40_000;
 
 /** The part of a client's socket this module uses. */
 export interface TerminalSocket {
@@ -373,10 +376,11 @@ export const Manager = {
       if (SessionByClient.get(UUID) === SessionID) SessionByClient.delete(UUID);
     };
 
+    const OpenTimeoutMs = Offered?.Elevated === true ? OPEN_ELEVATED_TIMEOUT_MS : OPEN_TIMEOUT_MS;
     let Answer: TerminalOpenResult;
     try {
       Answer = await new Promise<TerminalOpenResult>((Resolve) => {
-        Socket.timeout(OPEN_TIMEOUT_MS).emit('TerminalOpen', Request, (TimeoutErr, Reply) => {
+        Socket.timeout(OpenTimeoutMs).emit('TerminalOpen', Request, (TimeoutErr, Reply) => {
           if (TimeoutErr) {
             Resolve({ Ok: false, Error: 'The client did not answer in time.' });
             return;
