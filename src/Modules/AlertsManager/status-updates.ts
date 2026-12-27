@@ -157,6 +157,12 @@ export async function HandleFreeKioskTerminalUpdated(Terminal: AlertEntityLike) 
   };
 
   const Tracked = FreeKioskAlarmState.get(UUID) || new Set<string>();
+  const Seen = FreeKioskSeenState.has(UUID);
+  // Recorded before any alert is awaited: a poll that lands while a slow action
+  // is still running must not find the alarm new again.
+  FreeKioskAlarmState.set(UUID, new Set(Breaching.keys()));
+  FreeKioskSeenState.add(UUID);
+  const Raising: AlertContext[] = [];
 
   for (const [MetricKey, Alarm] of Breaching) {
     const FaultKey = `metric:fk:${UUID}:${MetricKey}`;
@@ -172,13 +178,13 @@ export async function HandleFreeKioskTerminalUpdated(Terminal: AlertEntityLike) 
       RawData: Terminal,
     });
 
-    if (!FreeKioskSeenState.has(UUID)) {
+    if (!Seen) {
       // First sighting of this terminal since boot. Something already breaching
       // is a pre-existing condition, not an event; suppress it the same way a
       // client that was already offline at start-up is suppressed.
       noteBaselineFault(FaultKey, Context());
     } else if (!Tracked.has(MetricKey)) {
-      await evaluateAgainstRules(Context());
+      Raising.push(Context());
     } else {
       refreshBaselineFault(FaultKey, Context());
     }
@@ -188,8 +194,7 @@ export async function HandleFreeKioskTerminalUpdated(Terminal: AlertEntityLike) 
     if (!Breaching.has(MetricKey)) clearBaselineFault(`metric:fk:${UUID}:${MetricKey}`);
   }
 
-  FreeKioskAlarmState.set(UUID, new Set(Breaching.keys()));
-  FreeKioskSeenState.add(UUID);
+  await Promise.all(Raising.map((Context) => evaluateAgainstRules(Context)));
 }
 
 export async function HandleMonitoringTargetUpdated(Target: AlertTargetLike) {
