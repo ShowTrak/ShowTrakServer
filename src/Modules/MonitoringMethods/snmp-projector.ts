@@ -290,6 +290,10 @@ async function Run(Target: MonitoringTargetLike): Promise<MonitoringResult> {
     return { Success: false, Error: Err instanceof Error ? Err.message : String(Err) };
   }
 
+  // net-snmp reports a datagram it cannot parse as an 'error' event, which with
+  // no listener is an uncaught exception. The request itself still times out.
+  Session.on('error', () => undefined);
+
   const Started = Date.now();
   try {
     // Identity first: MIB-II is mandatory, so a transport failure here means
