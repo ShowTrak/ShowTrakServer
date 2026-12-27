@@ -197,6 +197,12 @@ export async function HandleFreeKioskTerminalUpdated(Terminal: AlertEntityLike) 
   await Promise.all(Raising.map((Context) => evaluateAgainstRules(Context)));
 }
 
+// Another show was opened: its terminals start from a fresh baseline.
+export function ResetFreeKioskAlarmState(): void {
+  FreeKioskAlarmState.clear();
+  FreeKioskSeenState.clear();
+}
+
 export async function HandleMonitoringTargetUpdated(Target: AlertTargetLike) {
   if (!Target || !Target.TargetID) return;
   // No check has reached a verdict yet (idle, or still inside its failure

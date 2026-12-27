@@ -46,6 +46,7 @@ import {
   HandleClientUpdated,
   HandleFreeKioskTerminalUpdated,
   HandleMonitoringTargetUpdated,
+  ResetFreeKioskAlarmState,
 } from './status-updates';
 import type {
   AlertEntityLike,
@@ -440,6 +441,7 @@ Manager.Reload = async () => {
   EntityDegradedState.clear();
   EntityDegradedAnnounced.clear();
   PendingBaselineFaults.clear();
+  ResetFreeKioskAlarmState();
   // The reloaded state is as fresh as a boot, so give it the same settle period
   // rather than announcing everything the first sweep finds.
   SetStartedAt(Date.now());
