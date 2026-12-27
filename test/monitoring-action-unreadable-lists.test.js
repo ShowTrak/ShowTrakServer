@@ -12,8 +12,6 @@ test('a LivePremier memory is not loaded on part of a screen list that cannot al
   assert.throws(() => Read(['S2', '3']), /Screens must be numbers/);
   assert.throws(() => Read('S2'), /Screens must be numbers/);
   assert.deepEqual(Read(['2', '3']).Screens, ['2', '3']);
-  // Nor on a screen nobody named.
-  for (const None of [undefined, null, '', [], ['']]) {
-    assert.throws(() => Read(None), /Screens must be numbers/);
-  }
+  // No screen at all is screen 1.
+  for (const None of [undefined, null, '']) assert.deepEqual(Read(None).Screens, ['1']);
 });

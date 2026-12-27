@@ -295,7 +295,7 @@ test('analogway-livepremier: action set and Destructive flags', () => {
 test('analogway-livepremier: Load Memory posts load-memory per screen', async () => {
   const M = load();
   await withServer(device(), async (s) => {
-    let r = await M.RunAction(target(s.port), 'memory.preview', { Memory: 30, Screens: [1] });
+    let r = await M.RunAction(target(s.port), 'memory.preview', { Memory: 30 });
     assert.deepEqual(r, { Success: true, Detail: 'Memory 30 loaded to Preview on screen 1' });
     r = await M.RunAction(target(s.port), 'memory.program', {
       Memory: '12',
@@ -356,7 +356,6 @@ test('analogway-livepremier: actions log in on a protected unit and reuse the co
     assert.equal(r.Success, true);
     r = await M.RunAction(target(s.port, { Password: 'secret' }), 'memory.preview', {
       Memory: 1,
-      Screens: [1],
     });
     assert.equal(r.Success, true);
     assert.equal(s.requests.filter((q) => q.url.startsWith('/auth/login')).length, 1);
@@ -378,7 +377,6 @@ test('analogway-livepremier: bad params never reach the unit', async () => {
       ['memory.preview', { Memory: 1001 }, /Memory must be/],
       ['memory.preview', { Memory: '' }, /Memory must be/],
       ['memory.preview', { Memory: 1, Screens: [] }, /Screens must be/],
-      ['memory.program', { Memory: 1 }, /Screens must be/],
       ['transition.take', {}, /Screen must be/],
       ['memory.preview', { Memory: 1, Screens: [1, 25] }, /Screens must be/],
       ['transition.take', { Screen: 0 }, /Screen must be a whole number from 1 to 24/],
@@ -397,7 +395,7 @@ test('analogway-livepremier: bad params never reach the unit', async () => {
 test('analogway-livepremier: device refusals name the screen and memory', async () => {
   const M = load();
   await withServer(device(), async (s) => {
-    let r = await M.RunAction(target(s.port), 'memory.program', { Memory: 900, Screens: [1] });
+    let r = await M.RunAction(target(s.port), 'memory.program', { Memory: 900 });
     assert.deepEqual(r, {
       Success: false,
       Error:
@@ -426,10 +424,9 @@ test('analogway-livepremier: DescribeAction binds memory, screens and destinatio
     'Load Memory 30 - Screens 1, 2 (Program)'
   );
   assert.equal(
-    M.DescribeAction('memory.preview', { Memory: 4, Screens: ['1'] }),
+    M.DescribeAction('memory.preview', { Memory: 4 }),
     'Load Memory 4 - Screen 1 (Preview)'
   );
-  assert.equal(M.DescribeAction('memory.preview', { Memory: 4 }), null);
   assert.equal(M.DescribeAction('transition.take', { Screen: 3 }), 'Take - Screen 3');
   assert.equal(M.DescribeAction('memory.program', { Memory: 0 }), null);
   assert.equal(M.DescribeAction('other', {}), null);

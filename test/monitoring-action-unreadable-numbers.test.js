@@ -37,9 +37,8 @@ test('a LivePremier Take with an unreadable or no screen number is refused, not 
       assert.deepEqual(Result, { Success: false, Error: 'Screen must be a number' });
     }
     for (const ActionID of ['memory.preview', 'memory.program']) {
-      const Result = await Run(ActionID, { Memory: '5' });
-      assert.deepEqual(asked, [], `${ActionID} was sent`);
-      assert.deepEqual(Result, { Success: false, Error: 'Screens must be numbers' });
+      assert.equal((await Run(ActionID, { Memory: '5' })).Success, true);
+      assert.match(asked.at(-1), /screens\/1\/load-memory$/);
     }
     assert.equal((await Run('transition.take', { Screen: '2' })).Success, true);
     assert.match(asked.at(-1), /screens\/2\/take$/);
