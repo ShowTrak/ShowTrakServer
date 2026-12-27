@@ -2,6 +2,7 @@
 // RenderClientInfoDetails (renders every tab/section). Read-only in Show mode;
 // in Edit mode a ShowTrak Client is edited here too (client-info-edit.ts).
 // Cross-references back into selection-init are call-time only (safe cycle).
+import { Capabilities } from './state/capabilities';
 import type { ClientView } from '@showtrak/protocol';
 import { openModal } from './lib/modal';
 import {
@@ -261,8 +262,12 @@ export function RenderClientInfoDetails(Client: ClientView) {
     const Duplicate = GetClientDuplicateIdentityText(Client);
     $('#CLIENT_INFO_DUPLICATE_IDENTITY_TEXT').text(Duplicate || '');
     $('#CLIENT_INFO_DUPLICATE_IDENTITY').toggleClass('d-none', !Duplicate);
-    // Only a key mismatch has something to reset.
-    $('#CLIENT_INFO_RESET_KEY').toggleClass('d-none', Client.EncryptionBlock !== 'key');
+    // Only a key mismatch has something to reset, and only on the server itself:
+    // a browser is not allowed to (see Modules/RemoteAccess).
+    $('#CLIENT_INFO_RESET_KEY').toggleClass(
+      'd-none',
+      !!Capabilities.isWeb || Client.EncryptionBlock !== 'key'
+    );
   } catch (err) {
     HandleNonFatalError('SelectionInit:NonFatal', err);
   }
