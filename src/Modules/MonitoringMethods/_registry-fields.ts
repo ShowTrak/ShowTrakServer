@@ -107,6 +107,23 @@ export function NormalizeFields(
   return out;
 }
 
+// An action's number that was given but cannot be read is an error. Falling back
+// to the default, as a setting does, would act on something nobody asked for.
+export function RefuseUnreadableNumbers(Schema: MonitoringSettingField[], Input: unknown): void {
+  const Source = (Input && typeof Input === 'object' ? Input : {}) as Record<string, unknown>;
+  for (const Field of Schema) {
+    const IsList = Field.Type === 'list' && Field.ItemType === 'number';
+    if (Field.Type !== 'number' && !IsList) continue;
+    const Value = Source[Field.Key];
+    const Entries: unknown[] = IsList && Array.isArray(Value) ? Value : [Value];
+    for (const Entry of Entries) {
+      if (Entry === undefined || Entry === null || Entry === '') continue;
+      if (Number.isFinite(Number(Entry))) continue;
+      throw new Error(`${Field.Label || Field.Key} must be ${IsList ? 'numbers' : 'a number'}`);
+    }
+  }
+}
+
 // The choices a method reported (Raw, from its GetSettingOptions) for its
 // FromDevice 'list' settings. Only keys naming such a setting, with well-formed
 // entries, get through.
