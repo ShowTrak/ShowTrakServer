@@ -74,7 +74,7 @@ async function RunInit(): Promise<void> {
   const Next: MonitoringTarget[] = [];
   for (const Row of Rows || []) {
     let Checks: MonitoringCheckInput[] = ChecksByTarget.get(Row.TargetID) || [];
-    if (!Checks.length && Row.Method) {
+    if (!CheckErr && !Checks.length && Row.Method) {
       const Migrated = await MigrateLegacyTargetToCheck(Row);
       if (Migrated) Checks = [Migrated];
     }
