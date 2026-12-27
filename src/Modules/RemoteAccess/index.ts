@@ -318,12 +318,14 @@ export function ToPublicSettings<T>(Settings: readonly T[] | null | undefined): 
   });
 }
 
-// OSCBulkAction is allowlisted as a whole (WOL/ExecuteScript are legitimate web
-// actions), but a few of its types drive the operator's own
-// desktop window rather than a shared server state: opening or closing modals on
-// every logged-in browser would yank the UI out from under whoever is using it.
-// These types are dropped from the web push and delivered to the desktop only.
+// OSCBulkAction is allowlisted as a whole, but some of its types must reach the
+// desktop window only. ExecuteScript and WOL are carried out by whichever
+// renderer receives them, so a browser that got them too would run the script a
+// second time (and a second browser a third). Opening or closing modals on every
+// logged-in browser would yank the UI out from under whoever is using it.
 const SUPPRESSED_BULK_ACTIONS = new Set<string>([
+  'ExecuteScript',
+  'WOL',
   'OpenClientModal',
   'CloseModals',
 ] satisfies OSCBulkActionType[]);
