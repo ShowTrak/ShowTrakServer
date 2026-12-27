@@ -182,7 +182,9 @@ function CreateHttpApp() {
   // Script files for ShowTrak Clients, served exactly as before: clients verify
   // what they download against its checksum, so nothing here re-encodes them.
   const ScriptDirectory = AppDataManager.GetScriptsDirectory();
-  app.use(express.static(ScriptDirectory));
+  // Names starting with a dot are served too: the catalog lists them, and one the
+  // client cannot fetch fails the whole deployment.
+  app.use(express.static(ScriptDirectory, { dotfiles: 'allow' }));
   // Serve Web UI (PWA) at root. Its text assets go through the compressing
   // handler (./static-assets); images, fonts and audio through express.static.
   // Vendor URLs are versioned (and cached for long) only in a shipped build: a
