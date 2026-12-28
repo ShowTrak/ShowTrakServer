@@ -66,6 +66,23 @@ test('qlab5 uses a passcode that is corrected on the check at once', async (t) =
   });
 });
 
+// Whatever differs in the passcode makes it another connection, and nothing of the
+// passcode can be read from the name a connection is kept under.
+test('qlab5 keeps a connection for each passcode, under a name that does not hold it', () => {
+  const { BuildKey } = require('../dist/Modules/MonitoringMethods/_qlab-connection.js');
+  const key = (Passcode) =>
+    BuildKey({ Address: 'QLab.local', Port: 53000, Workspace: 'A', Passcode });
+  const passcodes = ['', '1234', '1235', '2234', 'abcd', 'ABCD', ' 1234', '12345'];
+  const keys = passcodes.map(key);
+  assert.equal(new Set(keys).size, passcodes.length);
+  assert.deepEqual(passcodes.map(key), keys, 'the same passcode is the same connection');
+  for (const [at, passcode] of passcodes.entries()) {
+    if (passcode.trim().length < 4) continue;
+    assert.equal(keys[at].toLowerCase().includes(passcode.trim().toLowerCase()), false, keys[at]);
+  }
+  assert.match(keys[1], /^qlab\.local\|53000\|/);
+});
+
 // The mode is denied to the same passcodes as the running cues. A check that watches
 // it and is not told must not be green either.
 test('qlab5 says so for the mode as well when QLab denies it the workspace', async (t) => {

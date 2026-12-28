@@ -20,7 +20,6 @@
 //
 // Importing this module has NO side effects: nothing connects until the first
 // Observe().
-import crypto from 'crypto';
 import net from 'net';
 import { CreateLogger } from '../Logger';
 import { EncodeOscTcp, DecodeOscStream, type OscArg, type OscMessage } from './_osc-shared';
@@ -170,10 +169,13 @@ interface ReplyWaiter {
 // One connection per target and passcode. A passcode that is corrected on the check
 // makes it another connection, so it is used at once: the one made with the old
 // passcode is no longer observed and closes itself. Checks that give different
-// passcodes for one workspace each get what their own passcode allows. (As a hash:
-// a key is a name, and names end up in logs.)
+// passcodes for one workspace each get what their own passcode allows. The key does
+// not hold the passcode, nor anything it could be worked out from (it is four
+// digits): each one is known by a number, in the order they were first seen.
+const PasscodeNumbers = new Map<string, number>();
 export function BuildKey(P: ConnectionParams): string {
-  const Passcode = crypto.createHash('sha256').update(P.Passcode).digest('hex').slice(0, 16);
+  if (!PasscodeNumbers.has(P.Passcode)) PasscodeNumbers.set(P.Passcode, PasscodeNumbers.size);
+  const Passcode = PasscodeNumbers.get(P.Passcode);
   return `${P.Address.toLowerCase()}|${P.Port}|${NormalizeWorkspace(P.Workspace)}|${Passcode}`;
 }
 
