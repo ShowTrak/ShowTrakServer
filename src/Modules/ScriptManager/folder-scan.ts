@@ -10,6 +10,7 @@ import { Manager as BroadcastManager } from '../Broadcast';
 
 import { PLATFORM_KEYS, NormalizeScriptConfig } from './schema';
 import { InvalidScript, Script } from './catalog-entries';
+import { MAX_SCRIPT_FILE_BYTES, RefuseLargeFiles } from './client-catalog';
 import type { ScriptCatalogEntry, ScriptFileEntry, ScriptPlatformMap } from '@showtrak/protocol';
 
 const Logger = CreateLogger('ScriptManager');
@@ -206,13 +207,23 @@ export async function LoadScriptFolder(ScriptsDirectory: string, ScriptFolder: s
     ScriptFolderPath,
     filesNeedingChecksum
   );
+  // One over the limit is never sent, so it needs no checksum either.
+  const Large = filesNeedingChecksum.filter((File) => File.Size > MAX_SCRIPT_FILE_BYTES);
+  const Sendable = filesNeedingChecksum.filter((File) => File.Size <= MAX_SCRIPT_FILE_BYTES);
   // Compute checksums with bounded concurrency to avoid blocking startup
-  await runWithConcurrency(filesNeedingChecksum, 8, async (File) => {
+  await runWithConcurrency(Sendable, 8, async (File) => {
     File.Entry.Checksum = await ChecksumWalkedFile(File);
   });
 
   const CompatiblePlatforms = ResolveCompatiblePlatforms(ScriptFolderPath, config.Platforms);
-  return new Script(ScriptFolder, config, AllFilesInFolder, CompatiblePlatforms, errors);
+  const Loaded = new Script(ScriptFolder, config, AllFilesInFolder, CompatiblePlatforms, errors);
+  if (Large.length > 0) {
+    RefuseLargeFiles(
+      Loaded,
+      Large.map((File) => ({ Path: File.Entry.Path, Size: File.Size }))
+    );
+  }
+  return Loaded;
 }
 
 export async function ListScriptFolders(ScriptsDirectory: string): Promise<string[]> {

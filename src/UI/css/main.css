@@ -6953,6 +6953,12 @@ body.mode-edit .CLIENT_TILE_COG:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.script-manager-item-problem {
+  font-size: var(--fs-sm);
+  color: var(--warning-text);
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
 .script-manager-chevron {
   font-size: var(--fs-lg);
   color: var(--text-faint);

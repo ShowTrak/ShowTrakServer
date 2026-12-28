@@ -289,6 +289,12 @@ export function RenderScriptManagerList() {
       ? `<div class="script-manager-item-desc">${Safe(Script.description)}</div>`
       : '';
 
+    // What the clients do not get of the script, and why.
+    const Problem = (Script as { problem?: string | null }).problem;
+    const ProblemLine = Problem
+      ? `<div class="script-manager-item-problem"><i class="bi bi-exclamation-triangle"></i> ${Safe(Problem)}</div>`
+      : '';
+
     const DisabledClass = Script.valid && !Script.enabled ? ' script-manager-item-disabled' : '';
 
     const IconName = NormalizeIconName(Script.icon) || 'terminal';
@@ -310,6 +316,7 @@ export function RenderScriptManagerList() {
             ${AdministratorBadge}
           </div>
           ${DescriptionLine}
+          ${ProblemLine}
         </div>
         <div class="d-flex align-items-center gap-2 flex-shrink-0">
           ${RightContent}

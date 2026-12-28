@@ -97,11 +97,11 @@ interface ScriptTemplateResult {
 interface ScriptManagerType {
   GetScripts(Force?: boolean): Promise<ScriptCatalogEntry[]>;
   /** The catalog as the clients get it: see client-catalog.ts. */
-  GetScriptsForClients(): Promise<ScriptCatalogScript[]>;
+  GetScriptsForClients(OperatingSystem?: unknown): Promise<ScriptCatalogScript[]>;
   ReloadScripts(): Promise<ScriptCatalogEntry[]>;
   GetDeploymentFingerprint(): Promise<string>;
   /** Whether a client that reports this fingerprint holds the scripts as they are now. */
-  IsCurrentDeployment(Reported: string): Promise<boolean>;
+  IsCurrentDeployment(Reported: string, OperatingSystem?: unknown): Promise<boolean>;
   /** Whether the catalog is empty because there is no scripts directory to read. */
   IsDirectoryMissing(): boolean;
   /** Whether the scripts directory was missing since this was last asked. */
@@ -210,7 +210,8 @@ Manager.GetScripts = async (Force = false) => {
   }
 };
 
-Manager.GetScriptsForClients = async () => CatalogForClients(await Manager.GetScripts());
+Manager.GetScriptsForClients = async (OperatingSystem) =>
+  CatalogForClients(await Manager.GetScripts(), OperatingSystem);
 
 // Reload the catalog from disk and notify listeners (Web UI / connected clients).
 Manager.ReloadScripts = async () => {
@@ -219,10 +220,11 @@ Manager.ReloadScripts = async () => {
   return Scripts;
 };
 
-Manager.IsCurrentDeployment = async (Reported) => {
+Manager.IsCurrentDeployment = async (Reported, OperatingSystem) => {
   if (!Reported) return false;
   if (Reported === (await Manager.GetDeploymentFingerprint())) return true;
-  return Reported === BuildDeploymentFingerprint(CatalogForClients(Scripts), { WithIcon: false });
+  const Sent = CatalogForClients(Scripts, OperatingSystem);
+  return Reported === BuildDeploymentFingerprint(Sent, { WithIcon: false });
 };
 
 Manager.IsDirectoryMissing = () => DirectoryMissing;

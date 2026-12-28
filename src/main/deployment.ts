@@ -134,7 +134,7 @@ async function ResolveOutOfDateDeploymentTargets(TargetUUIDs: string[], Force: b
     const IsOutOfDate =
       Force ||
       GetDeploymentFailure(UUID) !== null ||
-      !(await ScriptManager.IsCurrentDeployment(ClientFingerprint));
+      !(await ScriptManager.IsCurrentDeployment(ClientFingerprint, Client.OperatingSystem));
 
     if (!IsOutOfDate) {
       UpToDateTargets.push(UUID);

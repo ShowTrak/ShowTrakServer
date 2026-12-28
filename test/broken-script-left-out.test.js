@@ -135,3 +135,68 @@ test('a Script.json that cannot be read is left out in the same way, and said', 
     fs.rmSync(path.join(Dir, 'Bad'), { recursive: true });
   }
 });
+
+// --- Files the clients do not get -------------------------------------------
+
+const { DescribeLeftOut, DescribeBrokenScript, DescribeScriptProblem } = require(
+  path.join(__dirname, '..', 'dist', 'Modules', 'ScriptManager', 'client-catalog.js')
+);
+const sentTo = async (ID, OperatingSystem) =>
+  (await Manager.GetScriptsForClients(OperatingSystem)).find((S) => S.ID === ID);
+
+test('a file name Windows does not allow is left out for Windows clients only', async (t) => {
+  if (process.platform === 'win32') return t.skip('no such file can exist here');
+  t.after(() => fs.rmSync(path.join(Dir, 'Good', 'Notes'), { recursive: true, force: true }));
+  fs.mkdirSync(path.join(Dir, 'Good', 'Notes', 'a<b>'), { recursive: true });
+  for (const Name of ['10:30.txt', 'what next?.txt', 'fine.txt', 'a<b>/inside.txt']) {
+    fs.writeFileSync(path.join(Dir, 'Good', 'Notes', Name), 'x');
+  }
+  await Manager.ReloadScripts();
+  const paths = async (OS) => (await sentTo('Good', OS)).Files.map((F) => F.Path).sort();
+  assert.deepEqual(await paths('Windows'), ['Notes', 'Notes/fine.txt', 'Script.json', 'run.sh']);
+  for (const OS of ['macOS', 'Linux', null]) assert.equal((await paths(OS)).length, 8);
+
+  // Each client reports what it was sent: neither is deployed to again for it.
+  for (const OS of ['Windows', 'Linux']) {
+    const Reported = reportedBy(await Manager.GetScriptsForClients(OS));
+    assert.equal(await Manager.IsCurrentDeployment(Reported, OS), true, OS);
+  }
+
+  const Scripts = await Manager.GetScripts();
+  const Told = DescribeLeftOut(Scripts, 'Windows');
+  for (const Name of ['Good/Notes/10:30.txt', 'Good/Notes/what next?.txt', 'Good/Notes/a<b>']) {
+    assert.ok(Told.includes(Name), Name);
+  }
+  assert.doesNotMatch(Told, /inside|fine/);
+  assert.match(Told, /Windows does not allow .* in a file name\. Everything else was deployed\.$/);
+  assert.equal(DescribeLeftOut(Scripts, 'Linux'), null);
+  assert.match(DescribeScriptProblem(await Manager.Get('Good')), /^Not sent to Windows clients: /);
+  assert.equal(DescribeScriptProblem(await Manager.Get('Bad')), null);
+});
+
+test('a script with a file over 200 MB is not sent and does not run; the others are', async (t) => {
+  const Movie = path.join(Dir, 'Bad', 'movie.mov');
+  t.after(() => fs.rmSync(Movie, { force: true }));
+  // Without content: such a file takes no space.
+  fs.writeFileSync(Movie, '');
+  fs.truncateSync(Movie, 200 * 1024 * 1024);
+  await Manager.ReloadScripts();
+  assert.equal((await sent('Bad')).Files.length, 3, 'exactly 200 MB still goes out');
+
+  fs.truncateSync(Movie, 200 * 1024 * 1024 + 1);
+  await Manager.ReloadScripts();
+  const Bad = await sent('Bad');
+  assert.deepEqual(Bad.Files, []);
+  assert.equal(Bad.isEnabled, false);
+  assert.equal((await sent('Good')).Files.length, 2);
+
+  const Entry = await Manager.Get('Bad');
+  assert.equal(Entry.Name, 'Bad', 'it can still be edited');
+  const Why = 'Bad/movie.mov (201 MB) is larger than 200 MB, the limit for a file in a script';
+  assert.equal(DescribeBrokenScript(Entry), Why);
+  assert.equal(DescribeScriptProblem(Entry), `Not deployed: ${Why}.`);
+  assert.equal(
+    DescribeLeftOut(await Manager.GetScripts(), 'Windows'),
+    `Left out: ${Why}. All other scripts were deployed.`
+  );
+});

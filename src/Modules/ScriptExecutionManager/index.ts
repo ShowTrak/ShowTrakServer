@@ -710,13 +710,14 @@ const Manager = {
     const Deployed = NoteDeploymentAnswered(RequestID, Err, Whole);
     // The client has everything it was sent, so nothing waits for it any more. The row
     // still says which scripts were not part of that.
-    const IsDeployment = ScriptExecutions.some(
+    const Deployment = (Err ? [] : ScriptExecutions).find(
       (Request) =>
         Request.RequestID === RequestID &&
         Request.Internal &&
         Request.Script.Name === DEPLOY_TASK_NAME
     );
-    const LeftOut = IsDeployment && !Err ? DescribeLeftOut(await ScriptManager.GetScripts()) : null;
+    const OS = Deployment?.Client?.OperatingSystem;
+    const LeftOut = Deployment ? DescribeLeftOut(await ScriptManager.GetScripts(), OS) : null;
     SettleRequest(RequestID, Err, LeftOut);
     if (Deployed) await ResumeQueues();
   },

@@ -91,7 +91,8 @@ function RegisterClientRequestHandlers({ Namespace, socket, GuardedOn }: ClientC
       Logger.log(`Client ${socket.UUID} requested scripts.`);
       // The current catalog (ScriptCatalogScript), which every client reads as
       // the wire generation it is (ScriptCatalogWireEntry).
-      const Scripts = await ScriptManager.GetScriptsForClients();
+      const [, Client] = await ClientManager.Get(socket.UUID);
+      const Scripts = await ScriptManager.GetScriptsForClients(Client?.OperatingSystem);
       Callback(Scripts);
     }
   );

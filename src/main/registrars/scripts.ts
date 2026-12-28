@@ -22,6 +22,7 @@ import type { ScriptManagerEntry } from '@showtrak/protocol';
 import { runToExit } from '../run-to-exit';
 import { Manager as ServerManager } from '../../Modules/Server';
 import { Manager as ScriptManager } from '../../Modules/ScriptManager';
+import { DescribeScriptProblem } from '../../Modules/ScriptManager/client-catalog';
 import { Manager as ScriptExecutionManager } from '../../Modules/ScriptExecutionManager';
 import { PlanRetries } from '../../Modules/ScriptExecutionManager/retry';
 import { Manager as ScriptWhitelistManager } from '../../Modules/ScriptWhitelistManager';
@@ -309,7 +310,7 @@ function registerScriptCatalog(): void {
   // Script Manager: return the catalog (including invalid scripts) for editing.
   RPC.handle('Scripts:GetManagerList', async () => {
     const Scripts = (await ScriptManager.GetScripts()) || [];
-    return Scripts.map((s): ScriptManagerEntry => ({
+    return Scripts.map((s): ScriptManagerEntry & { problem: string | null } => ({
       id: s.ID,
       name: s.Name,
       description: s.Description || '',
@@ -328,6 +329,8 @@ function registerScriptCatalog(): void {
       platforms: s.Platforms || {},
       compatiblePlatforms: s.CompatiblePlatforms || [],
       issues: s.ValidationErrors || [],
+      // What the clients do not get of it, and why.
+      problem: DescribeScriptProblem(s),
     }));
   });
 
