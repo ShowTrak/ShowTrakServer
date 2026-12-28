@@ -141,6 +141,8 @@ export async function ReplaceClient(
   SecureTransport.ForgetClientKey(NewUUID);
 
   ExistingClient.UUID = NewUUID;
+  // What the old machine reported about its scripts says nothing about the new one.
+  ExistingClient.SetScriptsFingerprint(null);
   // The transaction above already cleared the column; mirror it in the cached
   // entity so the slot stops rendering as unassigned without waiting for a
   // restart to re-hydrate from the row.

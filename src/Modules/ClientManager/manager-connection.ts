@@ -289,6 +289,11 @@ export async function Heartbeat(
   if (CachedClient.IP !== (IP || null)) {
     Saving.push(CachedClient.SetIP(IP || null, { markUnsaved: false }));
   }
+  // Before it is online: that starts the check whether it needs the scripts, which
+  // has to go by what this connection reports.
+  CachedClient.SetScriptsFingerprint(
+    Data && Data.ScriptsFingerprint ? Data.ScriptsFingerprint : null
+  );
   // Online before anything is awaited or announced. A disconnect while a change
   // above is being saved then has the last word (with no connection left nothing
   // would take the client offline again), and an entry that was just read from the
@@ -296,9 +301,6 @@ export async function Heartbeat(
   CachedClient.SetOnline(true);
   await Promise.all(Saving);
 
-  CachedClient.SetScriptsFingerprint(
-    Data && Data.ScriptsFingerprint ? Data.ScriptsFingerprint : null
-  );
   CachedClient.SetLastSeen(Date.now());
   CachedClient.SetVitals(Data.Vitals);
 

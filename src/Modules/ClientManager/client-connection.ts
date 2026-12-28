@@ -22,6 +22,8 @@ export function ApplyOnline(Target: Client, Online: boolean) {
     Target.OnlineSince = Date.now();
   } else {
     Target.OnlineSince = null;
+    // Its next connection says which scripts it holds. Until then it is not known.
+    Target.ScriptsFingerprint = null;
     ReportSignatures.delete(Target);
     Target._clearStartupGraceTimer();
     Target.HasUSBTelemetry = false;
@@ -112,6 +114,8 @@ export function ApplyScriptsFingerprint(Target: Client, ScriptsFingerprint: unkn
       : null;
   if (Target.ScriptsFingerprint === NextValue) return;
   Target.ScriptsFingerprint = NextValue;
+  // Reported by the heartbeat that is about to mark it online, which announces it.
+  if (!Target.Online) return;
   BroadcastManager.emit('ClientUpdated', Target);
 }
 
