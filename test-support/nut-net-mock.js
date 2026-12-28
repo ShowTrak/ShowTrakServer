@@ -4,7 +4,7 @@
 // Options:
 //   vars    - map of NUT variable name -> value string. A `GET VAR <ups> <name>`
 //             for a listed variable replies `VAR <ups> <name> "value"`; an
-//             unlisted variable replies `ERR VAR-NOT-SUPPORTED`.
+//             unlisted variable replies `ERR VAR-NOT-SUPPORTED` (varError changes it).
 //   list    - the `LIST UPS` reply body (defaults to LIST_OK below).
 //   auth    - { USERNAME, PASSWORD } reply overrides (default 'OK').
 //   cmds    - the instant commands `LIST CMD <ups>` reports (default none), or
@@ -32,6 +32,7 @@ function makeNutNet({
   refuse = false,
   silent = false,
   delayMs = 0,
+  varError = 'VAR-NOT-SUPPORTED',
 } = {}) {
   const sent = [];
   class FakeSocket extends EventEmitter {
@@ -83,7 +84,7 @@ function makeNutNet({
           const name = m[1];
           reply = Object.prototype.hasOwnProperty.call(vars, name)
             ? `VAR ups ${name} "${vars[name]}"\n`
-            : 'ERR VAR-NOT-SUPPORTED\n';
+            : `ERR ${varError}\n`;
         }
       }
       if (reply != null && reply !== '') {

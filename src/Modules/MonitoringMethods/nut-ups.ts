@@ -16,6 +16,8 @@
 // Result semantics:
 //   - No connection / auth failure                     -> offline  (Success: false)
 //   - UPS not found                                    -> degraded ("UPS not found")
+//   - ups.status cannot be read                        -> offline  (nothing is known
+//                          about the UPS, e.g. its cable is out: ERR DATA-STALE)
 //   - any factor breached                              -> degraded (combined reason)
 //   - all evaluated factors within limits              -> online   (Success: true)
 //
@@ -243,6 +245,14 @@ export function EvaluateHealth(
   return Reasons;
 }
 
+// upsd answers for a UPS it has lost contact with, but every read is refused.
+function NoReadingsError(Token: string | null): string {
+  if (Token === 'DATA-STALE' || Token === 'DRIVER-NOT-CONNECTED') {
+    return `upsd has lost contact with the UPS (${Token})`;
+  }
+  return `upsd has no status for this UPS${Token ? ` (${Token})` : ''}`;
+}
+
 async function Run(Target: MonitoringTargetLike): Promise<MonitoringResult> {
   const Probe = await RunNutProbe(Target, [
     'ups.status',
@@ -255,6 +265,15 @@ async function Run(Target: MonitoringTargetLike): Promise<MonitoringResult> {
   ]);
   if ('Result' in Probe) return Probe.Result;
   const { Probe: P } = Probe.Ctx;
+
+  if (P.Vars['ups.status'] == null) {
+    return {
+      Success: false,
+      Error: NoReadingsError(P.VarErrors['ups.status'] ?? null),
+      LatencyMs: P.LatencyMs,
+      UpsList: P.UpsNames,
+    };
+  }
 
   const T = ThresholdsOf(Target);
   const Readings = {

@@ -145,3 +145,16 @@ test('nut-ups EvaluateHealth flags each factor correctly', () => {
   // Unreported factors (null) are skipped.
   assert.deepEqual(EvaluateHealth({ Status: 'OL' }, T), []);
 });
+
+// upsd keeps answering for a UPS it has lost: every read is refused.
+test('nut-ups (health) is not healthy when upsd has lost contact with the UPS', async () => {
+  for (const Token of ['DATA-STALE', 'DRIVER-NOT-CONNECTED']) {
+    const nut = loadNut(makeNutNet({ varError: Token }));
+    const Target = { Address: '127.0.0.1', Settings: BASE_SETTINGS };
+    const r = await nut.Run(Target);
+    assert.equal(r.Success, false);
+    assert.match(r.Error, /lost contact with the UPS/);
+    assert.match(r.Error, new RegExp(Token));
+    assert.doesNotMatch(nut.Debug(r, Target), /Failed to reach NUT/, 'upsd itself answered');
+  }
+});

@@ -453,3 +453,13 @@ test('the v1/v2c method advertises the settings the editor renders', () => {
     assert.equal(Field.VisibleWhen.Equals, true);
   }
 });
+
+// A switch, or a card with only its maker's own MIB: SNMP answers, no UPS object does.
+test('a device that answers SNMP without any UPS reading is not a healthy UPS', async () => {
+  const Ups = loadUps(makeSnmp({ values: {} }));
+  const Result = await Ups.Run(target());
+
+  assert.equal(Result.Success, false);
+  assert.match(Result.Error, /no UPS readings/);
+  assert.doesNotMatch(Ups.Debug(Result, target()), /Failed to reach/);
+});

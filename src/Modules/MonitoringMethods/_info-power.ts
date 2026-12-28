@@ -6,7 +6,7 @@ import type { MonitoringMethodInfo } from './types';
 export const PowerInfo = {
   'nut-ups': {
     Summary:
-      'UPS health via Network UPS Tools (NUT). Reports reachability and ups.status by default: Online on mains, Degraded on battery, low/replace battery, overload, or alarm. Enable the charge, load, temperature, and input-voltage toggles to also threshold those readings in the same probe.',
+      'UPS health via Network UPS Tools (NUT). Reports reachability and ups.status by default: Online on mains, Degraded on battery, low/replace battery, overload, or alarm, and Offline when upsd has lost contact with the UPS. Enable the charge, load, temperature, and input-voltage toggles to also threshold those readings in the same probe.',
     Setup: [
       'Point Address at the machine running upsd (default port 3493) and set the UPS name exactly as configured in upsd.',
       "upsd must permit queries from ShowTrak's IP; check the ACLs in upsd.conf.",
@@ -21,7 +21,7 @@ export const PowerInfo = {
     Setup: [
       'Point Address at the UPS network card itself (its own IP, not a NUT server) and enable SNMP v1/v2c on the card.',
       'For cards locked to SNMPv3 (username + auth/priv), use "UPS Health (SNMP v3)" instead.',
-      'Objects the card does not report are skipped rather than failing the check.',
+      "Objects the card does not report are skipped rather than failing the check. A device that reports none of them is Offline: it is not a UPS card, or has only its maker's own MIB.",
     ],
     Links: [
       {

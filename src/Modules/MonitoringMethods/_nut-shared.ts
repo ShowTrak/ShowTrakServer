@@ -484,7 +484,8 @@ export function NutDebug(
       : TextRow('Error', (Result && Result.Error) || 'Failed to reach upsd'),
     ...ExtraRows,
   ]);
-  if (!Reachable) {
+  // A failure with a reply time: upsd answered, the UPS behind it did not.
+  if (!Reachable && Result?.LatencyMs == null) {
     return Head + '<div class="mt-2">' + Note('Failed to reach NUT (upsd)') + '</div>';
   }
   return Head;

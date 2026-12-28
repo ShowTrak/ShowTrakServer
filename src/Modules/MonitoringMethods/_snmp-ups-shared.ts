@@ -302,8 +302,9 @@ export function ProbeSnmpVars(
 
 // The full UPS health probe shared by both transports: read the standard set of
 // UPS-MIB objects, classify them against the thresholds, and assemble the
-// MonitoringResult. Returns offline on a transport failure, degraded (with a
-// combined reason) when any factor is breached, online otherwise.
+// MonitoringResult. Returns offline on a transport failure or when the device
+// reports no UPS reading at all, degraded (with a combined reason) when any
+// factor is breached, online otherwise.
 export async function RunUpsHealth(
   CreateSession: () => SnmpSession,
   OutputIndex: number,
@@ -322,6 +323,16 @@ export async function RunUpsHealth(
 
   if (!Probe.Reachable) {
     return { Success: false, Error: Probe.Error || 'No SNMP reply' };
+  }
+
+  // It answers SNMP but knows none of the UPS objects: a switch at that address,
+  // or a card with only its maker's own MIB. Nothing here says "healthy".
+  if (Object.values(Probe.Values).every((Value) => Value == null)) {
+    return {
+      Success: false,
+      Error: 'The device answers SNMP but reports no UPS readings (no UPS-MIB, RFC 1628)',
+      LatencyMs: Probe.LatencyMs,
+    };
   }
 
   const Readings: HealthReadings = {
@@ -426,7 +437,7 @@ export function UpsDebug(
       ? MonoRow('Alarms', String(Result.AlarmsPresent))
       : null,
   ]);
-  if (!Reachable) {
+  if (!Reachable && Result?.LatencyMs == null) {
     return Head + '<div class="mt-2">' + Note('Failed to reach the UPS over SNMP') + '</div>';
   }
   return Head;
