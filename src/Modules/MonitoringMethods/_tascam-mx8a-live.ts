@@ -64,6 +64,7 @@ import {
 } from './_tascam-mx8a-levels';
 import {
   BUSY_ERROR,
+  ClearUnanswered,
   BUSY_RETRY_MS,
   Closing,
   DescribeLiveStats,
@@ -77,8 +78,10 @@ import {
   NewLiveStats,
   NoteAnswered,
   NoteSilent,
+  RecentlyUnanswered,
   RecordReply,
   RestartLive,
+  UNANSWERED_ERROR,
   UNIT_LINGER_MS,
   UnitQueues,
   WaitForUnitRelease,
@@ -119,6 +122,9 @@ function RunLiveConnection(Live: LiveSession): void {
     },
     OnStart: (Cancel) => {
       Live.Cancel = Cancel;
+    },
+    OnOpen: () => {
+      Stats.OpenedAt = performance.now();
     },
     OnEnded: (Kind, Spoke) => {
       EndedBy = !Spoke
@@ -216,6 +222,7 @@ class LiveMetering {
 
   async Restore(): Promise<void> {
     this.Live.Ask = null;
+    this.Live.LoginAsk = null;
     this.Live.Resync = null;
     await this.Ask('SET METER/TOTAL:0');
     const Back = this.MeterKeys.filter(
@@ -271,8 +278,10 @@ async function MeterLiveConnection(
   Reply: string,
   RawAsk: (Command: string) => Promise<string>
 ): Promise<void> {
-  NoteAnswered(Live.Config, State === 'busy');
-  if (State === 'busy') return SetLiveProblem(Live, BUSY_ERROR);
+  // Turned away by a connection of our own the unit has not let go of yet.
+  const Ours = State === 'busy' && RecentlyUnanswered(Live.Key);
+  NoteAnswered(Live.Config, State === 'busy' && !Ours);
+  if (State === 'busy') return SetLiveProblem(Live, Ours ? UNANSWERED_ERROR : BUSY_ERROR);
   if (State === 'refused') return SetLiveProblem(Live, 'The unit refused the password');
   if (State === 'unexpected') {
     return SetLiveProblem(Live, `Unexpected reply "${Reply.slice(0, 60)}"`);
@@ -287,7 +296,9 @@ async function MeterLiveConnection(
     return Answer;
   });
   const MeterKeys = METER_CHANNELS.map((C) => C.MeterKey);
+  Live.LoginAsk = Ask;
   const Before = await GetValues(Ask, MeterKeys);
+  ClearUnanswered(Live.Key);
   const Metering = new LiveMetering(Live, Stats, Address, Ask, MeterKeys, Before);
   await Metering.Sync();
   if (Live.Stopped) return Metering.Restore();
@@ -337,6 +348,7 @@ function LiveConnectionClosed(
   Live.Stats = null;
   MarkUnitReleased(Live.Key);
   Live.Ask = null;
+  Live.LoginAsk = null;
   // A dropped connection leaves its wait pending; release it so its renew
   // timer stops (its restore then fails quietly on the closed session).
   if (Live.End) Live.End();
@@ -345,7 +357,7 @@ function LiveConnectionClosed(
   if (Live.Stopped) return;
   // A deliberate reconnect (a corrected password) is not a problem to show.
   if (Live.State !== 'unavailable' && !Live.RetrySoon) {
-    SetLiveProblem(Live, 'The unit closed the connection');
+    SetLiveProblem(Live, Live.EndReason ? UNANSWERED_ERROR : 'The unit closed the connection');
   }
   const Delay = Live.RetrySoon ? 0 : Live.Message === BUSY_ERROR ? BUSY_RETRY_MS : LIVE_RETRY_MS;
   Live.RetrySoon = false;
@@ -418,6 +430,7 @@ export function StartLiveLevels(
       Config,
       Subscribers: new Map(),
       Ask: null,
+      LoginAsk: null,
       Levels: METER_CHANNELS.map(() => null),
       Faders: METER_CHANNELS.map(() => undefined),
       Mutes: METER_CHANNELS.map(() => undefined),

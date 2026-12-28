@@ -54,6 +54,7 @@ function defaultState() {
 //   fragment   true: write every reply one byte at a time
 //   raw        a string to send on connect instead of speaking the protocol
 //   silentOn   a command line never answered
+//   mute       true: accept the login and answer no command after it
 //   rejectKeys keys a SET refuses with ERR2
 //   levels     meter key (or input number) → meter value (hex) sent while metering
 //   single     true: like the real unit, a second connection while one is open
@@ -68,6 +69,7 @@ function startUnit(options = {}) {
     fragment = false,
     raw = null,
     silentOn = null,
+    mute = false,
     rejectKeys = [],
     levels = {},
     single = false,
@@ -115,7 +117,7 @@ function startUnit(options = {}) {
           const line = text.slice(0, end);
           text = text.slice(end + 2);
           received.push(line);
-          if (line === silentOn) continue;
+          if (line === silentOn || (mute && stage === 'in')) continue;
           if (stage === 'connected') {
             if (busy || turnedAway) {
               socket.end('Another User Already Connected\r\n');

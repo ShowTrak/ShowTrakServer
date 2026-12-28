@@ -31,7 +31,9 @@ const UNIT_RELEASE_MS = 1000;
 export const BUSY_RETRY_MS = 1500;
 // What a session turned away because the unit is taken reports.
 export const BUSY_ERROR =
-  'Another controller (MX Connect or a control system) holds the unit’s only control connection. Disconnect it and try again.';
+  'Another controller (MX Connect, a control system or another ShowTrak) holds the unit’s only control connection. Disconnect it and try again.';
+// What it reports instead when the connection in the way is probably our own.
+export const UNANSWERED_ERROR = 'The unit accepts a connection but has stopped answering on it';
 
 export const LiveSessions = new Map<string, LiveSession>();
 // Per unit: the closing live connection, and the queue of checks and actions.
@@ -39,9 +41,28 @@ export const Closing = new Map<string, Promise<void>>();
 export const UnitQueues = new Map<string, Promise<unknown>>();
 // Per unit: when our last connection to it closed.
 const LastClosedAt = new Map<string, number>();
+// Per unit: when a connection of ours ended with a command left unanswered. A unit
+// in that state is slow to let the connection go, and then tells our next one
+// "Another User Already Connected" because of ourselves. The protocol closes an
+// idle connection after 3 minutes, so later than that it is really another one.
+const UnansweredAt = new Map<string, number>();
+const UNANSWERED_HOLD_MS = 200_000;
+
+export function MarkUnanswered(Key: string): void {
+  UnansweredAt.set(Key, performance.now());
+}
+
+export function ClearUnanswered(Key: string): void {
+  UnansweredAt.delete(Key);
+}
+
+export function RecentlyUnanswered(Key: string): boolean {
+  const At = UnansweredAt.get(Key);
+  return At != null && performance.now() - At < UNANSWERED_HOLD_MS;
+}
 
 export function MarkUnitReleased(Key: string): void {
-  LastClosedAt.set(Key, Date.now());
+  LastClosedAt.set(Key, performance.now());
 }
 
 // --- Diagnostics (the server log) ------------------------------------------------------
@@ -173,6 +194,7 @@ export function NewLiveStats(Number_: number): LiveStats {
   return {
     Number: Number_,
     StartedAt: Now,
+    OpenedAt: null,
     LoggedInAt: null,
     MeterLines: 0,
     Commands: 0,
@@ -206,7 +228,7 @@ export function DescribeLiveStats(Stats: LiveStats | LiveStats['Hour']): string 
 // Wait out UNIT_RELEASE_MS since our last connection to the unit closed.
 export async function WaitForUnitRelease(Key: string): Promise<void> {
   const At = LastClosedAt.get(Key);
-  const Wait = At == null ? 0 : At + UNIT_RELEASE_MS - Date.now();
+  const Wait = At == null ? 0 : At + UNIT_RELEASE_MS - performance.now();
   if (Wait > 0) await new Promise((Resolve) => setTimeout(Resolve, Wait));
 }
 
@@ -219,18 +241,27 @@ export function LiveForUnit(Key: string): LiveSession | null {
   return Live && !Live.Stopped ? Live : null;
 }
 
-// The live connection to ride on: at once if logged in, after waiting (up to
-// BudgetMs) if it is still connecting, or null when there is none to use.
+// The live connection to ride on: at once if it is metering, after waiting (up to
+// BudgetMs) if it is still coming up. One that is logged in but gets no further is
+// ridden on all the same, so the caller's own time limit decides. 'unanswered'
+// when the unit took the connection and never let us log in; null when there is
+// no live connection to the unit, so that a session of our own may be opened.
 export async function LiveAskFor(
   Key: string,
   BudgetMs: number
-): Promise<{ Live: LiveSession; Ask: (Command: string) => Promise<string> } | null> {
-  const Deadline = Date.now() + Math.max(500, BudgetMs | 0);
+): Promise<{ Live: LiveSession; Ask: (Command: string) => Promise<string> } | 'unanswered' | null> {
+  const Budget = Math.max(500, BudgetMs | 0);
+  const StartedAt = performance.now();
   for (;;) {
     const Live = LiveForUnit(Key);
     if (!Live) return null;
     if (Live.Ask) return { Live, Ask: Live.Ask };
-    if (Live.State !== 'connecting' || Date.now() >= Deadline) return null;
+    if (Live.State !== 'connecting') return null;
+    const OpenedAt = Live.Stats?.OpenedAt ?? null;
+    if (performance.now() - (OpenedAt ?? StartedAt) >= Budget) {
+      if (Live.LoginAsk) return { Live, Ask: Live.LoginAsk };
+      return OpenedAt == null ? null : 'unanswered';
+    }
     await new Promise((Resolve) => setTimeout(Resolve, 50));
   }
 }
@@ -255,7 +286,7 @@ export function OnUnit<T>(Key: string, Fn: () => Promise<T>): Promise<T> {
 // graceful end would queue its restore behind whatever is stuck.
 export function RestartLive(Live: LiveSession, Reason: string): void {
   if (Live.Stopped) return;
-  if (Live.Ask) {
+  if (Live.LoginAsk) {
     Live.EndReason = `restarted: ${Reason}`;
     Logger.warn(`${Live.Config.Address}: restarting the live connection: ${Reason}`);
   }

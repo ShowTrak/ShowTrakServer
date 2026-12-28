@@ -52,7 +52,7 @@ import {
   SplitParams,
 } from './_tascam-mx8a-protocol';
 import { MeterToDb, ParseLevelsWanted } from './_tascam-mx8a-levels';
-import { LiveSessions } from './_tascam-mx8a-unit';
+import { LiveSessions, UNANSWERED_ERROR } from './_tascam-mx8a-unit';
 import { QueryUnit, type MuteReading, type MxSnapshot } from './_tascam-mx8a-probe';
 import { GetTileWidget, HasLiveLevels, SetLiveLevel, StartLiveLevels } from './_tascam-mx8a-live';
 import { Actions, BuildActionCommand, DescribeAction, RunAction } from './_tascam-mx8a-actions';
@@ -69,6 +69,7 @@ const ID = 'tascam-mx8a';
 // The reasons a reachable unit is unhealthy, per the enabled options. Pure;
 // exported via _internal for unit tests.
 function EvaluateHealth(Snapshot: MxSnapshot, Options: HealthOptions): string[] {
+  if (Snapshot.Login === 'unanswered') return [UNANSWERED_ERROR];
   if (Snapshot.Login === 'unexpected') return ['Responded, but not as a TASCAM MX-8A control port'];
   if (Snapshot.Login === 'refused') {
     return [
@@ -148,7 +149,13 @@ function Debug(Result: MonitoringResult, Target: MonitoringTargetLike): string {
   if (Result.Login === 'busy') {
     return HeadAndNote(
       Head,
-      'Another controller (MX Connect or a control system) holds the unit’s only control connection. The unit answered, so it is online, but its settings could not be read.'
+      'Another controller (MX Connect, a control system or another ShowTrak) holds the unit’s only control connection. The unit answered, so it is online, but its settings could not be read.'
+    );
+  }
+  if (Result.Login === 'unanswered') {
+    return HeadAndNote(
+      Head,
+      'The unit accepts a connection but does not answer on it, so nothing could be read. If this lasts, the unit needs a restart.'
     );
   }
   if (Result.Login !== 'ok') {

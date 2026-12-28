@@ -6,6 +6,7 @@ import { StringDecoder } from 'string_decoder';
 import { ReplyQueue, RunTcpSession } from './_tcp-session';
 import { SessionEnded } from './_dsp-console-shared';
 import { KIND_LABEL, type ChannelKind, type MxConfig } from './_tascam-mx8a-settings';
+import { LiveKey, MarkUnanswered } from './_tascam-mx8a-unit';
 
 // Replies are at most 1024 bytes a line; anything this large is not the unit.
 const MAX_BUFFERED_CHARS = 64_000;
@@ -154,6 +155,8 @@ interface MxSessionSpec<R> {
   OnPushed?(Line: string): void;
   // Called once connecting has begun, with a way to end the session early.
   OnStart?(Cancel: () => void): void;
+  // The unit accepted the connection.
+  OnOpen?(): void;
   // Logged in, or turned away; the caller decides what each means for its result.
   OnLogin(State: LoginState, Reply: string, Ask: (Command: string) => Promise<string>): Promise<R>;
   // Ending early. `Spoke` is whether the unit sent anything at all.
@@ -169,6 +172,8 @@ export function RunMxSession<R>(Spec: MxSessionSpec<R>): Promise<R> {
   let BytesSeen = 0;
   let Cancel: (() => void) | null = null;
   let CancelRequested = false;
+  // When the command still waiting for its answer was sent.
+  let AskedAt: number | null = null;
 
   const Running = RunTcpSession<R>({
     Address: Spec.Config.Address,
@@ -176,7 +181,12 @@ export function RunMxSession<R>(Spec: MxSessionSpec<R>): Promise<R> {
     IdleMs: Spec.Persistent ? Math.max(BudgetMs, LIVE_IDLE_MS) : BudgetMs,
     ...(Spec.Persistent ? {} : { DeadlineMs: BudgetMs }),
     NoDelay: true,
-    OnSettle: () => Queue.FailPending(new SessionEnded('session ended')),
+    OnSettle: () => {
+      if (AskedAt != null && performance.now() - AskedAt >= Math.min(1000, BudgetMs / 2)) {
+        MarkUnanswered(LiveKey(Spec.Config));
+      }
+      Queue.FailPending(new SessionEnded('session ended'));
+    },
     OnData: (Chunk, Session) => {
       BytesSeen += Chunk.length;
       // Whole lines only: pushed ones go to OnPushed, so a stream of meter lines
@@ -201,6 +211,7 @@ export function RunMxSession<R>(Spec: MxSessionSpec<R>): Promise<R> {
     OnError: (Message) => Spec.OnError(Message),
     OnClose: () => Spec.OnEnded('close', BytesSeen > 0),
     OnConnect: (Session) => {
+      if (Spec.OnOpen) Spec.OnOpen();
       Cancel = () => Session.Finish(Spec.OnError('Cancelled'));
       if (CancelRequested) {
         Cancel();
@@ -208,8 +219,11 @@ export function RunMxSession<R>(Spec: MxSessionSpec<R>): Promise<R> {
       }
       const Ask = async (Command: string): Promise<string> => {
         if (Session.Settled) throw new SessionEnded('session ended');
+        AskedAt = performance.now();
         Session.Socket.write(`${Command}\r\n`);
-        return ReplyLine(await Queue.Next(NextReplyLine));
+        const Line = ReplyLine(await Queue.Next(NextReplyLine));
+        AskedAt = null;
+        return Line;
       };
       void (async () => {
         try {

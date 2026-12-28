@@ -21,6 +21,7 @@ import {
 } from './_tascam-mx8a-protocol';
 import type { LiveSession } from './_tascam-mx8a-levels';
 import {
+  ClearUnanswered,
   LiveAskFor,
   LiveForUnit,
   LiveKey,
@@ -28,6 +29,7 @@ import {
   NoteAnswered,
   NoteSilent,
   OnUnit,
+  RecentlyUnanswered,
   RestartLive,
 } from './_tascam-mx8a-unit';
 
@@ -43,7 +45,9 @@ export interface MuteReading {
 }
 
 export interface MxSnapshot {
-  Login: LoginState;
+  // 'unanswered': no login was possible, and it is a connection of our own the unit
+  // is not answering that stands in the way, not another controller.
+  Login: LoginState | 'unanswered';
   // The unit's reply when the login did not succeed.
   LoginReply: string | null;
   Model: string | null;
@@ -153,7 +157,15 @@ export async function QueryUnit(Config: MxConfig, Channels: MonitoredChannel[]):
   // turned away as "Another User Already Connected". One still connecting is
   // waited for rather than raced.
   const Key = LiveKey(Config);
+  const StartedAt = Date.now();
   const Ask = await LiveAskFor(Key, Config.TimeoutMs);
+  if (Ask === 'unanswered') {
+    return {
+      Reachable: true,
+      LatencyMs: Math.max(0, Date.now() - StartedAt),
+      Snapshot: { ...EmptySnapshot(), Login: 'unanswered' },
+    };
+  }
   if (Ask) return QueryOverLive(Config, Ask.Ask, Ask.Live, Channels);
   return OnUnit(Key, () => {
     // A live session may have come up while this waited its turn.
@@ -206,6 +218,11 @@ async function QueryOverLive(
 async function QueryOwnSession(Config: MxConfig, Channels: MonitoredChannel[]): Promise<MxProbe> {
   const Probe = await QueryOwnSessionOnce(Config, Channels);
   if (Probe.Reachable) {
+    const Key = LiveKey(Config);
+    if (Probe.Snapshot.Login === 'busy' && RecentlyUnanswered(Key)) {
+      Probe.Snapshot.Login = 'unanswered';
+    }
+    if (Probe.Snapshot.Login === 'ok' && !Probe.Snapshot.Incomplete) ClearUnanswered(Key);
     if (Probe.Snapshot.Login !== 'unexpected')
       NoteAnswered(Config, Probe.Snapshot.Login === 'busy');
     if (Probe.Snapshot.Login === 'ok' && Probe.Snapshot.Incomplete) {

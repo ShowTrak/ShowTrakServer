@@ -32,7 +32,9 @@ import {
   LiveForUnit,
   LiveKey,
   OnUnit,
+  RecentlyUnanswered,
   RestartLive,
+  UNANSWERED_ERROR,
 } from './_tascam-mx8a-unit';
 
 const CHANNEL_NOTE = 'The channel number, 1 to 8.';
@@ -103,6 +105,8 @@ export const Actions: MonitoringActionDef[] = [
     Note: 'Restarts the unit. Audio stops until it has started again.',
   },
 ];
+
+const NotSent = `${UNANSWERED_ERROR}. The command was not sent.`;
 
 interface BuiltAction {
   Ok: true;
@@ -185,7 +189,10 @@ function SendUnitCommand(Config: MxConfig, Built: BuiltAction): Promise<Monitori
     },
     OnError: (Message) => ({ Success: false, Error: Message }),
     OnLogin: async (State, Reply, Ask) => {
-      if (State === 'busy') return { Success: false, Error: BUSY_ERROR };
+      if (State === 'busy') {
+        const Ours = RecentlyUnanswered(LiveKey(Config));
+        return { Success: false, Error: Ours ? NotSent : BUSY_ERROR };
+      }
       if (State === 'refused') {
         return {
           Success: false,
@@ -216,6 +223,7 @@ export async function RunAction(
   if (!Built.Ok) return { Success: false, Error: Built.Error };
   const Key = LiveKey(Config);
   const Ask = await LiveAskFor(Key, Config.TimeoutMs);
+  if (Ask === 'unanswered') return { Success: false, Error: NotSent };
   if (Ask) return SendOverLive(Ask.Live, Ask.Ask, Built);
   return OnUnit(Key, () => {
     const Live = LiveForUnit(Key);

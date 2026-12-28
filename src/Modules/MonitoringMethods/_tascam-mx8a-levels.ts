@@ -120,6 +120,8 @@ export interface LiveSession {
   Subscribers: Map<(Frame: LiveLevelsFrame) => void, LevelsWanted>;
   // Set while logged in and metering; serialised, safe to share.
   Ask: ((Command: string) => Promise<string>) | null;
+  // The same from the login on, before the meters are set up (see LiveAskFor).
+  LoginAsk: ((Command: string) => Promise<string>) | null;
   // Per METER_CHANNELS entry.
   Levels: Array<number | null>;
   // Fader in dB (null = −∞) and mute, from GET at the start, NOTIFY and the
@@ -155,6 +157,8 @@ export interface LiveSession {
 export interface LiveStats {
   Number: number;
   StartedAt: number;
+  // When the unit accepted the connection (performance.now()).
+  OpenedAt: number | null;
   LoggedInAt: number | null;
   MeterLines: number;
   Commands: number;
