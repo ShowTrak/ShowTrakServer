@@ -23,6 +23,7 @@ import { runToExit } from '../run-to-exit';
 import { Manager as ServerManager } from '../../Modules/Server';
 import { Manager as ScriptManager } from '../../Modules/ScriptManager';
 import { DescribeScriptProblem } from '../../Modules/ScriptManager/client-catalog';
+import { Manager as ClientManager } from '../../Modules/ClientManager';
 import { Manager as ScriptExecutionManager } from '../../Modules/ScriptExecutionManager';
 import { PlanRetries } from '../../Modules/ScriptExecutionManager/retry';
 import { Manager as ScriptWhitelistManager } from '../../Modules/ScriptWhitelistManager';
@@ -49,8 +50,6 @@ async function RecordDispatch(
   ScriptID: string | null
 ): Promise<void> {
   await AuditStep(async () => {
-    const { Manager: ClientManager } =
-      require('../../Modules/ClientManager') as typeof import('../../Modules/ClientManager');
     const { Manager: TagManager } =
       require('../../Modules/TagManager') as typeof import('../../Modules/TagManager');
     const Failed = (Dispatch && Dispatch.failed) || [];
@@ -304,6 +303,16 @@ function registerClientScriptSync(): void {
   });
 }
 
+// Every client that has the script as its Run on Launch script follows it to its new
+// ID, online or not: a client asks for the setting each time it starts.
+async function RenameLaunchScript(OldID: string, NewID: string): Promise<void> {
+  const [Err, Clients] = await ClientManager.GetAll();
+  if (Err) Logger.error(`Failed to move Run on Launch from ${OldID} to ${NewID}`, Err);
+  for (const Client of Clients || []) {
+    if (Client.RunOnLaunchScriptID === OldID) await Client.SetRunOnLaunchScriptID(NewID);
+  }
+}
+
 // The Script Manager's catalog: listing, editing, whitelisting, ordering,
 // deleting and creating scripts.
 function registerScriptCatalog(): void {
@@ -360,9 +369,11 @@ function registerScriptCatalog(): void {
     const [Err, Data] = await ScriptManager.SaveFields(ValidID, ValidFields);
     if (Err) return [Err, null];
     // A rename changes the folder ID; carry the whitelist across so a restricted
-    // script does not silently revert to "all clients" under its new ID.
+    // script does not silently revert to "all clients" under its new ID, and the
+    // clients that run it on launch, which would otherwise find no such script.
     if (Data && Data.id && Data.id !== ValidID) {
       await ScriptWhitelistManager.RenameScript(ValidID, Data.id);
+      await RenameLaunchScript(ValidID, Data.id);
     }
     return [null, Data];
   });

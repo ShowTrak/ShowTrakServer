@@ -291,6 +291,23 @@ test('Scripts:SaveConfig carries the whitelist across a rename', async () => {
   assert.deepEqual(whitelistMgr.__callsTo('RenameScript')[0].args, ['my-script', 'renamed-script']);
 });
 
+test('Scripts:SaveConfig takes Run on Launch along to the new ID', async () => {
+  const client = (RunOnLaunchScriptID) => ({
+    RunOnLaunchScriptID,
+    async SetRunOnLaunchScriptID(ID) {
+      this.RunOnLaunchScriptID = ID;
+      return [null];
+    },
+  });
+  state.clients = [client('my-script'), client('other'), client(null), client('my-script')];
+  state.saveFields = [null, { id: 'renamed-script' }];
+  await GetHandler('Scripts:SaveConfig')(null, 'my-script', { id: 'renamed-script' });
+  assert.deepEqual(
+    state.clients.map((C) => C.RunOnLaunchScriptID),
+    ['renamed-script', 'other', null, 'renamed-script']
+  );
+});
+
 test('Scripts:SaveConfig does not touch the whitelist when the ID is unchanged', async () => {
   await GetHandler('Scripts:SaveConfig')(null, 'my-script', { name: 'Same ID' });
   assert.equal(whitelistMgr.__callsTo('RenameScript').length, 0);

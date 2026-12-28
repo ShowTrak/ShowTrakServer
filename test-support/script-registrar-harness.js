@@ -51,6 +51,7 @@ const state = {
   refresh: { ok: true },
   createFromTemplate: { ok: true, id: 'from-template' },
   scope: null,
+  clients: [],
   editor: 'System Default',
   runError: null,
   openRun: null,
@@ -156,6 +157,10 @@ const restore = installModuleMocks([
   },
   { match: matchesModule('/Modules/Server'), value: { Manager: serverMgr } },
   { match: matchesModule('/Modules/ScriptManager'), value: { Manager: scriptMgr } },
+  {
+    match: matchesModule('/Modules/ClientManager'),
+    value: { Manager: recordingManager({ GetAll: () => [null, state.clients] }) },
+  },
   { match: matchesModule('/Modules/ScriptExecutionManager'), value: { Manager: execMgr } },
   { match: matchesModule('/Modules/ScriptWhitelistManager'), value: { Manager: whitelistMgr } },
   { match: matchesModule('/Modules/SampleScripts'), value: { Manager: samplesMgr } },
@@ -180,6 +185,7 @@ function reset() {
   state.refresh = { ok: true };
   state.createFromTemplate = { ok: true, id: 'from-template' };
   state.scope = null;
+  state.clients = [];
   state.editor = 'System Default';
   state.runError = null;
   state.openRun = null;
