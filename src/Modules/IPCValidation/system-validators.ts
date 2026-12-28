@@ -1,4 +1,5 @@
 // Network discovery scan and settings-update validators.
+import { PASSCODE_RULE, ReadPasscode } from '../../common/passcode';
 import { fail, isPlainObject, normalizeNonEmptyString } from './primitives';
 import type { IPCValidationManager } from './index';
 
@@ -70,13 +71,9 @@ export = function registerSystemValidators(Manager: IPCValidationManager): void 
     }
 
     if (normalizedKey === 'WEBUI_PASSWORD') {
-      const normalizedValue = String(value == null ? '' : value)
-        .replace(/\D/g, '')
-        .slice(0, 4);
-      if (normalizedValue !== '' && !/^\d{4}$/.test(normalizedValue)) {
-        fail('WEBUI_PASSWORD must be exactly 4 digits');
-      }
-      return [normalizedKey, normalizedValue];
+      const { Passcode, Valid } = ReadPasscode(value);
+      if (!Valid) fail(PASSCODE_RULE);
+      return [normalizedKey, Passcode];
     }
 
     return [normalizedKey, value];

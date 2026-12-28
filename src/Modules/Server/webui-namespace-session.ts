@@ -1,5 +1,5 @@
 // Web UI sessions (./webui-namespace): what a browser's socket carries, the
-// in-memory session tokens, the login throttle, the passcode check, and the Web
+// in-memory session tokens, the passcode check, and the Web
 // UI settings that decide whether a browser is let in and what it is told.
 import crypto from 'crypto';
 import type { Server } from 'socket.io';
@@ -11,7 +11,6 @@ import type {
   WebUiHandshakeAuth,
 } from '@showtrak/protocol';
 import type { FanoutNamespace } from './push-fanout';
-import { CreateAuthThrottle } from './auth-throttle';
 import { Config } from '../Config';
 import { Manager as SettingsManager } from '../SettingsManager';
 import { Manager as ModeManager } from '../ModeManager';
@@ -95,42 +94,6 @@ function SweepExpiredSessions(now: number): void {
   }
 }
 
-// --- Login rate limiting --------------------------------------------------
-// WEBUI_PASSWORD is a 4-digit PIN (10k keyspace), so an unthrottled login
-// handler is trivially brute-forceable. Track failed attempts per client IP and
-// lock that IP out for a cooling-off window once it trips the threshold. State
-// is in-memory (matching the session model) and swept alongside sessions.
-const LOGIN_MAX_FAILURES = 10; // failures allowed within the window before lockout
-const LOGIN_WINDOW_MS = 60 * 1000; // rolling window over which failures are counted
-const LOGIN_LOCKOUT_MS = 5 * 60 * 1000; // lockout duration once the threshold trips
-const LoginThrottle = CreateAuthThrottle({
-  MaxFailures: LOGIN_MAX_FAILURES,
-  WindowMs: LOGIN_WINDOW_MS,
-  LockoutMs: LOGIN_LOCKOUT_MS,
-});
-
-// How long this IP must wait before another login attempt (0 = not limited).
-function LoginRetryAfterMs(ip: string, now: number): number {
-  return LoginThrottle.RetryAfterMs(ip, now);
-}
-
-// Record a failed attempt, arming a lockout once too many failures land inside
-// the rolling window.
-function RecordLoginFailure(ip: string, now: number): void {
-  LoginThrottle.RecordFailure(ip, now);
-}
-
-// Clear an IP's failure record after a successful login.
-function ClearLoginFailures(ip: string): void {
-  LoginThrottle.Clear(ip);
-}
-
-// Evict attempt records that are neither locked nor inside their counting
-// window, keeping the map bounded to currently-active clients.
-function SweepLoginAttempts(now: number): void {
-  LoginThrottle.Sweep(now);
-}
-
 // Constant-time passcode comparison. Hashing both sides to a fixed-width digest
 // before timingSafeEqual keeps the comparison independent of both content and
 // length (timingSafeEqual itself requires equal-length buffers). NOTE: the
@@ -188,11 +151,15 @@ const GetWebConfig = async () => {
 
 // Public-facing config (never leaks the password itself). Also carries the
 // capability hints the web renderer uses to build its Capabilities object.
-const GetPublicConfig = async (socket: WebSocket): Promise<WebUiConfig> => {
+const GetPublicConfig = async (
+  socket: WebSocket
+): Promise<WebUiConfig & { PasscodeLength?: number }> => {
   const Cfg = await GetWebConfig();
   return {
     Enabled: Cfg.Enabled,
     PasswordProtection: Cfg.RequireAuth,
+    // How many digits the keypad takes before it signs in by itself.
+    ...(Cfg.RequireAuth ? { PasscodeLength: Cfg.Password.length } : {}),
     AllowRemoteScripts: Cfg.AllowRemoteScripts,
     // Effective WOL availability for the browser: the global feature AND the
     // dedicated Web UI WOL permission must both be on.
@@ -236,12 +203,6 @@ export {
   IssueToken,
   IsValidToken,
   SweepExpiredSessions,
-  LOGIN_MAX_FAILURES,
-  LOGIN_LOCKOUT_MS,
-  LoginRetryAfterMs,
-  RecordLoginFailure,
-  ClearLoginFailures,
-  SweepLoginAttempts,
   PasscodeMatches,
   GetWebConfig,
   GetPublicConfig,

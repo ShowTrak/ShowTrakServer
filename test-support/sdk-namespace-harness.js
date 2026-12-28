@@ -39,6 +39,7 @@ function freshState(getState) {
   return {
     settings: { SDK_API_ENABLED: 1, SDK_API_KEY: 'a'.repeat(48) },
     settingsGetThrows: false,
+    audited: [],
     settingsSetThrows: false,
     settingsSet: [],
     clients: [null, [{ UUID: 'client-1', Nickname: 'FOH', Slug: 'foh', Online: true }]],
@@ -140,6 +141,7 @@ const CONTROL_METHODS = [
 function mainProcessStubs(getState, sinks) {
   return {
     '../../main/renderer-bus': { RegisterRendererSink: (fn) => sinks.push(fn) },
+    '../AuditLog/edits': { RecordAction: (Entry) => getState().audited.push(Entry) },
     // webui-namespace loads for real (we want its PasscodeMatches); these are
     // the extra siblings it pulls in.
     // The live levels hub reaches the real monitor manager (and its DB) from

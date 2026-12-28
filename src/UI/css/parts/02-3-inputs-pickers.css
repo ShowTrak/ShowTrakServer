@@ -280,7 +280,7 @@ input[type='number']::-webkit-inner-spin-button {
   padding-right: 0.75rem !important;
 }
 
-/* Preferences: a short value (a number, a 4-digit PIN, a select of short
+/* Preferences: a short value (a number, the passcode, a select of short
    options) sits right of its label, right-aligned, and drops beneath it when
    the two no longer fit on one line. */
 .setting-inline {

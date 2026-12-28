@@ -5,6 +5,7 @@
 import { SettingDebounceTimers, Settings } from './state';
 import { Safe } from './utils';
 import { Notify } from './selection-init';
+import { PASSCODE_RULE, ReadPasscode } from '../../../common/passcode';
 import { FormatSettingValue } from '@showtrak/protocol/ui/settings-tabs';
 import type { SettingValue, SettingView } from '@showtrak/protocol';
 
@@ -102,25 +103,21 @@ function RenderTextSetting($target: JQuery, Setting: SettingView): void {
   const inputType = isMasked ? 'password' : 'text';
   const inputMode = isWebUiPassword ? 'numeric' : 'text';
   const inputPattern = isWebUiPassword
-    ? 'pattern="[0-9]{4}" maxlength="4"'
+    ? 'maxlength="12"'
     : isMasked
       ? 'autocomplete="off" spellcheck="false"'
       : '';
   const inputPlaceholder = isWebUiPassword
-    ? '4 digit code'
+    ? '4 to 12 digits'
     : isMasked
       ? 'Paste token...'
       : 'Enter text...';
-  const initialValue = isWebUiPassword
-    ? String(Setting.Value == null ? '' : Setting.Value)
-        .replace(/\D/g, '')
-        .slice(0, 4)
-    : Safe(Setting.Value);
+  const initialValue = isWebUiPassword ? ReadPasscode(Setting.Value).Passcode : Safe(Setting.Value);
 
   const inputHtml = `<input type="${inputType}" inputmode="${inputMode}" class="form-control form-control-sm bg-ghost-light text-light border-0" id="SETTING_${
     Setting.Key
   }" value="${initialValue}" placeholder="${inputPlaceholder}" ${inputPattern} />`;
-  // The 4-digit PIN is short enough to sit beside its label; free text
+  // The passcode is short enough to sit beside its label; free text
   // and tokens keep the full width under it.
   $target.append(`<div class="bg-ghost p-2 rounded text-start ${
     isWebUiPassword ? 'setting-inline' : 'd-grid gap-1'
@@ -130,7 +127,7 @@ function RenderTextSetting($target: JQuery, Setting: SettingView): void {
 						${DescriptionLine(Setting.Description)}
 					</div>
 					${isWebUiPassword ? `<div class="setting-inline-control">${inputHtml}</div>` : inputHtml}
-					<div class="invalid-feedback" id="SETTING_${Setting.Key}_ERROR">Must be exactly 4 digits (0-9).</div>
+					<div class="invalid-feedback" id="SETTING_${Setting.Key}_ERROR">${PASSCODE_RULE}</div>
 				</div>`);
 
   const inputEl = $(`#SETTING_${Setting.Key}`);
@@ -138,12 +135,8 @@ function RenderTextSetting($target: JQuery, Setting: SettingView): void {
 
   const applyWebUiPasswordValidation = (value: string | number | string[] | undefined) => {
     if (!isWebUiPassword) return { normalized: value, valid: true, saveable: true };
-    const normalized = String(value == null ? '' : value)
-      .replace(/\D/g, '')
-      .slice(0, 4);
-    const isEmpty = normalized.length === 0;
-    const isValid = isEmpty || /^\d{4}$/.test(normalized);
-    return { normalized, valid: isValid, saveable: isEmpty || normalized.length === 4 };
+    const { Passcode, Valid } = ReadPasscode(value);
+    return { normalized: Passcode, valid: Valid, saveable: Valid };
   };
 
   const initialValidation = applyWebUiPasswordValidation(inputEl.val());
@@ -177,7 +170,7 @@ function RenderTextSetting($target: JQuery, Setting: SettingView): void {
       if (Err) {
         if (isWebUiPassword) {
           el.addClass('is-invalid');
-          errorEl.text('Must be exactly 4 digits (0-9).').show();
+          errorEl.text(PASSCODE_RULE).show();
         }
         Notify(`[${Setting.Title}] ${Err}`, 'error', 2200);
       }

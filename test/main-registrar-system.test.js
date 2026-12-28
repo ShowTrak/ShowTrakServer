@@ -273,16 +273,16 @@ test('SetSetting rejects a bad key or an unsupported value type', async () => {
   assert.equal(settingsMgr.__callsTo('Set').length, 0);
 });
 
-test('SetSetting normalizes the Web UI passcode to four digits', async () => {
+test('SetSetting normalizes the Web UI passcode to its digits', async () => {
   const Handler = GetHandler('SetSetting');
 
   await Handler(null, 'WEBUI_PASSWORD', '1234');
   assert.deepEqual(settingsMgr.__callsTo('Set')[0].args, ['WEBUI_PASSWORD', '1234']);
 
-  // Non-digits are stripped and the result truncated to four.
+  // Non-digits are stripped; a passcode can have more than four digits.
   settingsMgr.__calls.length = 0;
   await Handler(null, 'WEBUI_PASSWORD', '12-34-56');
-  assert.deepEqual(settingsMgr.__callsTo('Set')[0].args, ['WEBUI_PASSWORD', '1234']);
+  assert.deepEqual(settingsMgr.__callsTo('Set')[0].args, ['WEBUI_PASSWORD', '123456']);
 
   // Empty clears the passcode rather than failing.
   settingsMgr.__calls.length = 0;

@@ -3,6 +3,7 @@
 //   install-scoped settings, from the install-level store)
 // - Coerces types on read/write to keep a consistent shape across the app
 // - Emits 'SettingsUpdated' and optional per-setting events on change
+import { PASSCODE_RULE, ReadPasscode } from '../../common/passcode';
 import { CreateLogger } from '../Logger';
 import { DefaultSettings, Groups } from './DefaultSettings';
 import type { Setting, SettingDefinition, SettingGroup, SettingValue } from '@showtrak/protocol';
@@ -164,13 +165,8 @@ function ApplySettingRules(
   if (!Setting || !Setting.Key) return [null, Value as SettingValue];
 
   if (Setting.Key === 'WEBUI_PASSWORD') {
-    const Normalized = String(Value == null ? '' : Value)
-      .replace(/\D/g, '')
-      .slice(0, 4);
-    if (Normalized !== '' && !/^\d{4}$/.test(Normalized)) {
-      return ['WEBUI_PASSWORD must be exactly 4 digits', ''];
-    }
-    return [null, Normalized];
+    const { Passcode, Valid } = ReadPasscode(Value);
+    return Valid ? [null, Passcode] : [PASSCODE_RULE, ''];
   }
 
   return [null, Value as SettingValue];

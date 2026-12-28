@@ -212,57 +212,59 @@ test('Web UI namespace disables access when the master toggle is off', async () 
 
 // --- Web UI auth hardening -------------------------------------------------
 
-test('Web UI login rate-limits an IP after repeated failures and blocks even a correct passcode', async () => {
-  const { SetupWebUiNamespace, LOGIN_MAX_FAILURES } = loadWebUi({
-    WEBUI_ENABLED: true,
-    WEBUI_PASSWORD_PROTECTION_ENABLED: true,
-    WEBUI_PASSWORD: '1234',
-  });
+test('ten different wrong passcodes, from any address, lock the login out for a minute', async (t) => {
+  const audited = [];
+  const { SetupWebUiNamespace, IssueToken, __broadcast } = loadWebUi(
+    {
+      WEBUI_ENABLED: true,
+      WEBUI_PASSWORD_PROTECTION_ENABLED: true,
+      WEBUI_PASSWORD: '123456',
+    },
+    { audited }
+  );
   const io = makeUiIo();
   SetupWebUiNamespace(io, {});
   const socket = await connectUiSocket(io);
+  const Try = async (password, address = '10.0.0.5') => {
+    let resp;
+    socket.handshake.address = address;
+    await socket.trigger('auth:login', { password }, (r) => (resp = r));
+    return resp;
+  };
+  const Hello = socket.emitted.find((e) => e.event === 'hello').args[0];
+  assert.equal(Hello.PasscodeLength, 6, 'the keypad knows when the passcode is complete');
 
-  // Exhaust the failure budget; every attempt is a wrong passcode.
-  let resp;
-  for (let i = 0; i < LOGIN_MAX_FAILURES; i += 1) {
-    await socket.trigger('auth:login', { password: '0000' }, (r) => (resp = r));
-    assert.equal(
-      resp.error,
-      'invalid_password',
-      `attempt ${i + 1} should still be a normal reject`
-    );
+  // A room of tablets that remember the old passcode is one wrong passcode.
+  for (let i = 0; i < 15; i += 1) {
+    assert.equal((await Try('9999', `::ffff:10.0.1.${i}`)).error, 'invalid_password');
   }
-
-  // The next attempt is locked out, and crucially, even the CORRECT passcode is
-  // refused while the lockout is active (the limiter gates before the compare).
-  await socket.trigger('auth:login', { password: '1234' }, (r) => (resp = r));
-  assert.equal(resp.error, 'rate_limited');
-  assert.ok(resp.retryAfterMs > 0, 'a rate-limited response advertises a retry delay');
-  assert.equal(socket.Authed, false, 'a rate-limited login must not authenticate');
-});
-
-test('Web UI login lockout is per-IP: a successful login before the threshold clears the count', async () => {
-  const { SetupWebUiNamespace, LOGIN_MAX_FAILURES } = loadWebUi({
-    WEBUI_ENABLED: true,
-    WEBUI_PASSWORD_PROTECTION_ENABLED: true,
-    WEBUI_PASSWORD: '1234',
-  });
-  const io = makeUiIo();
-  SetupWebUiNamespace(io, {});
-  const socket = await connectUiSocket(io);
-
-  let resp;
-  // One shy of the threshold, then a correct login clears the record.
-  for (let i = 0; i < LOGIN_MAX_FAILURES - 1; i += 1) {
-    await socket.trigger('auth:login', { password: '0000' }, (r) => (resp = r));
+  for (let i = 0; i < 9; i += 1) {
+    assert.equal((await Try(`000${i}`, `10.0.2.${i}`)).error, 'invalid_password');
   }
-  await socket.trigger('auth:login', { password: '1234' }, (r) => (resp = r));
-  assert.equal(resp.ok, true);
+  const Refused = await Try('123456', '10.0.3.1');
+  assert.equal(Refused.error, 'rate_limited');
+  assert.ok(Refused.retryAfterMs > 0 && Refused.retryAfterMs <= 60_000);
+  assert.equal(socket.Authed, false);
 
-  // Because the count reset, a fresh batch of failures is judged from zero rather
-  // than immediately tripping the lockout.
-  await socket.trigger('auth:login', { password: '0000' }, (r) => (resp = r));
-  assert.equal(resp.error, 'invalid_password');
+  assert.equal(audited.length, 24, 'every wrong try is in the audit log, once per address');
+  assert.match(audited[0].Summary.map((S) => S.T).join(''), /^Wrong passcode from 10\.0\.1\.0/);
+  assert.doesNotMatch(JSON.stringify(audited), /9999|0001/, 'the tried codes are not');
+  assert.match(audited[23].Details[0], /none is accepted for a minute/);
+
+  // A browser that is signed in reconnects during the lockout.
+  const SignedIn = makeSocket({ auth: { token: IssueToken(Date.now()) }, query: {} });
+  await new Promise((resolve) => io._ns.middlewares[0](SignedIn, resolve));
+  assert.equal(SignedIn.Authed, true);
+
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 61_000 });
+  assert.equal((await Try('123456')).ok, true);
+  t.mock.timers.reset();
+
+  // Opening a show or changing the settings signs everybody in again.
+  for (let i = 0; i < 10; i += 1) await Try(`100${i}`);
+  assert.equal((await Try('123456')).error, 'rate_limited');
+  __broadcast.emit('WebUiSettingsChanged');
+  assert.equal((await Try('123456')).ok, true);
 });
 
 test('Web UI session tokens expire after their TTL (sliding) and are swept', () => {
@@ -302,31 +304,4 @@ test('Web UI passcode comparison is length-agnostic and correct', () => {
   // on unequal buffers; the hash step guards against that).
   assert.equal(PasscodeMatches('1', '123456'), false);
   assert.equal(PasscodeMatches('', ''), true);
-});
-
-test('Web UI login lockout releases after the cooldown elapses', () => {
-  const {
-    LoginRetryAfterMs,
-    RecordLoginFailure,
-    ClearLoginFailures,
-    LOGIN_MAX_FAILURES,
-    LOGIN_LOCKOUT_MS,
-  } = loadWebUi({ WEBUI_ENABLED: true });
-
-  const t0 = 5_000_000;
-  const ip = '10.0.0.9';
-  for (let i = 0; i < LOGIN_MAX_FAILURES; i += 1) RecordLoginFailure(ip, t0);
-
-  assert.ok(LoginRetryAfterMs(ip, t0) > 0, 'locked immediately after the threshold');
-  assert.equal(
-    LoginRetryAfterMs(ip, t0 + LOGIN_LOCKOUT_MS + 1),
-    0,
-    'unlocked once the cooldown elapses'
-  );
-
-  // A different IP is unaffected, and clearing resets the offender.
-  assert.equal(LoginRetryAfterMs('10.0.0.10', t0), 0);
-  for (let i = 0; i < LOGIN_MAX_FAILURES; i += 1) RecordLoginFailure(ip, t0 + LOGIN_LOCKOUT_MS + 2);
-  ClearLoginFailures(ip);
-  assert.equal(LoginRetryAfterMs(ip, t0 + LOGIN_LOCKOUT_MS + 2), 0);
 });

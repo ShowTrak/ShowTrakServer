@@ -16,21 +16,17 @@ import { Manager as RemoteDeviceManager } from '../RemoteDeviceManager';
 import { Manager as SettingsManager } from '../SettingsManager';
 import { PasscodeMatches } from './webui-namespace';
 import { CreateAuthThrottle } from './auth-throttle';
-import type { AuthThrottle } from './auth-throttle';
+import { PasscodeRetryAfterMs, RecordWrongPasscode } from './passcode-throttle';
 
 const Logger = CreateLogger('SdkServer');
 
 // --- Handshake rate limiting ---------------------------------------------
 // Per-IP failures are counted over a rolling window; tripping the threshold arms
 // a short cool-off. State is in-memory and swept lazily on each handshake, so the
-// map stays bounded to currently-active IPs without a lingering timer. Mirrors
-// the Web UI login throttle: both are ./auth-throttle instances with counters and
-// thresholds of their own, so neither namespace depends on the other.
+// map stays bounded to currently-active IPs without a lingering timer.
 //
-// There are TWO instances below, with deliberately different thresholds, because
-// the two credentials this namespace accepts are not remotely comparable in
-// strength. Sharing one counter would force a single threshold that is either
-// uselessly loose for the PIN or needlessly tight for the API key.
+// Typing the workspace PIN has a count of its own, shared with the Web UI: see
+// ./passcode-throttle.
 const SDK_AUTH_WINDOW_MS = 60 * 1000; // rolling window over which failures are counted
 const SDK_AUTH_LOCKOUT_MS = 5 * 60 * 1000; // cool-off once a threshold trips
 
@@ -40,23 +36,11 @@ const SDK_AUTH_LOCKOUT_MS = 5 * 60 * 1000; // cool-off once a threshold trips
 // hammering the handshake indefinitely.
 const SDK_AUTH_MAX_FAILURES = 100;
 
-// The workspace PIN is 4 digits, a 10,000-key space. This threshold IS the
-// brute-force defence, so it matches the Web UI login throttle rather than the
-// generous API-key figure above. At 100 failures/minute a 4-digit PIN falls in
-// well under two hours; at 10 with a five-minute lockout it does not.
-const SDK_PAIRING_MAX_FAILURES = 10;
-
 const ApiKeyThrottle = CreateAuthThrottle({
   MaxFailures: SDK_AUTH_MAX_FAILURES,
   WindowMs: SDK_AUTH_WINDOW_MS,
   LockoutMs: SDK_AUTH_LOCKOUT_MS,
 });
-const PairingThrottle = CreateAuthThrottle({
-  MaxFailures: SDK_PAIRING_MAX_FAILURES,
-  WindowMs: SDK_AUTH_WINDOW_MS,
-  LockoutMs: SDK_AUTH_LOCKOUT_MS,
-});
-
 // Structural socket/namespace types: the `/sdk` namespace speaks its own
 // command/push protocol (the protocol's sdk.d.ts), not the client wire contract.
 interface SdkSocket {
@@ -193,16 +177,14 @@ function DropWhileOff(socket: SdkSocket, IP: string): void {
   if (typeof Timer.unref === 'function') Timer.unref();
 }
 
-// Refuse an IP that is still cooling off, logged and told when to try again.
+// Refuse an attempt made too soon, logged and told when to try again.
 // Returns whether it was refused.
 function RefusedWhileThrottled(
-  Throttle: AuthThrottle,
+  RetryAfter: number,
   LogMessage: string,
   IP: string,
-  Now: number,
   next: (err?: Error) => void
 ): boolean {
-  const RetryAfter = Throttle.RetryAfterMs(IP, Now);
   if (RetryAfter > 0) {
     Logger.warn(LogMessage, { ip: IP, retryAfterMs: RetryAfter });
     next(new Error(`Too many failed attempts. Try again in ${Math.ceil(RetryAfter / 1000)}s`));
@@ -229,7 +211,6 @@ async function AuthenticateSdkSocket(socket: SdkSocket, next: (err?: Error) => v
   const Now = Date.now();
   try {
     ApiKeyThrottle.Sweep(Now);
-    PairingThrottle.Sweep(Now);
 
     const Cfg = await GetSdkConfig();
     const Auth = (socket.handshake && socket.handshake.auth) || {};
@@ -240,6 +221,14 @@ async function AuthenticateSdkSocket(socket: SdkSocket, next: (err?: Error) => v
     }
     LoggedWhileOff.clear();
 
+    const KeyThrottled = () =>
+      RefusedWhileThrottled(
+        ApiKeyThrottle.RetryAfterMs(IP, Now),
+        'SDK handshake throttled',
+        IP,
+        next
+      );
+
     const PresentedToken = String(Auth.deviceToken || '').trim();
     const PresentedKey = String(Auth.apiKey || '');
 
@@ -247,7 +236,7 @@ async function AuthenticateSdkSocket(socket: SdkSocket, next: (err?: Error) => v
     if (PresentedToken) {
       // Throttled as an abuse backstop only: a device token is 256 bits, so
       // this is the API-key threshold's job, not the PIN's.
-      if (RefusedWhileThrottled(ApiKeyThrottle, 'SDK handshake throttled', IP, Now, next)) return;
+      if (KeyThrottled()) return;
       const Device = await RemoteDeviceManager.Verify(PresentedToken);
       if (!Device) {
         ApiKeyThrottle.RecordFailure(IP, Now);
@@ -269,20 +258,22 @@ async function AuthenticateSdkSocket(socket: SdkSocket, next: (err?: Error) => v
     if (Auth.pair === true) {
       if (!Cfg.PairingEnabled) return next(new Error('Remote pairing is disabled'));
 
-      if (RefusedWhileThrottled(PairingThrottle, 'Remote pairing throttled', IP, Now, next)) return;
-
       const PresentedCode = String(Auth.pairingCode || '').trim();
       if (PresentedCode) {
         // A scanned code stands in for the PIN entirely; it is single-use
-        // and expires in a minute, which makes it the stronger of the two.
+        // and expires in a minute, and nobody guesses one: wrong PINs do not
+        // hold it up.
+        if (KeyThrottled()) return;
         if (!RemoteDeviceManager.RedeemPairingCode(PresentedCode)) {
-          PairingThrottle.RecordFailure(IP, Now);
+          ApiKeyThrottle.RecordFailure(IP, Now);
           return next(new Error('Invalid or expired pairing code'));
         }
       } else if (Cfg.RequirePin) {
+        const Wait = PasscodeRetryAfterMs(Now);
+        if (RefusedWhileThrottled(Wait, 'Remote pairing throttled', IP, next)) return;
         const PresentedPin = String(Auth.pin || '').trim();
         if (!PresentedPin || !PasscodeMatches(PresentedPin, Cfg.Pin)) {
-          PairingThrottle.RecordFailure(IP, Now);
+          if (PresentedPin) RecordWrongPasscode('ShowTrak Remote', IP, PresentedPin, Now);
           return next(new Error('Unauthorized'));
         }
       }
@@ -293,7 +284,6 @@ async function AuthenticateSdkSocket(socket: SdkSocket, next: (err?: Error) => v
       const [PairErr, Paired] = await RemoteDeviceManager.Pair(Auth.deviceName, Auth.platform);
       if (PairErr || !Paired) return next(new Error('Pairing failed'));
 
-      PairingThrottle.Clear(IP);
       socket.AuthMode = 'device';
       socket.DeviceID = Paired.DeviceID;
       // A fresh pairing carries no stored name yet; the next connect does.
@@ -303,7 +293,7 @@ async function AuthenticateSdkSocket(socket: SdkSocket, next: (err?: Error) => v
     }
 
     // --- 3. Integration API key ----------------------------------------
-    if (RefusedWhileThrottled(ApiKeyThrottle, 'SDK handshake throttled', IP, Now, next)) return;
+    if (KeyThrottled()) return;
     if (!Cfg.ApiKey) return next(new Error('SDK API key not configured'));
     if (!PresentedKey || !PasscodeMatches(PresentedKey, Cfg.ApiKey)) {
       ApiKeyThrottle.RecordFailure(IP, Now);

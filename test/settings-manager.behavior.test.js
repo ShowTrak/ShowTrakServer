@@ -37,7 +37,7 @@ test('SettingsManager coerces values, persists updates, and emits events', async
     {
       Group: 'Web UI',
       Key: 'WEBUI_PASSWORD',
-      Title: 'Password (4 Digit Numeric)',
+      Title: 'Passcode',
       Description: 'Web UI passcode',
       Type: 'STRING',
       DefaultValue: '',
@@ -114,6 +114,10 @@ test('SettingsManager coerces values, persists updates, and emits events', async
   const [setPasswordErr, passwordSetting] = await Manager.Set('WEBUI_PASSWORD', '9x8y7z6');
   assert.equal(setPasswordErr, null);
   assert.equal(passwordSetting.Value, '9876');
+
+  assert.equal((await Manager.Set('WEBUI_PASSWORD', '123456'))[1].Value, '123456');
+  assert.match((await Manager.Set('WEBUI_PASSWORD', '123'))[0], /4 to 12 digits/);
+  assert.equal(await Manager.GetValue('WEBUI_PASSWORD'), '123456', 'a short one changes nothing');
 
   const [clearPasswordErr, clearedPasswordSetting] = await Manager.Set('WEBUI_PASSWORD', '');
   assert.equal(clearPasswordErr, null);

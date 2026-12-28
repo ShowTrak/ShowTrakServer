@@ -55,23 +55,18 @@ import {
   ToPublicSettings,
 } from '../RemoteAccess';
 import { MaskSecrets } from '../RemoteAccess/stored-secrets';
+import { ForgetWrongPasscodes } from './passcode-throttle';
 import {
   AuthorizeWebChannel,
-  ClearLoginFailures,
   GetPublicConfig,
   GetWebConfig,
   IsAuthed,
   IssueToken,
   IsValidToken,
-  LOGIN_LOCKOUT_MS,
-  LOGIN_MAX_FAILURES,
-  LoginRetryAfterMs,
   PasscodeMatches,
-  RecordLoginFailure,
   SESSION_SWEEP_INTERVAL_MS,
   SESSION_TTL_MS,
   SweepExpiredSessions,
-  SweepLoginAttempts,
   WebSessions,
 } from './webui-namespace-session';
 import type { WebIOServer, WebNamespace, WebSocket } from './webui-namespace-session';
@@ -198,6 +193,8 @@ async function HandleWebUiSettingsChanged(ui: WebNamespace): Promise<void> {
   // gate. A session that is still valid simply re-authenticates seamlessly
   // (its stored passcode still matches); one that isn't is forced to log in.
   WebSessions.clear();
+  // They must not find themselves held up by somebody else's wrong tries.
+  ForgetWrongPasscodes();
   let Cfg;
   try {
     Cfg = await GetWebConfig();
@@ -235,7 +232,6 @@ function SetupWebUiNamespace(io: WebIOServer, _ServerManager?: unknown) {
   const SweepTimer = setInterval(() => {
     const Now = Date.now();
     SweepExpiredSessions(Now);
-    SweepLoginAttempts(Now);
   }, SESSION_SWEEP_INTERVAL_MS);
   if (SweepTimer && typeof SweepTimer.unref === 'function') SweepTimer.unref();
 
@@ -305,12 +301,6 @@ export {
   IssueToken,
   IsValidToken,
   SweepExpiredSessions,
-  LoginRetryAfterMs,
-  RecordLoginFailure,
-  ClearLoginFailures,
-  SweepLoginAttempts,
   PasscodeMatches,
   SESSION_TTL_MS,
-  LOGIN_MAX_FAILURES,
-  LOGIN_LOCKOUT_MS,
 };

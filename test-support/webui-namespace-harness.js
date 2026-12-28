@@ -49,6 +49,10 @@ function loadWebUi(settings, options = {}) {
         GetAll: async () => options.settingRows || [],
       },
     },
+    // What the audit log is told: the real one writes to a database of its own.
+    '../AuditLog/edits': {
+      RecordAction: (Entry) => (options.audited || []).push(Entry),
+    },
     '../WOLManager': { Manager: { Wake: async () => [null, 'magic packet sent'] } },
     '../ScriptManager': {
       Manager: { GetScripts: async () => [{ ID: 's1', Name: 'Deploy', Weight: 1 }] },

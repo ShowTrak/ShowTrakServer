@@ -15,17 +15,15 @@ import {
 } from '../../main/monitoring-live';
 import { GetRainbowMode, SetRainbowMode } from '../../main/rainbow-mode';
 import { RunWithAuditSource } from '../AuditLog/source';
+import { PasscodeRetryAfterMs, RecordWrongPasscode } from './passcode-throttle';
 import { AnswerRemote } from '../RemoteAccess';
 import {
   AuthorizeWebChannel,
-  ClearLoginFailures,
   GetPublicConfig,
   GetWebConfig,
   IsAuthed,
   IssueToken,
-  LoginRetryAfterMs,
   PasscodeMatches,
-  RecordLoginFailure,
   WebSessions,
 } from './webui-namespace-session';
 import type { AckOf, WebSocket } from './webui-namespace-session';
@@ -53,19 +51,17 @@ function RegisterAuthHandlers(socket: WebSocket, SendInitialState: InitialStateS
           await SendInitialState(socket);
           return cb && cb({ ok: true, token });
         }
-        // Throttle brute force against the 4-digit PIN: an IP that has tripped
-        // the failure threshold is refused outright until its lockout elapses.
+        // While locked out, even the right passcode is refused.
         const IP = (socket.handshake && socket.handshake.address) || 'unknown';
-        const RetryAfterMs = LoginRetryAfterMs(IP, Now);
+        const RetryAfterMs = PasscodeRetryAfterMs(Now);
         if (RetryAfterMs > 0) {
           return cb && cb({ error: 'rate_limited', retryAfterMs: RetryAfterMs });
         }
         const Passcode = String((payload && payload.password) || '').trim();
         if (!PasscodeMatches(Passcode, Cfg.Password)) {
-          RecordLoginFailure(IP, Now);
+          RecordWrongPasscode('Web UI', IP, Passcode, Now);
           return cb && cb({ error: 'invalid_password' });
         }
-        ClearLoginFailures(IP);
         const token = IssueToken(Now);
         socket.Authed = true;
         socket.SessionToken = token;

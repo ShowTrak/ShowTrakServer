@@ -233,18 +233,18 @@ async function startApp(config: WebUiConfig) {
 
 // The passcode being entered on the keypad. The hidden input mirrors this value
 // so the existing submitLogin() read path (and browser autofill) keep working.
-// The passcode is always exactly 4 digits (enforced by the WEBUI_PASSWORD
-// setting), so the dots row is a fixed length of PIN_LENGTH.
+// The server says how many digits its passcode has (4 to 12), so the dots row has
+// that length and the last digit signs in by itself.
 let pinValue = '';
-const PIN_LENGTH = 4;
+let pinLength = 4;
 
 function renderPinDots() {
   const dots = el('WEB_LOGIN_DOTS');
   if (!dots) return;
-  // Always render PIN_LENGTH dots; fill one per entered digit.
+  // Always render pinLength dots; fill one per entered digit.
   dots.classList.toggle('is-empty', pinValue.length === 0);
   let html = '';
-  for (let i = 0; i < PIN_LENGTH; i++) {
+  for (let i = 0; i < pinLength; i++) {
     const filled = i < pinValue.length ? ' is-filled' : '';
     html += `<span class="web-pin-dot${filled}"></span>`;
   }
@@ -252,19 +252,19 @@ function renderPinDots() {
 }
 
 function setPin(next: string) {
-  pinValue = next.slice(0, PIN_LENGTH);
+  pinValue = next.slice(0, pinLength);
   const input = el('WEB_LOGIN_INPUT') as HTMLInputElement | null;
   if (input) input.value = pinValue;
   renderPinDots();
 }
 
 function pinAppend(digit: string) {
-  if (pinValue.length >= PIN_LENGTH) return;
+  if (pinValue.length >= pinLength) return;
   setLoginError('');
   setPin(pinValue + digit);
   // The passcode is a fixed length; submit automatically once it is complete
   // so the enter key is optional. Defer so the final dot paints first.
-  if (pinValue.length === PIN_LENGTH) {
+  if (pinValue.length === pinLength) {
     setTimeout(submitLogin, 120);
   }
 }
@@ -294,6 +294,10 @@ function setLoginError(message: string) {
   }
 }
 
+function secondsUntilRetry(res: { retryAfterMs: number }): number {
+  return Math.max(1, Math.ceil(res.retryAfterMs / 1000));
+}
+
 function submitLogin() {
   const password = pinValue;
   if (!password) {
@@ -313,7 +317,11 @@ function submitLogin() {
       return;
     }
     if (res && res.error === 'disabled') return showDisabled();
-    setLoginError('Incorrect passcode. Please try again.');
+    setLoginError(
+      res && res.error === 'rate_limited'
+        ? `Too many wrong passcodes. Try again in ${secondsUntilRetry(res)} seconds.`
+        : 'Incorrect passcode. Please try again.'
+    );
     setPin('');
   });
 }
@@ -338,6 +346,20 @@ function tryStoredLogin(onFail: () => void) {
       return;
     }
     if (res && res.error === 'disabled') return showDisabled();
+    // Held up by wrong tries, maybe somebody else's: the stored passcode has not
+    // been looked at, so it is tried again by itself.
+    if (res && res.error === 'rate_limited') {
+      onFail();
+      setLoginError('Too many wrong passcodes. This signs in by itself shortly.');
+      setTimeout(
+        () => {
+          const overlay = el('WEB_LOGIN_OVERLAY');
+          if (overlay && !overlay.classList.contains('d-none')) tryStoredLogin(showLogin);
+        },
+        secondsUntilRetry(res) * 1000
+      );
+      return;
+    }
     clearStored(PASS_KEY);
     clearStored(TOKEN_KEY);
     onFail();
@@ -389,7 +411,8 @@ document.addEventListener('focusin', StoredSecretField);
 document.addEventListener('click', StoredSecretField);
 
 // Server greeting: decides whether to prompt for a passcode or start directly.
-socket.on('hello', (config: WebUiConfig) => {
+socket.on('hello', (config: WebUiConfig & { PasscodeLength?: number }) => {
+  pinLength = config.PasscodeLength || 4;
   if (started) {
     // Reconnected after the app already booted, OR re-greeted because the Web UI
     // settings changed under a live session. If access was revoked, eject to the

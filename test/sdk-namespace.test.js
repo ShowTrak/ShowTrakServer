@@ -309,26 +309,28 @@ test('protection enabled with a blank passcode is not protection', async () => {
   assert.equal(await handshake(NS, fakeSocket({ auth: { pair: true } })), null);
 });
 
-test('PIN attempts lock out an order of magnitude sooner than API key attempts', async () => {
-  // This is the whole reason the two throttles are separate instances. A 4-digit
-  // PIN is a 10,000-key space: at the API key's 100-failures-per-minute it falls
-  // in under two hours. The pairing threshold has to be the Web UI's 10.
+test('wrong PINs from any address lock pairing out, and only that', async () => {
   state = freshState();
   state.settings.WEBUI_PASSWORD_PROTECTION_ENABLED = 1;
   state.settings.WEBUI_PASSWORD = '4321';
+  state.devicesByToken['good-token'] = { DeviceID: 'device-1' };
+  state.validPairingCodes.add('scanned');
   const { NS } = boot();
+  const Pair = (auth, address = '10.0.0.5') =>
+    handshake(NS, fakeSocket({ address, auth: { pair: true, ...auth } }));
 
-  let PairingLocked = 0;
-  for (let i = 0; i < 20; i++) {
-    const Err = await handshake(NS, fakeSocket({ auth: { pair: true, pin: '0000' } }));
-    if (/Try again in/.test(String(Err.message))) PairingLocked++;
+  // A workspace that may have no PIN is asked without one: not a guess.
+  for (let i = 0; i < 12; i++) assert.match((await Pair({})).message, /Unauthorized/);
+  for (let i = 0; i < 10; i++) {
+    assert.match((await Pair({ pin: `000${i}` }, `10.0.1.${i}`)).message, /Unauthorized/);
   }
-  assert.ok(PairingLocked > 0, 'pairing was never throttled');
+  assert.match((await Pair({ pin: '4321' }, '10.0.2.1')).message, /Try again in \d+s/);
+  assert.equal(state.audited.length, 10);
 
-  // 20 wrong API keys from the same IP is nowhere near that threshold, and the
-  // pairing lockout must not have leaked across into it.
-  const Err = await handshake(NS, fakeSocket({ apiKey: 'a'.repeat(48) }));
-  assert.equal(Err, null, 'the pairing lockout leaked into the API key throttle');
+  assert.equal(await Pair({ pairingCode: 'scanned' }), null, 'a scanned code');
+  assert.equal(await handshake(NS, fakeSocket({ apiKey: 'a'.repeat(48) })), null, 'an API key');
+  const Paired = fakeSocket({ auth: { deviceToken: 'good-token' } });
+  assert.equal(await handshake(NS, Paired), null, 'a paired device');
 });
 
 test('a paired device reconnects with its token', async () => {

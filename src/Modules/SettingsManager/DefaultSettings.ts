@@ -378,8 +378,9 @@ export const DefaultSettings: SettingDefinition[] = [
   {
     Group: 'Web UI',
     Key: 'WEBUI_PASSWORD',
-    Title: 'Password (4 Digit Numeric)',
-    Description: '',
+    Title: 'Passcode',
+    Description:
+      '4 to 12 digits. ShowTrak Remote can only pair with a passcode of 4 digits; devices that are already paired are not affected.',
     Type: 'STRING',
     DefaultValue: '',
     ShowWhen: ['WEBUI_PASSWORD_PROTECTION_ENABLED'],
