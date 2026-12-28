@@ -132,8 +132,9 @@ function RenderAction(
     const Fields = Action.Params.map((Field) =>
       RenderParamField(Check, Action, Field, Params, Disabled)
     ).join('');
+    const Many = Action.Params.length > 1 ? ' has-many-params' : '';
     return `
-      <div class="monitor-action has-params">
+      <div class="monitor-action has-params${Many}">
         <span class="monitor-action-label">${Label}</span>
         ${Fields}
         <button type="button" class="monitor-action-btn monitor-action-go${Destructive}" ${Ids}

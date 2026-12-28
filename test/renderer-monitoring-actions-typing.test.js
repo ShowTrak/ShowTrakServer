@@ -270,3 +270,18 @@ test('a very long value scrolls inside the question and leaves its buttons on sc
   assert.match(Rule, /overflow-y: auto;/);
   assert.match(Rule, /overflow-wrap: anywhere;/);
 });
+
+test('an action with several fields gives them a line under its name, kept while typing', () => {
+  open();
+  const Place = PLACES[0];
+  const rowOf = (Action) => runOf(Place, Action).parentElement;
+  assert.equal(rowOf(RECALL).className, 'monitor-action has-params');
+  assert.equal(rowOf(SNAPSHOT).className, 'monitor-action has-params has-many-params');
+  page.focus(fieldOf(Place, SNAPSHOT, 'Snapshot'));
+  page.key('4');
+  assert.equal(rowOf(SNAPSHOT).className, 'monitor-action has-params has-many-params');
+  // A name wraps instead of making the menu scroll sideways.
+  const Css = cssPart('05-6-check-actions-levels.css');
+  assert.match(Css, /\n\.monitor-action-label \{[^}]*overflow-wrap: anywhere;/);
+  assert.doesNotMatch(/\n\.monitor-action-label \{[^}]*/.exec(Css)[0], /nowrap/);
+});

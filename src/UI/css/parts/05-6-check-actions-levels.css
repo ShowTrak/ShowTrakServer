@@ -107,13 +107,31 @@
   border-radius: var(--menu-item-r);
   font-size: var(--fs-sm);
   text-align: left;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   color: var(--text-soft);
   background: transparent;
 }
 
+/* The menu never scrolls sideways: Run would be out of sight, and a redraw
+   scrolls it back under the pointer. A field takes the room the label leaves,
+   and the label wraps when that is less than the field needs. */
 .monitor-action.has-params .monitor-action-label {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+}
+.monitor-action > .st-number {
+  flex: 1 1 5rem;
+  min-width: 5rem;
+}
+/* Two or more fields get a line of their own, under the label. */
+.monitor-action.has-many-params {
+  flex-wrap: wrap;
+}
+.monitor-action.has-many-params > .monitor-action-label {
+  flex-basis: 100%;
+}
+.monitor-action.has-many-params > :is(.st-number, .monitor-action-param) {
+  flex-basis: 4.5rem;
+  min-width: 0;
 }
 
 button.monitor-action-label:focus-visible {
@@ -131,7 +149,7 @@ button.monitor-action-label:focus-visible {
 }
 
 .monitor-action-param {
-  flex: 1 1 auto;
+  flex: 1 1 6rem;
   min-width: 6rem;
   width: auto;
   padding-top: 0.05rem;
