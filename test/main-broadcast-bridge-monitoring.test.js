@@ -245,3 +245,23 @@ test('a deleted target stops occupying the signature map', async () => {
     're-created target must push again rather than match a stale signature'
   );
 });
+
+test('a healthy monitor is pushed after a list that shows it as not checked yet', async () => {
+  // Another version of the same show was opened: the same monitor, not checked yet.
+  const ID = 9007;
+  await emit('MonitoringTargetUpdated', monitorSnapshot(ID));
+  state.targets = [
+    null,
+    [monitorSnapshot(ID, { Online: false, LastChecked: null, LastLatencyMs: null })],
+  ];
+  await emit('MonitoringTargetListChanged');
+
+  pushes.length = 0;
+  await emit('MonitoringTargetUpdated', monitorSnapshot(ID));
+  await emit('MonitoringTargetUpdated', monitorSnapshot(ID));
+  assert.equal(
+    pushes.filter(([channel]) => channel === 'MonitoringTargetUpdated').length,
+    1,
+    'its first good check turns the tile green, and the next one is a repeat'
+  );
+});

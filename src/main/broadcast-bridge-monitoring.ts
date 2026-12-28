@@ -3,6 +3,7 @@
 // that keeps a tick that would paint the same off the renderers. Wired by
 // RegisterBroadcastBridge in ./broadcast-bridge.
 
+import type { MonitoringTargetView } from '@showtrak/protocol';
 import { CreateLogger } from '../Modules/Logger';
 import { Manager as MonitoringTargetManager } from '../Modules/MonitoringTargetManager';
 import { Manager as MonitoringActionFavourites } from '../Modules/MonitoringActionFavourites';
@@ -29,7 +30,7 @@ async function UpdateMonitoringTargetList(): Promise<void> {
   if (Err) return Logger.error('Failed to fetch monitoring targets:', Err);
   const SafeList = List || [];
   syncMonitoringHistoryStore(SafeList);
-  PruneMonitoringSignatures(SafeList);
+  RememberPushedMonitors(SafeList);
   PushToRenderers('SetFullMonitoringTargetList', SafeList);
 }
 
@@ -165,6 +166,14 @@ function MonitoringLatencies(Target: BroadcastMonitoringTarget): unknown[] {
   return Out;
 }
 
+function PushedStateOf(Target: BroadcastMonitoringTarget): PushedMonitoringState {
+  return {
+    Signature: BuildMonitoringSignature(Target),
+    Latency: MonitoringLatencies(Target),
+    At: Date.now(),
+  };
+}
+
 // A latency as the surfaces draw it: whole milliseconds, "<1ms" below one (the
 // tile, list and history modal), "0 ms"/"1 ms" there in the check editor.
 function DisplayedLatency(Value: unknown): string {
@@ -207,16 +216,14 @@ function ShouldPushMonitoringTarget(
   return Redrawn && Math.abs(Next.At - Previous.At) >= MONITORING_LATENCY_REFRESH_MS;
 }
 
-// Drop signatures for targets that no longer exist, so the map tracks the live
-// set rather than everything seen this session.
-function PruneMonitoringSignatures(List: readonly { TargetID?: unknown }[]): void {
-  const Live = new Set<number>();
+// The full list was pushed: what every surface shows now is this list, not what was
+// last pushed for each target. In another version of the same show the numbers are the
+// same, and a healthy target would otherwise look as if it had been pushed already.
+function RememberPushedMonitors(List: readonly MonitoringTargetView[]): void {
+  LastPushedMonitoringSignature.clear();
   for (const Target of List) {
     const ID = Number(Target && Target.TargetID);
-    if (Number.isFinite(ID)) Live.add(ID);
-  }
-  for (const ID of LastPushedMonitoringSignature.keys()) {
-    if (!Live.has(ID)) LastPushedMonitoringSignature.delete(ID);
+    if (Number.isFinite(ID)) LastPushedMonitoringSignature.set(ID, PushedStateOf({ ...Target }));
   }
 }
 
@@ -226,11 +233,7 @@ async function MonitoringTargetUpdated(Target: BroadcastMonitoringTarget): Promi
 
   const TargetID = Number(Target && Target.TargetID);
   if (Number.isFinite(TargetID)) {
-    const Next: PushedMonitoringState = {
-      Signature: BuildMonitoringSignature(Target),
-      Latency: MonitoringLatencies(Target),
-      At: Date.now(),
-    };
+    const Next = PushedStateOf(Target);
     if (ShouldPushMonitoringTarget(LastPushedMonitoringSignature.get(TargetID), Next)) {
       LastPushedMonitoringSignature.set(TargetID, Next);
       PushToRenderers('MonitoringTargetUpdated', Target);
