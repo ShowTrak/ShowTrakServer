@@ -114,6 +114,17 @@ interface ScriptManagerType {
 // Catalog cache; populated on first GetScripts() call
 let Scripts: ScriptCatalogEntry[] = [];
 let DeploymentFingerprint = '';
+// An empty catalog is an answer as well: with no script in the folder, asking for the
+// catalog or for a script (any path the HTTP server does not know does) must not walk
+// the folder again each time. A watched folder reloads when something in it changes;
+// one that cannot be watched is looked at again after EMPTY_RESCAN_MS at the earliest.
+const EMPTY_RESCAN_MS = 5000;
+let LastScan: { Directory: string; At: number; Watched: boolean } | null = null;
+
+function EmptyCatalogStands(): boolean {
+  if (!LastScan || LastScan.Directory !== AppDataManager.GetScriptsDirectory()) return false;
+  return LastScan.Watched || Date.now() - LastScan.At < EMPTY_RESCAN_MS;
+}
 
 // Methods are assigned incrementally below (some helpers reference Manager.X
 // before all are defined), so the surface is declared up front and populated.
@@ -130,11 +141,13 @@ let ScanInFlight: Promise<ScriptCatalogEntry[]> | null = null;
 async function ScanScripts(): Promise<ScriptCatalogEntry[]> {
   const TempScripts: ScriptCatalogEntry[] = [];
   const ScriptsDirectory = AppDataManager.GetScriptsDirectory();
-  EnsureScriptDirectoryWatcher(ScriptsDirectory, ReloadAfterDirectoryChange);
+  const Watched =
+    EnsureScriptDirectoryWatcher(ScriptsDirectory, ReloadAfterDirectoryChange) === true;
 
   Logger.log(`Loading scripts from ${ScriptsDirectory}`);
   if (!(await FileExists(ScriptsDirectory))) {
     Scripts = [];
+    LastScan = { Directory: ScriptsDirectory, At: Date.now(), Watched: false };
     return Scripts;
   }
 
@@ -153,11 +166,12 @@ async function ScanScripts(): Promise<ScriptCatalogEntry[]> {
   PruneChecksumCache(ScriptsDirectory, TempScripts);
   Scripts = TempScripts;
   DeploymentFingerprint = BuildDeploymentFingerprint(CatalogForClients(Scripts));
+  LastScan = { Directory: ScriptsDirectory, At: Date.now(), Watched };
   return Scripts;
 }
 
 Manager.GetScripts = async (Force = false) => {
-  if (!Force && Scripts.length > 0) return Scripts; // Return cached catalog
+  if (!Force && (Scripts.length > 0 || EmptyCatalogStands())) return Scripts; // The cached catalog
   if (!Force && ScanInFlight) return ScanInFlight;
   const Scan = ScanScripts();
   ScanInFlight = Scan;

@@ -83,17 +83,17 @@ function ScheduleScriptDirectoryReload(Reload: () => Promise<unknown>) {
 }
 
 // Watch ScriptsDirectory (and nothing else), calling Reload once changes to it
-// settle.
+// settle. Answers whether it is being watched now.
 export function EnsureScriptDirectoryWatcher(
   ScriptsDirectory: string,
   Reload: () => Promise<unknown>
-) {
+): boolean {
   if (!ScriptsDirectory || !fs.existsSync(ScriptsDirectory)) {
     CloseScriptDirectoryWatcher();
-    return;
+    return false;
   }
   if (ScriptDirectoryWatcher && ScriptDirectoryWatcherPath === ScriptsDirectory) {
-    return;
+    return true;
   }
 
   CloseScriptDirectoryWatcher();
@@ -128,9 +128,11 @@ export function EnsureScriptDirectoryWatcher(
     Logger.log(
       `Watching scripts directory for changes: ${ScriptsDirectory} (${RecursiveWatchSupported ? 'recursive' : 'one watcher per folder'})`
     );
+    return true;
   } catch (Err) {
     Logger.warn(
       `Failed to watch scripts directory (${ScriptsDirectory}): ${(Err as Error).message}`
     );
+    return false;
   }
 }
