@@ -23,6 +23,8 @@ interface AlertContext {
   Severity?: string;
   TargetID?: number;
   CheckID?: number | null;
+  // The check that made an already degraded monitor worse.
+  CheckName?: string;
   Degraded?: boolean;
   LastLatencyMs?: number | null;
   LastError?: string | null;
@@ -457,7 +459,8 @@ function describeContext(Context: AlertContext): string {
   }
   if (Context.TriggerType === TRIGGERS.CLIENT_DEGRADED) {
     if (Context.EntityType === 'monitor' || Context.EntityType === 'monitor-check') {
-      return `${Context.EntityName || 'Monitor'} degraded (${describeMonitorReason(Context)})`;
+      const Which = Context.CheckName ? `${Context.CheckName}: ` : '';
+      return `${Context.EntityName || 'Monitor'} degraded (${Which}${describeMonitorReason(Context)})`;
     }
     return `${Context.EntityName || 'Client'} is degraded`;
   }

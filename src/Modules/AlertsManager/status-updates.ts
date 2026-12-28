@@ -257,6 +257,10 @@ export async function HandleMonitoringTargetUpdated(Target: AlertTargetLike) {
     refreshBaselineFault(`offline:${Key}`, TargetOfflineContext());
   }
 
+  // Read before the state is updated: a monitor that was degraded and still is
+  // has no transition of its own left to tell of a further check going wrong.
+  const StaysDegraded = Current && !!Target.Degraded && EntityDegradedState.get(Key) === true;
+
   Announce(
     settleDegradedState(
       Key,
@@ -288,9 +292,35 @@ export async function HandleMonitoringTargetUpdated(Target: AlertTargetLike) {
   for (const Check of Checks) {
     if (!Check || Check.CheckID == null) continue;
     if (Check.LastChecked == null) continue;
+    if (StaysDegraded && hasWorsened(Check)) {
+      Announce(
+        evaluateAgainstRules({
+          ...TargetBase,
+          TriggerType: TRIGGERS.CLIENT_DEGRADED,
+          Severity: 'warning',
+          Degraded: true,
+          CheckName: checkLabel(Check),
+          LastLatencyMs: Check.LastLatencyMs == null ? null : Check.LastLatencyMs,
+          LastError: Check.LastError || (Check.Online ? null : 'Check down'),
+          RawData: Target,
+        })
+      );
+    }
     announceCheck(Target, Check, Announce);
   }
   await Promise.all(Announced);
+}
+
+function checkLabel(Check: MonitoringCheckView): string {
+  return Check.Name || Check.Address || `${String(Check.Method || '').toUpperCase()} check`;
+}
+
+// Whether a check went from fine to degraded, or went down, since its last
+// update. One that stays as it was has not, nor one never seen before.
+function hasWorsened(Check: MonitoringCheckView): boolean {
+  const CheckKey = `check:${Check.CheckID}`;
+  if (EntityOnlineState.get(CheckKey) !== true) return false;
+  return !Check.Online || (!!Check.Degraded && EntityDegradedState.get(CheckKey) !== true);
 }
 
 // One check's own transitions, for rules scoped to it.
@@ -301,9 +331,7 @@ function announceCheck(
 ): void {
   const TargetName = Target.Nickname || Target.Address || `Target ${Target.TargetID}`;
   const CheckKey = `check:${Check.CheckID}`;
-  const CheckLabel =
-    Check.Name || Check.Address || `${String(Check.Method || '').toUpperCase()} check`;
-  const CheckName = `${TargetName} · ${CheckLabel}`;
+  const CheckName = `${TargetName} · ${checkLabel(Check)}`;
   const BaseContext = {
     EntityType: 'monitor-check',
     EntityName: CheckName,
