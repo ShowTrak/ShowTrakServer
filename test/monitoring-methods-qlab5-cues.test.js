@@ -187,6 +187,35 @@ test('qlab5 joins a workspace again that was closed and opened without a list sh
   });
 });
 
+// However often a workspace changes its mind, the passcode is given once more only
+// once between two heartbeats: QLab counts every wrong one. And the first refusal
+// is not yet held against the workspace: it is being joined again.
+test('qlab5 gives the passcode once more only once between two heartbeats', async (t) => {
+  const open = [{ ...hamlet('1111'), cues: [CUE_5] }];
+  const settings = { ...cueSettings, Passcode: '1111' };
+  await withCheck(t, { open, settings }, async ({ qlab, check }) => {
+    await waitFor(() => cueDetail(check)[0] === '1/1 running', 'the running cue');
+    const given = () => qlab.count('/workspace/WS/connect');
+    const says = () => [...cueDetail(check), check.run().RunningCues.length, given()];
+    const cues = '/workspace/WS/runningOrPausedCues';
+    qlab.state.mute = (address) => address === cues;
+    qlab.say(cues, 'denied');
+    await settle();
+    assert.deepEqual(says(), ['1/1 running', undefined, 1, 1], 'joined again, not yet answered');
+    // It answers, and denies again before the next heartbeat.
+    qlab.say(cues, 'ok', [CUE_5]);
+    qlab.say(cues, 'denied');
+    await settle();
+    assert.deepEqual(says(), [DENIED, true, 0, 1], 'no second passcode');
+    qlab.state.mute = null;
+    await check.heartbeat();
+    assert.deepEqual(says(), ['1/1 running', undefined, 1, 1]);
+    qlab.say(cues, 'denied');
+    await settle();
+    assert.equal(given(), 2, 'again after a heartbeat');
+  });
+});
+
 test('qlab5 sends nothing for a refusal that comes when its workspace has closed', async (t) => {
   const open = [{ ...hamlet('1111'), cues: [CUE_5] }];
   const settings = { ...cueSettings, Passcode: '1111' };

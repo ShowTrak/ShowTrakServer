@@ -146,6 +146,8 @@ interface Connection {
   // the opening messages just before, since it last said which cues are running. A
   // refusal is then its answer to that: see NoteRefusal.
   AccessAsked: boolean;
+  // The passcode was sent once more for a refusal since the last heartbeat.
+  PasscodeRepeated: boolean;
   ReconnectTimer: NodeJS.Timeout | null;
   HeartbeatTimer: NodeJS.Timeout | null;
   UpdateTimer: NodeJS.Timeout | null;
@@ -202,6 +204,7 @@ class QLabConnectionManagerImpl {
         WorkspaceMissed: false,
         CuesAskedAt: 0,
         AccessAsked: false,
+        PasscodeRepeated: false,
         ReconnectTimer: null,
         HeartbeatTimer: null,
         UpdateTimer: null,
@@ -328,9 +331,10 @@ class QLabConnectionManagerImpl {
   // that had been answering, that is the first to be heard of it having been closed
   // and opened again between two looks at the list: it has then had neither the
   // passcode nor the requests from this connection, and is sent them again as at a
-  // join. Once only: QLab makes a client that repeats a wrong passcode wait longer
-  // each time. Denied again, or denied by a workspace that has just been sent them,
-  // there is no passcode on the check, a wrong one, or one that may not view: what
+  // join. Once only, and once between two heartbeats whatever the workspace does:
+  // QLab makes a client that repeats a wrong passcode wait longer each time. Denied
+  // again, or denied by a workspace that has just been sent them, there is no
+  // passcode on the check, a wrong one, or one that may not view: what
   // the workspace said before no longer counts, and the check says that it is not
   // being told (see EvaluateHealth in qlab5). Only a reply that names another
   // workspace is left out: whether QLab names one at all is not something to depend
@@ -341,7 +345,10 @@ class QLabConnectionManagerImpl {
     const Named = /^\/workspace\/([^/]+)\//.exec(Reply.Address);
     if (Named && Named[1]!.toLowerCase() !== ID) return;
     if (Reply.WorkspaceID && Reply.WorkspaceID.toLowerCase() !== ID) return;
-    if (!Conn.AccessAsked) return this.Join(Conn, true);
+    if (!Conn.AccessAsked && !Conn.PasscodeRepeated) {
+      Conn.PasscodeRepeated = true;
+      return this.Join(Conn, true);
+    }
     ForgetWorkspaceState(Conn);
     Conn.Snapshot.AccessRefused = true;
   }
@@ -550,10 +557,10 @@ class QLabConnectionManagerImpl {
     Conn.WorkspaceMissed = false;
     // The opening messages only counted for the workspaces open at that moment. One
     // that was opened later has not had the passcode, and QLab may have denied
-    // /alwaysReply. Sent once each time a workspace is joined, right or wrong, and
-    // one is joined once per heartbeat at most (a join follows a list of workspaces,
-    // and those are asked for at a heartbeat and once after one that lacked the
-    // workspace): QLab delays a client that repeats a wrong passcode.
+    // /alwaysReply. Sent once each time a workspace is joined, right or wrong, and a
+    // join follows a list of workspaces: those are asked for at a heartbeat, once
+    // after one that lacked the workspace, and when QLab sends an update while none
+    // is joined. QLab delays a client that repeats a wrong passcode.
     this.Join(Conn, Conn.WorkspaceAsks > 1);
   }
 
@@ -619,6 +626,7 @@ class QLabConnectionManagerImpl {
   private EnsureHeartbeat(Conn: Connection): void {
     if (Conn.HeartbeatTimer) return;
     Conn.HeartbeatTimer = setInterval(() => {
+      Conn.PasscodeRepeated = false;
       this.AskForWorkspace(Conn);
       if (Conn.WorkspaceJoined) this.QueryCore(Conn);
     }, HEARTBEAT_MS);
