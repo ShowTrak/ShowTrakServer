@@ -184,38 +184,46 @@ test('a Scripts folder that comes back after being away is read again, and every
   State.Folder = Scripts;
   State.Write('One', Scripts);
   // The watcher module is the real one. What the system would report is left out,
-  // so that only the look for the folder can bring the scripts back.
+  // so that only the look at the folder can tell that it has gone or come back.
   t.mock.method(fs, 'watch', () => ({ on() {}, close() {}, unref() {} }));
   t.after(async () => {
-    // No scripts directory ends the watch and the waiting.
+    // No scripts directory ends the watch and the looking.
     State.Folder = '';
     await State.Manager.GetScripts(true);
   });
-  assert.equal((await State.Manager.GetScripts()).length, 1);
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  fs.rmSync(Scripts, { recursive: true });
-  // What the watcher's report of that leads to.
-  await State.Manager.ReloadScripts();
-  assert.deepEqual(await State.Manager.GetScripts(), []);
-  State.Notes.length = 0;
-  State.Write('Two', Scripts);
-
   const Told = () => State.Notes.filter(([Event]) => Event === 'ScriptsUpdated').length;
+  // The look asks the file system, which answers in its own time: real time passes
+  // while the clock of the test stands still.
   const turns = async (Until, Ms) => {
     const Start = performance.now();
     while (!Until() && performance.now() - Start < Ms) {
       await new Promise((resolve) => setImmediate(resolve));
     }
   };
-  t.mock.timers.tick(4999);
-  await turns(() => Told() > 0, 100);
-  assert.equal(Told(), 0, 'not before the folder is looked for');
-  t.mock.timers.tick(1);
+  const tick = async (Ms, Until = () => false) => {
+    t.mock.timers.tick(Ms);
+    await turns(Until, Until() ? 0 : 60);
+  };
+  const IDs = async () => (await State.Manager.GetScripts()).map((Script) => Script.ID);
+  assert.deepEqual(await IDs(), ['One']);
+
+  fs.rmSync(Scripts, { recursive: true });
+  await tick(4999);
+  assert.deepEqual([Told(), await IDs()], [0, ['One']], 'not before the folder is looked at');
+  await tick(1);
   t.mock.timers.tick(350);
   await turns(() => Told() > 0, 3000);
-  assert.equal(Told(), 1);
-  assert.deepEqual(
-    (await State.Manager.GetScripts()).map((Script) => Script.ID),
-    ['Two']
-  );
+  assert.deepEqual([Told(), await IDs()], [1, []], 'gone');
+
+  State.Write('Two', Scripts);
+  await tick(4649);
+  assert.equal(Told(), 1, 'not before the next look');
+  await tick(1);
+  t.mock.timers.tick(350);
+  await turns(() => Told() > 1, 3000);
+  assert.deepEqual([Told(), await IDs()], [2, ['Two']], 'back');
+  // The same folder at every look from here on: nothing more to tell.
+  for (let i = 0; i < 3; i += 1) await tick(5000);
+  assert.equal(Told(), 2);
 });

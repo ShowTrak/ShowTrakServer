@@ -154,78 +154,228 @@ test('a watcher that fails is closed without stopping the app', async (t) => {
   assert.equal(State.Reloads, 1);
 });
 
-// Turns of the event loop, for what a timer of the test's clock started.
-const settle = async () => {
-  for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve));
-};
+// The look asks the file system, which answers in its own time: a moment of real
+// time after each move of the test's clock.
+const realSetTimeout = setTimeout;
+const settle = () => new Promise((resolve) => realSetTimeout(resolve, 50));
+
+// The test's clock. `to` moves it to a time in milliseconds since it was started.
+// The times in the tests are those at which a look (every 5,000) or a reload
+// (350 after it was scheduled) is due: a timer that is started while the clock is
+// being moved counts from where that move ends.
+function Clock(t) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let Now = 0;
+  return async (...Times) => {
+    for (const To of Times) {
+      t.mock.timers.tick(To - Now);
+      Now = To;
+      await settle();
+    }
+  };
+}
 
 test('a folder that is not there is looked for, and the catalog is read once it is back', async (t) => {
   const State = Rig(t);
   FakeWatchers(t);
-  assert.ok(State.ensure() > 0);
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const to = Clock(t);
   fs.rmSync(State.Dir, { recursive: true });
   assert.equal(State.ensure(), 0);
   // Still away: looked for every five seconds, and nothing to read.
-  for (let i = 0; i < 4; i += 1) t.mock.timers.tick(5000);
-  await settle();
+  await to(5000, 10_000, 15_000, 20_000, 20_350);
   assert.equal(State.Reloads, 0);
-  // Asked in between, which does not put the next look off. Then it is back, and
-  // nobody asks the server anything: that look finds it, and the reload that
-  // follows is the one that tells the window and the clients.
-  t.mock.timers.tick(4000);
-  assert.equal(State.ensure(), 0);
+  // It is back, and nobody asks the server anything: the next look finds it, and
+  // the reload that follows is the one that tells the window and the clients.
   fs.mkdirSync(State.Dir);
-  t.mock.timers.tick(999);
-  await settle();
+  await to(24_999);
   assert.equal(State.Reloads, 0);
-  t.mock.timers.tick(1);
-  t.mock.timers.tick(350);
-  await settle();
+  await to(25_000, 25_349);
+  assert.equal(State.Reloads, 0);
+  await to(25_350);
   assert.equal(State.Reloads, 1);
-  // Found: it is not looked for any longer.
-  fs.rmSync(State.Dir, { recursive: true });
-  fs.mkdirSync(State.Dir);
-  t.mock.timers.tick(60_000);
-  await settle();
+  // It goes on being looked at, and is the same folder each time.
+  await to(30_000, 35_000, 40_000, 40_350);
   assert.equal(State.Reloads, 1);
 });
 
 test('found back by a question before that look, it is still read for everyone, once', async (t) => {
   const State = Rig(t);
   FakeWatchers(t);
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const to = Clock(t);
   fs.rmSync(State.Dir, { recursive: true });
   assert.equal(State.ensure(), 0);
-  t.mock.timers.tick(2000);
+  await to(2000);
   fs.mkdirSync(State.Dir);
   // Whatever asked the server reads the folder for itself, and tells nobody.
   assert.ok(State.ensure() > 0);
+  assert.ok(State.ensure() > 0);
   assert.equal(State.Reloads, 0);
-  t.mock.timers.tick(350);
-  await settle();
+  await to(2350);
   assert.equal(State.Reloads, 1);
-  t.mock.timers.tick(60_000);
-  await settle();
+  // The looks that follow find what the question found.
+  await to(5000, 5350, 10_000, 10_350);
   assert.equal(State.Reloads, 1);
 });
 
-test('a scripts directory that is no longer the one in use is not waited for', async (t) => {
+// What Windows does not report: the watched folder renamed or moved away, and
+// another one put in its place. (The watchers of this test report nothing at all.)
+test('a watched folder that is moved away or replaced is found by the look', async (t) => {
   const State = Rig(t);
   FakeWatchers(t);
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const to = Clock(t);
+  const Away = (Name) => fs.renameSync(State.Dir, path.join(State.Outside, Name));
+  assert.ok(State.ensure() > 0);
+  await to(5000, 5350);
+  assert.equal(State.Reloads, 0, 'the folder that is watched');
+  Away('Scripts.1');
+  await to(10_000, 10_350);
+  assert.equal(State.Reloads, 1, 'moved away');
+  fs.mkdirSync(State.Dir);
+  await to(15_000, 15_350);
+  assert.equal(State.Reloads, 2, 'another one in its place');
+  Away('Scripts.2');
+  fs.mkdirSync(State.Dir);
+  await to(20_000, 20_350);
+  assert.equal(State.Reloads, 3, 'replaced between two looks');
+  // Moved away and back between two looks, it is the folder it was.
+  Away('Scripts.3');
+  fs.renameSync(path.join(State.Outside, 'Scripts.3'), State.Dir);
+  await to(25_000, 25_350);
+  assert.equal(State.Reloads, 3);
+});
+
+// The reload asks for the watcher before it reads anything, as every reading of the
+// catalog does. That it finds the folder gone is no news to anyone: the reload is
+// what tells them.
+test('the reload that a report of the watcher leads to is not followed by another', async (t) => {
+  const State = Rig(t);
+  const Fakes = FakeWatchers(t);
+  const to = Clock(t);
+  let Reloads = 0;
+  const reload = async () => {
+    Reloads += 1;
+    EnsureScriptDirectoryWatcher(State.Dir, reload);
+  };
+  assert.ok(EnsureScriptDirectoryWatcher(State.Dir, reload) > 0);
+  fs.rmSync(State.Dir, { recursive: true });
+  Fakes[0].Listener('rename', 'Scripts');
+  await to(350, 700, 5000, 5350);
+  assert.equal(Reloads, 1);
+});
+
+// A folder on a share that does not answer takes twenty seconds to say so. Asked
+// in the way that waits for the answer, the whole server stands still that long.
+test('the look does not make the server wait for the file system', async (t) => {
+  const State = Rig(t);
+  FakeWatchers(t);
+  const to = Clock(t);
+  assert.ok(State.ensure() > 0);
+  let Waited = 0;
+  const Stat = fs.statSync;
+  t.mock.method(fs, 'statSync', (Target, ...Rest) => {
+    if (Target === State.Dir) Waited += 1;
+    return Stat(Target, ...Rest);
+  });
+  fs.rmSync(State.Dir, { recursive: true });
+  await to(5000, 5350, 10_000, 15_000);
+  fs.mkdirSync(State.Dir);
+  await to(20_000, 20_350);
+  assert.deepEqual([State.Reloads, Waited], [2, 0]);
+});
+
+// A look that is on its way when a question finds the folder has been overtaken:
+// the question's reload is the one, and the look must not ask for a second.
+test('a look that a question overtook does not have the catalog read again', async (t) => {
+  const State = Rig(t);
+  FakeWatchers(t);
+  const to = Clock(t);
+  fs.rmSync(State.Dir, { recursive: true });
+  assert.equal(State.ensure(), 0);
+  let Answer = null;
+  const Stat = fs.promises.stat;
+  t.mock.method(fs.promises, 'stat', async (...Args) => {
+    await new Promise((resolve) => (Answer = resolve));
+    return Stat(...Args);
+  });
+  fs.mkdirSync(State.Dir);
+  await to(5000);
+  assert.ok(Answer, 'the look is on its way');
+  assert.ok(State.ensure() > 0);
+  await to(5350);
+  assert.equal(State.Reloads, 1);
+  Answer();
+  await settle();
+  await to(5700, 10_350);
+  assert.equal(State.Reloads, 1);
+});
+
+test('a scripts directory that is no longer the one in use is not looked at', async (t) => {
+  const State = Rig(t);
+  FakeWatchers(t);
+  const to = Clock(t);
   const Gone = path.join(State.Outside, 'Elsewhere');
   let Reloads = 0;
   assert.equal(
     EnsureScriptDirectoryWatcher(Gone, async () => void (Reloads += 1)),
     0
   );
+  let Looks = 0;
+  const Stat = fs.promises.stat;
+  t.mock.method(fs.promises, 'stat', (Target, ...Rest) => {
+    if (Target === Gone) Looks += 1;
+    return Stat(Target, ...Rest);
+  });
   // The server's scripts directory is now another one, which is there.
   assert.ok(State.ensure() > 0);
   fs.mkdirSync(Gone);
-  t.mock.timers.tick(60_000);
+  await to(5000, 5350, 10_000, 10_350);
+  assert.deepEqual([Reloads, State.Reloads, Looks], [0, 0, 0]);
+});
+
+// A look that is on its way when the server takes another scripts directory finds
+// that it is no longer wanted: it tells nobody, and does not look again.
+test('a look that is on its way when another scripts directory is taken does no more', async (t) => {
+  const State = Rig(t);
+  FakeWatchers(t);
+  const to = Clock(t);
+  const Gone = path.join(State.Outside, 'Elsewhere');
+  let Reloads = 0;
+  assert.equal(
+    EnsureScriptDirectoryWatcher(Gone, async () => void (Reloads += 1)),
+    0
+  );
+  let Answer = null;
+  let Looks = 0;
+  const Stat = fs.promises.stat;
+  t.mock.method(fs.promises, 'stat', async (Target, ...Rest) => {
+    if (Target !== Gone) return Stat(Target, ...Rest);
+    Looks += 1;
+    await new Promise((resolve) => (Answer = resolve));
+    return Stat(Target, ...Rest);
+  });
+  await to(5000);
+  assert.ok(Answer, 'the look is on its way');
+  assert.ok(State.ensure() > 0);
+  fs.mkdirSync(Gone);
+  Answer();
   await settle();
-  assert.deepEqual([Reloads, State.Reloads], [0, 0]);
+  await to(5350, 10_000, 10_350, 15_000, 15_350);
+  assert.deepEqual([Reloads, State.Reloads, Looks], [0, 0, 1]);
+});
+
+// With no scripts directory in use nothing is looked at, and a reload that was
+// still due is not made: there is nothing to read it from.
+test('with no scripts directory in use nothing is looked at or read', async (t) => {
+  const State = Rig(t);
+  FakeWatchers(t);
+  const to = Clock(t);
+  assert.ok(State.ensure() > 0);
+  fs.rmSync(State.Dir, { recursive: true });
+  assert.equal(State.ensure(), 0, 'found gone by a question: a reload is due');
+  EnsureScriptDirectoryWatcher('', State.reload);
+  fs.mkdirSync(State.Dir);
+  await to(350, 5000, 5350);
+  assert.equal(State.Reloads, 0);
 });
 
 test('a folder is another one when its number or its time of creation is', async (t) => {

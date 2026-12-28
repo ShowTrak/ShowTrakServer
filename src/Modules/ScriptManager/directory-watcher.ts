@@ -14,6 +14,9 @@ let ScriptDirectoryWatcherPath: string | null = null;
 let ScriptDirectoryWatcherFolder: string | null = null;
 let WatchNumber = 0;
 let ScriptDirectoryReloadTimer: ReturnType<typeof setTimeout> | null = null;
+// True while a reload that was scheduled here is being started: it asks for the
+// watcher on its way in, before it reads anything (see NoteFolder).
+let StartingReload = false;
 // Where the system cannot watch a whole tree with one watcher (Linux), every folder
 // below the scripts directory has its own. Keyed by path, inode and time of creation:
 // a folder that was deleted and made again is another one, whose old watcher hears
@@ -76,10 +79,10 @@ function CloseScriptDirectoryWatcher() {
 // folder it was started on, not to the path: once that folder was deleted or moved
 // away and another put in its place, it hears nothing of the new one. The inode and
 // the time of creation together tell the two apart.
+const IdentityOf = (Stat: fs.BigIntStats) => `${Stat.ino}:${Stat.birthtimeNs}`;
 function FolderIdentity(Folder: string): string | null {
   try {
-    const Stat = fs.statSync(Folder, { bigint: true });
-    return `${Stat.ino}:${Stat.birthtimeNs}`;
+    return IdentityOf(fs.statSync(Folder, { bigint: true }));
   } catch {
     return null;
   }
@@ -90,9 +93,14 @@ function ScheduleScriptDirectoryReload(Reload: () => Promise<unknown>) {
   ScriptDirectoryReloadTimer = setTimeout(async () => {
     ScriptDirectoryReloadTimer = null;
     try {
-      await Reload();
+      StartingReload = true;
+      const Done = Reload();
+      StartingReload = false;
+      await Done;
     } catch (Err) {
       Logger.error('Failed to reload scripts after filesystem change:', Err);
+    } finally {
+      StartingReload = false;
     }
   }, 350);
   // Debounce timer for a background reload: it must never, on its own, keep the
@@ -100,56 +108,91 @@ function ScheduleScriptDirectoryReload(Reload: () => Promise<unknown>) {
   if (typeof ScriptDirectoryReloadTimer.unref === 'function') ScriptDirectoryReloadTimer.unref();
 }
 
-// A folder that is not there cannot be watched, and nothing says when it is back.
-// So it is looked for every few seconds (one look, no walk), and once it is there
+// What no watcher reports is looked for. A folder that is not there cannot be
+// watched, and nothing says when it is back. And on Windows a watched folder that
+// is renamed or moved away says nothing, nor does the one that is put in its place.
+// So the path is asked every few seconds which folder is at it: one question, no
+// walk, and not one the server waits for (a share that does not answer takes twenty
+// seconds to say so). When that is not the folder that was there at the last look,
 // the catalog is reloaded as after any change, which is also what tells the window
-// and the clients. Without that the next question to the server would read the
-// folder for itself and tell nobody.
-const FOLDER_RETURN_CHECK_MS = 5000;
-let AwaitedFolder: { Path: string; Timer: ReturnType<typeof setTimeout> } | null = null;
+// and the clients.
+const FOLDER_LOOK_MS = 5000;
+interface FolderLook {
+  Path: string;
+  Reload: () => Promise<unknown>;
+  Seen: string | null; // what was at the path when it was last looked at
+  Timer: ReturnType<typeof setTimeout> | null;
+}
+let Look: FolderLook | null = null;
 
-// Answers the path that was waited for, null when none was.
-function StopWaitingForFolder(): string | null {
-  if (!AwaitedFolder) return null;
-  const { Path, Timer } = AwaitedFolder;
-  clearTimeout(Timer);
-  AwaitedFolder = null;
-  return Path;
+async function FolderIdentityLater(Folder: string): Promise<string | null> {
+  try {
+    return IdentityOf(await fs.promises.stat(Folder, { bigint: true }));
+  } catch {
+    return null;
+  }
 }
 
-function WaitForFolder(ScriptsDirectory: string, Reload: () => Promise<unknown>) {
-  if (AwaitedFolder?.Path === ScriptsDirectory) return;
-  StopWaitingForFolder();
-  const Timer = setTimeout(() => {
-    AwaitedFolder = null;
-    if (FolderIdentity(ScriptsDirectory)) ScheduleScriptDirectoryReload(Reload);
-    else WaitForFolder(ScriptsDirectory, Reload);
-  }, FOLDER_RETURN_CHECK_MS);
+function StopLooking() {
+  if (Look?.Timer) clearTimeout(Look.Timer);
+  Look = null;
+}
+
+function LookLater(Mine: FolderLook) {
+  Mine.Timer = setTimeout(async () => {
+    const Before = Mine.Seen;
+    const Found = await FolderIdentityLater(Mine.Path);
+    if (Look !== Mine) return;
+    // Not when somebody else has looked while this look was on its way: theirs is
+    // the newer one.
+    if (Found !== Before && Mine.Seen === Before) {
+      Mine.Seen = Found;
+      ScheduleScriptDirectoryReload(Mine.Reload);
+    }
+    LookLater(Mine);
+  }, FOLDER_LOOK_MS);
   // Like the reload timer, never the thing that keeps the process alive.
-  if (typeof Timer.unref === 'function') Timer.unref();
-  AwaitedFolder = { Path: ScriptsDirectory, Timer };
+  if (typeof Mine.Timer.unref === 'function') Mine.Timer.unref();
+}
+
+// What EnsureScriptDirectoryWatcher found at the path just now. It keeps the look
+// going for the scripts directory in use: another one is no longer looked at, and
+// with none in use nothing is, nor is a reload that was still due made. And when
+// it has found another folder than the last look did, whoever asked reads that
+// folder for itself and tells nobody: the reload is still owed to everyone else.
+// Not when it is that reload which asks.
+function NoteFolder(ScriptsDirectory: string, Folder: string | null, Reload: FolderLook['Reload']) {
+  if (Look?.Path !== ScriptsDirectory) {
+    StopLooking();
+    if (!ScriptsDirectory) {
+      if (ScriptDirectoryReloadTimer) clearTimeout(ScriptDirectoryReloadTimer);
+      ScriptDirectoryReloadTimer = null;
+      return;
+    }
+    Look = { Path: ScriptsDirectory, Reload, Seen: Folder, Timer: null };
+    return LookLater(Look);
+  }
+  Look.Reload = Reload;
+  if (Look.Seen === Folder) return;
+  Look.Seen = Folder;
+  if (!StartingReload) ScheduleScriptDirectoryReload(Reload);
 }
 
 // Watch ScriptsDirectory (and nothing else), calling Reload once changes to it
 // settle. Answers the number of the watch that is on it now, 0 when it is not
 // watched. The number stays the same for as long as one watcher has listened to one
-// folder: what was read under another number may have missed a change. A folder
-// that is not there is looked for until it is, and Reload called then.
+// folder: what was read under another number may have missed a change. Reload is
+// also called when another folder, one or none, has come to be at the path.
 export function EnsureScriptDirectoryWatcher(
   ScriptsDirectory: string,
   Reload: () => Promise<unknown>
 ): number {
   const Folder = ScriptsDirectory ? FolderIdentity(ScriptsDirectory) : null;
+  NoteFolder(ScriptsDirectory, Folder, Reload);
   if (!Folder) {
     CloseScriptDirectoryWatcher();
-    if (ScriptsDirectory) WaitForFolder(ScriptsDirectory, Reload);
-    else StopWaitingForFolder();
     return 0;
   }
-  // The folder that was waited for is back, and this look found it before the
-  // timer did: whoever asked reads it for itself, so the reload is still owed.
-  // (Another scripts directory in use: the old one is simply no longer waited for.)
-  if (StopWaitingForFolder() === ScriptsDirectory) ScheduleScriptDirectoryReload(Reload);
   if (
     ScriptDirectoryWatcher &&
     ScriptDirectoryWatcherPath === ScriptsDirectory &&
