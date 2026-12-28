@@ -192,6 +192,23 @@ for (const Place of PLACES) {
   });
 }
 
+for (const Place of PLACES) {
+  test(`a picked input that goes from the list still shows and is sent in ${Place.Name}`, async () => {
+    open();
+    show({ ActionOptions: { Input: INPUTS } });
+    const Field = fieldOf(Place, INPUT, 'Input');
+    Field.value = '32';
+    await page.fire(Field, 'change');
+    show({ ActionOptions: { Input: [{ value: '11', label: 'RGB 1' }] } });
+    assert.equal(fieldOf(Place, INPUT, 'Input').value, '32');
+    assert.match(fieldOf(Place, INPUT, 'Input').textContent, /32 \(not reported\)/);
+    const Pressed = page.fire(runOf(Place, INPUT), 'click');
+    page.confirm();
+    await Pressed;
+    assert.deepEqual(Sent, [{ Input: '32' }]);
+  });
+}
+
 test('leaving the field to press the run button does not swap the button away', async () => {
   open();
   const Place = PLACES[0];

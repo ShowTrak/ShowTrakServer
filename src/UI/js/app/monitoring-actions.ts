@@ -26,6 +26,7 @@ import {
   IsCheckOffline,
   MergeActionParamOptions,
   MethodsWithActions,
+  WithUnreportedValue,
 } from './lib/target-actions';
 import type { TargetActionMethod } from './lib/target-actions';
 import {
@@ -78,18 +79,14 @@ function RenderParamField(
   const Options = ResolveParamOptions(Check, Field.Key, Field);
 
   if (Options.length) {
-    // A value the device no longer offers is kept as its own option rather than
-    // silently snapping to the first one: a starred "Set Input - Digital 2"
-    // should still read as Digital 2 when the projector stops listing it.
-    const Known = Options.some((Option) => Option.value === Value);
-    const All =
-      Known || !Value ? Options : [{ value: Value, label: `${Value} (not reported)` }, ...Options];
-    const Rendered = All.map(
-      (Option) =>
-        `<option value="${Safe(Option.value)}"${Option.value === Value ? ' selected' : ''}>${Safe(
-          Option.label
-        )}</option>`
-    ).join('');
+    const Rendered = WithUnreportedValue(Options, Value)
+      .map(
+        (Option) =>
+          `<option value="${Safe(Option.value)}"${Option.value === Value ? ' selected' : ''}>${Safe(
+            Option.label
+          )}</option>`
+      )
+      .join('');
     return `<select class="form-select form-select-sm monitor-action-param" ${Attrs} ${Disabled}
       aria-label="${Safe(Field.Label)}">${Rendered}</select>`;
   }
@@ -286,12 +283,14 @@ function RenderGroupAction(
     const Attrs = `${Ids} data-param-key="${Safe(Field.Key)}" aria-label="${Safe(Field.Label)}"`;
     const Options = MergeActionParamOptions(Group.Checks, Field);
     if (Options.length) {
-      const Rendered = Options.map(
-        (Option) =>
-          `<option value="${Safe(Option.value)}"${Option.value === Value ? ' selected' : ''}>${Safe(
-            Option.label
-          )}</option>`
-      ).join('');
+      const Rendered = WithUnreportedValue(Options, Value)
+        .map(
+          (Option) =>
+            `<option value="${Safe(Option.value)}"${Option.value === Value ? ' selected' : ''}>${Safe(
+              Option.label
+            )}</option>`
+        )
+        .join('');
       return `<select class="form-select form-select-sm monitor-group-action-param" ${Attrs} ${Disabled}>${Rendered}</select>`;
     }
     const Type = Field.Type === 'number' ? 'number' : 'text';

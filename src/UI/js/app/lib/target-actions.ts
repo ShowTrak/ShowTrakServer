@@ -99,3 +99,17 @@ export function MergeActionParamOptions(
       : { value: String(Option), label: String(Option) }
   );
 }
+
+/**
+ * The choices to draw for a parameter that is set to `Value`. A value no device
+ * offers any more is kept as its own choice rather than silently snapping to the
+ * first one: "Set Input - Digital 2" should still read as Digital 2 when the
+ * projector stops listing it, because that is what would be sent.
+ */
+export function WithUnreportedValue(
+  Options: Array<{ value: string; label: string }>,
+  Value: string
+): Array<{ value: string; label: string }> {
+  if (!Value || Options.some((Option) => Option.value === Value)) return Options;
+  return [{ value: Value, label: `${Value} (not reported)` }, ...Options];
+}
