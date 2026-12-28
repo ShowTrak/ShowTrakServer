@@ -6,7 +6,6 @@ import type { Client } from '../ClientManager/client';
 import {
   SCRIPT_ELEVATED_START_ALLOWANCE_MS,
   SCRIPT_EXECUTION_DEFAULT_TIMEOUT_MS,
-  SCRIPT_RUN_DEPLOY_WAIT_MS,
 } from '../Config/constants';
 import { Manager as BroadcastManager } from '../Broadcast';
 import { Manager as UUIDManager } from '../UUID';
@@ -73,9 +72,10 @@ interface ScriptExecution {
   // Timeout to arm when this entry is dispatched (not while it waits in queue).
   Timeout?: number;
   // Handle for the pending timeout watchdog; cleared once the request settles
-  // so a completed execution never leaves a live timer dangling. Before dispatch
-  // it is the limit on waiting for a deployment (see HoldForDeployment).
+  // so a completed execution never leaves a live timer dangling.
   TimeoutHandle?: ReturnType<typeof setTimeout> | null;
+  // Not sent yet because a deployment to its client has not ended (see HoldForDeployment).
+  Held?: boolean;
   // Console history for the panel's console view. Never part of the public
   // projection: it is fetched on demand (GetOutput), not pushed with every
   // update, and it goes away with its row.
@@ -219,25 +219,37 @@ function GetUnsent(UUID?: string): ScriptExecution[] {
   );
 }
 
+// What a run says it is doing while it waits for a deployment. Still "Queued": it has
+// not started, and that is how the apps that list runs tell.
+const WAITING_FOR_DEPLOYMENT = 'Queued: waiting for script deployment';
+
 // The client is about to get a newer copy of the scripts, and would run the old
-// one. Its queue waits for that, each run for a limited time.
+// one. Its queue waits until that deployment has ended, however long it takes.
 function HoldForDeployment(UUID: string): void {
-  for (const Entry of GetUnsent(UUID)) {
-    if (Entry.TimeoutHandle) continue;
+  const Waiting = GetUnsent(UUID).filter((Entry) => !Entry.Held);
+  for (const Entry of Waiting) {
+    Entry.Held = true;
+    Entry.StatusText = WAITING_FOR_DEPLOYMENT;
     LogOf(Entry).Stage('Waiting for the latest scripts to be deployed', Date.now());
-    Entry.TimeoutHandle = setTimeout(() => {
-      FailUnsent(
-        Entry,
-        Entry.Client.Online
-          ? 'Not started: the latest version of the scripts was not deployed to this client ' +
-              `within ${SCRIPT_RUN_DEPLOY_WAIT_MS / 1000} seconds`
-          : 'Client is offline'
-      );
-      PumpClient(UUID);
-    }, SCRIPT_RUN_DEPLOY_WAIT_MS);
-    if (typeof Entry.TimeoutHandle.unref === 'function') Entry.TimeoutHandle.unref();
   }
+  if (Waiting.length > 0) BroadcastManager.emit('ScriptExecutionUpdated', ScriptExecutions);
 }
+
+// A deployment to a client that is gone does not end, and a run must not start
+// whenever its machine happens to come back: what waited for one ends here.
+function GiveUpHeld(Reason: string, UUID?: string): void {
+  for (const Entry of GetUnsent(UUID)) if (Entry.Held) FailUnsent(Entry, Reason);
+}
+BroadcastManager.on('ClientUpdated', (Target?: Client) => {
+  if (Target && Target.Online === false) GiveUpHeld('Client is offline', Target.UUID);
+});
+BroadcastManager.on('ClientDeleted', (UUID: string) =>
+  GiveUpHeld('Not started: the client was deleted', UUID)
+);
+// Another show was opened: these runs were for the clients of the one before.
+BroadcastManager.on('ClientListLoaded', () =>
+  GiveUpHeld('Not started: another show file was opened')
+);
 
 // A deployment has ended, or is not coming after all: send what waited for it.
 // Whatever is still queued goes out as the script is now, not as it was when the
@@ -308,7 +320,11 @@ function PumpClient(UUID: string | null | undefined): void {
     PumpClient(UUID);
     return;
   }
-  for (const Entry of GetUnsent(UUID)) Manager.ClearTimeout(Entry);
+  // What waited for a deployment now waits for its turn, like any other.
+  for (const Entry of GetUnsent(UUID)) {
+    if (Entry.Held) Entry.StatusText = 'Queued';
+    Entry.Held = false;
+  }
 
   Next.Dispatched = true;
   // Start the clock (and arm the timeout watchdog) at real dispatch time so the

@@ -1,7 +1,7 @@
 // A run asked for while a newer version of the scripts is still on its way to the
 // client waits for it: the client would run the copy it holds, with the old settings.
-// After a deployment that failed, only the scripts whose own files did not arrive are
-// held back.
+// It waits until that deployment has ended, and after one that failed only the scripts
+// whose own files did not arrive are held back.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -101,6 +101,12 @@ const answer = async (i, Err = null) => {
   await flush();
 };
 const row = (ID) => SEM.GetExecution(ID);
+const WAITING = 'Queued: waiting for script deployment';
+// The Server marks a client offline or online, as ClientManager does.
+function setOnline(UUID, Online) {
+  Clients.get(UUID).Online = Online;
+  Broadcast.emit('ClientUpdated', Clients.get(UUID));
+}
 const ranOn = () => Runs.map(([UUID]) => UUID);
 
 // The Server's own part, as after a start: nothing remembered. The first look at the
@@ -174,10 +180,11 @@ test('a run right after a save starts once the new version is on the client', as
   assert.deepEqual(Runs, [], 'while the client is getting it');
   const Waiting = await row(ID);
   assert.equal(Waiting.Status, 'Pending');
-  assert.equal(Waiting.StatusText, 'Queued');
+  assert.equal(Waiting.StatusText, WAITING, 'the row says what it waits for');
   await answer(0);
   assert.deepEqual(ranOn(), ['a']);
   assert.equal((await row(ID)).Status, 'Pending');
+  assert.equal((await row(ID)).StatusText, 'Pending', 'sent: it no longer says it waits');
   // Its own time limit counts from here, not from when it was asked for.
   t.mock.timers.tick(4999);
   assert.equal((await row(ID)).Status, 'Pending');
@@ -204,27 +211,27 @@ test('one slow client does not hold a run on another, not even after a second sa
   assert.deepEqual(ranOn(), ['b', 'b']);
 });
 
-test('a run is given up on after 30 seconds, and so is one queued behind it', async (t) => {
+test('a run waits for its deployment as long as that takes, and so does one queued behind it', async (t) => {
   save();
   const First = await SEM.AddToQueue('a', 's');
   const Second = await SEM.AddToQueue('a', 's');
   await afterDebounce(t);
-  t.mock.timers.tick(29000);
-  await flush();
-  assert.equal((await row(First)).Status, 'Pending', 'a deployment may take over 15 seconds');
-  t.mock.timers.tick(1000);
-  await flush();
-  for (const ID of [First, Second]) {
-    assert.equal((await row(ID)).Status, 'Failed');
-    assert.equal(
-      (await row(ID)).Error,
-      'Not started: the latest version of the scripts was not deployed to this client within 30 seconds'
-    );
+  // Well past the deployment's own 15 seconds, and the 30 a run used to be given.
+  for (const Seconds of [29, 1, 30, 540]) {
+    t.mock.timers.tick(Seconds * 1000);
+    await flush();
+    for (const ID of [First, Second]) {
+      assert.equal((await row(ID)).Status, 'Pending', 'given up on while the client is getting it');
+      assert.equal((await row(ID)).StatusText, WAITING);
+    }
   }
+  assert.deepEqual(Runs, []);
+  // Ten minutes on the client answers: the first is sent, the second waits its turn.
   await answer(0);
-  assert.deepEqual(Runs, [], 'nor does it start late');
-  await SEM.AddToQueue('a', 's');
-  assert.deepEqual(ranOn(), ['a'], 'a new one does');
+  assert.deepEqual(ranOn(), ['a']);
+  assert.equal((await row(Second)).StatusText, 'Queued', 'it waits for the first now');
+  await SEM.Complete(First, null);
+  assert.deepEqual(ranOn(), ['a', 'a']);
 });
 
 test('a deployment that is answered after its own time limit still lets the run start', async (t) => {
@@ -309,15 +316,56 @@ test('a run of the broken script is refused at once, naming the file', async (t)
   assert.deepEqual(Runs, []);
 });
 
-test('a client that is or goes offline is said to be offline', async (t) => {
+test('a run that waits ends the moment its client goes offline, and does not start when it is back', async (t) => {
   save();
   const Held = await SEM.AddToQueue('a', 's');
-  Clients.get('a').Online = false;
+  const Other = await SEM.AddToQueue('b', 's');
+  await afterDebounce(t);
+  setOnline('a', false);
+  assert.equal((await row(Held)).Status, 'Failed', 'left waiting for a client that is gone');
+  assert.equal((await row(Held)).Error, 'Client is offline');
+  assert.equal((await row(Other)).Status, 'Pending', "that is one client's matter");
   const Late = await SEM.AddToQueue('a', 's');
   assert.equal((await row(Late)).Error, 'Client is offline');
-  await afterDebounce(t);
+  // Minutes later the machine is back and gets its scripts: nothing starts on it.
+  t.mock.timers.tick(300000);
+  await flush();
+  t.mock.timers.tick(200);
+  await flush();
+  setOnline('a', true);
+  await Deployment.TriggerScriptDeployment(['a'], 'client-online');
+  assert.equal(deploysTo('a'), 2);
+  await answer(2);
+  await answer(0);
+  assert.deepEqual(ranOn(), [], 'a run started on a machine that came back');
   assert.equal((await row(Held)).Error, 'Client is offline');
+  await answer(1);
+  assert.deepEqual(ranOn(), ['b']);
+});
+
+test('a run that waits ends when its client is deleted, or another show is opened', async (t) => {
+  save();
+  const Deleted = await SEM.AddToQueue('a', 's');
+  const Kept = await SEM.AddToQueue('b', 's');
+  await afterDebounce(t);
+  Broadcast.emit('ClientDeleted', 'a');
+  assert.equal((await row(Deleted)).Error, 'Not started: the client was deleted');
+  assert.equal((await row(Kept)).Status, 'Pending');
+  Broadcast.emit('ClientListLoaded', ['b']);
+  assert.equal((await row(Kept)).Error, 'Not started: another show file was opened');
+  await answer(0);
+  await answer(1);
   assert.deepEqual(Runs, []);
+});
+
+test('a client going offline does not end a run that waits for its turn, not for a deployment', async () => {
+  const First = await SEM.AddToQueue('a', 's');
+  const Second = await SEM.AddToQueue('a', 's');
+  setOnline('a', false);
+  assert.equal((await row(Second)).Status, 'Pending');
+  // As before: it is looked at when the one before it ends.
+  await SEM.Complete(First, null);
+  assert.equal((await row(Second)).Error, 'Client is offline');
 });
 
 test('a save that changes nothing holds nothing back', async () => {
@@ -409,19 +457,22 @@ test('a client that keeps failing gets one deployment per run asked for, and no 
   assert.deepEqual(Runs, []);
 });
 
-test('the run after a failed deployment is given up on after 30 seconds too', async (t) => {
+test('the run after a failed deployment waits for the new one as long as that takes', async (t) => {
   await failDeployment(t);
   const ID = await SEM.AddToQueue('a', 's');
   await flush();
-  t.mock.timers.tick(30000);
+  t.mock.timers.tick(300000);
   await flush();
-  assert.match((await row(ID)).Error, /was not deployed to this client within 30 seconds/);
+  assert.equal((await row(ID)).Status, 'Pending');
+  assert.equal((await row(ID)).StatusText, WAITING);
   // That one is still open: another run waits for it instead of sending one on top.
   await SEM.AddToQueue('a', 's');
   await flush();
   assert.equal(deploysTo('a'), 2);
   await answer(2);
   assert.deepEqual(ranOn(), ['a']);
+  await SEM.Complete(ID, null);
+  assert.deepEqual(ranOn(), ['a', 'a']);
 });
 
 test('a script that was already queued does not run on the old version either', async (t) => {
@@ -616,8 +667,11 @@ for (const Version of ['3.32.1-beta05', '3.32.1-beta06', '3.32.1', '3.33.0-beta0
 test('an older client still waits for a deployment under way, and runs when that has ended, failed or not', async (t) => {
   Clients.get('a').Version = '3.31.0';
   save();
-  await SEM.AddToQueue('a', 's');
+  const ID = await SEM.AddToQueue('a', 's');
   await afterDebounce(t);
+  t.mock.timers.tick(120000);
+  await flush();
+  assert.equal((await row(ID)).StatusText, WAITING);
   assert.deepEqual(Runs, []);
   await answer(0, ODD_NAME);
   assert.deepEqual(ranOn(), ['a']);

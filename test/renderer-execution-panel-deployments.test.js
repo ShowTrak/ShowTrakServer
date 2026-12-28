@@ -130,7 +130,7 @@ test('the renderer knows the time limit message the server writes', async () => 
     path.join(__dirname, '..', 'dist', 'Modules', 'ScriptExecutionManager', 'index.js'),
     {
       '../Logger': { CreateLogger: () => ({ error() {}, warn() {}, log() {} }) },
-      '../Broadcast': { Manager: { emit() {} } },
+      '../Broadcast': { Manager: { on() {}, emit() {} } },
       '../ScriptManager': { Manager: {} },
       '../ClientManager': { Manager: { Get: async (UUID) => [null, { UUID }] } },
     }

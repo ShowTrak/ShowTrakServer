@@ -310,7 +310,7 @@ function loadExecutions({ script = {}, client = {} } = {}) {
         },
       },
       '../ClientManager': { Manager: { Get: async () => [null, Client] } },
-      '../Broadcast': { Manager: { emit: () => {} } },
+      '../Broadcast': { Manager: { on: () => {}, emit: () => {} } },
       '../UUID': { Manager: { Generate: () => `req-${++Counter}` } },
     }
   );

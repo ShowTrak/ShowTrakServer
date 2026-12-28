@@ -27,7 +27,7 @@ function executions() {
           Get: async (UUID) => [null, { UUID, OperatingSystem: 'Windows', Online: true }],
         },
       },
-      '../Broadcast': { Manager: { emit() {} } },
+      '../Broadcast': { Manager: { on() {}, emit() {} } },
       '../UUID': { Manager: { Generate: () => `r${++n}` } },
     }
   );

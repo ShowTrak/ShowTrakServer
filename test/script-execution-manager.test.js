@@ -43,7 +43,8 @@ function baseMocks(overrides = {}) {
         Get: async (uuid) => [null, { UUID: uuid, OperatingSystem: 'Windows', Online: true }],
       },
     },
-    '../Broadcast': { Manager: { emit: () => {} } },
+    // `on` as well as `emit`: the manager listens for clients that go away.
+    '../Broadcast': { Manager: { on: () => {}, emit: () => {} } },
     '../UUID': { Manager: { Generate: () => `req-${++counter}` } },
     ...overrides,
   };
@@ -53,7 +54,9 @@ test("ScriptExecutionManager appends and runs each client's scripts sequentially
   const emitted = [];
   const dispatched = [];
   const mocks = baseMocks({
-    '../Broadcast': { Manager: { emit: (event, data) => emitted.push({ event, data }) } },
+    '../Broadcast': {
+      Manager: { on: () => {}, emit: (event, data) => emitted.push({ event, data }) },
+    },
   });
   const { Manager, SetDispatchHandler } = load(mocks);
   // The manager dispatches the next script for an idle client through this seam.
@@ -197,7 +200,9 @@ test('ScriptExecutionManager times out pending executions', async () => {
   const emitted = [];
   const { Manager } = load(
     baseMocks({
-      '../Broadcast': { Manager: { emit: (event, data) => emitted.push({ event, data }) } },
+      '../Broadcast': {
+        Manager: { on: () => {}, emit: (event, data) => emitted.push({ event, data }) },
+      },
       '../ScriptManager': {
         Manager: {
           Get: async (id) => ({
@@ -434,7 +439,9 @@ test("a client's run-on-launch script that could not be started is a failed row 
   const Dispatched = [];
   const { Manager, SetDispatchHandler, ToPublicScriptExecution } = load(
     baseMocks({
-      '../Broadcast': { Manager: { emit: (Event, Rows) => Pushed.push([Event, [...Rows]]) } },
+      '../Broadcast': {
+        Manager: { on: () => {}, emit: (Event, Rows) => Pushed.push([Event, [...Rows]]) },
+      },
     })
   );
   SetDispatchHandler((UUID, RequestID, ScriptID) => Dispatched.push(ScriptID));
