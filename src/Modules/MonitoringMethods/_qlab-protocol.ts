@@ -52,6 +52,13 @@ export function WorkspaceMatches(Workspace: unknown, Wanted: unknown): boolean {
   return false;
 }
 
+// Whether an entry of QLab's list of workspaces is the one with this unique ID.
+export function IsWorkspaceWithID(Workspace: unknown, ID: string | null): boolean {
+  if (!ID || !Workspace || typeof Workspace !== 'object') return false;
+  const UniqueID = (Workspace as QLabWorkspaceInfo).uniqueID;
+  return UniqueID != null && String(UniqueID) === ID;
+}
+
 // --- QLab reply envelope ----------------------------------------------------
 
 export interface QLabReply {

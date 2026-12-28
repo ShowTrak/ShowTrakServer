@@ -33,6 +33,7 @@ import {
   OVERRIDE_KEYS,
   ParseQLabReply,
   ReplyKey,
+  IsWorkspaceWithID,
   WorkspaceMatches,
   type OverrideKey,
   type QLabCueRef,
@@ -363,8 +364,18 @@ class QLabConnectionManagerImpl {
     const Addr = Reply.Address;
 
     if (Addr.endsWith('/workspaces')) {
-      if (Conn.WorkspaceJoined) return; // a late answer to a question asked twice
       const List = Array.isArray(Reply.Data) ? Reply.Data : [];
+      if (Conn.WorkspaceJoined) {
+        // Asked at every heartbeat: QLab's notice that a workspace closed may never
+        // come, and this list is then the only way to learn of it. Still in it, or an
+        // answer that is no list: nothing to do. Gone from it: no longer joined, so
+        // that the workspace gets the passcode and the subscription again when it is
+        // back, and the check says meanwhile that it is not open.
+        if (Reply.Status !== 'ok' || !Array.isArray(Reply.Data)) return;
+        if (List.some((W) => IsWorkspaceWithID(W, Snap.WorkspaceID))) return;
+        Conn.WorkspaceJoined = false;
+        Snap.Ready = false;
+      }
       const Wanted = Conn.Params.Workspace;
       // With no workspace configured, target whichever workspace is open (the
       // first one QLab reports). Otherwise match by name/filename/unique ID.
@@ -471,12 +482,13 @@ class QLabConnectionManagerImpl {
     if (typeof Conn.UpdateTimer.unref === 'function') Conn.UpdateTimer.unref();
   }
 
-  // Runs from connect until the connection drops.
+  // Runs from connect until the connection drops. The workspaces are asked for every
+  // time, joined or not: see ApplyReply.
   private EnsureHeartbeat(Conn: Connection): void {
     if (Conn.HeartbeatTimer) return;
     Conn.HeartbeatTimer = setInterval(() => {
-      if (!Conn.WorkspaceJoined) this.AskForWorkspace(Conn);
-      else this.QueryCore(Conn);
+      this.AskForWorkspace(Conn);
+      if (Conn.WorkspaceJoined) this.QueryCore(Conn);
     }, HEARTBEAT_MS);
     if (typeof Conn.HeartbeatTimer.unref === 'function') Conn.HeartbeatTimer.unref();
   }

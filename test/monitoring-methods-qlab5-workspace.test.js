@@ -56,6 +56,7 @@ function startQLab(open = []) {
     };
     const handle = (address, args) => {
       if (address === '/workspaces') {
+        if (state.noList) return reply(address, state.noList);
         const list = state.open.map(({ uniqueID, displayName }) => ({ uniqueID, displayName }));
         return reply(address, 'ok', list);
       }
@@ -100,6 +101,19 @@ function startQLab(open = []) {
           const [closed] = state.open.splice(0, 1);
           const address = `/update/workspace/${closed.uniqueID}/disconnect`;
           for (const socket of sockets) socket.write(osc.EncodeOscTcp(address, [], 'slip'));
+        },
+        // The notice alone: the workspace is still in the list, as while it asks whether
+        // to save.
+        announceClose: (uniqueID) => {
+          const address = `/update/workspace/${uniqueID}/disconnect`;
+          for (const socket of sockets) socket.write(osc.EncodeOscTcp(address, [], 'slip'));
+        },
+        // Closed, and QLab says nothing about it to this client.
+        closeQuietly: (uniqueID) => {
+          state.open.splice(
+            state.open.findIndex((ws) => ws.uniqueID === uniqueID),
+            1
+          );
         },
         close: () =>
           new Promise((r) => {
@@ -293,13 +307,111 @@ test('qlab5 sends nothing extra once the workspace is found', async (t) => {
     ]);
     const core = opening.slice(4);
     assert.equal(core.length, 15);
+    // Per heartbeat: whether the workspace is still open, then the same questions.
     for (let i = 0; i < 3; i++) {
       qlab.received.length = 0;
       await check.heartbeat();
       assert.deepEqual(
         qlab.received.map((m) => m.Address),
-        core
+        ['/workspaces', ...core]
       );
     }
+  });
+});
+
+// QLab only tells a client that a workspace closed if the client asked for updates in
+// the way that version of QLab knows. Without the notice the list of workspaces is all
+// there is to go by.
+test('qlab5 finds a workspace that was closed and opened again though QLab said nothing', async (t) => {
+  const settings = { Passcode: '1111' };
+  await withCheck(t, { open: [hamlet('1111')], settings }, async ({ qlab, check }) => {
+    await check.waitForGreen();
+    qlab.closeQuietly('WS');
+    await check.heartbeat();
+    await check.waitForError(/^Workspace not open in QLab$/);
+    await check.heartbeat();
+    assert.equal(check.run().Success, false);
+
+    // Open again: a workspace that has not had the passcode from this connection.
+    qlab.state.open.push(hamlet('1111'));
+    await check.heartbeat();
+    await check.waitForGreen();
+    assert.deepEqual(qlab.passcodes(), [
+      ['/connect', '1111'],
+      ['/workspace/WS/connect', '1111'],
+    ]);
+    assert.equal(qlab.count('/workspace/WS/updates'), 2, 'subscribed again');
+    for (const id of ['go', 'panic']) assert.equal((await check.act(id)).Success, true, id);
+  });
+});
+
+test('qlab5 notices that a workspace is gone which was still listed when its close was announced', async (t) => {
+  const settings = { Passcode: '1111' };
+  await withCheck(t, { open: [hamlet('1111')], settings }, async ({ qlab, check }) => {
+    await check.waitForGreen();
+    // The notice comes while the workspace is still in the list: the new connection
+    // finds it there and joins it.
+    qlab.announceClose('WS');
+    await settle();
+    t.mock.timers.tick(RECONNECT_MS);
+    await settle();
+    await check.waitForGreen();
+    qlab.closeQuietly('WS');
+    await check.heartbeat();
+    await check.waitForError(/^Workspace not open in QLab$/);
+
+    qlab.state.open.push(hamlet('1111'));
+    await check.heartbeat();
+    await check.waitForGreen();
+    assert.equal((await check.act('go')).Success, true);
+  });
+});
+
+test('qlab5 with a blank workspace field moves to the workspace that is open now', async (t) => {
+  const settings = { Workspace: '', Passcode: '1111' };
+  await withCheck(t, { open: [hamlet('1111')], settings }, async ({ qlab, check }) => {
+    await check.waitForGreen();
+    assert.equal(check.run().WorkspaceName, 'Hamlet.qlab5');
+    qlab.closeQuietly('WS');
+    qlab.state.open.push({ uniqueID: 'NEXT', displayName: 'Macbeth.qlab5', passcode: '1111' });
+    await check.heartbeat();
+    await waitFor(() => check.run().WorkspaceName === 'Macbeth.qlab5', 'the other workspace');
+    await check.waitForGreen();
+    assert.equal(qlab.count('/workspace/NEXT/connect'), 1);
+    assert.equal((await check.act('go')).Success, true);
+    assert.equal(qlab.count('/workspace/NEXT/go'), 1);
+  });
+});
+
+test('qlab5 stays with its workspace when another one is closed or opened', async (t) => {
+  const other = { uniqueID: 'OTHER', displayName: 'Macbeth.qlab5' };
+  const settings = { Passcode: '1111' };
+  await withCheck(t, { open: [hamlet('1111'), other], settings }, async ({ qlab, check }) => {
+    await check.waitForGreen();
+    qlab.closeQuietly('OTHER');
+    await check.heartbeat();
+    qlab.state.open.unshift({ uniqueID: 'THIRD', displayName: 'Lear.qlab5' });
+    await check.heartbeat();
+    await check.heartbeat();
+    assert.equal(check.run().Success, true);
+    assert.equal(check.run().WorkspaceName, 'Hamlet.qlab5');
+    assert.deepEqual(qlab.passcodes(), [['/connect', '1111']], 'the passcode went out once');
+    assert.equal(qlab.count('/workspace/WS/updates'), 1);
+  });
+});
+
+test('qlab5 does not leave its workspace over an answer that is no list', async (t) => {
+  await withCheck(t, { open: [hamlet()] }, async ({ qlab, check }) => {
+    await check.waitForGreen();
+    for (const status of ['error', 'denied']) {
+      qlab.state.noList = status;
+      await check.heartbeat();
+      await check.heartbeat();
+      assert.equal(check.run().Success, true, status);
+    }
+    qlab.state.noList = null;
+    await check.heartbeat();
+    assert.equal(check.run().Success, true);
+    assert.equal(qlab.count('/workspace/WS/updates'), 1, 'never joined a second time');
   });
 });
