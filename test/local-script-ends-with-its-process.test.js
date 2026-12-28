@@ -343,7 +343,11 @@ test('a command has worked when it has exited 0, though an editor holds its outp
   // Started as execFile started it: in this app's own folder, and with nothing
   // asked of Windows about its console.
   assert.deepEqual(Run.started, [
-    { Command: 'code', Args: ['-g', SCRIPT], Options: { cwd: undefined, windowsHide: false } },
+    {
+      Command: 'code',
+      Args: ['-g', SCRIPT],
+      Options: { cwd: undefined, windowsHide: false, windowsVerbatimArguments: false },
+    },
   ]);
   Run.Child.exit(0);
   t.mock.timers.tick(GRACE_MS);

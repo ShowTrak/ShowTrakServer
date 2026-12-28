@@ -295,6 +295,27 @@ test('no console window is flashed on Windows', async () => {
   assert.equal(calls.exec[0].Options.windowsHide, true);
 });
 
+test('a batch script is started with spaces in its path and in its arguments', async () => {
+  const { Mod, calls } = load({ platform: 'win32' });
+  assert.equal(await Mod.runLocalScriptFile('C:\\Show PC\\run.bat', ['Act 1', 'a&b']), null);
+  assert.equal(calls.exec[0].Command, 'cmd.exe');
+  // Quoted for cmd, and not quoted again by Node.
+  assert.deepEqual(calls.exec[0].Args, [
+    '/s',
+    '/c',
+    '"^"C:\\Show^ PC\\run.bat^" ^"Act^ 1^" ^"a^&b^""',
+  ]);
+  assert.equal(calls.exec[0].Options.windowsVerbatimArguments, true);
+});
+
+test('a batch script that fails without a word is named as it was asked for', async () => {
+  const { Mod } = load({ platform: 'win32', exec: () => ({ code: 3 }) });
+  assert.equal(
+    await Mod.runLocalScriptFile('C:\\Show PC\\run.bat', ['Act 1']),
+    'Command failed: cmd.exe /c C:\\Show PC\\run.bat Act 1\n'
+  );
+});
+
 test('the output buffer is generous enough for a chatty script', async () => {
   // Node's own default is 1MB; a verbose script exceeding it would be stopped
   // mid-run and reported as a failure it did not actually have.

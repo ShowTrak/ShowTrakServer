@@ -34,6 +34,8 @@ interface CommandOptions {
   cwd?: string;
   /** Keep a console window from opening on Windows. */
   windowsHide?: boolean;
+  /** Windows: the arguments are quoted already, and go to the command as they are. */
+  windowsVerbatimArguments?: boolean;
   /** The most the command may write to stdout, and to stderr, in bytes. */
   maxBuffer?: number;
 }
@@ -93,6 +95,7 @@ function runToExit(
     const Child = spawn(command, args, {
       cwd: options.cwd,
       windowsHide: options.windowsHide === true,
+      windowsVerbatimArguments: options.windowsVerbatimArguments === true,
     });
 
     const Output: Record<OutputName, string> = { stdout: '', stderr: '' };

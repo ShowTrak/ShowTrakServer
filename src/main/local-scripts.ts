@@ -10,6 +10,7 @@ import fs from 'fs';
 import {
   IsSafeScriptID,
   NormalizeScriptRelativePath,
+  ResolveScriptCommand,
   ResolveScriptFile,
   ResolveScriptLauncher,
 } from '@showtrak/protocol/runtime';
@@ -75,7 +76,8 @@ async function runLocalScriptFile(
   scriptPath: string,
   extraArgs: string[] = []
 ): Promise<string | null> {
-  const launcher = resolveLocalScriptLauncher(scriptPath);
+  // The launcher above, with the arguments, quoted for cmd where that runs it.
+  const command = ResolveScriptCommand(scriptPath, extraArgs);
 
   if (process.platform !== 'win32') {
     try {
@@ -86,12 +88,21 @@ async function runLocalScriptFile(
     }
   }
 
-  const Run = await runToExit(launcher.command, launcher.args.concat(extraArgs), {
+  const Run = await runToExit(command.command, command.args, {
     cwd: path.dirname(scriptPath),
     windowsHide: true,
+    windowsVerbatimArguments: command.verbatim,
     maxBuffer: 10 * 1024 * 1024,
   });
-  if (Run.Failed) return Run.StdErr.trim() || Run.Message || 'Script execution failed';
+  if (Run.Failed) {
+    // The command as it was asked for, not as it is quoted for cmd.
+    const message = command.verbatim
+      ? Run.Message.replace(command.args.join(' '), () =>
+          ['/c', scriptPath, ...extraArgs].join(' ')
+        )
+      : Run.Message;
+    return Run.StdErr.trim() || message || 'Script execution failed';
+  }
 
   Logger.success(`Local script completed: ${scriptPath}`);
   if (Run.OutputHeld) {
