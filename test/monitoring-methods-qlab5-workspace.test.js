@@ -1,189 +1,19 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const net = require('node:net');
-const path = require('node:path');
 
-const { loadWithMocks } = require('../test-support/load-with-mocks');
+const {
+  DENIED,
+  HEARTBEAT_MS,
+  RECONNECT_MS,
+  hamlet,
+  settle,
+  waitFor,
+  withCheck,
+} = require('../test-support/qlab5-harness');
 
 // A QLab 5 check whose workspace is not open when ShowTrak connects: opened
-// later, closed and opened again, with and without a passcode. The fake QLab
-// follows the QLab 5 OSC dictionary: /workspaces is always answered, a passcode
-// only reaches the workspaces open at that moment, a workspace with a passcode
-// denies everything until it got the right one, application messages are denied
-// while every open workspace needs a passcode this client has not given, and
-// commands are only acknowledged after /alwaysReply 1.
-
-const realSetTimeout = setTimeout;
-const HEARTBEAT_MS = 10000;
-const RECONNECT_MS = 2000;
-const RECHECK_MS = 1000;
-
-function methodPath(name) {
-  return path.join(__dirname, '..', 'dist', 'Modules', 'MonitoringMethods', name);
-}
-
-function loggerStub() {
-  const noop = () => {};
-  const logger = { log: noop, info: noop, warn: noop, error: noop, debug: noop };
-  return { CreateLogger: () => ({ ...logger, child: () => logger }) };
-}
-
-const osc = require(methodPath('_osc-shared.js'));
-
-function hamlet(passcode) {
-  return { uniqueID: 'WS', displayName: 'Hamlet.qlab5', passcode };
-}
-
-function startQLab(open = []) {
-  const state = { open, silent: false };
-  const received = [];
-  const sockets = new Set();
-  const server = net.createServer((socket) => {
-    sockets.add(socket);
-    socket.on('error', () => {});
-    socket.on('close', () => sockets.delete(socket));
-    const joined = new Set();
-    let alwaysReply = false;
-    let buf = Buffer.alloc(0);
-    const reply = (address, status, data) =>
-      socket.write(
-        osc.EncodeOscTcp('/reply' + address, [JSON.stringify({ address, status, data })], 'slip')
-      );
-    const mayUse = (ws) => !ws.passcode || joined.has(ws);
-    const join = (ws, passcode) => {
-      if (ws.passcode && ws.passcode !== passcode) return 'badpass';
-      joined.add(ws);
-      return 'ok:view|edit|control';
-    };
-    const handle = (address, args) => {
-      if (address === '/workspaces') {
-        if (state.noList) return reply(address, state.noList.status, state.noList.data);
-        const hidden = state.hide && state.hide.times-- > 0 ? state.hide.uniqueID : null;
-        const list = state.open
-          .filter((ws) => ws.uniqueID !== hidden)
-          .map(({ uniqueID, displayName }) => ({ uniqueID, displayName }));
-        return reply(address, 'ok', list);
-      }
-      if (address === '/connect') {
-        const results = state.open.map((ws) => join(ws, args[0]));
-        return reply(address, 'ok', results[0]);
-      }
-      const scoped = /^\/workspace\/([^/]+)(\/.+)$/.exec(address);
-      if (!scoped) {
-        if (state.open.length && !state.open.some(mayUse)) return reply(address, 'denied');
-        if (address === '/alwaysReply') alwaysReply = true;
-        return reply(address, 'ok', true);
-      }
-      const ws = state.open.find((w) => w.uniqueID === scoped[1]);
-      if (!ws) return reply(address, 'error');
-      if (scoped[2] === '/connect') return reply(address, 'ok', join(ws, args[0]));
-      if (!mayUse(ws)) return reply(address, 'denied');
-      if (scoped[2] === '/showMode') return reply(address, 'ok', ws.mode !== 'edit');
-      if (scoped[2] === '/runningOrPausedCues') return reply(address, 'ok', ws.cues || []);
-      if (alwaysReply) reply(address, 'ok');
-    };
-    socket.on('data', (chunk) => {
-      const { Messages, Rest } = osc.DecodeOscStream(Buffer.concat([buf, chunk]), 'slip');
-      buf = Rest;
-      for (const { Address, Args = [] } of Messages) {
-        received.push({ Address, Args });
-        if (!state.silent) handle(Address, Args);
-      }
-    });
-  });
-  const count = (address) => received.filter((m) => m.Address === address).length;
-  return new Promise((resolve) => {
-    server.listen(0, '127.0.0.1', () =>
-      resolve({
-        state,
-        received,
-        count,
-        port: server.address().port,
-        passcodes: () =>
-          received.filter((m) => m.Address.endsWith('/connect')).map((m) => [m.Address, m.Args[0]]),
-        closeWorkspace: () => {
-          const [closed] = state.open.splice(0, 1);
-          const address = `/update/workspace/${closed.uniqueID}/disconnect`;
-          for (const socket of sockets) socket.write(osc.EncodeOscTcp(address, [], 'slip'));
-        },
-        // The notice alone: the workspace is still in the list, as while it asks whether
-        // to save.
-        announceClose: (uniqueID) => {
-          const address = `/update/workspace/${uniqueID}/disconnect`;
-          for (const socket of sockets) socket.write(osc.EncodeOscTcp(address, [], 'slip'));
-        },
-        // Closed, and QLab says nothing about it to this client.
-        closeQuietly: (uniqueID) => {
-          state.open.splice(
-            state.open.findIndex((ws) => ws.uniqueID === uniqueID),
-            1
-          );
-        },
-        close: () =>
-          new Promise((r) => {
-            for (const socket of sockets) socket.destroy();
-            server.close(r);
-          }),
-      })
-    );
-  });
-}
-
-async function waitFor(fn, what) {
-  for (let i = 0; i < 120; i++) {
-    const value = fn();
-    if (value) return value;
-    await new Promise((r) => realSetTimeout(r, 25));
-  }
-  throw new Error(`Timed out waiting for ${what}`);
-}
-
-// A moment of real time for messages over loopback to arrive.
-const settle = () => new Promise((r) => realSetTimeout(r, 100));
-
-// Run `body` with a check on a fake QLab. The check's own timers stand still
-// until the test moves them, so what is sent per heartbeat can be counted.
-async function withCheck(t, { open, settings = {} }, body) {
-  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
-  const method = loadWithMocks(methodPath('qlab5.js'), { '../Logger': loggerStub() });
-  const shared = require(methodPath('_qlab-shared.js'));
-  const qlab = await startQLab(open);
-  const target = {
-    Address: '127.0.0.1',
-    Settings: { Port: qlab.port, Workspace: 'Hamlet', ...settings },
-  };
-  const check = {
-    run: () => method.Run(target),
-    act: (id) => method.RunAction(target, id, {}),
-    waitForError: (pattern) => waitFor(() => pattern.test(method.Run(target).Error || ''), pattern),
-    waitForGreen: () =>
-      waitFor(() => {
-        const r = method.Run(target);
-        return r.Success && r.ShowMode === true;
-      }, 'the check to turn green'),
-    heartbeat: async () => {
-      t.mock.timers.tick(HEARTBEAT_MS);
-      await settle();
-    },
-    // The second look at QLab's list, after one that did not have the workspace.
-    recheck: async () => {
-      t.mock.timers.tick(RECHECK_MS);
-      await settle();
-    },
-    // A heartbeat that finds the workspace gone, and the second look that agrees.
-    heartbeatAndRecheck: async () => {
-      await check.heartbeat();
-      await check.recheck();
-    },
-  };
-  try {
-    check.run();
-    await body({ qlab, check });
-  } finally {
-    shared.QLabConnectionManager.Stop();
-    await qlab.close();
-  }
-}
+// later, closed and opened again, with and without a passcode. The fake QLab is
+// described in test-support/qlab5-harness.js.
 
 test('qlab5 finds a workspace that is opened after the connection', async (t) => {
   await withCheck(t, { open: [] }, async ({ qlab, check }) => {
@@ -440,7 +270,9 @@ test('qlab5 does not leave its workspace over an answer that is no list', async 
 });
 
 // QLab is not known to leave an open workspace out of its list. If it ever does,
-// for one answer, the check must not act on it.
+// for one answer, the check must not act on it. It cannot tell that from a workspace
+// that was closed and opened again in between, so the workspace gets the passcode
+// and the request for updates once more.
 test('qlab5 does not take one list without its workspace at its word', async (t) => {
   const settings = { Passcode: '1111' };
   await withCheck(t, { open: [hamlet('1111')], settings }, async ({ qlab, check }) => {
@@ -451,18 +283,54 @@ test('qlab5 does not take one list without its workspace at its word', async (t)
     // Not believed yet, and GO still goes to it.
     assert.equal(check.run().Success, true);
     assert.equal((await check.act('go')).Success, true);
+    assert.equal(qlab.count('/workspace/WS/updates'), 1);
     await check.recheck();
     assert.equal(qlab.count('/workspaces'), asked + 2, 'asked once more, a second later');
     await check.heartbeat();
     assert.equal(check.run().Success, true);
-    assert.deepEqual(qlab.passcodes(), [['/connect', '1111']], 'the passcode went out once');
-    assert.equal(qlab.count('/workspace/WS/updates'), 1, 'never joined a second time');
+    assert.equal((await check.act('go')).Success, true);
+    assert.deepEqual(
+      qlab.passcodes(),
+      [
+        ['/connect', '1111'],
+        ['/workspace/WS/connect', '1111'],
+      ],
+      'the passcode went to the workspace once more'
+    );
+    assert.equal(qlab.count('/workspace/WS/updates'), 2);
 
     // Another single one, later: the first does not count towards it.
     qlab.state.hide = { uniqueID: 'WS', times: 1 };
-    await check.heartbeatAndRecheck();
+    await check.heartbeat();
     assert.equal(check.run().Success, true);
-    assert.equal(qlab.count('/workspace/WS/updates'), 1);
+    assert.equal(qlab.count('/workspace/WS/updates'), 2, 'still joined after one such list');
+    await check.recheck();
+    assert.equal(check.run().Success, true);
+    assert.equal((await check.act('go')).Success, true);
+    assert.equal(qlab.count('/workspace/WS/connect'), 2, 'once per list that lacked it');
+  });
+});
+
+// Closed and opened again within the second between the two lists: the second list
+// has it, and it is a workspace that knows nothing of this connection.
+test('qlab5 gives the passcode again to a workspace that was opened again between two lists', async (t) => {
+  const settings = { Passcode: '1111', CheckRunningCues: true, RunningCues: ['5'] };
+  const running = { ...hamlet('1111'), cues: [{ uniqueID: 'C5', number: '5', name: 'Walk in' }] };
+  await withCheck(t, { open: [running], settings }, async ({ qlab, check }) => {
+    await check.waitForGreen();
+    qlab.reopen('WS');
+    qlab.state.hide = { uniqueID: 'WS', times: 1 };
+    await check.heartbeatAndRecheck();
+    assert.deepEqual(qlab.passcodes().at(-1), ['/workspace/WS/connect', '1111']);
+    assert.equal(qlab.count('/workspace/WS/updates'), 2, 'subscribed again');
+    const result = check.run();
+    assert.deepEqual([result.Success, result.Degraded], [true, undefined]);
+    assert.equal(result.SubChecks[0].Detail, '1/1 running');
+    for (const id of ['go', 'panic']) assert.equal((await check.act(id)).Success, true, id);
+    // And at the heartbeats that follow.
+    await check.heartbeat();
+    assert.equal(check.run().Degraded, undefined);
+    assert.equal((await check.act('go')).Success, true);
   });
 });
 
@@ -528,9 +396,10 @@ for (const road of ['without a word', 'with its notice']) {
       await check.heartbeat();
       await waitFor(() => check.run().Success, 'the workspace to be found again');
       await settle();
-      assert.deepEqual(details(), ['Mode unknown', 'Running cues unknown']);
+      assert.deepEqual(details(), ['Mode unknown', DENIED]);
       assert.deepEqual([check.run().ShowMode, check.run().RunningCues], [null, []]);
-      assert.equal(check.run().Degraded, undefined);
+      // The cues this check is to watch are not being watched: not a green tile.
+      assert.deepEqual([check.run().Degraded, check.run().DegradedReason], [true, DENIED]);
     });
   });
 }

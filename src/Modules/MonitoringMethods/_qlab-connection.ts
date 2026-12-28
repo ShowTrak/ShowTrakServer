@@ -52,6 +52,7 @@ const RECONNECT_BASE_MS = 2000;
 const RECONNECT_MAX_MS = 30000;
 const UPDATE_DEBOUNCE_MS = 200; // coalesce bursts of update notifications
 const WORKSPACE_RECHECK_MS = 1000; // ask again this soon when a list lacks the joined workspace
+const ANSWER_OVERDUE_MS = STALE_AFTER_MS; // a question a joined workspace has left open this long
 const MAX_STREAM_BYTES = 4_000_000; // guard against unbounded reply buffering
 const COMMAND_TIMEOUT_MS = 3000; // a control message QLab has not answered by now has failed
 const REFRESH_TIMEOUT_MS = 1500; // how long an action waits for the post-action re-read
@@ -68,6 +69,10 @@ export interface QLabSnapshot {
   ShowMode: boolean | null; // true = show mode, false = edit mode, null = unknown
   RunningCues: QLabCueRef[];
   RunningCuesKnown: boolean; // the joined workspace has said which cues are running
+  // Why it has not, when that is more than the moment before its first answer: QLab
+  // denies this connection the question, or has left it open for ANSWER_OVERDUE_MS.
+  RunningCuesRefused: boolean;
+  RunningCuesOverdue: boolean;
   Overrides: Partial<Record<OverrideKey, boolean>>;
   LastContactAt: number;
   Stale: boolean;
@@ -84,19 +89,28 @@ function EmptySnapshot(): QLabSnapshot {
     ShowMode: null,
     RunningCues: [],
     RunningCuesKnown: false,
+    RunningCuesRefused: false,
+    RunningCuesOverdue: false,
     Overrides: {},
     LastContactAt: 0,
     Stale: true,
   };
 }
 
-// What a workspace said of itself goes when it is left, and when one is joined: a
+// What a workspace said of itself goes when a list of workspaces finds none to
+// join, when another workspace is joined, and when QLab denies the question: a
 // workspace that does not answer (opened again with a passcode this check does not
 // have) must not be shown with the mode and the running cues of the one before it.
-function ForgetWorkspaceState(Snap: QLabSnapshot): void {
+// Not when the same workspace is joined again, over a new connection or after a list
+// that lacked it: until it has answered or refused, what it said last still stands,
+// and a check that was degraded must not look recovered for that moment.
+function ForgetWorkspaceState(Conn: Connection): void {
+  const Snap = Conn.Snapshot;
   Snap.ShowMode = null;
   Snap.RunningCues = [];
   Snap.RunningCuesKnown = false;
+  Snap.RunningCuesRefused = false;
+  Conn.CuesAskedAt = 0;
 }
 
 // --- Connection -------------------------------------------------------------
@@ -119,7 +133,12 @@ interface Connection {
   ReconnectAttempts: number;
   WorkspaceAsks: number; // how often this socket has sent /workspaces
   WorkspaceJoined: boolean; // the wanted workspace was found over this socket
-  WorkspaceMissed: boolean; // the last list of workspaces did not have the joined one
+  // The last list of workspaces did not have the joined one. Only read while one is
+  // joined, and every join clears it.
+  WorkspaceMissed: boolean;
+  // When the joined workspace was first asked for its running cues without having
+  // said them since, over this socket: 0 when nothing is owed.
+  CuesAskedAt: number;
   ReconnectTimer: NodeJS.Timeout | null;
   HeartbeatTimer: NodeJS.Timeout | null;
   UpdateTimer: NodeJS.Timeout | null;
@@ -165,6 +184,7 @@ class QLabConnectionManagerImpl {
         WorkspaceAsks: 0,
         WorkspaceJoined: false,
         WorkspaceMissed: false,
+        CuesAskedAt: 0,
         ReconnectTimer: null,
         HeartbeatTimer: null,
         UpdateTimer: null,
@@ -186,8 +206,12 @@ class QLabConnectionManagerImpl {
     if (!Conn) return EmptySnapshot();
     const Snap = Conn.Snapshot;
     // Derive freshness on read so a silently-dead socket surfaces as stale.
-    const Stale = !Conn.LastContactAt || Date.now() - Conn.LastContactAt > STALE_AFTER_MS;
-    return { ...Snap, Connected: Conn.State === 'ready', Stale };
+    const Now = Date.now();
+    const Stale = !Conn.LastContactAt || Now - Conn.LastContactAt > STALE_AFTER_MS;
+    // The same for one question: QLab goes on answering, but not this.
+    const RunningCuesOverdue =
+      !Snap.RunningCuesKnown && Conn.CuesAskedAt > 0 && Now - Conn.CuesAskedAt > ANSWER_OVERDUE_MS;
+    return { ...Snap, Connected: Conn.State === 'ready', Stale, RunningCuesOverdue };
   }
 
   private EnsureConnected(Conn: Connection): void {
@@ -201,7 +225,7 @@ class QLabConnectionManagerImpl {
     Conn.Stream = Buffer.alloc(0);
     Conn.WorkspaceAsks = 0;
     Conn.WorkspaceJoined = false;
-    Conn.WorkspaceMissed = false;
+    Conn.CuesAskedAt = 0;
     const Socket = new net.Socket();
     Conn.Socket = Socket;
     Socket.setTimeout(CONNECT_TIMEOUT_MS);
@@ -275,8 +299,24 @@ class QLabConnectionManagerImpl {
     const Reply = ParseQLabReply(Message);
     if (!Reply) return;
     if (this.SettleWaiter(Conn, Reply)) return;
+    if (Reply.Status === 'denied') this.NoteRefusal(Conn, Reply);
     if (Reply.Status !== 'ok') return;
     this.ApplyReply(Conn, Reply);
+  }
+
+  // QLab denies this connection the running cues of the joined workspace: it has no
+  // passcode for it, a wrong one, or one that may not view. What the workspace said
+  // before no longer counts, and the check says that it is not being told (see
+  // EvaluateHealth in qlab5). Only a reply that names another workspace is left out:
+  // whether QLab names one at all is not something to depend on.
+  private NoteRefusal(Conn: Connection, Reply: QLabReply): void {
+    if (!Reply.Address.endsWith('/runningOrPausedCues')) return;
+    const ID = String(Conn.Snapshot.WorkspaceID).toLowerCase();
+    const Named = /^\/workspace\/([^/]+)\//.exec(Reply.Address);
+    if (Named && Named[1]!.toLowerCase() !== ID) return;
+    if (Reply.WorkspaceID && Reply.WorkspaceID.toLowerCase() !== ID) return;
+    ForgetWorkspaceState(Conn);
+    Conn.Snapshot.RunningCuesRefused = true;
   }
 
   // Hand a reply to the first waiter expecting its address. Returns true when
@@ -388,7 +428,10 @@ class QLabConnectionManagerImpl {
         // answer that is no list: nothing to do.
         if (!Array.isArray(Reply.Data)) return;
         if (List.some((W) => IsWorkspaceWithID(W, Snap.WorkspaceID))) {
-          Conn.WorkspaceMissed = false;
+          // In it again after a list that lacked it: it may have been closed and
+          // opened in between, and has then not had the passcode or the request for
+          // updates from this connection. Both are sent again, as at any join.
+          if (Conn.WorkspaceMissed) this.OnWorkspaceReady(Conn);
           return;
         }
         // Not in it. One list is not taken at its word: leaving takes GO away until
@@ -413,8 +456,10 @@ class QLabConnectionManagerImpl {
             )
       ) as QLabWorkspaceInfo | undefined;
       if (Match) {
+        const MatchID = String(Match.uniqueID == null ? '' : Match.uniqueID);
+        if (MatchID !== Snap.WorkspaceID) ForgetWorkspaceState(Conn);
         Snap.WorkspaceFound = true;
-        Snap.WorkspaceID = String(Match.uniqueID == null ? '' : Match.uniqueID);
+        Snap.WorkspaceID = MatchID;
         Snap.WorkspaceName = Match.displayName == null ? null : String(Match.displayName);
         Snap.Error = null;
         Conn.State = 'ready';
@@ -423,7 +468,7 @@ class QLabConnectionManagerImpl {
         Snap.WorkspaceFound = false;
         Snap.WorkspaceID = null;
         Snap.Error = Wanted ? 'Workspace not open in QLab' : 'No workspaces open in QLab';
-        ForgetWorkspaceState(Snap);
+        ForgetWorkspaceState(Conn);
         Conn.State = 'ready'; // reachable, just wrong/missing workspace
       }
       return;
@@ -441,6 +486,8 @@ class QLabConnectionManagerImpl {
     if (Addr.endsWith('/runningOrPausedCues')) {
       Snap.RunningCues = NormalizeCueList(Reply.Data);
       Snap.RunningCuesKnown = true;
+      Snap.RunningCuesRefused = false;
+      Conn.CuesAskedAt = 0;
       Snap.Ready = true;
       return;
     }
@@ -473,12 +520,12 @@ class QLabConnectionManagerImpl {
     if (!Conn.Snapshot.WorkspaceID) return;
     Conn.WorkspaceJoined = true;
     Conn.WorkspaceMissed = false;
-    ForgetWorkspaceState(Conn.Snapshot);
     // The opening messages only counted for the workspaces open at that moment. One
     // that was opened later has not had the passcode, and QLab may have denied
     // /alwaysReply. Sent once each time a workspace is joined, right or wrong, and
-    // one is joined once per heartbeat at most: QLab delays a client that repeats a
-    // wrong passcode.
+    // one is joined once per heartbeat at most (a join follows a list of workspaces,
+    // and those are asked for at a heartbeat and once after one that lacked the
+    // workspace): QLab delays a client that repeats a wrong passcode.
     if (Conn.WorkspaceAsks > 1) {
       if (Conn.Params.Passcode) this.Send(Conn, this.Ws(Conn, '/connect'), [Conn.Params.Passcode]);
       this.Send(Conn, '/alwaysReply', [{ Int: 1 }]);
@@ -492,7 +539,6 @@ class QLabConnectionManagerImpl {
   // when it is back, and the check says meanwhile that it is not open.
   private LeaveWorkspace(Conn: Connection): void {
     Conn.WorkspaceJoined = false;
-    Conn.WorkspaceMissed = false;
     Conn.Snapshot.Ready = false;
   }
 
@@ -517,6 +563,7 @@ class QLabConnectionManagerImpl {
     if (Conn.State !== 'ready' || !Conn.Snapshot.WorkspaceID) return;
     this.Send(Conn, this.Ws(Conn, '/showMode'), []);
     this.Send(Conn, this.Ws(Conn, '/runningOrPausedCues'), []);
+    if (!Conn.Snapshot.RunningCuesKnown && !Conn.CuesAskedAt) Conn.CuesAskedAt = Date.now();
     // Overrides are global (application-level), not workspace-scoped.
     for (const Key of OVERRIDE_KEYS) this.Send(Conn, `/overrides/${Key}`, []);
   }

@@ -246,9 +246,21 @@ export function EvaluateHealth(Snapshot: QLabSnapshot, Options: HealthOptions): 
     if (!Wanted.length) {
       Out.push({ Key: 'cues', Label: 'Cues running', Ok: null, Detail: 'No cues listed' });
     } else if (Snapshot.RunningCuesKnown === false) {
-      // The workspace has not said (yet, or it does not answer this check): that
-      // is not the same as none of them running.
-      Out.push({ Key: 'cues', Label: 'Cues running', Ok: null, Detail: 'Running cues unknown' });
+      // The workspace has not said: that is not the same as none of them running.
+      // Unknown is no fault for the moment before its first answer. It is one when
+      // QLab denies the question or leaves it open: the operator asked for these
+      // cues to be watched, and they are not.
+      const Detail = Snapshot.RunningCuesRefused
+        ? 'QLab denied access to the running cues: check the OSC passcode'
+        : Snapshot.RunningCuesOverdue
+          ? 'QLab has not said which cues are running'
+          : 'Running cues unknown';
+      Out.push({
+        Key: 'cues',
+        Label: 'Cues running',
+        Ok: Detail === 'Running cues unknown' ? null : false,
+        Detail,
+      });
     } else {
       const Running = Snapshot.RunningCues || [];
       const Matched = Wanted.filter((W) => Running.some((C) => CueMatches(C, W)));
