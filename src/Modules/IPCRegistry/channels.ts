@@ -314,6 +314,8 @@ const SUBSCRIBE_CHANNELS = [
   'UpdateManager:DownloadProgress',
   'ShowFileUpdated',
   'ShowFileReadOnly',
+  // Another show was opened: drop everything kept from the last one.
+  'ShowOpened',
   'ShowOpenRequested',
   'ServerIdentityImportRequested',
   'MainWindowFullscreenChanged',

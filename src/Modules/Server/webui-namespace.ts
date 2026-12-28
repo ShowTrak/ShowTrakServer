@@ -37,6 +37,7 @@ import { Manager as ScriptManager } from '../ScriptManager';
 import { Manager as ScriptWhitelistManager } from '../ScriptWhitelistManager';
 import { Manager as ModeManager } from '../ModeManager';
 import { ToPublicClient, ToPublicGroup } from './serializers';
+import { GetOpenShowID } from '../../main/open-show-id';
 import { GetRainbowMode } from '../../main/rainbow-mode';
 import {
   READ_CHANNELS,
@@ -111,6 +112,9 @@ const WEB_SUPPRESSED_BULK_ACTIONS = SUPPRESSED_BULK_ACTIONS;
 async function SendWebUiInitialState(socket: WebSocket): Promise<void> {
   try {
     if (!(await IsAuthed(socket))) return;
+    // First of all: a browser that was away while another show was opened starts
+    // afresh instead of taking the lists below into the old show's page.
+    socket.emit('ShowOpened', GetOpenShowID());
     // Settings go first so the client list below is laid out with the
     // server's column count rather than the renderer's default.
     try {

@@ -313,6 +313,8 @@ function showAndSettingsMethods(rpc: Rpc, sub: Sub) {
     OnShowFileReadOnly: (cb) => sub('ShowFileReadOnly', cb),
     CheckShowFileUpgrade: nullTuple,
     ResolveShowFileUpgrade: nullTuple,
+    // The page is loaded again for another show (web-main.ts).
+    OnShowOpened: noSub,
     OnShowFileUpdated: noSub,
     OpenRequestedShow: nullTuple,
     OnShowOpenRequested: noSub,

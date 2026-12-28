@@ -6,10 +6,11 @@
 // consumes it directly, the desktop-and-Web-UI-only ClientPatches push included.
 import type { ShowTrakAPI } from '@showtrak/protocol';
 import type {} from '../../Modules/IPCRegistry/show-file-api';
+import type { ShowOpenedAPI } from '../../common/show-opened';
 
 declare global {
   interface Window {
-    API: ShowTrakAPI;
+    API: ShowTrakAPI & ShowOpenedAPI;
   }
 }
 

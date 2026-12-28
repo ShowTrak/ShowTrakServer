@@ -243,6 +243,7 @@ const WOL_CHANNELS = new Set(['WakeOnLan']);
 // The Set stays `Set<string>` so the hot-path `.has(channel: string)` lookup
 // keeps its plain-string signature.
 const PUSH_CHANNELS = [
+  'ShowOpened',
   'SetFullClientList',
   'ClientUpdated',
   'SetScriptList',

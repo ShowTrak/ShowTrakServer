@@ -273,7 +273,10 @@ test('ReinitializeSystem reloads caches then pushes the full topology', async ()
   assert.equal(clientMgr.__callsTo('ClearCache').length, 1);
   assert.equal(adoptionMgr.__callsTo('ClearAllDevicesPendingAdoption').length, 1);
   // The sub-refreshes run before the topology push.
+  // Told first that another show was opened: nothing kept from the last one may be
+  // used on it.
   assert.deepEqual(channels(), [
+    'ShowOpened',
     'UpdateSettings',
     'SetFullMonitoringTargetList',
     'SetFullDummyClientList',
@@ -283,6 +286,14 @@ test('ReinitializeSystem reloads caches then pushes the full topology', async ()
     'SetVariableList',
     'SetFullClientList',
   ]);
+});
+
+test('every show opened has a number of its own', async () => {
+  await emit('ReinitializeSystem');
+  await emit('ReinitializeSystem');
+  const IDs = pushes.filter(([channel]) => channel === 'ShowOpened').map(([, ID]) => ID);
+  assert.equal(IDs.length, 2);
+  assert.notEqual(IDs[0], IDs[1]);
 });
 
 test('ReinitializeSystem drops the variable cache and re-sends every client its variables', async () => {

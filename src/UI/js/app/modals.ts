@@ -297,8 +297,24 @@ export async function OpenAboutModal() {
   openModal('SHOWTRAK_MODAL_ABOUT');
 }
 
+// Longer than any field waits before it saves what was typed.
+const EDIT_SETTLE_MS = 700;
+// The windows that ask for a show file hold no edits.
+const SHOW_FILE_PROMPTS =
+  ':not(#SHOWTRAK_MODAL_NO_SHOW):not(#SHOWTRAK_MODAL_MIGRATE):not(#SHOWTRAK_MODAL_UPGRADE_SHOW)';
+
+// Another show is about to be opened: let an editor that is open finish saving, so
+// that what was just typed is in the show it was typed for.
+async function SettleOpenEdits(): Promise<void> {
+  if (!document.querySelector(`.modal.show${SHOW_FILE_PROMPTS}`)) return;
+  const Focused = document.activeElement;
+  if (Focused instanceof HTMLElement) Focused.blur();
+  await Wait(EDIT_SETTLE_MS);
+}
+
 export async function OpenShow() {
   console.log('Opening ShowTrak file');
+  await SettleOpenEdits();
   const [Err, Outcome] = await window.API.OpenShow();
   if (Err) {
     if (/cancelled by user/i.test(String(Err))) return;
@@ -320,6 +336,7 @@ export async function OpenShow() {
 let RequestedShowQueue: Promise<unknown> = Promise.resolve();
 export function OpenRequestedShow(): Promise<ShowFileOpenOutcome | null> {
   const Run = RequestedShowQueue.then(async () => {
+    await SettleOpenEdits();
     const [Err, Outcome] = await window.API.OpenRequestedShow();
     if (Err) {
       if (!/cancelled by user/i.test(String(Err))) await Notify(String(Err), 'error');
@@ -453,6 +470,7 @@ export async function PromptShowFileUpgrade(
 // Create a new show file, choosing where it is saved first. False when the
 // operator cancelled the location prompt (nothing has changed) or it failed.
 export async function CreateNewShowFile(): Promise<boolean> {
+  await SettleOpenEdits();
   const [Err] = await window.API.NewShow();
   if (Err) {
     if (!/cancelled by user/i.test(String(Err))) await Notify(String(Err), 'error');

@@ -71,6 +71,13 @@ const HistoryCache = new Map<string, string>();
 /** What each cell was last given, so an unchanged row is not rebuilt. */
 const CellContent = new WeakMap<Element, string>();
 
+/** Another show was opened: the timelines are of targets with the same numbers. */
+export function ForgetListHistory(): void {
+  HistoryCache.clear();
+  FillListHistoryCells();
+  void RefreshListHistory();
+}
+
 // Which targets are expanded into their checks, and which owners (clients and
 // terminals, by owner id) into their monitored items. Per viewer, remembered across restarts: they are a reading
 // preference, not show data.

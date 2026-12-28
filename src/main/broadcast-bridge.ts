@@ -41,6 +41,7 @@ import { Manager as ServerManager } from '../Modules/Server';
 import { Manager as ModeManager } from '../Modules/ModeManager';
 import { Manager as BroadcastManager } from '../Modules/Broadcast';
 import { OSC } from '../Modules/OSC';
+import { NextOpenShowID } from './open-show-id';
 import { PushToRenderers } from './renderer-bus';
 import { RegisterClientPushSink } from '../Modules/Server/client-push';
 import { hasMainWindow } from './app-window';
@@ -122,6 +123,9 @@ async function ReinitializeSystem(): Promise<void> {
     return;
   }
   Logger.log('Reinitialising system...');
+  // Before anything else: an editor or a selection still open from the last show
+  // names its monitors by number, which are other monitors in this one.
+  PushToRenderers('ShowOpened', NextOpenShowID());
 
   // Refresh manager caches that hold DB-backed state in memory.
   if (typeof SettingsManager.Reload === 'function') {

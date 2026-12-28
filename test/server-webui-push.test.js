@@ -165,3 +165,15 @@ test('Web UI initial state sends the monitoring action favourites', async () => 
     'initial state never emitted the favourite list'
   );
 });
+
+test('a browser is told first which show is open, so one that was away can start afresh', async () => {
+  const { SetupWebUiNamespace } = loadWebUi({
+    WEBUI_ENABLED: true,
+    WEBUI_PASSWORD_PROTECTION_ENABLED: false,
+  });
+  const { GetOpenShowID } = require('../dist/main/open-show-id');
+  const io = makeUiIo();
+  SetupWebUiNamespace(io, {});
+  const State = (await connectUiSocket(io)).emitted.filter((e) => /^(Set|Show)/.test(e.event));
+  assert.deepEqual([State[0].event, State[0].args[0]], ['ShowOpened', GetOpenShowID()]);
+});

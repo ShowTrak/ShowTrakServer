@@ -49,6 +49,11 @@ let TagManagerEditingDisplay: TagDisplayMode = DEFAULT_TAG_DISPLAY;
 // Where to go back to when the Tag Manager closes: the entity editor it was
 // opened from. Null when it was opened from the menu.
 let TagManagerReturnTo: (() => unknown) | null = null;
+
+/** Another show was opened: closing the manager is not to lead back anywhere. */
+export function ForgetTagManagerReturn(): void {
+  TagManagerReturnTo = null;
+}
 // The editor's fields as they were filled in. Save sends only what differs, so a
 // tag that was given a member or a colour elsewhere meanwhile keeps it.
 let TagManagerFilled: TagEditorFields | null = null;

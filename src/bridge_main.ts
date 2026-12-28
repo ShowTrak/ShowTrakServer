@@ -10,6 +10,7 @@ import type {
   ShowTrakAPI,
   USBDevice,
 } from '@showtrak/protocol';
+import type { ShowOpenedAPI } from './common/show-opened';
 import type { InvokeChannel, SubscribeChannel } from './Modules/IPCRegistry/channels';
 
 // Compile-time exhaustiveness helper: instantiating it with a non-never type
@@ -286,6 +287,7 @@ const SUBSCRIBE_CHANNEL_LIST = [
   'UpdateManager:DownloadProgress',
   'ShowFileUpdated',
   'ShowFileReadOnly',
+  'ShowOpened',
   'ShowOpenRequested',
   'ServerIdentityImportRequested',
   'MainWindowFullscreenChanged',
@@ -333,7 +335,7 @@ function subscribe<Args extends unknown[], Payload extends unknown[] = Args>(
   return () => ipcRenderer.removeListener(channel, handler);
 }
 
-const API: ShowTrakAPI = {
+const API: ShowTrakAPI & ShowOpenedAPI = {
   OpenDiscordInviteLinkInBrowser: async () => invoke('OpenDiscordInviteLinkInBrowser'),
   OpenShowTrakWebsiteInBrowser: async () => invoke('OpenShowTrakWebsiteInBrowser'),
   OpenShowTrakGithubInBrowser: async () => invoke('OpenShowTrakGithubInBrowser'),
@@ -416,6 +418,7 @@ const API: ShowTrakAPI = {
   OnShowFileReadOnly: (Callback) => subscribe('ShowFileReadOnly', Callback),
   CheckShowFileUpgrade: async () => invoke('Show:CheckUpgrade'),
   ResolveShowFileUpgrade: async (Accept) => invoke('Show:ResolveUpgrade', Accept),
+  OnShowOpened: (Callback) => subscribe('ShowOpened', Callback),
   OnShowFileUpdated: (Callback) => subscribe('ShowFileUpdated', Callback),
   OpenRequestedShow: async () => invoke('Show:OpenRequested'),
   OnShowOpenRequested: (Callback) => subscribe('ShowOpenRequested', Callback),

@@ -74,6 +74,12 @@ export interface ScopePickerConfig {
 // The single picker modal in the DOM is driven by whichever config opened it.
 let ActiveConfig: ScopePickerConfig | null = null;
 let RestoreModalId: string | null = null;
+
+/** Another show was opened: the editor behind the picker is not to come back. */
+export function ForgetScopePicker(): void {
+  ActiveConfig = null;
+  RestoreModalId = null;
+}
 let SearchText = '';
 
 /** Update an editor's button to summarize its current selection. */

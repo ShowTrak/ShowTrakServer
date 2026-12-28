@@ -30,6 +30,11 @@ let VariableManagerEditingId: number | null = null;
 // opened from. Null when it was opened from the menu.
 let VariableManagerReturnTo: (() => unknown) | null = null;
 
+/** Another show was opened: closing the manager is not to lead back anywhere. */
+export function ForgetVariableManagerReturn(): void {
+  VariableManagerReturnTo = null;
+}
+
 /**
  * Mirror of VariableManager.NormalizeKey for live feedback in the name field.
  *

@@ -400,6 +400,18 @@ socket.on('hello', (config: WebUiConfig) => {
   startApp(config);
 });
 
+// Which show this page was loaded with. When another one is opened, also while this
+// browser was away, the page is loaded again: whatever is selected or open in an
+// editor names monitors by number, which are other monitors in the new show. The
+// connection goes first, so that no save still waiting lands there.
+let pageShowID: number | null = null;
+socket.on('ShowOpened', (showID: number) => {
+  if (pageShowID === null) pageShowID = showID;
+  if (pageShowID === showID) return;
+  socket.disconnect();
+  window.location.reload();
+});
+
 // Connection loss covers the app with the disconnected splash. Socket.IO keeps
 // reconnecting in the background (reconnection: true, infinite attempts); on
 // success the splash hides and the `hello` handler re-hydrates the state.

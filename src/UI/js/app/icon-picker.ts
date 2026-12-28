@@ -54,6 +54,12 @@ async function LoadIconNames(): Promise<string[]> {
 let IconPickerResolve: ((value: string | null) => void) | null = null;
 let IconPickerSelected: string | null = null;
 let IconPickerRestoreModalId: string | null = null;
+
+/** Another show was opened: the editor that asked for an icon is not to come back. */
+export function ForgetIconPicker(): void {
+  IconPickerResolve = null;
+  IconPickerRestoreModalId = null;
+}
 let IconPickerAllIcons: string[] = [];
 
 // Cap how many tiles we render at once. The full set (~2000 icons) renders fine,
