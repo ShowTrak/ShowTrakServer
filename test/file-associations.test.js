@@ -83,7 +83,8 @@ function Deps(Overrides = {}) {
     Save: async (P) => (Log.Saves.push(P), [null, 'ok']),
     PickSavePath: async () => '/shows/picked.showtrak',
     ShowMessageBox: async (O) => (Log.Prompts.push(O), 0),
-    ShowError: () => {},
+    GetSaveProblem: () => null,
+    ShowError: async () => {},
     OnSaved: () => {},
     ...Overrides,
   };
@@ -146,6 +147,17 @@ test('a failed save keeps the open show', async () => {
   });
   assert.equal(await ConfirmShowFileReplace(Launch, D), false);
   assert.equal(Errors, 1);
+});
+
+test('a show that cannot be saved to its own file is asked about, autosave or not', async () => {
+  const { D, Log } = Deps({
+    HasUnsavedChanges: async () => true,
+    IsAutosaveEnabled: async () => true,
+    GetSaveProblem: () => "current.showtrak is read-only, so changes can't be saved to it.",
+  });
+  assert.equal(await ConfirmShowFileReplace(Launch, D), true);
+  assert.match(Log.Prompts[0].detail, /is read-only.* before opening new\.showtrak\./);
+  assert.deepEqual(Log.Saves, ['/shows/picked.showtrak']);
 });
 
 test('data with no show file behind it is saved somewhere first', async () => {

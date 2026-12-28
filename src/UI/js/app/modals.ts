@@ -328,6 +328,8 @@ export function OpenRequestedShow(): Promise<ShowFileOpenOutcome | null> {
     if (Outcome && Outcome.Status === 'Opened') {
       closeModal('SHOWTRAK_MODAL_NO_SHOW');
       closeModal('SHOWTRAK_MODAL_MIGRATE');
+      closeModal('SHOWTRAK_MODAL_MISSING_SHOW');
+      closeModal('SHOWTRAK_MODAL_UPGRADE_SHOW');
       await Notify(`Opened ${GetShowFileDisplayName(Outcome.FilePath)}.`, 'success');
     }
     return Outcome || null;
@@ -336,52 +338,115 @@ export function OpenRequestedShow(): Promise<ShowFileOpenOutcome | null> {
   return Run;
 }
 
-const NO_SHOW_DEFAULT_MESSAGE = 'Open an existing show file or create a new one to get started.';
-
-// The empty state: no show file is open, so ask for one. Message replaces the
-// default prompt (e.g. to say the last show file has gone missing).
-export function OpenNoShowPrompt(Message: string = NO_SHOW_DEFAULT_MESSAGE) {
-  $('#NO_SHOW_MESSAGE').text(Message);
+// The empty state: no show file is open, so ask for one.
+function OpenNoShowPrompt() {
   openModal('SHOWTRAK_MODAL_NO_SHOW');
 }
 
+// Ask what the open show needs an answer on, at start-up and again whenever an
+// answer leaves things as they were: its file is not there, there is no show
+// file, or an older version saved it. Resolves with the question up.
+export async function CheckOpenShow(): Promise<void> {
+  const [, File] = (await window.API.EnsureShowFileExists()) || [];
+  if (File && File.Missing) {
+    $('#MISSING_SHOW_MESSAGE').text(`The show file could not be found at ${File.FilePath}.`);
+    openModal('SHOWTRAK_MODAL_MISSING_SHOW');
+    return;
+  }
+  closeModal('SHOWTRAK_MODAL_MISSING_SHOW');
+  if (!(await window.API.GetCurrentShowFile())) {
+    if (await window.API.HasUnsavedShowData()) openModal('SHOWTRAK_MODAL_MIGRATE');
+    else OpenNoShowPrompt();
+    return;
+  }
+  const [, Upgrade] = (await window.API.CheckShowFileUpgrade()) || [];
+  if (Upgrade) void PromptShowFileUpgrade(Upgrade, { IsOpenShow: true });
+}
+
+// The answers to "Show File Not Found". The show carries on as it is until one
+// of them settles it.
+export function WireMissingShowPrompt() {
+  const Answer = (ID: string, Do: () => Promise<unknown>) =>
+    $(ID).on('click', async () => {
+      await Do();
+      await CheckOpenShow();
+    });
+  Answer('#MISSING_SHOW_RETRY', async () => {
+    const [, File] = (await window.API.EnsureShowFileExists()) || [];
+    if (File && File.Missing) await Notify('The show file is still not there.', 'error');
+  });
+  Answer('#MISSING_SHOW_FIND', OpenShow);
+  Answer('#MISSING_SHOW_SAVE_AS', SaveShowAs);
+  Answer('#MISSING_SHOW_EMPTY', async () => {
+    const Confirmed = await ConfirmationDialog(
+      'Start empty? The show that is running now is cleared, with any changes its file does not have.',
+      { ConfirmLabel: 'Start Empty' }
+    );
+    if (!Confirmed) return;
+    const [Err] = await window.API.StartEmptyShow();
+    if (Err) await Notify(String(Err), 'error');
+  });
+}
+
 // Ask the operator whether to upgrade a show file an older ShowTrak Server
-// saved. Accepting backs the original up and upgrades it; declining leaves it
-// untouched and starts a new show file instead, falling back to the empty state
-// if they then cancel choosing where to save it. Resolves once they answer.
-export function PromptShowFileUpgrade(Upgrade: ShowFileUpgrade): Promise<void> {
+// saved. Accepting backs the original up and upgrades it. Creating a new show
+// file leaves it untouched, as does Cancel, which carries on with the open show.
+// IsOpenShow: it is the show left open last session, so there is no other to
+// carry on with and no Cancel. Resolves once they answer.
+export async function PromptShowFileUpgrade(
+  Upgrade: ShowFileUpgrade,
+  { IsOpenShow = false }: { IsOpenShow?: boolean } = {}
+): Promise<void> {
   const SavedWith = Upgrade.FileVersion
     ? `ShowTrak Server v${Upgrade.FileVersion}`
     : 'an earlier version of ShowTrak Server';
+  const ClosesShow = !IsOpenShow && !!(await window.API.GetCurrentShowFile());
   $('#UPGRADE_SHOW_MESSAGE').text(
     `${Upgrade.FileName} was last saved with ${SavedWith}. Opening it in v${Upgrade.CurrentVersion} ` +
-      'upgrades the file, and older versions may not be able to open it afterwards.'
+      'upgrades the file, and older versions may not be able to open it afterwards.' +
+      (ClosesShow ? ' It takes the place of the show that is running now.' : '')
   );
   closeModal('SHOWTRAK_MODAL_NO_SHOW');
+  closeModal('SHOWTRAK_MODAL_MISSING_SHOW');
+  $('#UPGRADE_SHOW_CANCEL').toggleClass('d-none', IsOpenShow);
   openModal('SHOWTRAK_MODAL_UPGRADE_SHOW');
 
-  const Buttons = $('#UPGRADE_SHOW_ACCEPT, #UPGRADE_SHOW_DECLINE');
+  const Buttons = $('#UPGRADE_SHOW_ACCEPT, #UPGRADE_SHOW_DECLINE, #UPGRADE_SHOW_CANCEL');
   return new Promise((resolve) => {
-    const Answer = async (Accept: boolean) => {
+    // Do answers whether the question is settled; if not it stays up.
+    const Answer = async (Do: () => Promise<boolean>) => {
       Buttons.prop('disabled', true);
-      const [Err] = await window.API.ResolveShowFileUpgrade(Accept);
-      Buttons.prop('disabled', false);
-      if (Err) {
-        await Notify(String(Err), 'error');
-        // Still waiting on an answer (the backup failed, say): let them retry.
-        const [, StillPending] = await window.API.CheckShowFileUpgrade();
-        if (StillPending) return;
-      }
+      const Settled = await Do().finally(() => Buttons.prop('disabled', false));
+      if (!Settled) return;
       Buttons.off('click.showUpgrade');
       closeModal('SHOWTRAK_MODAL_UPGRADE_SHOW');
-      if (!Err && Accept) await Notify(`Backed up and upgraded ${Upgrade.FileName}.`, 'success');
-      if (!Err && !Accept) await CreateNewShowFile();
-      if (!(await window.API.GetCurrentShowFile())) OpenNoShowPrompt();
+      await CheckOpenShow();
       resolve();
     };
+    const Resolve = async (Accept: boolean) => {
+      const [Err] = await window.API.ResolveShowFileUpgrade(Accept);
+      if (!Err) {
+        if (Accept) {
+          await Notify(`Backed up ${Upgrade.FileName} and opened the show.`, 'success');
+        }
+        return true;
+      }
+      if (!/cancelled by user/i.test(String(Err))) await Notify(String(Err), 'error');
+      // Still waiting on an answer (the backup failed, say): let them retry.
+      const [, StillPending] = await window.API.CheckShowFileUpgrade();
+      return !StillPending;
+    };
+    const On = (ID: string, Do: () => Promise<boolean>) =>
+      $(ID).on('click.showUpgrade', () => void Answer(Do));
     Buttons.off('click.showUpgrade');
-    $('#UPGRADE_SHOW_ACCEPT').on('click.showUpgrade', () => Answer(true));
-    $('#UPGRADE_SHOW_DECLINE').on('click.showUpgrade', () => Answer(false));
+    On('#UPGRADE_SHOW_ACCEPT', () => Resolve(true));
+    On('#UPGRADE_SHOW_DECLINE', async () => {
+      // The open show stays until there is a new one to take its place. Last
+      // session's older show is let go first: it is not to be saved.
+      if (IsOpenShow && !(await Resolve(false))) return false;
+      return (await CreateNewShowFile()) || IsOpenShow;
+    });
+    On('#UPGRADE_SHOW_CANCEL', () => Resolve(false));
   });
 }
 
@@ -407,6 +472,13 @@ export function GetShowFileDisplayName(Path: unknown) {
 // Show the currently open file name in the navbar (empty when none is open).
 export function RenderShowFileName(Path: unknown) {
   $('#APPLICATION_NAVBAR_FILE').text(GetShowFileDisplayName(Path));
+}
+
+// The banner under the title bar while the open show file is read-only.
+export function RenderReadOnlyBanner(FileName: string | null) {
+  $('#READ_ONLY_BANNER_FILE').text(GetShowFileDisplayName(FileName));
+  $('#READ_ONLY_BANNER').toggleClass('d-none', !FileName);
+  document.body.classList.toggle('show-file-read-only', !!FileName);
 }
 
 export async function SaveShow() {

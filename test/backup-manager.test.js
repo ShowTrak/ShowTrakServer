@@ -194,21 +194,21 @@ test('accepting the upgrade backs up the original before opening and upgrading i
   await DB.Shutdown();
 });
 
-test('declining the upgrade leaves the file untouched and clears to an empty state', async () => {
+test('declining the upgrade of the show left open leaves the file untouched and clears to an empty state', async () => {
   const Root = tempRoot();
-  const { BackupManager, DB, Backups } = loadBackupManager(Root);
-  const ShowPath = path.join(Root, 'Previous.ShowTrak');
-  await DB.Ready();
-  await DB.Run('INSERT INTO Groups (Title, Weight) VALUES (?, ?)', ['Previous Group', 1]);
-  await BackupManager.Save(ShowPath);
   const OldPath = path.join(Root, 'Old Show.ShowTrak');
-  // writeOlderShowFile resets the working data; re-open the previous show.
-  await writeOlderShowFile(DB, OldPath, null);
-  await BackupManager.Open(ShowPath);
+  {
+    const { DB } = loadBackupManager(tempRoot());
+    await writeOlderShowFile(DB, OldPath, null);
+    await DB.Shutdown();
+  }
+  const { BackupManager, DB, Backups } = loadBackupManager(Root, { CurrentFilePath: OldPath });
+  await DB.Ready();
+  await DB.Run('INSERT INTO Groups (Title, Weight) VALUES (?, ?)', ['Working Group', 1]);
   const Original = fs.readFileSync(OldPath);
 
-  const [, Outcome] = await BackupManager.RequestOpen(OldPath);
-  assert.equal(Outcome.Upgrade.FileVersion, null, 'a file from before version stamping');
+  const [, Upgrade] = await BackupManager.CheckCurrentFile();
+  assert.equal(Upgrade.FileVersion, null, 'a file from before version stamping');
 
   const [Err] = await BackupManager.DeclineUpgrade();
   assert.equal(Err, null);

@@ -5,6 +5,7 @@
 // and implemented on the main side by src/bridge_main.ts. The renderer
 // consumes it directly, the desktop-and-Web-UI-only ClientPatches push included.
 import type { ShowTrakAPI } from '@showtrak/protocol';
+import type {} from '../../Modules/IPCRegistry/show-file-api';
 
 declare global {
   interface Window {

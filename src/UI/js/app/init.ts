@@ -31,21 +31,23 @@ import {
 import { OpenOSCDictionary, OpenOscHttpDebugTerminal } from './osc-feeds';
 import {
   ApplyUpdateManagerButtonLocks,
+  CheckOpenShow,
   CloseAllModals,
   CreateNewShowFile,
   NewShow,
   OpenAboutModal,
   OpenGroupCreationModal,
   OpenGroupManager,
-  OpenNoShowPrompt,
   OpenRequestedShow,
   OpenShow,
   OpenUpdateManagerModal,
   PromptShowFileUpgrade,
+  RenderReadOnlyBanner,
   RenderShowFileName,
   SaveShow,
   SaveShowAs,
   SetUpdateManagerDownloadProgress,
+  WireMissingShowPrompt,
 } from './modals';
 import { InitServerIdentity, OpenRequestedServerIdentityImport } from './server-identity';
 import {
@@ -104,8 +106,6 @@ export async function Init() {
   if (!Capabilities.isWeb) {
     // Show the currently open .ShowTrak file name in the navbar and keep it in
     // sync as files are opened/saved/created.
-    // First, verify the previously open file still exists; if it was deleted or
-    // moved, the working data is wiped and the empty state asks for the file.
     // A show file opened from the operating system replaces the last session's
     // show before that is checked: it is the show the operator asked for. One
     // arriving while ShowTrak runs is opened the same way.
@@ -117,10 +117,7 @@ export async function Init() {
       });
     });
     const Requested = await OpenRequestedShow();
-    const [, MissingResult] = (await window.API.EnsureShowFileExists()) || [];
-    const MissingShowFile = MissingResult && MissingResult.Missing ? MissingResult.FilePath : null;
-    const CurrentShowFile = await window.API.GetCurrentShowFile();
-    RenderShowFileName(CurrentShowFile);
+    RenderShowFileName(await window.API.GetCurrentShowFile());
     window.API.OnShowFileUpdated((Path) => RenderShowFileName(Path));
 
     WireShowFilePrompts();
@@ -128,31 +125,18 @@ export async function Init() {
     if (Requested && Requested.Status === 'UpgradeRequired') {
       // Not awaited, as Loaded() below must not wait on the operator.
       void PromptShowFileUpgrade(Requested.Upgrade);
-    } else if (MissingShowFile) {
-      OpenNoShowPrompt(
-        `The last show file could not be found at ${MissingShowFile}. It may have been moved, ` +
-          'renamed or deleted. Open the show file you want to use.'
-      );
-    } else if (!CurrentShowFile) {
-      const HasLegacyData = await window.API.HasUnsavedShowData();
-      if (HasLegacyData) {
-        openModal('SHOWTRAK_MODAL_MIGRATE');
-      } else {
-        OpenNoShowPrompt();
-      }
     } else {
-      // After an update the open show file was last saved by an older version:
-      // ask before upgrading it. Not awaited, as Loaded() below must not wait
-      // on the operator.
-      const [, Upgrade] = (await window.API.CheckShowFileUpgrade()) || [];
-      if (Upgrade) void PromptShowFileUpgrade(Upgrade);
+      await CheckOpenShow();
     }
   } else {
     // Ensure the desktop-only modals never leak into the browser surface.
     closeModal('SHOWTRAK_MODAL_NO_SHOW');
     closeModal('SHOWTRAK_MODAL_MIGRATE');
+    closeModal('SHOWTRAK_MODAL_MISSING_SHOW');
     closeModal('SHOWTRAK_MODAL_UPGRADE_SHOW');
   }
+  window.API.OnShowFileReadOnly((FileName) => RenderReadOnlyBanner(FileName));
+  RenderReadOnlyBanner(await window.API.GetReadOnlyShowFile());
 
   WireSettingsAndAboutButtons();
 
@@ -216,6 +200,7 @@ function WireWindowEvents() {
 }
 
 function WireShowFilePrompts() {
+  WireMissingShowPrompt();
   // When no show is open, prompt the user to open one or create a new show.
   $('#NO_SHOW_OPEN').on('click', async () => {
     await OpenShow();

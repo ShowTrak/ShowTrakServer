@@ -20,6 +20,7 @@ import { stopAutosave } from './autosave';
 import { app } from 'electron/main';
 import { dialog as ElectronDialog } from 'electron';
 import { getMainWindow, hasMainWindow, sendShowFileUpdated } from './app-window';
+import { ShowErrorMessage } from './message-box';
 import { PushToRenderers } from './renderer-bus';
 import { IdentityFiles, IsShowFilePath } from './file-associations';
 import { Manager as ModeManager } from '../Modules/ModeManager';
@@ -127,9 +128,12 @@ async function promptSaveBeforeClose(): Promise<boolean> {
     Logger.error('Failed to read autosave setting during shutdown:', Err);
   }
 
+  // Read-only, or not found at start: only another file can take the changes.
+  const saveProblem = hasUnsavedChanges ? BackupManager.GetSaveProblem() : null;
+
   // If autosave is enabled, skip the save confirmation prompt and close directly.
   // When a show file path exists and there are pending changes, save once before exit.
-  if (autoSaveEnabled) {
+  if (autoSaveEnabled && !saveProblem) {
     if (hasNeverBeenSaved || !hasUnsavedChanges) {
       return true;
     }
@@ -137,7 +141,7 @@ async function promptSaveBeforeClose(): Promise<boolean> {
     const [Err] = await BackupManager.Save(currentFilePath);
     if (Err) {
       Logger.error('Failed to autosave show during shutdown:', Err);
-      dialog.showErrorBox('Failed to Save Show', String(Err));
+      await ShowErrorMessage('Failed to Save Show', String(Err));
       return false;
     }
 
@@ -156,13 +160,15 @@ async function promptSaveBeforeClose(): Promise<boolean> {
     cancelId: 2,
     noLink: true,
     message: 'You have unsaved show changes.',
-    detail: 'Save changes before closing ShowTrak?',
+    detail: saveProblem
+      ? `${saveProblem} Save the show to another file before closing ShowTrak?`
+      : 'Save changes before closing ShowTrak?',
   });
 
   if (response === 2) return false;
   if (response === 1) return true;
 
-  let SavePath = currentFilePath;
+  let SavePath = saveProblem ? null : currentFilePath;
   if (!SavePath) {
     const { canceled, filePath } = await FileSelectorManager.SaveDialog('Save ShowTrak File As');
     if (canceled || !filePath) return false;
@@ -173,7 +179,7 @@ async function promptSaveBeforeClose(): Promise<boolean> {
   const [Err] = await BackupManager.Save(SavePath);
   if (Err) {
     Logger.error('Failed to save show during shutdown:', Err);
-    dialog.showErrorBox('Failed to Save Show', String(Err));
+    await ShowErrorMessage('Failed to Save Show', String(Err));
     return false;
   }
 

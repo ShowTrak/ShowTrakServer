@@ -1,0 +1,39 @@
+<!-- Show File Not Found Prompt Modal -->
+<div
+  class="modal fade"
+  id="SHOWTRAK_MODAL_MISSING_SHOW"
+  tabindex="-1"
+  data-bs-backdrop="static"
+  data-bs-keyboard="false"
+  aria-labelledby="SHOWTRAK_MODAL_MISSING_SHOW_Label"
+  aria-hidden="true"
+>
+  <div class="modal-dialog modal-md modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-body text-center">
+        <strong class="mb-0" id="SHOWTRAK_MODAL_MISSING_SHOW_Label">
+          Show File Not Found
+        </strong>
+        <p class="text-muted text-sm mb-2 text-break" id="MISSING_SHOW_MESSAGE"></p>
+        <p class="text-muted text-sm mb-2">
+          The show is still here as it was when ShowTrak last closed, and it is running. If the
+          file is on a drive or a network share, connect it and try again.
+        </p>
+
+        <div class="d-grid gap-2">
+          <button type="button" class="btn btn-success" id="MISSING_SHOW_RETRY">
+            Try Again
+          </button>
+          <button type="button" class="btn btn-light" id="MISSING_SHOW_FIND">
+            Find the File
+          </button>
+          <button type="button" class="btn btn-light" id="MISSING_SHOW_SAVE_AS">Save As</button>
+          <button type="button" class="btn btn-ghost text-light" id="MISSING_SHOW_EMPTY">
+            Start Empty
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<!-- End Show File Not Found Prompt Modal -->

@@ -1,5 +1,7 @@
-// Whether a show file opened from the operating system (see ./file-associations)
-// may replace the show that is open now.
+// Whether the show that is open now may be replaced: by File > Open or New, by an
+// upgrade the operator accepts, or by a show file opened from the operating
+// system (see ./file-associations). Unsaved changes are looked after first in
+// every case (KeepUnsavedChanges).
 //
 // A double-click in Finder or Explorer is much easier to make by accident than
 // File > Open, and it swaps out the show every client and monitor is running
@@ -33,8 +35,11 @@ export interface ReplacePromptDeps {
   Save(FilePath: string): Promise<[unknown, unknown]>;
   // A location for a show that has never been saved; null when cancelled.
   PickSavePath(): Promise<string | null>;
+  // Why the open show cannot be saved to its own file (read-only, or not found),
+  // else null.
+  GetSaveProblem(): string | null;
   ShowMessageBox(Options: MessageBoxOptions): Promise<number>;
-  ShowError(Title: string, Message: string): void;
+  ShowError(Title: string, Message: string): Promise<void>;
   OnSaved(): void;
 }
 
@@ -43,11 +48,47 @@ async function SaveCurrent(Deps: ReplacePromptDeps, CurrentPath: string | null):
   if (!SavePath) return false;
   const [Err] = await Deps.Save(SavePath);
   if (Err) {
-    Deps.ShowError('Failed to Save Show', String(Err));
+    await Deps.ShowError(
+      'Failed to Save Show',
+      `${String(Err)}\n\nThe open show has not been closed. Use Save As to save it to another file.`
+    );
     return false;
   }
   Deps.OnSaved();
   return true;
+}
+
+// Unsaved changes in the open show, before what Before names ("opening B"):
+// - 'Kept': there were none, or autosave is on and they are saved now;
+// - 'Answered': the operator chose Save or Don't Save;
+// - 'Cancelled': they backed out, or the save failed. The show must stay open.
+export async function KeepUnsavedChanges(
+  Before: string,
+  Deps: ReplacePromptDeps
+): Promise<'Kept' | 'Answered' | 'Cancelled'> {
+  const CurrentPath = Deps.GetCurrentFilePath();
+  const Unsaved = CurrentPath ? await Deps.HasUnsavedChanges() : await Deps.HasUnsavedWorkingData();
+  if (!Unsaved) return 'Kept';
+  const Problem = Deps.GetSaveProblem();
+  if (CurrentPath && !Problem && (await Deps.IsAutosaveEnabled())) {
+    return (await SaveCurrent(Deps, CurrentPath)) ? 'Kept' : 'Cancelled';
+  }
+  const Response = await Deps.ShowMessageBox({
+    type: 'question',
+    buttons: ['Save', "Don't Save", 'Cancel'],
+    defaultId: 0,
+    cancelId: 2,
+    noLink: true,
+    message: Problem ? 'Save this show to another file?' : 'You have unsaved show changes.',
+    detail: Problem
+      ? `${Problem} Changes made since it was last saved are lost unless you save the show to another file before ${Before}.`
+      : CurrentPath
+        ? `Save changes to ${path.basename(CurrentPath)} before ${Before}?`
+        : `Save this show before ${Before}?`,
+  });
+  if (Response === 1) return 'Answered';
+  if (Response !== 0) return 'Cancelled';
+  return (await SaveCurrent(Deps, Problem ? null : CurrentPath)) ? 'Answered' : 'Cancelled';
 }
 
 export async function ConfirmShowFileReplace(
@@ -56,29 +97,9 @@ export async function ConfirmShowFileReplace(
 ): Promise<boolean> {
   const CurrentPath = Deps.GetCurrentFilePath();
   const NewName = path.basename(Request.FilePath);
-  const Unsaved = CurrentPath ? await Deps.HasUnsavedChanges() : await Deps.HasUnsavedWorkingData();
-
-  if (Unsaved) {
-    if (CurrentPath && (await Deps.IsAutosaveEnabled())) {
-      if (!(await SaveCurrent(Deps, CurrentPath))) return false;
-    } else {
-      const Response = await Deps.ShowMessageBox({
-        type: 'question',
-        buttons: ['Save', "Don't Save", 'Cancel'],
-        defaultId: 0,
-        cancelId: 2,
-        noLink: true,
-        message: 'You have unsaved show changes.',
-        detail: CurrentPath
-          ? `Save changes to ${path.basename(CurrentPath)} before opening ${NewName}?`
-          : `Save this show before opening ${NewName}?`,
-      });
-      if (Response === 2) return false;
-      if (Response === 0 && !(await SaveCurrent(Deps, CurrentPath))) return false;
-      // The operator has answered for the open show; don't ask a second time.
-      return true;
-    }
-  }
+  const Kept = await KeepUnsavedChanges(`opening ${NewName}`, Deps);
+  // Once the operator has answered for the open show, don't ask a second time.
+  if (Kept !== 'Kept') return Kept === 'Answered';
 
   if (!CurrentPath || Request.Source === 'Launch') return true;
   const Response = await Deps.ShowMessageBox({

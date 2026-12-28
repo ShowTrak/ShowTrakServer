@@ -29,6 +29,8 @@ const state = {
   hasUnsavedChanges: false,
   autosave: false,
   promptResponse: 0,
+  olderFile: false,
+  pending: null,
 };
 
 const showFileUpdated = [];
@@ -45,6 +47,14 @@ const backupMgr = recordingManager({
   DeclineUpgrade: () => state.declineResult,
   HasUnsavedWorkingData: () => state.hasUnsavedWorkingData,
   HasUnsavedChanges: () => state.hasUnsavedChanges,
+  InspectFile: () => [null, { NeedsUpgrade: state.olderFile, FileVersion: '3.0.0' }],
+  GetSaveProblem: () => null,
+  IsCurrentFileMissing: () => false,
+  GetReadOnlyFileName: () => null,
+  ResumeCurrentFile: () => [null, false],
+  StartEmpty: () => [null, 'Show closed'],
+  GetPendingUpgrade: () => state.pending,
+  PendingReplacesShow: () => !!state.pending,
 });
 const fileSelectorMgr = recordingManager({
   SaveDialog: () => state.saveDialog,
@@ -86,7 +96,6 @@ const restore = installModuleMocks([
           prompts.push(Options);
           return { response: state.promptResponse };
         },
-        showErrorBox: () => {},
       },
     },
   },
@@ -116,6 +125,8 @@ test.beforeEach(() => {
   state.hasUnsavedChanges = false;
   state.autosave = false;
   state.promptResponse = 0;
+  state.olderFile = false;
+  state.pending = null;
   prompts.length = 0;
   FileAssociations.ResetShowFileRequestsForTests();
   showFileUpdated.length = 0;
@@ -253,6 +264,67 @@ test('Show:Open surfaces a load failure without announcing an update', async () 
   assert.deepEqual(showFileUpdated, []);
 });
 
+// --- Unsaved changes in the open show ----------------------------------------
+
+const methods = () =>
+  backupMgr.__calls.map((c) => c.method).filter((m) => /^(Save|RequestOpen|New|Accept)/.test(m));
+
+test('File > Open and New save unsaved changes first with autosave on, without asking', async () => {
+  for (const [Channel, Then] of [
+    ['Show:Open', 'RequestOpen'],
+    ['Show:New', 'New'],
+  ]) {
+    backupMgr.__calls.length = 0;
+    state.hasUnsavedChanges = true;
+    state.autosave = true;
+    assert.equal((await GetHandler(Channel)(null))[0], null);
+    assert.equal(methods()[0], 'Save');
+    assert.equal(methods().at(-1), Then);
+    assert.equal(prompts.length, 0);
+  }
+});
+
+test('File > Open and New do not replace the show when the save fails or is cancelled', async () => {
+  state.hasUnsavedChanges = true;
+  for (const Channel of ['Show:Open', 'Show:New']) {
+    for (const Autosave of [true, false]) {
+      backupMgr.__calls.length = 0;
+      prompts.length = 0;
+      state.autosave = Autosave;
+      state.saveResult = ['disk full', null];
+      state.promptResponse = Autosave ? 0 : 2; // OK on the error, or Cancel
+      assert.deepEqual(await GetHandler(Channel)(null), ['Cancelled By User', null]);
+      assert.deepEqual(methods(), Autosave ? ['Save'] : []);
+      assert.equal(prompts.length, 1);
+      if (Autosave) assert.match(prompts[0].detail, /disk full[^]*has not been closed/);
+    }
+  }
+});
+
+test('an older file is asked about first; the open show is saved when the upgrade is accepted', async () => {
+  state.hasUnsavedChanges = true;
+  state.autosave = true;
+  state.olderFile = true;
+  await GetHandler('Show:Open')(null);
+  assert.deepEqual(methods(), ['RequestOpen']);
+  state.pending = { FilePath: '/shows/opened.showtrak' };
+  await GetHandler('Show:ResolveUpgrade')(null, true);
+  assert.deepEqual(methods(), ['RequestOpen', 'Save', 'AcceptUpgrade']);
+
+  backupMgr.__calls.length = 0;
+  state.saveResult = ['disk full', null];
+  assert.equal((await GetHandler('Show:ResolveUpgrade')(null, true))[0], 'Cancelled By User');
+  assert.deepEqual(methods(), ['Save']);
+});
+
+test('File > New with the location dialog cancelled leaves the show open', async () => {
+  state.hasUnsavedChanges = true;
+  state.promptResponse = 1; // Don't Save
+  state.saveDialog = { canceled: true, filePath: null };
+  assert.equal((await GetHandler('Show:New')(null))[0], 'Cancelled By User');
+  assert.deepEqual(methods(), []);
+});
+
 // --- Readers ----------------------------------------------------------------
 
 test('Show:GetCurrentFile returns the raw path, not a tuple', async () => {
@@ -276,12 +348,10 @@ test('Show:EnsureFileExists stays quiet when the file is still present', async (
   assert.deepEqual(showFileUpdated, []);
 });
 
-test('Show:EnsureFileExists tells the renderer when the file went missing', async () => {
-  // The show file was deleted or its drive unmounted underneath us; the renderer
-  // needs to drop back to an unsaved state rather than keep showing the path.
+test('Show:EnsureFileExists says the file is missing and leaves the show as it is', async () => {
   state.ensureResult = [null, { Missing: true }];
   assert.deepEqual(await GetHandler('Show:EnsureFileExists')(null), [null, { Missing: true }]);
-  assert.deepEqual(showFileUpdated, ['/shows/current.showtrak']);
+  assert.deepEqual(showFileUpdated, []);
 });
 
 test('Show:EnsureFileExists passes an error through untouched', async () => {

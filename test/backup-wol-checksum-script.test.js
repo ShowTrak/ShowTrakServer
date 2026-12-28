@@ -125,19 +125,16 @@ test('BackupManager saves, opens, and creates new ShowTrak files', async () => {
   assert.equal(await Manager.HasUnsavedWorkingData(), false);
   assert.equal(await Manager.HasUnsavedChanges(), false);
 
-  // Boot-time integrity check: re-associate a file then delete it from disk;
-  // the next check wipes the working data and clears the pointer.
+  // A file deleted while its show is open: the working data is all there is of
+  // the show now, so it is kept, and the next save writes the file again.
   await Manager.Save(savePath);
-  assert.equal(Manager.GetCurrentFilePath(), savePath);
   fs.unlinkSync(savePath);
   const resetBeforeMissing = resetCalls;
-  const [missingCheckErr, missingResult] = await Manager.EnsureCurrentFileExists();
-  assert.equal(missingCheckErr, null);
-  assert.equal(missingResult.Missing, true);
-  assert.equal(missingResult.FilePath, savePath);
-  assert.equal(resetCalls, resetBeforeMissing + 1);
-  assert.equal(Manager.GetCurrentFilePath(), null);
-  assert.equal(JSON.parse(fs.readFileSync(statePath, 'utf8')).CurrentFilePath, null);
+  assert.deepEqual(await Manager.EnsureCurrentFileExists(), [null, { Missing: false }]);
+  assert.equal(resetCalls, resetBeforeMissing);
+  assert.equal(Manager.GetCurrentFilePath(), savePath);
+  assert.equal((await Manager.Save(savePath))[0], null);
+  assert.equal(fs.existsSync(savePath), true);
 
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

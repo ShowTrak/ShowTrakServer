@@ -277,6 +277,51 @@ body.is-web #APPLICATION {
   padding-top: 0 !important;
 }
 
+/* The open show file is read-only: one line under the drag bar, with the page
+   and the list's heading row moved down by its height. */
+#READ_ONLY_BANNER {
+  position: fixed;
+  top: 2rem;
+  left: 0;
+  right: 0;
+  height: var(--read-only-banner-height);
+  z-index: var(--z-bottom-bar);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0 0.8rem;
+  background: rgb(var(--status-degraded-rgb));
+  color: #1a1000;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+#READ_ONLY_BANNER_FILE {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body.is-web #READ_ONLY_BANNER,
+body.macos-native-fullscreen #READ_ONLY_BANNER {
+  top: 0;
+}
+
+body.show-file-read-only {
+  --read-only-banner-height: 1.75rem;
+}
+
+body.show-file-read-only #APPLICATION {
+  padding-top: calc(2rem + var(--read-only-banner-height)) !important;
+}
+
+body.show-file-read-only.is-web #APPLICATION,
+body.show-file-read-only.macos-native-fullscreen #APPLICATION {
+  padding-top: var(--read-only-banner-height) !important;
+}
+
 #APPLICATION_NAVBAR_TITLE {
   color: var(--text-strong);
 }

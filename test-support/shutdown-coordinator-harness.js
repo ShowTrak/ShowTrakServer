@@ -40,7 +40,6 @@ function noCalls() {
     windowClose: 0,
     preventDefault: 0,
     save: [],
-    showErrorBox: [],
     messageBox: [],
     relaunch: [],
     saveDialog: 0,
@@ -76,6 +75,8 @@ function createStubs({ getState, getCalls }) {
   }
 
   const mainWindowStub = {
+    isDestroyed: () => false,
+    isVisible: () => true,
     close: () => {
       getCalls().windowClose++;
     },
@@ -98,13 +99,14 @@ function createStubs({ getState, getCalls }) {
       getCalls().messageBox.push({ parent, options });
       return { response: getState().messageBoxResponse };
     },
-    showErrorBox: (title, content) => {
-      getCalls().showErrorBox.push({ title, content });
+    showErrorBox: () => {
+      throw new Error('showErrorBox stops the whole server until somebody presses OK');
     },
   };
 
   const backupManager = {
     GetCurrentFilePath: () => getState().currentFilePath,
+    GetSaveProblem: () => getState().saveProblem || null,
     Save: async (path) => {
       getCalls().save.push(path);
       return getState().saveResult;

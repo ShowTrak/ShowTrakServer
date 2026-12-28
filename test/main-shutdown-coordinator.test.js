@@ -135,11 +135,27 @@ test('a failed autosave during shutdown reports the error and keeps the app open
   });
   await C.handleMainWindowClose(mainWindowStub, cancelableEvent());
 
-  assert.equal(calls.showErrorBox.length, 1);
-  assert.equal(calls.showErrorBox[0].title, 'Failed to Save Show');
-  assert.match(calls.showErrorBox[0].content, /disk full/);
+  assert.equal(calls.messageBox.length, 1);
+  assert.equal(calls.messageBox[0].options.message, 'Failed to Save Show');
+  assert.match(calls.messageBox[0].options.detail, /disk full/);
   assert.equal(calls.windowClose, 0);
   assert.equal(calls.quit, 0);
+});
+
+test('a read-only show with changes is asked about on quit, and saved to another file', async () => {
+  // Autosave would fail every time, and the app could never be closed.
+  const C = freshCoordinator({
+    autosaveEnabled: true,
+    hasUnsavedChanges: true,
+    saveProblem: "current.showtrak is read-only, so changes can't be saved to it.",
+    messageBoxResponse: 0,
+  });
+  await C.handleMainWindowClose(mainWindowStub, cancelableEvent());
+  assert.match(calls.messageBox[0].options.detail, /is read-only.*to another file/);
+  assert.equal(calls.saveDialog, 1);
+  assert.equal(calls.save.length, 1);
+  assert.notEqual(calls.save[0], '/shows/current.showtrak');
+  assert.equal(calls.windowClose, 1);
 });
 
 test('an unreadable autosave setting falls back to prompting rather than closing', async () => {
@@ -235,7 +251,7 @@ test('a failed explicit save reports the error and keeps the app open', async ()
     saveResult: ['permission denied', null],
   });
   await C.handleMainWindowClose(mainWindowStub, cancelableEvent());
-  assert.equal(calls.showErrorBox.length, 1);
+  assert.equal(calls.messageBox.at(-1).options.message, 'Failed to Save Show');
   assert.equal(calls.windowClose, 0);
 });
 

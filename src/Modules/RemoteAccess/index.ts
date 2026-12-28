@@ -80,6 +80,8 @@ const READ_CHANNELS = new Set([
   // browser can see variables but never edit them.
   'Variables:GetAll',
   'Variables:GetForClient',
+  // The open show file's name when it is read-only: the banner says so here too.
+  'Show:GetReadOnlyFile',
   'GetAlertTriggers',
   'GetAlertActionTypes',
   'GetAllAlertRules',
@@ -271,6 +273,7 @@ const PUSH_CHANNELS = [
   // Rainbow Mode is one flag for every surface, so open browsers follow it too.
   'RainbowModeUpdated',
   'AuditLogAppended',
+  'ShowFileReadOnly',
   // Only ever delivered through ToPublicSettings: the raw payload carries the
   // Web UI passcode, the SDK key and the FOG tokens.
   'UpdateSettings',

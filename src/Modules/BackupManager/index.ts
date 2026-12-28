@@ -46,6 +46,10 @@ function LoadPersistedFilePath(): string | null {
 // Loaded once on startup from the app-level state file.
 let CurrentFilePath: string | null = LoadPersistedFilePath();
 
+// Whether that file has been there this session. Until then the working data is
+// a copy from last session, which may be all there is of its last changes.
+let FileSettled = CurrentFilePath === null;
+
 function WriteStoredFilePath(Value: string | null): boolean {
   try {
     const StatePath = AppDataManager.GetStateFilePath();
@@ -61,7 +65,29 @@ function WriteStoredFilePath(Value: string | null): boolean {
 
 function PersistFilePath(Value: string | null): void {
   CurrentFilePath = Value || null;
+  FileSettled = true;
   WriteStoredFilePath(CurrentFilePath);
+  // The question about last session's file is about data that has moved on.
+  if (PendingIsWorkingData && PendingUpgrade && !IsSamePath(Value, PendingUpgrade.FilePath)) {
+    PendingUpgrade = null;
+  }
+  Broadcast.emit('ShowFileChanged');
+}
+
+// Marked read-only, or in a folder or on a disk that is. Not there at all is not.
+function IsReadOnly(FilePath: string): boolean {
+  return [FilePath, path.dirname(FilePath)].some((Target) => {
+    try {
+      fs.accessSync(Target, fs.constants.W_OK);
+      return false;
+    } catch (err) {
+      return ['EACCES', 'EPERM', 'EROFS'].includes((err as NodeJS.ErrnoException).code || '');
+    }
+  });
+}
+
+function ReadOnlyMessage(FilePath: string): string {
+  return `${path.basename(FilePath)} is read-only, so changes can't be saved to it.`;
 }
 
 // Run something that replaces the working data. The stored path is cleared
@@ -140,6 +166,25 @@ function HoldForUpgrade(
 const ShowFiles = {
   GetCurrentFilePath(): string | null {
     return CurrentFilePath;
+  },
+
+  // The show file left open last session has not been found yet.
+  IsCurrentFileMissing(): boolean {
+    return !FileSettled && !!CurrentFilePath && !fs.existsSync(CurrentFilePath);
+  },
+
+  // The name of the open show file when it is read-only, else null.
+  GetReadOnlyFileName(): string | null {
+    return CurrentFilePath && IsReadOnly(CurrentFilePath) ? path.basename(CurrentFilePath) : null;
+  },
+
+  // Why the open show cannot be saved to its own file, or null.
+  GetSaveProblem(): string | null {
+    if (!CurrentFilePath) return null;
+    if (ShowFiles.IsCurrentFileMissing()) {
+      return `${path.basename(CurrentFilePath)} could not be found, so changes can't be saved to it.`;
+    }
+    return IsReadOnly(CurrentFilePath) ? ReadOnlyMessage(CurrentFilePath) : null;
   },
 
   // Whether the show file at FilePath was last saved by an older ShowTrak
@@ -229,6 +274,12 @@ const ShowFiles = {
     return PendingUpgrade;
   },
 
+  // Whether accepting the pending upgrade puts that file in place of the open
+  // show, rather than carrying on with the show left open last session.
+  PendingReplacesShow(): boolean {
+    return !!PendingUpgrade && !PendingIsWorkingData;
+  },
+
   // The operator agreed to upgrade the pending file: back it up, then open it
   // and save it straight back so the file itself is upgraded. When it is the
   // file already open from last session, the working data (which may hold
@@ -250,58 +301,73 @@ const ShowFiles = {
     if (!PendingIsWorkingData) {
       const [OpenErr] = await ShowFiles.Open(Upgrade.FilePath);
       if (OpenErr) return [OpenErr, null];
-      const [SaveErr] = await ShowFiles.Save(Upgrade.FilePath);
-      if (SaveErr) return [SaveErr, null];
+      if (!IsReadOnly(Upgrade.FilePath)) {
+        const [SaveErr] = await ShowFiles.Save(Upgrade.FilePath);
+        if (SaveErr) return [SaveErr, null];
+      }
     }
     return [null, { FilePath: Upgrade.FilePath, BackupPath }];
   },
 
-  // The operator declined: the older file is left exactly as it is and the
-  // working data is cleared with no show file open, ready for a new show to
-  // be created in its place.
+  // The operator declined: the older file is left exactly as it is. A file they
+  // picked is forgotten and the open show carries on. When it is the show left
+  // open last session, the working data is that file's, so it is cleared with no
+  // show file open, ready for a new show to be created in its place.
   async DeclineUpgrade(): Promise<ResultTuple<string>> {
     if (!PendingUpgrade) return ['No show file upgrade is waiting for confirmation', null];
     PendingUpgrade = null;
-    const [Err] = await ReplaceWorkingData(() => DB.ResetToEmpty());
-    if (Err) {
-      Logger.error('Failed to clear working data after a declined upgrade:', Err);
-      return [ErrorMessage(Err), null];
-    }
-    if (typeof DB.MarkClean === 'function') DB.MarkClean();
-    PersistFilePath(null);
-    Broadcast.emit('ReinitializeSystem');
-    return [null, 'Upgrade declined'];
+    if (!PendingIsWorkingData) return [null, 'Upgrade declined'];
+    const [Err] = await ShowFiles.CloseShow();
+    return Err ? [Err, null] : [null, 'Upgrade declined'];
   },
 
-  // Boot-time integrity check: if a show file was open last session but has since
-  // been deleted or moved, the working database no longer corresponds to a real
-  // file. Wipe the working data and clear the pointer so the user is prompted to
-  // open an existing file or create a new one (instead of silently editing data
-  // that can no longer be saved back to its origin). Returns { Missing } where
-  // Missing indicates the previously open file was gone, and FilePath where it
-  // was expected.
-  async EnsureCurrentFileExists(): Promise<ResultTuple<{ Missing: boolean; FilePath?: string }>> {
-    if (!CurrentFilePath) return [null, { Missing: false }];
-    if (fs.existsSync(CurrentFilePath)) return [null, { Missing: false }];
-    const MissingPath = CurrentFilePath;
-
-    Logger.warn('Previously open show file is missing, wiping working data:', MissingPath);
+  // Clear the working data, with no show file open.
+  async CloseShow(): Promise<ResultTuple<string>> {
     const [Err] = await ReplaceWorkingData(() => DB.ResetToEmpty());
     if (Err) {
-      Logger.error('Failed to wipe working data after missing show file:', Err);
+      Logger.error('Failed to clear the working data:', Err);
       return [ErrorMessage(Err), null];
     }
     if (typeof DB.MarkClean === 'function') DB.MarkClean();
     PersistFilePath(null);
     Broadcast.emit('ReinitializeSystem');
-    return [null, { Missing: true, FilePath: MissingPath }];
+    return [null, 'Show closed'];
+  },
+
+  // Boot-time check that the show file open last session is there, asked again
+  // when the operator chooses Try Again. It may only be late (a share not mounted
+  // yet, a stick not plugged in) and the working data can hold changes it never
+  // got, so nothing is cleared: the operator is asked what to do. Missing says
+  // the file is not there, and FilePath where it was expected.
+  async EnsureCurrentFileExists(): Promise<ResultTuple<{ Missing: boolean; FilePath?: string }>> {
+    if (CurrentFilePath && ShowFiles.IsCurrentFileMissing()) {
+      Logger.warn('The show file open last session was not found:', CurrentFilePath);
+      return [null, { Missing: true, FilePath: CurrentFilePath }];
+    }
+    FileSettled = true;
+    return [null, { Missing: false }];
+  },
+
+  // The operator picked the very file that was not found at start: true when it
+  // is there now, and the working data carries on as its show.
+  async ResumeCurrentFile(): Promise<ResultTuple<boolean>> {
+    if (FileSettled) return [null, false];
+    const [, Result] = await ShowFiles.EnsureCurrentFileExists();
+    return [null, !!Result && !Result.Missing];
+  },
+
+  // The operator chose to start empty, without the show file that was not found.
+  async StartEmpty(): Promise<ResultTuple<string>> {
+    if (FileSettled) return ['A show is open', null];
+    return ShowFiles.CloseShow();
   },
 
   // True when the working database holds data but no show file is associated with
-  // it (e.g. upgrading from a pre-show-file version). The renderer uses this to
-  // force a "Save As" before continuing so the legacy data is not lost.
+  // it (e.g. upgrading from a pre-show-file version), or that file was not found.
+  // The renderer uses this to force a "Save As" before continuing so the legacy
+  // data is not lost.
   async HasUnsavedWorkingData(): Promise<boolean> {
-    if (CurrentFilePath) return false;
+    if (CurrentFilePath && !ShowFiles.IsCurrentFileMissing()) return false;
     return await DB.HasData();
   },
 
@@ -323,6 +389,10 @@ const ShowFiles = {
     Logger.log('Saving ShowTrak file to:', Path);
     if (PendingUpgrade && IsSamePath(Path, PendingUpgrade.FilePath)) {
       return ['Confirm the show file upgrade before saving', null];
+    }
+    const Problem = IsSamePath(Path, CurrentFilePath) ? ShowFiles.GetSaveProblem() : null;
+    if (Problem || IsReadOnly(Path)) {
+      return [`${Problem || ReadOnlyMessage(Path)} Use Save As to save to another file.`, null];
     }
     const Key = SamePathKey(Path);
     if (!SafeToOverwrite.has(Key) && fs.existsSync(Path)) {
@@ -378,6 +448,7 @@ const ShowFiles = {
   // away to Path, so a new show always has a file behind it.
   async New(Path: string): Promise<ResultTuple<string>> {
     Logger.log('Creating new ShowTrak show at:', Path);
+    if (IsReadOnly(Path)) return [ReadOnlyMessage(Path), null];
     const [Err] = await ReplaceWorkingData(() => DB.ResetToEmpty());
     if (Err) {
       Logger.error('Failed to create new show:', Err);
@@ -385,6 +456,8 @@ const ShowFiles = {
     }
     if (typeof DB.MarkClean === 'function') DB.MarkClean();
     PersistFilePath(null);
+    // The new show may be put where the older file is; it is backed up below.
+    PendingUpgrade = null;
     Broadcast.emit('ReinitializeSystem');
     const [StampErr] = await ShowFileInfo.Set('CreatedWithVersion', Config.Application.Version);
     if (StampErr) Logger.error('Failed to stamp the show file creation version:', StampErr);
@@ -401,6 +474,9 @@ const Manager = {
   AcceptUpgrade: () => OneAtATime(() => ShowFiles.AcceptUpgrade()),
   DeclineUpgrade: () => OneAtATime(() => ShowFiles.DeclineUpgrade()),
   EnsureCurrentFileExists: () => OneAtATime(() => ShowFiles.EnsureCurrentFileExists()),
+  ResumeCurrentFile: () => OneAtATime(() => ShowFiles.ResumeCurrentFile()),
+  StartEmpty: () => OneAtATime(() => ShowFiles.StartEmpty()),
+  CloseShow: () => OneAtATime(() => ShowFiles.CloseShow()),
   Open: (Path: string) => OneAtATime(() => ShowFiles.Open(Path)),
   New: (Path: string) => OneAtATime(() => ShowFiles.New(Path)),
   Save(Path: string): Promise<ResultTuple<string>> {
@@ -411,7 +487,9 @@ const Manager = {
       if (OfOpenShow && !IsSamePath(Path, CurrentFilePath)) {
         return ['Another show was opened before this one could be saved', null];
       }
-      return ShowFiles.Save(Path);
+      const Result = await ShowFiles.Save(Path);
+      if (Result[0]) Broadcast.emit('ShowFileSaveFailed');
+      return Result;
     });
   },
 };
