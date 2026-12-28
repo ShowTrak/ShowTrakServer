@@ -93,8 +93,8 @@ export function JudgeClientTransport(
     // Preferred. So nothing is recorded, and a key that differs from the record is
     // not held against the client either: its own connections are plain here, and
     // its entry would tell the operator to accept the other machine's key. The
-    // connection is not the client proven, and is judged again when the setting
-    // changes (ApplyEncryptionChange in ../Server/client-namespace-admission).
+    // connection is not the client proven, and is judged again once the setting
+    // has changed (ApplyEncryptionChange in ../Server/client-namespace-admission).
     return { Admit: true, TrustKey: false, KeyChanged: false };
   }
   if (Mode !== 'required') {

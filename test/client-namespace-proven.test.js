@@ -285,7 +285,8 @@ test('switching to Off drops one too: its key is no longer held against the clie
   assert.equal(Client.conn.closed, 0);
 });
 
-test('leaving Off, an encrypted connection that is not the client proven comes back to be judged', async () => {
+test('leaving Off, an encrypted connection that is not the client proven comes back to be judged, after the time clients get to switch', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   for (const mode of ['Preferred', 'Required']) {
     const H = await setup({
       mode: 'Off',
@@ -302,12 +303,57 @@ test('leaving Off, an encrypted connection that is not the client proven comes b
       [false, false, false]
     );
 
+    // Not at the switch: dropped then, whatever uses client-2's ID would be back
+    // with the first key before the client itself has changed to TLS.
     await H.changeMode(mode);
+    t.mock.timers.tick(14_000);
+    assert.deepEqual([Other.conn.closed, First.conn.closed], [0, 0], mode);
+    assert.deepEqual([Other.Proven, First.Proven], [false, false], mode);
+    t.mock.timers.tick(2_000);
     assert.deepEqual([Other.conn.closed, First.conn.closed], [1, 1], mode);
     assert.equal(Client.conn.closed, 0, mode);
-    // A plain one is left to the setting itself (Required gives it time to switch).
-    assert.equal(Plain.conn.closed, 0, mode);
+    // A plain one is left to the setting itself: Required drops it, to be refused.
+    assert.equal(Plain.conn.closed, mode === 'Required' ? 1 : 0, mode);
   }
+});
+
+test('one that has gone by then is left alone, and so are all of them back under Off', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const H = await setup({ mode: 'Off', known: ['client-1', 'client-2'] });
+  const Gone = await H.connect({ encrypted: true, key: KEY_B });
+  const Stays = await H.connect({ uuid: 'client-2', encrypted: true, key: KEY_C });
+  await H.changeMode('Preferred');
+  H.sockets.delete(Gone.id);
+  t.mock.timers.tick(16_000);
+  assert.deepEqual([Gone.conn.closed, Stays.conn.closed], [0, 1]);
+
+  const Back = await setup({ mode: 'Off' });
+  const Unjudged = await Back.connect({ encrypted: true, key: KEY_B });
+  await Back.changeMode('Preferred');
+  await Back.changeMode('Off');
+  t.mock.timers.tick(60_000);
+  assert.equal(Unjudged.conn.closed, 0);
+});
+
+test('only a connection that was let in under Off, as a client this server knows', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  // Waiting to be adopted: never judged, and not in any client's room.
+  const H = await setup({ mode: 'Off' });
+  const Pending = await H.connect({ uuid: 'new-1', adopted: false, encrypted: true, key: KEY_C });
+  assert.equal(Pending.Transport, undefined);
+  await H.changeMode('Preferred');
+  t.mock.timers.tick(60_000);
+  assert.equal(Pending.conn.closed, 0);
+
+  // Let in under Required while the keys could not be read: judged there, and it
+  // would come back no different.
+  const Other = await setup({ mode: 'Required' });
+  Other.state.keysUnreadable = true;
+  const Unrecorded = await Other.connect({ encrypted: true, key: KEY_B });
+  assert.deepEqual([!!Unrecorded.Transport, Unrecorded.Proven], [true, false]);
+  await Other.changeMode('Preferred');
+  t.mock.timers.tick(60_000);
+  assert.equal(Unrecorded.conn.closed, 0);
 });
 
 test('accepting the key lets the connection that presented it come back as the client proven', async () => {

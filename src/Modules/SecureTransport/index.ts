@@ -15,8 +15,8 @@
 //     only that certificate (trust on first use, like adoption itself).
 //   - A client proves it is the machine that pinned by presenting a secret of
 //     its own on every encrypted connection. Only a SHA-256 of it is kept here
-//     (Storage/client-keys.json), and the first one seen for a client is taken
-//     on trust.
+//     (Storage/client-keys.json), and the first one seen for a client under
+//     Preferred or Required is taken on trust.
 //
 // The policy (off / preferred / required) lives in ./policy; the connection
 // rules that use all of this are in Server/client-namespace.

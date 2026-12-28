@@ -26,7 +26,8 @@ const Logger = CreateLogger('WebServer');
 
 // After the setting becomes Required, connected clients that can encrypt are
 // told and given this long to switch before the ones still on plain HTTP are
-// dropped (they reconnect, and are then refused).
+// dropped (they reconnect, and are then refused). The same time passes before
+// an encrypted connection that was let in under Off is dropped to be judged.
 const REQUIRED_SWITCH_GRACE_MS = 15_000;
 
 /**
@@ -74,16 +75,16 @@ async function ApplyEncryptionChange(Namespace: ClientNamespaceState): Promise<v
     clearTimeout(Namespace.RequiredSwitchTimer);
     Namespace.RequiredSwitchTimer = null;
   }
+  const LetInUnderOff = new Set<ClientSocket>();
   for (const socket of io.sockets.sockets.values()) {
     socket.emit('SecurePolicy', BuildSecureOffer(Mode, socket.Encrypted));
     // A refused client reconnects and is judged under the new setting. So does
     // one that was let in with a different key from the one on record, now that
-    // such a key is refused (Required) or no longer held against the client (Off),
-    // and an encrypted one that was let in under Off without being the client
-    // proven: its key was neither recorded nor compared then.
-    const Unjudged = Previous === 'off' && socket.Encrypted && !!socket.Transport && !socket.Proven;
-    if (socket.Blocked || (Mode !== 'preferred' && socket.KeyChanged) || Unjudged) Bounce(socket);
+    // such a key is refused (Required) or no longer held against the client (Off).
+    if (socket.Blocked || (Mode !== 'preferred' && socket.KeyChanged)) Bounce(socket);
+    else if (Previous === 'off' && IsUnproven(socket)) LetInUnderOff.add(socket);
   }
+  JudgeAfterGrace(Namespace, LetInUnderOff);
   if (Mode !== 'required') return;
   Namespace.RequiredSwitchTimer = setTimeout(() => {
     Namespace.RequiredSwitchTimer = null;
@@ -96,6 +97,40 @@ async function ApplyEncryptionChange(Namespace: ClientNamespaceState): Promise<v
   if (typeof Namespace.RequiredSwitchTimer.unref === 'function') {
     Namespace.RequiredSwitchTimer.unref();
   }
+}
+
+// An encrypted connection of a client this server knows that was let in without
+// being the client proven, and without a key that differs from the record: under
+// Off, where a key is neither put on record nor compared, or with no key at all.
+function IsUnproven(socket: ClientSocket): boolean {
+  return (
+    socket.Encrypted &&
+    !!socket.Transport &&
+    !socket.Blocked &&
+    !socket.Proven &&
+    !socket.KeyChanged
+  );
+}
+
+/**
+ * Off was left: the encrypted connections that were let in under it without being
+ * the client proven come back to be judged, their keys having been neither recorded
+ * nor compared. Not at the switch. A client with no key on record gives its first
+ * one when it has changed to TLS, which it does once no script is running, and
+ * anything else connected under its ID would be back within a second of being
+ * dropped and give the first key instead. So the clients get the time Required
+ * gives them. Until then such a connection is not the client proven, as before.
+ */
+function JudgeAfterGrace(Namespace: ClientNamespaceState, Sockets: Set<ClientSocket>): void {
+  if (Sockets.size === 0) return;
+  const Timer = setTimeout(() => {
+    // Back under Off there is nothing to judge them by.
+    if (Namespace.EncryptionMode === 'off') return;
+    for (const socket of Namespace.io.sockets.sockets.values()) {
+      if (Sockets.has(socket)) Bounce(socket);
+    }
+  }, REQUIRED_SWITCH_GRACE_MS);
+  if (typeof Timer.unref === 'function') Timer.unref();
 }
 
 /**
