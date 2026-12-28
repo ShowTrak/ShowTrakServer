@@ -35,6 +35,32 @@ test('values round-trip and writing one key keeps the others', async () => {
   assert.equal(fs.existsSync(`${FilePath}.tmp`), false, 'temp file is renamed away');
 });
 
+test('a damaged file is kept aside and the last good copy takes its place, and says so', async () => {
+  const { Store, FilePath } = tempStore();
+  await Store.Upsert('CLIENT_ENCRYPTION', 'Required');
+  await Store.Upsert('SYSTEM_ALLOW_TERMINAL', false);
+  assert.equal(Store.TakeNotice(), null);
+  fs.writeFileSync(FilePath, '{ "CLIENT_ENCR');
+
+  const Restarted = CreateInstallSettingsStore(() => FilePath);
+  assert.deepEqual((await Restarted.GetByKey('CLIENT_ENCRYPTION'))[1].Value, 'Required');
+  assert.match(Restarted.TakeNotice(), /damaged\. The last good copy/);
+  assert.equal(Restarted.TakeNotice(), null);
+  assert.equal(JSON.parse(fs.readFileSync(FilePath, 'utf8')).SYSTEM_ALLOW_TERMINAL, false);
+  const Kept = fs.readdirSync(path.dirname(FilePath)).filter((n) => n.includes('.damaged-'));
+  assert.equal(Kept.length, 1);
+});
+
+test('a file written by something else is copied at the next start', async () => {
+  const { Store, FilePath } = tempStore();
+  fs.mkdirSync(path.dirname(FilePath), { recursive: true });
+  fs.writeFileSync(FilePath, '{"CLIENT_ENCRYPTION":"Required"}');
+  await Store.GetAll();
+  fs.writeFileSync(FilePath, '');
+  const Restarted = CreateInstallSettingsStore(() => FilePath);
+  assert.equal((await Restarted.GetByKey('CLIENT_ENCRYPTION'))[1].Value, 'Required');
+});
+
 test('a corrupt file reads as empty and is replaced on the next write', async () => {
   // Failing the read would stop the whole SettingsManager from initialising.
   const { FilePath, Store } = tempStore();
@@ -65,7 +91,7 @@ test('GetAll reads every value at once and AddMissing writes several together', 
   assert.deepEqual(JSON.parse(fs.readFileSync(FilePath, 'utf8')), { A: true, B: 5, C: 'x' });
 });
 
-test('a file that cannot be read just now reads as empty and is never written over', async (t) => {
+test('a file that cannot be read just now reads as its last good copy and is never written over', async (t) => {
   // A virus scanner or a backup has it open while the server starts. Taken for
   // empty, every setting of this installation would be reset and saved like that.
   const { FilePath, Store } = tempStore();
@@ -76,7 +102,8 @@ test('a file that cannot be read just now reads as empty and is never written ov
   t.mock.method(Date, 'now', () => Now);
   const Busy = makeUnreadable(t, FilePath);
 
-  assert.deepEqual(await Store.GetAll(), [null, []], 'still starts');
+  assert.equal((await Store.GetByKey('CLIENT_ENCRYPTION'))[1].Value, 'Required');
+  assert.match(Store.TakeNotice(), /cannot be read just now\. The last good copy/);
   assert.ok((await Store.AddMissing({ CLIENT_ENCRYPTION: 'Preferred', A: 0, B: 0 }))[0]);
   assert.ok((await Store.Upsert('A', 2))[0], 'an operator is told it was not saved');
 

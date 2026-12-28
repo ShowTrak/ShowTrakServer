@@ -5,6 +5,7 @@
 //   importing or swapping show files.
 // - Mirrors the Settings repository's GetByKey/GetAll/Upsert shape so the
 //   SettingsManager can use either store interchangeably.
+import fs from 'fs';
 import path from 'path';
 import { Manager as AppDataManager } from '../AppData';
 import { CreateLogger } from '../Logger';
@@ -22,33 +23,81 @@ function DefaultFilePath(): string {
 
 export function CreateInstallSettingsStore(GetFilePath: () => string = DefaultFilePath) {
   const ReadFile = CreateStoredFileReader(GetFilePath, (FilePath, Err) =>
-    Logger.error(
-      `The settings of this installation cannot be read, so they are at their defaults: ${FilePath}`,
-      Err
-    )
+    Logger.error(`The settings of this installation cannot be read: ${FilePath}`, Err)
   );
 
-  // A corrupt file reads as empty: the next write replaces it. Throws while the
-  // file is there but cannot be read, because then the next write must not.
-  function ReadStored(): Record<string, unknown> {
-    const Text = ReadFile();
-    if (Text === null) return {};
+  // The same settings in a second file, for when the first is damaged or cannot
+  // be read. Without it Required encryption silently became Preferred.
+  const CopyPath = () => `${GetFilePath()}.last-good`;
+  let CopyIsCurrent = false;
+  // What the operator is to be told about it, once.
+  let Notice: string | null = null;
+
+  function Parse(Text: string): Record<string, unknown> | null {
     try {
       const Parsed: unknown = JSON.parse(Text);
-      return IsObject(Parsed) && !IsArray(Parsed) ? Parsed : {};
+      return IsObject(Parsed) && !IsArray(Parsed) ? Parsed : null;
     } catch {
-      return {};
+      return null;
     }
   }
 
-  // To look at, even one that cannot be read is empty (every install setting
-  // falls back to its default) rather than a failure, which would stop the whole
-  // SettingsManager from initialising.
+  function ReadCopy(): Record<string, unknown> | null {
+    try {
+      return Parse(fs.readFileSync(CopyPath(), 'utf8'));
+    } catch {
+      return null;
+    }
+  }
+
+  function KeepCopy(Text: string): void {
+    try {
+      ReplaceFileSync(CopyPath(), Text);
+      CopyIsCurrent = true;
+    } catch (Err) {
+      Logger.warn('The second copy of the settings of this installation was not written:', Err);
+    }
+  }
+
+  // A damaged file is kept aside and the copy takes its place. Without a copy the
+  // settings are empty. Throws while the file is there but cannot be read,
+  // because then the next write must not replace it.
+  function ReadStored(): Record<string, unknown> {
+    const Text = ReadFile();
+    if (Text === null) return {};
+    const Stored = Parse(Text);
+    if (Stored) {
+      if (!CopyIsCurrent) KeepCopy(Text);
+      return Stored;
+    }
+    const Copy = ReadCopy();
+    const Kept = `${GetFilePath()}.damaged-${Date.now()}`;
+    Notice = Copy
+      ? 'The file with the settings of this installation was damaged. The last good copy of it is used instead. Check your settings in Preferences.'
+      : 'The file with the settings of this installation was damaged, and there is no copy of it. Settings such as Client Encryption are back at their defaults. Check them in Preferences.';
+    Logger.error(`${Notice} The damaged file is kept as ${Kept}`);
+    try {
+      fs.renameSync(GetFilePath(), Kept);
+      if (Copy) ReplaceFileSync(GetFilePath(), JSON.stringify(Copy, null, 2));
+    } catch (Err) {
+      Logger.error('Failed to put the damaged settings file aside:', Err);
+    }
+    return Copy || {};
+  }
+
+  // To look at, one that cannot be read is its copy, or else empty (every install
+  // setting falls back to its default), rather than a failure, which would stop
+  // the whole SettingsManager from initialising.
   function ReadAll(): Record<string, unknown> {
     try {
       return ReadStored();
     } catch {
-      return {};
+      const Copy = ReadCopy();
+      Notice = Copy
+        ? 'The file with the settings of this installation cannot be read just now. The last good copy of it is used instead, and settings of this installation cannot be changed until the file can be read.'
+        : 'The file with the settings of this installation cannot be read just now, and there is no copy of it. Settings such as Client Encryption are at their defaults until ShowTrak Server is started again.';
+      Logger.error(Notice);
+      return Copy || {};
     }
   }
 
@@ -59,7 +108,9 @@ export function CreateInstallSettingsStore(GetFilePath: () => string = DefaultFi
     Next: (Stored: Record<string, unknown>) => Record<string, unknown>
   ): DBResult<unknown> {
     try {
-      ReplaceFileSync(GetFilePath(), JSON.stringify(Next(ReadStored()), null, 2));
+      const Text = JSON.stringify(Next(ReadStored()), null, 2);
+      ReplaceFileSync(GetFilePath(), Text);
+      KeepCopy(Text);
       return [null, true];
     } catch (Err) {
       return [Err, null];
@@ -67,6 +118,13 @@ export function CreateInstallSettingsStore(GetFilePath: () => string = DefaultFi
   }
 
   return {
+    // What went wrong reading the file, to put to the operator; once.
+    TakeNotice(): string | null {
+      const Taken = Notice;
+      Notice = null;
+      return Taken;
+    },
+
     async GetByKey(Key: string): Promise<DBResult<SettingRow>> {
       const All = ReadAll();
       if (!Object.prototype.hasOwnProperty.call(All, Key)) return [null, null];

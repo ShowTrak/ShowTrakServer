@@ -47,6 +47,8 @@ interface SettingsManagerShape {
   Get(Key: string): Promise<Setting | undefined>;
   Set(Key: string, Value: unknown): Promise<[string | null, Setting | null]>;
   Reload(): Promise<void>;
+  /** What the operator is to be told about the installation's settings file, once. */
+  TakeNotice(): string | null;
 }
 
 // In-memory cache keyed by setting.Key -> setting object
@@ -271,6 +273,8 @@ const Manager: SettingsManagerShape = {
       Manager.Initializing = null;
     }
   },
+
+  TakeNotice: () => InstallSettingsStore.TakeNotice(),
 
   async GetGroups(): Promise<SettingGroup[]> {
     return Groups;

@@ -167,6 +167,7 @@ import {
 } from '@showtrak/protocol/electron-main';
 import { DIST_ROOT } from './Modules/Config/dist-root';
 import { configureApplicationMenu } from './main/app-menu';
+import { ShowErrorMessage } from './main/message-box';
 import { scheduleAutosave } from './main/autosave';
 import {
   setAccidentalShutdownProtection,
@@ -409,6 +410,8 @@ async function OnMainWindowLoaded(MainWindow: ElectronBrowserWindow): Promise<vo
   }
   MainWindow.show();
   Logger.debug('[startup] main window shown');
+  const SettingsNotice = SettingsManager.TakeNotice();
+  if (SettingsNotice) void ShowErrorMessage('Settings File Problem', SettingsNotice);
   // Housekeeping that must not compete with startup: compact the working
   // database if a past session left it mostly free space (./main/db-maintenance).
   StartDatabaseMaintenance();
