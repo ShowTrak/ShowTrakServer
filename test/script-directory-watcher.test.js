@@ -496,6 +496,39 @@ test(
   }
 );
 
+// On a share that does not answer a look takes twenty seconds. The next one is not
+// begun before it has its answer: they would pile up, each holding a thread.
+test('no look is begun while one is still on its way', async (t) => {
+  const State = Rig(t);
+  FakeWatchers(t);
+  const to = Clock(t);
+  assert.ok(State.ensure() > 0);
+  let Asked = 0;
+  let Answer = null;
+  const Stat = fs.promises.stat;
+  t.mock.method(fs.promises, 'stat', async (Target, ...Rest) => {
+    if (Target === State.Dir) {
+      Asked += 1;
+      await new Promise((resolve) => (Answer = resolve));
+    }
+    return Stat(Target, ...Rest);
+  });
+  await to(5000);
+  assert.equal(Asked, 1);
+  await to(10_000, 15_000, 30_000);
+  assert.equal(Asked, 1, 'still the one');
+  Answer();
+  await settled();
+  // The next is due five seconds after the answer, not one for each that was missed.
+  await to(34_999);
+  assert.equal(Asked, 1);
+  await to(35_000);
+  assert.equal(Asked, 2);
+  Answer();
+  await settled();
+  assert.equal(State.Reloads, 0);
+});
+
 test('a scripts directory that is no longer the one in use is not looked at', async (t) => {
   const State = Rig(t);
   FakeWatchers(t);
@@ -554,11 +587,12 @@ test('a look that is on its way when another scripts directory is taken does no 
 // still due is not made: there is nothing to read it from.
 test('with no scripts directory in use nothing is looked at or read', async (t) => {
   const State = Rig(t);
-  FakeWatchers(t);
+  const Fakes = FakeWatchers(t);
   const to = Clock(t);
   assert.ok(State.ensure() > 0);
   fs.rmSync(State.Dir, { recursive: true });
   assert.equal(State.ensure(), 0, 'found gone by a question: a reload is due');
+  assert.equal(Fakes[0].Closed, 1, 'and the watch on the folder that is gone is given up');
   EnsureScriptDirectoryWatcher('', State.reload);
   fs.mkdirSync(State.Dir);
   await to(350, 5000, 5350);
