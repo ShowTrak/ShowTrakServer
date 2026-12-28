@@ -92,11 +92,14 @@ function RegisterExecutionHandlers({ socket, GuardedOn }: ClientConnection): voi
     (RequestID, Error) => [
       SocketValidation.RequestID(RequestID),
       SocketValidation.ExecutionError(Error),
+      // A deployment's answer names every file that did not arrive. Which scripts
+      // those belong to is read from all of it, not from the part that is kept.
+      SocketValidation.DeploymentAnswer(Error),
     ],
-    async (RequestID: string, Error: string | null) => {
+    async (RequestID: string, Error: string | null, Whole: string | null) => {
       if (!(await IsOwnRequest(socket, 'ScriptExecutionResponse', RequestID))) return;
       Logger.log(`Received Script Execution Response for RequestID: ${RequestID}`);
-      ScriptExecutionManager.Complete(RequestID, Error).catch((err) =>
+      ScriptExecutionManager.Complete(RequestID, Error, Whole).catch((err) =>
         Logger.error('Failed to complete script execution:', err)
       );
     }

@@ -5,6 +5,7 @@
 // (./index) asks here before it sends one. main/deployment says what is due; the
 // queue says what was sent and what was answered.
 import { CompareLooseVersions } from '@showtrak/protocol/common';
+import { DEPLOYMENT_ANSWER_MAX_LENGTH, EXECUTION_ERROR_MAX_LENGTH } from '../Config/constants';
 
 /** The name a script deployment has in the execution list. */
 export const DEPLOY_TASK_NAME = 'Deploying Scripts';
@@ -43,9 +44,13 @@ interface FailedDeployment {
 // memory only: a client is deployed to when it connects after a restart, if it needs it.
 const Failed = new Map<string, FailedDeployment>();
 
-// A client's answer is cut off at this length on arrival (SocketValidation.ExecutionError).
-// What was cut off may have named more scripts.
-const ANSWER_CUT_AT = 2048;
+// A client's answer is read for the scripts it names at up to this length
+// (SocketValidation.DeploymentAnswer). One that reaches it was cut off there, and what
+// was cut off may have named more scripts.
+const ANSWER_CUT_AT = DEPLOYMENT_ANSWER_MAX_LENGTH;
+// How much of what was said of one script goes into the sentence that refuses its
+// run. A script with many files in use is named once for each of them.
+const REASON_MAX_LENGTH = 600;
 // How ShowTrak Client (3.32.1-beta05 and later) begins what it says of each file or
 // script it could not deploy. It goes on to the next file after any of these, joins
 // them with "; " and leaves every script it names none of complete and current.
@@ -88,13 +93,31 @@ const SCRIPT_NAMED = new RegExp(
  */
 export function ScriptsNotDeployed(Text: string): Map<string, string> | null {
   if (Text.length >= ANSWER_CUT_AT) return null;
-  const Scripts = new Map<string, string>();
+  const Said = new Map<string, string[]>();
   for (const Part of Text.split('; ')) {
     const Named = new Set(Part.match(SCRIPT_NAMED));
     if (Named.size === 0 || !FAILURE_BEGINS.some((Start) => Part.startsWith(Start))) return null;
-    for (const ID of Named) Scripts.set(ID, Scripts.has(ID) ? `${Scripts.get(ID)}; ${Part}` : Part);
+    for (const ID of Named) {
+      const Parts = Said.get(ID);
+      if (Parts) Parts.push(Part);
+      else Said.set(ID, [Part]);
+    }
   }
-  return Scripts;
+  return new Map(Array.from(Said, ([ID, Parts]) => [ID, Summarise(Parts)]));
+}
+
+// What was said of one script, at a length that fits the sentence refusing its run:
+// the first of it as it came, and how many more failures there were.
+function Summarise(Parts: string[]): string {
+  const [First = '', ...More] = Parts;
+  let Text = First.length > REASON_MAX_LENGTH ? `${First.slice(0, REASON_MAX_LENGTH)}…` : First;
+  let Left = More.length;
+  for (const Part of More) {
+    if (Text.length + 2 + Part.length > REASON_MAX_LENGTH) break;
+    Text += `; ${Part}`;
+    Left -= 1;
+  }
+  return Left > 0 ? `${Text}; and ${Left} more` : Text;
 }
 
 // ShowTrak Client before this version cannot fetch a file with "#" or "%" in its name,
@@ -178,14 +201,24 @@ export function NoteDeploymentSent(UUID: string, RequestID: string): void {
   Sent.set(UUID, { RequestID, SentAt: Date.now() });
 }
 
-/** The client whose latest deployment this answers, or null if it is none. */
-export function NoteDeploymentAnswered(RequestID: string, Err: unknown): string | null {
+/**
+ * The client whose latest deployment this answers, or null if it is none. `Whole` is
+ * the answer at the length the scripts are read from: `Err` is what is kept and shown
+ * of it, and a text as long as that may have been cut off, which counts for every
+ * script when the whole of it is not there to read.
+ */
+export function NoteDeploymentAnswered(
+  RequestID: string,
+  Err: unknown,
+  Whole?: string | null
+): string | null {
   for (const [UUID, Deployment] of Sent) {
     if (Deployment.RequestID !== RequestID) continue;
     Sent.delete(UUID);
     if (Err) {
       const Text = String((Err as Error).message || Err);
-      Failed.set(UUID, { Text, Scripts: ScriptsNotDeployed(Text) });
+      const Read = Whole || (Text.length < EXECUTION_ERROR_MAX_LENGTH ? Text : null);
+      Failed.set(UUID, { Text, Scripts: Read === null ? null : ScriptsNotDeployed(Read) });
     } else Failed.delete(UUID);
     return UUID;
   }

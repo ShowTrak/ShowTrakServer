@@ -179,15 +179,45 @@ test('a text that is not a list of such failures counts for every script', () =>
   }
 });
 
+// A file that is in use on a Windows client, as Client 3.32.1-beta06 reports it there:
+// some 160 characters each, so a script with a program and its libraries in use is
+// far past what is kept and shown of an answer.
+const IN_USE = (i) =>
+  `Failed to deploy Player/bin/library-${i}.dll: EBUSY: resource busy or locked, open ` +
+  `'C:\\Users\\op\\AppData\\Roaming\\ShowTrakClient\\Scripts\\Player\\bin\\library-${i}.dll'`;
+
+test('a long answer is read whole, whatever is kept and shown of it', () => {
+  const Long = Array.from({ length: 20 }, (_, i) => IN_USE(i)).join('; ');
+  const Kept = SocketValidation.ExecutionError(Long);
+  assert.ok(Kept.length < Long.length, 'the answer fits what is kept: nothing to guard');
+  // The scripts are read from the answer as it came.
+  assert.equal(SocketValidation.DeploymentAnswer(Long), Long);
+  assert.deepEqual(Object.keys(read(Long)), ['Player'], 'only the script it names is held back');
+});
+
+test('what is said of one script stays short, and says how many more failures there were', () => {
+  const Reason = read(Array.from({ length: 20 }, (_, i) => IN_USE(i)).join('; ')).Player;
+  assert.ok(Reason.startsWith(`${IN_USE(0)}; ${IN_USE(1)}`), Reason);
+  assert.match(Reason, /; and 1[0-9] more$/);
+  assert.ok(Reason.length < 620, `${Reason.length} characters`);
+  // A few short ones are all given, as they came.
+  const Two = `${IN_USE(0)}; ${IN_USE(1)}`;
+  assert.equal(read(Two).Player, Two);
+  // One that is too long by itself is cut off.
+  const Endless = read(`Failed to deploy Player/${'x'.repeat(2000)}.bin: EBUSY`).Player;
+  assert.equal(Endless.length, 601);
+  assert.ok(Endless.endsWith('…'));
+});
+
 test('an answer that was cut off on arrival counts for every script', () => {
   const Failure = (i) => `Failed to deploy Script_${i}/data.bin: EACCES: permission denied`;
-  const Long = Array.from({ length: 200 }, (_, i) => Failure(i)).join('; ');
-  // What the queue is handed is what the socket layer let through.
-  const Arrived = SocketValidation.ExecutionError(Long);
-  assert.ok(Arrived.length < Long.length, 'the answer is no longer cut off: nothing to guard');
+  const Endless = Array.from({ length: 6000 }, (_, i) => Failure(i)).join('; ');
+  // What the queue reads the scripts from is what the socket layer let through.
+  const Arrived = SocketValidation.DeploymentAnswer(Endless);
+  assert.ok(Arrived.length < Endless.length, 'the answer is no longer cut off: nothing to guard');
   assert.equal(read(Arrived), null, 'the scripts named after the cut would run');
   // One that fits is read in full.
-  const Short = Array.from({ length: 20 }, (_, i) => Failure(i)).join('; ');
-  assert.equal(SocketValidation.ExecutionError(Short), Short);
-  assert.equal(Object.keys(read(Short)).length, 20);
+  const Many = Array.from({ length: 200 }, (_, i) => Failure(i)).join('; ');
+  assert.equal(SocketValidation.DeploymentAnswer(Many), Many);
+  assert.equal(Object.keys(read(Many)).length, 200);
 });

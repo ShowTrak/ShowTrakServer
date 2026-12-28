@@ -11,7 +11,11 @@ import {
   normalizeNonEmptyString,
   normalizeOptionalString,
 } from '../Validation/primitives';
-import { INTEGRATED_EVENT_MAX_FEEDBACK_LENGTH } from '../Config/constants';
+import {
+  DEPLOYMENT_ANSWER_MAX_LENGTH,
+  EXECUTION_ERROR_MAX_LENGTH,
+  INTEGRATED_EVENT_MAX_FEEDBACK_LENGTH,
+} from '../Config/constants';
 
 const MAX_INTEGRATED_ACTIONS = 256;
 
@@ -79,11 +83,24 @@ export function ExecutionOutput(
   return [out, truncated === true];
 }
 
-export function ExecutionError(value: unknown): string | null {
+function ErrorText(value: unknown, MaxLength: number): string | null {
   if (value === null || value === undefined || value === false) return null;
-  if (typeof value === 'string') return value.slice(0, 2048);
-  if (value instanceof Error) return String(value.message || value).slice(0, 2048);
+  if (typeof value === 'string') return value.slice(0, MaxLength);
+  if (value instanceof Error) return String(value.message || value).slice(0, MaxLength);
   fail('Error must be a string or null');
+}
+
+/** What a client says of a task that failed, as it is kept and shown. */
+export function ExecutionError(value: unknown): string | null {
+  return ErrorText(value, EXECUTION_ERROR_MAX_LENGTH);
+}
+
+/**
+ * The same answer at the length the scripts a deployment did not bring are read from
+ * (ScriptExecutionManager/deployment-hold). Not for keeping or showing.
+ */
+export function DeploymentAnswer(value: unknown): string | null {
+  return ErrorText(value, DEPLOYMENT_ANSWER_MAX_LENGTH);
 }
 
 // A client's run-on-launch script that could not be started.

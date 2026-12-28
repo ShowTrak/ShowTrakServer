@@ -705,9 +705,9 @@ const Manager = {
   },
 
   // Mark a request as completed or failed; compute duration and broadcast
-  async Complete(RequestID: string, Err: unknown): Promise<void> {
+  async Complete(RequestID: string, Err: unknown, Whole?: string | null): Promise<void> {
     // Read first: this counts even when the task has timed out, or its row is gone.
-    const Deployed = NoteDeploymentAnswered(RequestID, Err);
+    const Deployed = NoteDeploymentAnswered(RequestID, Err, Whole);
     // The client has everything it was sent, so nothing waits for it any more. The row
     // still says which scripts were not part of that.
     const IsDeployment = ScriptExecutions.some(

@@ -43,6 +43,14 @@ export const INTEGRATED_EVENT_MAX_FEEDBACK_LENGTH = 255;
 // Debounce between a script-folder change and redeploying to adopted clients.
 export const SCRIPT_DEPLOY_DEBOUNCE_MS = 450;
 
+// How much of what a client says of a task that failed is kept and shown.
+export const EXECUTION_ERROR_MAX_LENGTH = 2048;
+
+// How much of a client's answer to a deployment is read for the scripts it names. A
+// client lists every file it could not deploy, some 160 characters each on Windows,
+// so a script with a few dozen files in use is far past what is kept and shown.
+export const DEPLOYMENT_ANSWER_MAX_LENGTH = 256 * 1024;
+
 // Minimum gap between automatic deploys to a client that just came online.
 export const ONLINE_DEPLOY_COOLDOWN_MS = 10000;
 

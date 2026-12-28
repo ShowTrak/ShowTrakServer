@@ -19,6 +19,7 @@ import {
 } from '../Validation/primitives';
 import {
   Ack,
+  DeploymentAnswer,
   ExecutionError,
   ExecutionOutput,
   ExecutionProgress,
@@ -264,6 +265,7 @@ export const Manager = {
   IntegratedState,
   RequestID,
   ExecutionError,
+  DeploymentAnswer,
   ExecutionProgress,
   ExecutionOutput,
   LaunchScriptFailed,

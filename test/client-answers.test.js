@@ -14,6 +14,14 @@ const Clients = new Map(
     { UUID, Hostname: UUID, OperatingSystem: 'Linux', Online: true },
   ])
 );
+// One whose failed deployments count for its runs (ShowTrak Client 3.32.1-beta05 on).
+Clients.set('client-4', {
+  UUID: 'client-4',
+  Hostname: 'client-4',
+  OperatingSystem: 'Linux',
+  Online: true,
+  Version: '3.32.1-beta06',
+});
 installModuleMocks([
   { match: matchesModule('/Logger'), value: { CreateLogger: () => Logger } },
   { match: matchesModule('/Broadcast'), value: M({ on: () => {}, emit: () => {} }) },
@@ -120,6 +128,34 @@ test('a deployment is over when its own client says so, also when its row is gon
   await settle();
   assert.equal(Dispatched.length, 1, 'the script still waits for a deployment that has ended');
   await Owner.trigger('ScriptExecutionResponse', Dispatched[0], null);
+});
+
+test('a long answer to a deployment is read whole for the scripts it names', async () => {
+  const H = await setup({ known: [...Clients.keys()], executions: Executions });
+  const Owner = await H.connect({ uuid: 'client-4' });
+  Dispatched.length = 0;
+  const Deployment = await Executions.AddInternalTaskToQueue('client-4', 'Deploying Scripts');
+  const Fine = await Executions.AddToQueue('client-4', 'Other');
+  const Held = await Executions.AddToQueue('client-4', 'Player');
+  // 20 files of one script in use on a Windows client, as the client words it.
+  const Answer = Array.from(
+    { length: 20 },
+    (_, i) =>
+      `Failed to deploy Player/bin/library-${i}.dll: EBUSY: resource busy or locked, open ` +
+      `'C:\\Users\\op\\AppData\\Roaming\\ShowTrakClient\\Scripts\\Player\\bin\\library-${i}.dll'`
+  ).join('; ');
+  await Owner.trigger('ScriptExecutionResponse', Deployment, Answer);
+  await settle();
+  const Kept = (await Row(Deployment)).Error;
+  assert.equal(Kept.length, 2048, 'what is kept and shown of the answer grew with it');
+  assert.ok(Answer.startsWith(Kept));
+  assert.deepEqual(Dispatched, [Fine], 'a script whose own files arrived was held back');
+  await Owner.trigger('ScriptExecutionResponse', Fine, null);
+  await settle();
+  const Refused = (await Row(Held)).Error;
+  assert.match(Refused, /^Not started: the latest version of this script could not be deployed/);
+  assert.match(Refused, /; and 1[0-9] more\)$/);
+  assert.deepEqual(Dispatched, [Fine]);
 });
 
 test('a connection that keeps answering for others does not fill the log', async () => {

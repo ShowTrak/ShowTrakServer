@@ -611,6 +611,30 @@ test('a run that waited is refused only if its own script did not arrive', async
   assert.deepEqual(ranOn(), ['a']);
 });
 
+test('many files of one script that did not arrive hold back that script only', async (t) => {
+  withAnotherScript();
+  save();
+  const Fine = await SEM.AddToQueue('a', 't');
+  const Stopped = await SEM.AddToQueue('a', 's');
+  await afterDebounce(t);
+  // 20 files in use on a Windows client: more than is kept and shown of an answer.
+  const InUse = (i) =>
+    `Failed to deploy s/bin/library-${i}.dll: EBUSY: resource busy or locked, open ` +
+    `'C:\\Users\\op\\AppData\\Roaming\\ShowTrakClient\\Scripts\\s\\bin\\library-${i}.dll'`;
+  const Whole = Array.from({ length: 20 }, (_, i) => InUse(i)).join('; ');
+  const Kept = Whole.slice(0, 2048);
+  assert.ok(Kept.length < Whole.length, 'the answer fits what is kept: nothing to guard');
+  await SEM.Complete(Deploys[0][1], Kept, Whole);
+  await flush();
+  assert.deepEqual(ranOn(), ['a'], 'the script that did arrive was held back');
+  assert.equal((await row(Fine)).Status, 'Pending');
+  await SEM.Complete(Fine, null);
+  const Refused = (await row(Stopped)).Error;
+  assert.ok(Refused.startsWith(refusedFor('this script', InUse(0)).slice(0, -1)), Refused);
+  assert.match(Refused, /; and 1[0-9] more\)$/);
+  assert.deepEqual(ranOn(), ['a']);
+});
+
 const CUT_OFF = Array.from({ length: 60 }, (_, i) => `Failed to deploy x${i}/a.bin: EACCES: denied`)
   .join('; ')
   .slice(0, 2048);

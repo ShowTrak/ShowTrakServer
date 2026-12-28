@@ -243,6 +243,16 @@ test('ExecutionError accepts strings/null and bounds length', () => {
   assert.throws(() => SocketValidation.ExecutionError({ nope: true }));
 });
 
+test('DeploymentAnswer takes the same values and keeps far more of a long one', () => {
+  assert.equal(SocketValidation.DeploymentAnswer(null), null);
+  assert.equal(SocketValidation.DeploymentAnswer(false), null);
+  assert.equal(SocketValidation.DeploymentAnswer('boom'), 'boom');
+  assert.equal(SocketValidation.DeploymentAnswer(new Error('boom')), 'boom');
+  assert.equal(SocketValidation.DeploymentAnswer('x'.repeat(5000)).length, 5000);
+  assert.equal(SocketValidation.DeploymentAnswer('x'.repeat(300000)).length, 256 * 1024);
+  assert.throws(() => SocketValidation.DeploymentAnswer({ nope: true }));
+});
+
 test('IPCValidation primitives remain available from their historical path', () => {
   const primitives = require(
     path.join(__dirname, '..', 'dist', 'Modules', 'IPCValidation', 'primitives')
