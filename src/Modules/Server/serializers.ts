@@ -15,6 +15,7 @@ import type {
   PowerStatusSnapshot,
   TemperaturesSnapshot,
 } from '@showtrak/protocol';
+import type { ClientKeyChangeView } from '../../common/key-change';
 import { EmptyAudioView } from '../ClientManager/audio';
 import { EmptyNetworkStatusView } from '../ClientManager/network';
 import { EmptyStorageView } from '../ClientManager/storage';
@@ -44,6 +45,7 @@ interface PublicClientSource {
   Encrypted?: boolean | null;
   EncryptionBlock?: ClientEncryptionBlock | null;
   DuplicateIdentity?: ClientDuplicateIdentityView | null;
+  EncryptionKeyChange?: ClientKeyChangeView | null;
   // Accepted loosely (like the array telemetry below): the internal Client holds
   // either a full heartbeat Vitals or, before the first heartbeat, empty
   // placeholder objects. The projection re-narrows to the wire shape on output.
@@ -114,7 +116,13 @@ const EMPTY_AUDIO_VIEW = Object.freeze(EmptyAudioView()) as AudioDevicesView;
 const EMPTY_NETWORK_VIEW = Object.freeze(EmptyNetworkStatusView()) as NetworkStatusView;
 const EMPTY_STORAGE_VIEW = Object.freeze(EmptyStorageView()) as StorageStatusView;
 
-const ToPublicClient = (c: PublicClientSource): ClientView => ({
+// A client as the Web UI and the SDK are sent it: the protocol's ClientView, and
+// what this server says beside it about a connection with a different key from
+// the one on record (see common/key-change; the Web UI's Info tab shows it, and
+// nothing else has to read it).
+type PublicClient = ClientView & { EncryptionKeyChange: ClientKeyChangeView | null };
+
+const ToPublicClient = (c: PublicClientSource): PublicClient => ({
   Type: 'client',
   UUID: c.UUID,
   Nickname: c.Nickname,
@@ -134,6 +142,7 @@ const ToPublicClient = (c: PublicClientSource): ClientView => ({
   Encrypted: c.Online && typeof c.Encrypted === 'boolean' ? c.Encrypted : null,
   EncryptionBlock: c.EncryptionBlock ?? null,
   DuplicateIdentity: c.DuplicateIdentity ?? null,
+  EncryptionKeyChange: c.EncryptionKeyChange ?? null,
   Vitals: (c.Vitals ?? null) as Vitals | null,
   BootTime: typeof c.BootTime === 'number' ? c.BootTime : null,
   PowerStatus: (c.PowerStatus ?? null) as PowerStatusSnapshot | null,

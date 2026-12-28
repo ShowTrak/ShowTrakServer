@@ -19,6 +19,7 @@ import type {
 } from '@showtrak/protocol';
 import { SCRIPT_COLOURS } from './script-colours';
 import { DescribeElevationBlock, GetElevationBlockReason } from '../../../../common/elevation';
+import { IsKeyChangeUnaccepted, type ClientKeyChangeView } from '../../../../common/key-change';
 
 /** A single tile in a group's merged order, across every client-like type. */
 export type MergedTileEntry =
@@ -106,10 +107,62 @@ export function GetClientDuplicateIdentityText(
 }
 
 /**
+ * A client as this server shows it: the shared ClientView, and what the server
+ * says beside it about a connection with a different encryption key from the
+ * one on record (see common/key-change).
+ */
+export type ClientWithKeyChange = Partial<ClientView> & {
+  EncryptionKeyChange?: ClientKeyChangeView | null;
+};
+
+/**
+ * What to tell the operator while a connection is here as this client with a
+ * different encryption key from the one on record, or null when that is not
+ * so. `OnServer`: this is the server's own window, the one place where the new
+ * key can be accepted.
+ */
+export function GetClientKeyChangeText(
+  Client: ClientWithKeyChange | null | undefined,
+  OnServer: boolean
+): string | null {
+  const Change = Client ? Client.EncryptionKeyChange : null;
+  if (!Change) return null;
+  const Addresses = (Array.isArray(Change.Addresses) ? Change.Addresses : [])
+    .map((Address) => String(Address || '').trim())
+    .filter(Boolean);
+  const From = Addresses.length > 0 ? ` (from ${Addresses.join(', ')})` : '';
+  if (!Change.Alone) {
+    return (
+      `A second connection is here as this client, with a different encryption key from the one on record${From}. ` +
+      'It gets no Live Terminal and no administrator scripts. The connection whose key matches keeps both. ' +
+      "If it stays, another machine is using this client's ID: take that machine off the network."
+    );
+  }
+  return (
+    `This client connected with a different encryption key from the one on record${From}. ` +
+    'Live Terminal and administrator scripts are off for it until the key is accepted. ' +
+    'If the client was reset or reinstalled, ' +
+    (OnServer
+      ? 'press Reset Encryption Key to accept its new key.'
+      : 'its new key can be accepted in the desktop app, with Reset Encryption Key on this tab.')
+  );
+}
+
+/**
+ * Whether the new key of a client can be accepted here (Reset Encryption Key):
+ * only while the connection that presented it is all there is of the client.
+ * With a connection whose key matches also here, forgetting the key on record
+ * would let whichever of the two came back first become the client.
+ */
+export function CanAcceptClientKeyChange(Client: ClientWithKeyChange | null | undefined): boolean {
+  return IsKeyChangeUnaccepted(Client);
+}
+
+/**
  * Whether a script can be run as administrator on the client, for the view
  * modal: a few words for the field, and the whole sentence for its tooltip.
  */
-export function GetClientElevationDisplay(Client: Partial<ClientView> | null | undefined): {
+export function GetClientElevationDisplay(Client: ClientWithKeyChange | null | undefined): {
   Text: string;
   Title: string;
 } {
@@ -133,6 +186,7 @@ export function GetClientElevationDisplay(Client: Partial<ClientView> | null | u
     unencrypted: 'Not available - connection not encrypted',
     unsupported: 'Not available on this client',
     'start-failed': 'Not available - administrator helper did not start',
+    'key-changed': 'Not available - different encryption key',
   };
   return { Text: Words[Reason], Title: DescribeElevationBlock(Reason) };
 }

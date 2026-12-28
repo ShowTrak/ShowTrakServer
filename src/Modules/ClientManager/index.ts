@@ -22,6 +22,7 @@ import type {
   ClientEncryptionBlock,
   ClientTerminalView,
 } from '@showtrak/protocol';
+import type { ClientKeyChangeView } from '../../common/key-change';
 import type { Client } from './client';
 import type {
   ClientSystemCheckKey,
@@ -71,9 +72,13 @@ export interface ClientManagerType {
   // A TLS connection from this address was abandoned before it carried
   // anything (see SecureTransport/certificate-refusals).
   NoteAbandonedSecureConnection(Address: string, Now?: number): void;
-  // A client was let in with a key other than the one on record, which was
-  // replaced (only happens while encryption is not Required).
-  NoteEncryptionKeyReplaced(UUID: string): Promise<void>;
+  // A connection is here as this client with a key other than the one on record,
+  // which is kept (only happens while encryption is not Required), or none is
+  // any more: null.
+  SetEncryptionKeyChange(
+    UUID: string,
+    Change: ClientKeyChangeView | null
+  ): Promise<Result<boolean>>;
   // A heartbeat for this client arrived on this connection, from this address
   // (see ./duplicate-identity: two machines connected as one client).
   NoteHeartbeatSource(UUID: string, ConnectionID: string, Address: string, Now?: number): void;
@@ -200,7 +205,7 @@ Manager.RestoreOnline = ManagerConnection.RestoreOnline;
 Manager.NoteAbandonedSecureConnection = ManagerConnection.NoteAbandonedSecureConnection;
 Manager.NoteHeartbeatSource = ManagerConnection.NoteHeartbeatSource;
 Manager.ForgetHeartbeatSource = ManagerConnection.ForgetHeartbeatSource;
-Manager.NoteEncryptionKeyReplaced = ManagerConnection.NoteEncryptionKeyReplaced;
+Manager.SetEncryptionKeyChange = ManagerConnection.SetEncryptionKeyChange;
 Manager.ResetEncryptionKey = ManagerConnection.ResetEncryptionKey;
 Manager.SetTerminal = ManagerConnection.SetTerminal;
 Manager.SetElevation = ManagerConnection.SetElevation;

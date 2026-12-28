@@ -8,7 +8,8 @@
 // run, and the operator is told why.
 //
 // Like the Live Terminal, nothing is asked of a client over a connection that
-// is not encrypted, whatever the client itself says.
+// is not encrypted, or not proven to be the client's (the key it presented is
+// the one on record for it), whatever the client itself says.
 import type { ClientElevationView, ElevationAvailability } from '@showtrak/protocol';
 import { Manager as BroadcastManager } from '../Broadcast';
 import { Manager as ClientManager } from '../ClientManager';
@@ -19,24 +20,38 @@ const Logger = CreateLogger('ElevationManager');
 /** The part of a client's socket this module uses. */
 export interface ElevationSocket {
   UUID: string;
-  Encrypted: boolean;
+  /** Encrypted, with the key on record for this client (see Server/client-namespace-context). */
+  Proven: boolean;
   Blocked: boolean;
 }
 
-// What each client's live connection last said.
-const Offers = new Map<string, { Socket: ElevationSocket; Availability: ElevationAvailability }>();
+interface Offer {
+  Socket: ElevationSocket;
+  Availability: ElevationAvailability;
+}
+
+// What each client's live connection last said: a proven one, which is what
+// counts.
+const Offers = new Map<string, Offer>();
+// And what a connection that is not proven said (a plain one, or one with a
+// different key from the one on record). Kept apart, so that it can neither
+// take over what a proven connection said nor withdraw it; it is only shown, as
+// not available, while no proven connection has spoken.
+const UnprovenOffers = new Map<string, Offer>();
 
 function ToView(UUID: string): ClientElevationView | null {
-  const Offer = Offers.get(UUID);
+  const Offer = Offers.get(UUID) || UnprovenOffers.get(UUID);
   if (!Offer) return null;
   const { Availability } = Offer;
   // Whatever the client says, nothing runs as administrator over a connection
-  // that is not encrypted.
-  const Encrypted = Offer.Socket.Encrypted && !Offer.Socket.Blocked;
-  const Available = Availability.Available === true && Encrypted;
+  // that is not encrypted, or not proven to be the client's. Clients and the
+  // other apps know that as 'unencrypted'; this server's own wording tells the
+  // two apart (see common/key-change).
+  const Proven = Offer.Socket.Proven && !Offer.Socket.Blocked;
+  const Available = Availability.Available === true && Proven;
   return {
     Available,
-    Reason: Available ? null : !Encrypted ? 'unencrypted' : Availability.Reason || 'unsupported',
+    Reason: Available ? null : !Proven ? 'unencrypted' : Availability.Reason || 'unsupported',
     Mode: Available ? Availability.Mode || 'helper' : null,
   };
 }
@@ -50,23 +65,25 @@ function PublishView(UUID: string): void {
 // The client list was loaded again: its entries have not heard what the clients
 // already connected said.
 BroadcastManager.on('ClientListLoaded', () => {
-  for (const UUID of Offers.keys()) PublishView(UUID);
+  for (const UUID of new Set([...Offers.keys(), ...UnprovenOffers.keys()])) PublishView(UUID);
 });
 
 const Manager = {
   /** A client said whether it can run things as administrator on this connection. */
   SetAvailability(Socket: ElevationSocket, Availability: ElevationAvailability): void {
-    Offers.set(Socket.UUID, { Socket, Availability });
+    (Socket.Proven ? Offers : UnprovenOffers).set(Socket.UUID, { Socket, Availability });
     PublishView(Socket.UUID);
   },
 
   /** A client's connection closed: what it said goes with it. */
   HandleDisconnect(Socket: ElevationSocket): void {
-    const Offer = Offers.get(Socket.UUID);
-    if (Offer && Offer.Socket === Socket) {
-      Offers.delete(Socket.UUID);
-      PublishView(Socket.UUID);
+    let Said = false;
+    for (const Held of [Offers, UnprovenOffers]) {
+      if (Held.get(Socket.UUID)?.Socket !== Socket) continue;
+      Held.delete(Socket.UUID);
+      Said = true;
     }
+    if (Said) PublishView(Socket.UUID);
   },
 
   /** What a client's live connection offers, or null when it never said. */
@@ -77,6 +94,7 @@ const Manager = {
   /** For tests. */
   Reset(): void {
     Offers.clear();
+    UnprovenOffers.clear();
   },
 };
 

@@ -8,7 +8,8 @@
 // makes sure each ends when it should:
 //
 //   - only when the feature is on in Settings, the client said it can, and its
-//     connection is encrypted (everything typed crosses that wire);
+//     connection is encrypted (everything typed crosses that wire) and proven
+//     to be the client's: the key it presented is the one on record for it;
 //   - one session per client; opening another ends the first;
 //   - a session ends with the client's connection, with the window that opened
 //     it, and when the feature is switched off.
@@ -61,7 +62,8 @@ export interface TerminalSocket {
   id: string;
   UUID: string;
   connected: boolean;
-  Encrypted: boolean;
+  /** Encrypted, with the key on record for this client (see Server/client-namespace-context). */
+  Proven: boolean;
   Blocked: boolean;
   emit(event: 'TerminalInput', SessionID: string, Data: string): unknown;
   emit(event: 'TerminalResize', SessionID: string, Cols: number, Rows: number): unknown;
@@ -97,8 +99,19 @@ interface Session {
   Recorded: boolean;
 }
 
-// What each client's live connection last said it can offer.
-const Offers = new Map<string, { Socket: TerminalSocket; Availability: TerminalAvailability }>();
+interface Offer {
+  Socket: TerminalSocket;
+  Availability: TerminalAvailability;
+}
+
+// What each client's live connection last said it can offer: a proven one, which
+// is the offer in force and the only connection a session is ever opened on.
+const Offers = new Map<string, Offer>();
+// And what a connection that is not proven said (a plain one, or one with a
+// different key from the one on record). Kept apart, so that it can neither
+// take a proven connection's offer over nor withdraw it; it is only shown, as
+// no terminal, while no proven connection has spoken.
+const UnprovenOffers = new Map<string, Offer>();
 const Sessions = new Map<string, Session>();
 // One session per client.
 const SessionByClient = new Map<string, string>();
@@ -112,17 +125,20 @@ async function FeatureEnabled(): Promise<boolean> {
 }
 
 function ToView(UUID: string): ClientTerminalView | null {
-  const Offer = Offers.get(UUID);
+  const Offer = Offers.get(UUID) || UnprovenOffers.get(UUID);
   if (!Offer) return null;
   const { Availability } = Offer;
-  // Whatever the client says, an unencrypted connection gets no terminal.
-  const Encrypted = Offer.Socket.Encrypted && !Offer.Socket.Blocked;
-  const Available = Availability.Available && Encrypted;
+  // Whatever the client says, a connection that is not encrypted, or not proven
+  // to be the client's, gets no terminal. Clients and the other apps know that
+  // as 'unencrypted'; this server's own wording tells the two apart (see
+  // common/key-change).
+  const Proven = Offer.Socket.Proven && !Offer.Socket.Blocked;
+  const Available = Availability.Available && Proven;
   return {
     Available,
     Reason: Available
       ? null
-      : !Encrypted
+      : !Proven
         ? 'unencrypted'
         : Availability.Reason === 'disabled'
           ? 'client-disabled'
@@ -259,7 +275,7 @@ BroadcastManager.on('TerminalSettingChanged', () => {
 // The client list was loaded again: its entries have not heard what the clients
 // already connected offer.
 BroadcastManager.on('ClientListLoaded', () => {
-  for (const UUID of Offers.keys()) PublishView(UUID);
+  for (const UUID of new Set([...Offers.keys(), ...UnprovenOffers.keys()])) PublishView(UUID);
 });
 
 export const Manager = {
@@ -267,7 +283,7 @@ export const Manager = {
 
   /** A client said what it can offer on this connection. */
   SetAvailability(Socket: TerminalSocket, Availability: TerminalAvailability): void {
-    Offers.set(Socket.UUID, { Socket, Availability });
+    (Socket.Proven ? Offers : UnprovenOffers).set(Socket.UUID, { Socket, Availability });
     // A client that withdraws the offer has already ended the shell; this is
     // for the one that could not say so.
     if (!Availability.Available) {
@@ -308,11 +324,13 @@ export const Manager = {
         void End(Entry, { ExitCode: null, Signal: null, Reason: 'client-disconnected' }, false);
       }
     }
-    const Offer = Offers.get(Socket.UUID);
-    if (Offer && Offer.Socket === Socket) {
-      Offers.delete(Socket.UUID);
-      PublishView(Socket.UUID);
+    let Said = false;
+    for (const Held of [Offers, UnprovenOffers]) {
+      if (Held.get(Socket.UUID)?.Socket !== Socket) continue;
+      Held.delete(Socket.UUID);
+      Said = true;
     }
+    if (Said) PublishView(Socket.UUID);
   },
 
   // --- From the operator -----------------------------------------------------
@@ -327,7 +345,12 @@ export const Manager = {
     if (Err) return Fail(Err);
     if (!Client) return Fail('Client not found.');
     const Blocked = GetTerminalBlockReason(
-      { Online: Client.Online, Integrated: Client.Integrated, Terminal: ToView(UUID) },
+      {
+        Online: Client.Online,
+        Integrated: Client.Integrated,
+        Terminal: ToView(UUID),
+        EncryptionKeyChange: Client.EncryptionKeyChange,
+      },
       await FeatureEnabled()
     );
     if (Blocked) return Fail(DescribeTerminalBlock(Blocked));
@@ -487,6 +510,7 @@ export const Manager = {
   // For tests.
   _reset(): void {
     Offers.clear();
+    UnprovenOffers.clear();
     Sessions.clear();
     SessionByClient.clear();
     Opening.clear();

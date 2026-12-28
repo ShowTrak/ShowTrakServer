@@ -9,6 +9,7 @@ import type {
   ServerToClientEvents,
 } from '@showtrak/protocol';
 import { CreateLogger } from '../Logger';
+import { IsAdministratorRun, IsRunAnswer } from './administrator-runs';
 import type { RejectionBackoff } from './rejection-backoff';
 import type { ClientEncryptionMode } from '../SecureTransport/policy';
 
@@ -23,6 +24,17 @@ declare module 'socket.io' {
     IP: string;
     /** The connection arrived over TLS. */
     Encrypted: boolean;
+    /**
+     * The client, proven: the connection is encrypted and the key it presented is
+     * the one on record for this client, or the first it has shown (on record from
+     * then on). Judged once, when an adopted client is let in, and false for
+     * everything else: a plain connection, a key that differs from the record, one
+     * that could not be checked, a connection that was never judged. Only a proven
+     * connection counts for the Live Terminal and for running as administrator.
+     */
+    Proven: boolean;
+    /** Let in with a key that differs from the one on record (never under Required). */
+    KeyChanged?: boolean;
     /** Refused by the client-encryption setting: only the capability reply is served. */
     Blocked: boolean;
     /** What the client's entry was told about this connection, once it was judged. */
@@ -37,6 +49,15 @@ declare module 'socket.io' {
     /** The client has said whether it can run things as administrator (3.32.0 and newer do). */
     SaidElevation?: boolean;
   }
+}
+
+/**
+ * The room of a client's proven connections (Socket.Proven), for what only they
+ * are sent. Named so that it can never be a client's own room: a client's ID
+ * has no slash in it (SocketValidation.HandshakeUUID).
+ */
+function ProvenRoom(UUID: string): string {
+  return `proven/${UUID}`;
 }
 
 // The default-namespace socket, bound to the shared client wire contract.
@@ -96,6 +117,8 @@ function makeGuardedOn(
    * responses, identify, launch config) is unaffected.
    */
   let telemetryTail: Promise<unknown> = Promise.resolve();
+  // The events this connection was not heard with, each logged once.
+  const unheard = new Set<string>();
 
   // The handler's parameters and the validator's result are one type (`| []`
   // makes the validator's array literal infer as a tuple), so a handler cannot
@@ -123,6 +146,25 @@ function makeGuardedOn(
           normalized = validate(...args);
         } catch (error) {
           logValidationFailure(event, error);
+          return;
+        }
+      }
+      // What a connection that is not the client proven says about a run as
+      // administrator is not heard, nor when that cannot be told: such a run was
+      // never sent to it (./administrator-runs).
+      if (!socket.Proven && IsRunAnswer(event)) {
+        const Administrator = await IsAdministratorRun(normalized[0]).catch((e: unknown) => {
+          Logger.error(`${event} could not be checked for`, socket.UUID || socket.id, e);
+          return true;
+        });
+        if (Administrator) {
+          if (!unheard.has(event)) {
+            Logger.warn(
+              `Dropped '${event}' from ${socket.UUID || socket.id}: it is about a run as ` +
+                'administrator, and this connection is not the client proven'
+            );
+          }
+          unheard.add(event);
           return;
         }
       }
@@ -187,7 +229,7 @@ function CreateClientConnection(
   return { Namespace, socket, GuardedOn, WarnVitals };
 }
 
-export { CreateClientConnection };
+export { CreateClientConnection, ProvenRoom };
 export type {
   AckPayloadOf,
   ClientConnection,

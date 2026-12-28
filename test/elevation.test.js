@@ -59,6 +59,7 @@ test('every reason has a sentence for the operator, with no em dash in it', () =
     'unencrypted',
     'unsupported',
     'start-failed',
+    'key-changed',
   ];
   const Sentences = Reasons.map((Reason) => Common.DescribeElevationBlock(Reason));
   assert.equal(new Set(Sentences).size, Reasons.length);
@@ -132,7 +133,15 @@ function loadElevationManager() {
   return { Manager, Views, Broadcast };
 }
 
-const socket = (O = {}) => ({ UUID: 'client-1', Encrypted: true, Blocked: false, ...O });
+// Proven: the server judged the connection to be the client (encrypted, with
+// the key on record for it).
+const socket = (O = {}) => ({
+  UUID: 'client-1',
+  Encrypted: true,
+  Proven: true,
+  Blocked: false,
+  ...O,
+});
 
 test("a connected client's answer is shown again when the client list is loaded again", () => {
   const { Manager, Views, Broadcast } = loadElevationManager();
@@ -177,14 +186,14 @@ test("a client's answer is shown on the client, and goes when its connection doe
 test('nothing is believed over a connection that is not encrypted, whatever the client says', () => {
   const { Manager } = loadElevationManager();
   const Yes = { Available: true, Reason: null, Mode: 'native' };
-  Manager.SetAvailability(socket({ Encrypted: false }), Yes);
+  Manager.SetAvailability(socket({ Encrypted: false, Proven: false }), Yes);
   assert.deepEqual(Manager.ViewOf('client-1'), {
     Available: false,
     Reason: 'unencrypted',
     Mode: null,
   });
   // Encrypted, but being refused by the server.
-  Manager.SetAvailability(socket({ Blocked: true }), Yes);
+  Manager.SetAvailability(socket({ Blocked: true, Proven: false }), Yes);
   assert.equal(Manager.ViewOf('client-1').Available, false);
   Manager.SetAvailability(socket(), Yes);
   assert.deepEqual(Manager.ViewOf('client-1'), { Available: true, Reason: null, Mode: 'native' });

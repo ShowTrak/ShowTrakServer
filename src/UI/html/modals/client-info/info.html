@@ -177,8 +177,23 @@
       id="CLIENT_INFO_DUPLICATE_IDENTITY_TEXT"
     ></span>
   </div>
-  <!-- Shown only while the server is refusing the client
-       because its key does not match the one on record. -->
+  <!-- Shown only while a connection is here as this client
+       with a different encryption key from the one on record.
+       Shaped like the block above. -->
+  <div
+    class="ci-duplicate-identity d-none"
+    id="CLIENT_INFO_KEY_CHANGE"
+    role="alert"
+  >
+    <span class="ci-duplicate-identity-label">Different Encryption Key</span>
+    <span
+      class="ci-duplicate-identity-text"
+      id="CLIENT_INFO_KEY_CHANGE_TEXT"
+    ></span>
+  </div>
+  <!-- Shown only while the client's key does not match the
+       one on record: the server is refusing it, or has let it
+       in without Live Terminal and administrator scripts. -->
   <button
     type="button"
     class="btn btn-sm btn-light d-none"

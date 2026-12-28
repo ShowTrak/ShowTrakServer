@@ -103,7 +103,8 @@ export type ScriptSkipReason =
   | 'No admin helper'
   | 'Admin helper not started'
   | 'Not encrypted'
-  | 'No admin rights';
+  | 'No admin rights'
+  | 'Key not accepted';
 
 /** The same reasons a run as administrator is refused for, in the popover's few words. */
 const ELEVATION_SKIP_WORDS: Record<ElevationBlockReason, ScriptSkipReason> = {
@@ -113,6 +114,7 @@ const ELEVATION_SKIP_WORDS: Record<ElevationBlockReason, ScriptSkipReason> = {
   'start-failed': 'Admin helper not started',
   unencrypted: 'Not encrypted',
   unsupported: 'No admin rights',
+  'key-changed': 'Key not accepted',
 };
 
 /** A client as the skip rules read it. */
@@ -178,6 +180,7 @@ export function GetScriptElevationBlock(
       'start-failed': 'the administrator helper did not start on any of them.',
       unencrypted: 'none of them is on an encrypted connection.',
       unsupported: 'none of them has a way to run a script as administrator.',
+      'key-changed': 'they all connected with a different encryption key from the one on record.',
     };
     return `This script runs as administrator, and none of the selected clients can run it: ${Shared[Distinct[0]!]}`;
   }

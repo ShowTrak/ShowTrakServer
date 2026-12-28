@@ -221,14 +221,17 @@ test('Server Manager dispatches scripts, bulk requests, and group messages', asy
   // the queue rather than asserting straight away.
   await flushDispatch();
   assert.ok(emits.some((e) => e.room === 'a' && e.event === 'ExecuteScript'));
-  assert.ok(emits.some((e) => e.room === 'b' && e.event === 'ExecuteScript'));
+  // A run as administrator goes to the client's proven connections only (its
+  // key is the one on record), never to everything connected as that client.
+  assert.ok(emits.some((e) => e.room === 'proven/b' && e.event === 'ExecuteScript'));
+  assert.ok(!emits.some((e) => e.room === 'b' && e.event === 'ExecuteScript'));
   // Variables ride along as the third argument so the client can inject them.
   const dispatched = emits.find((e) => e.room === 'a' && e.event === 'ExecuteScript');
   assert.deepEqual(dispatched.args[2], {});
   // Whether to run as administrator is said with every run, as a fourth
   // argument an older client never looks at.
   assert.deepEqual(dispatched.args[3], { Elevated: false });
-  const elevated = emits.find((e) => e.room === 'b' && e.event === 'ExecuteScript');
+  const elevated = emits.find((e) => e.room === 'proven/b' && e.event === 'ExecuteScript');
   assert.deepEqual(elevated.args[3], { Elevated: true });
 
   emits.length = 0;

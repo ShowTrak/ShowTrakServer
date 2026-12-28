@@ -14,6 +14,7 @@ import type {
   ClientTerminalView,
   Result,
 } from '@showtrak/protocol';
+import type { ClientKeyChangeView } from '../../common/key-change';
 import { Ok, Fail } from '../Utils';
 import { Client } from './client';
 import { NormalizeIntegratedActions } from './integrated-actions';
@@ -23,7 +24,6 @@ import {
   CancelPendingTimeout,
 } from './offline-grace';
 import { RecordAction } from '../AuditLog/edits';
-import { Manager as AuditLog } from '../AuditLog';
 import {
   CreateRefusalTracker,
   NormaliseAddress,
@@ -162,24 +162,34 @@ export function ForgetHeartbeatSource(UUID: string, ConnectionID: string): void 
   Duplicates.Forget(UUID, ConnectionID);
 }
 
-export async function NoteEncryptionKeyReplaced(UUID: string): Promise<void> {
+// A connection is here as this client with a different key from the one on
+// record (see Server/client-namespace-admission), or none is any more: null. The
+// record is kept. Shown on the client, and from there in the audit log, until
+// the operator accepts the new key (ResetEncryptionKey below) or the connection
+// has gone. Runtime state only: nothing is stored.
+export async function SetEncryptionKeyChange(
+  UUID: string,
+  Change: ClientKeyChangeView | null
+): Promise<Result<boolean>> {
   const [Err, Target] = await Manager.Get(UUID);
-  if (Err || !Target) return;
-  // Nobody asked for this from any surface: it is something that happened.
-  AuditLog.Record({
-    ...ClientAuditBase(Target),
-    Category: 'status',
-    Severity: 'warning',
-    Summary: Line(Entity(ClientDisplayName(Target)), ' presented a new encryption key'),
-    Details: [
-      'The key on record was replaced. Expected after the client was reset or adopted again.',
-    ],
-  });
+  if (Err) return Fail(Err);
+  if (!Target) return Fail('Client Not Found');
+  if (Change && !Target.EncryptionKeyChange) {
+    Logger.warn(
+      `A connection from ${Change.Addresses.join(', ') || 'an unknown address'} presented a ` +
+        `different key for client ${UUID} from the one on record. The record is kept, and that ` +
+        'connection gets no Live Terminal and no administrator runs until the key is accepted ' +
+        '(Reset Encryption Key)'
+    );
+  }
+  Target.SetEncryptionKeyChange(Change);
+  return Ok(true);
 }
 
 // Forget the key a client proves itself with, so the next one it presents is
-// taken on trust. For a client that was reset or reinstalled while the server
-// requires encryption, which would otherwise be refused for good.
+// taken on trust. For a client that was reset or reinstalled, which would
+// otherwise be refused for good while the server requires encryption, and go
+// without a Live Terminal and administrator runs for good while it does not.
 export async function ResetEncryptionKey(UUID: string): Promise<Result<boolean>> {
   const [Err, Target] = await Manager.Get(UUID);
   if (Err) return Fail(Err);

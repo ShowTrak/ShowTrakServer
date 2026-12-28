@@ -21,8 +21,10 @@ import {
 import { HandleNonFatalError } from './utils';
 import { GetClientConnectionDisplayText, GetClientStatusDisplayText } from './client-list';
 import {
+  CanAcceptClientKeyChange,
   GetClientDuplicateIdentityText,
   GetClientElevationDisplay,
+  GetClientKeyChangeText,
 } from './lib/client-list-layout';
 import {
   HideStatusTimelineTooltip,
@@ -262,11 +264,17 @@ export function RenderClientInfoDetails(Client: ClientView) {
     const Duplicate = GetClientDuplicateIdentityText(Client);
     $('#CLIENT_INFO_DUPLICATE_IDENTITY_TEXT').text(Duplicate || '');
     $('#CLIENT_INFO_DUPLICATE_IDENTITY').toggleClass('d-none', !Duplicate);
-    // Only a key mismatch has something to reset, and only on the server itself:
-    // a browser is not allowed to (see Modules/RemoteAccess).
+    const KeyChange = GetClientKeyChangeText(Client, !Capabilities.isWeb);
+    $('#CLIENT_INFO_KEY_CHANGE_TEXT').text(KeyChange || '');
+    $('#CLIENT_INFO_KEY_CHANGE').toggleClass('d-none', !KeyChange);
+    // Only a key that differs from the one on record has something to reset: a
+    // client refused for it, or one let in without its Live Terminal and
+    // administrator scripts. And only on the server itself: a browser is not
+    // allowed to (see Modules/RemoteAccess).
     $('#CLIENT_INFO_RESET_KEY').toggleClass(
       'd-none',
-      !!Capabilities.isWeb || Client.EncryptionBlock !== 'key'
+      !!Capabilities.isWeb ||
+        (Client.EncryptionBlock !== 'key' && !CanAcceptClientKeyChange(Client))
     );
   } catch (err) {
     HandleNonFatalError('SelectionInit:NonFatal', err);

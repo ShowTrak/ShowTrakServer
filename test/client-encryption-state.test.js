@@ -135,17 +135,32 @@ test('a key reset is in the audit log as something the operator did', async () =
   assert.equal(audit.length, 1);
 });
 
-test('a key replaced on its own is in the audit log as something that happened', async () => {
-  const { Manager, audit } = await loadClientManager();
+test('a connection with a different key from the one on record is shown on the client while it is here', async () => {
+  const { Manager, events } = await loadClientManager();
   await Manager.Create('c1');
-  audit.length = 0;
-  await Manager.NoteEncryptionKeyReplaced('c1');
-  assert.equal(audit.length, 1);
-  assert.equal(audit[0].Category, 'status');
-  assert.equal(audit[0].Severity, 'warning');
-  assert.match(said(audit[0]), / presented a new encryption key$/);
-  await Manager.NoteEncryptionKeyReplaced('nobody');
-  assert.equal(audit.length, 1);
+  const [, client] = await Manager.Get('c1');
+  assert.equal(client.EncryptionKeyChange, null);
+  events.length = 0;
+
+  const Change = { Addresses: ['10.0.0.9'], Alone: true };
+  assert.deepEqual(await Manager.SetEncryptionKeyChange('c1', Change), [null, true]);
+  assert.deepEqual(client.EncryptionKeyChange, Change);
+  assert.equal(named(events, 'ClientUpdated').length, 1);
+  // The audit log hears of it through that update (audit-log-status.test.js).
+  await Manager.SetEncryptionKeyChange('c1', { Addresses: ['10.0.0.9'], Alone: true });
+  assert.equal(named(events, 'ClientUpdated').length, 1, 'no change, no update');
+
+  // A connection with the key on record is here as well: said, as it changes
+  // what the operator should do about it.
+  await Manager.SetEncryptionKeyChange('c1', { Addresses: ['10.0.0.9'], Alone: false });
+  assert.equal(client.EncryptionKeyChange.Alone, false);
+  await Manager.SetEncryptionKeyChange('c1', null);
+  assert.equal(client.EncryptionKeyChange, null);
+  assert.equal(named(events, 'ClientUpdated').length, 3);
+
+  const [Err, Result] = await Manager.SetEncryptionKeyChange('nobody', Change);
+  assert.ok(Err);
+  assert.equal(Result, null);
 });
 
 // --- A client that refuses this server ---------------------------------------------

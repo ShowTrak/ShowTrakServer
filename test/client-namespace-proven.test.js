@@ -1,0 +1,284 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { KEY_A, KEY_B, settle, setup } = require('../test-support/client-namespace-harness');
+
+// Which connection is the client proven: the one judgement the Live Terminal and
+// running as administrator go by. It is made once, when an adopted client is let
+// in: the connection is encrypted and presented the key on record for the
+// client, or the first key the client has shown. Before this, whatever was
+// encrypted counted, and under Preferred and Off a different key simply
+// replaced the one on record, so a second machine using a client's ID was the
+// client as soon as it connected.
+//
+// What an unproven connection is kept from: terminal-proven.test.js,
+// elevation-proven.test.js and administrator-runs.test.js.
+
+const KEY_C = 'c'.repeat(64);
+const PROVEN_ROOM = 'proven/client-1';
+
+// --- Who is proven ----------------------------------------------------------------
+
+test('a connection that presents the key on record is the client proven, whatever the setting', async () => {
+  for (const mode of ['Preferred', 'Required', 'Off']) {
+    const H = await setup({ mode, keys: { 'client-1': KEY_A } });
+    const socket = await H.connect({ encrypted: true, key: KEY_A });
+    assert.equal(socket.Proven, true, mode);
+    // The room of what only a proven connection is sent.
+    assert.equal(socket.rooms.has(PROVEN_ROOM), true, mode);
+    assert.deepEqual(H.calls.keyChange, [], mode);
+  }
+});
+
+test('so is the one that shows the first key for its client, which is on record from then on', async () => {
+  for (const mode of ['Preferred', 'Required', 'Off']) {
+    const H = await setup({ mode });
+    const socket = await H.connect({ encrypted: true, key: KEY_A });
+    assert.equal(socket.Proven, true, mode);
+    assert.equal(socket.rooms.has(PROVEN_ROOM), true, mode);
+    assert.equal(H.store.get('client-1'), KEY_A, mode);
+  }
+});
+
+test('a plain connection is not, whatever key it claims', async () => {
+  for (const mode of ['Preferred', 'Off']) {
+    for (const key of [undefined, KEY_A]) {
+      const H = await setup({ mode, keys: { 'client-1': KEY_A } });
+      const socket = await H.connect({ encrypted: false, key });
+      // Let in as before, and in the client's own room for everything else.
+      assert.equal(socket.Blocked, false, mode);
+      assert.equal(socket.rooms.has('client-1'), true, mode);
+      assert.equal(socket.Proven, false, mode);
+      assert.equal(socket.rooms.has(PROVEN_ROOM), false, mode);
+    }
+  }
+});
+
+test('nor is an encrypted one without a usable key', async () => {
+  for (const mode of ['Preferred', 'Off']) {
+    for (const key of [undefined, 'not-a-key', 42]) {
+      // With a key on record for the client, and with none.
+      for (const keys of [{ 'client-1': KEY_A }, {}]) {
+        const H = await setup({ mode, keys });
+        const socket = await H.connect({ encrypted: true, key });
+        assert.equal(socket.Blocked, false, mode);
+        assert.equal(socket.Proven, false, `${mode} ${String(key)}`);
+        assert.equal(socket.rooms.has(PROVEN_ROOM), false, mode);
+        assert.deepEqual(H.calls.trusted, [], 'and nothing is put on record');
+      }
+    }
+  }
+});
+
+test('nor is one with a different key from the one on record, which is kept', async () => {
+  for (const mode of ['Preferred', 'Off']) {
+    const H = await setup({ mode, keys: { 'client-1': KEY_A } });
+    const socket = await H.connect({ encrypted: true, key: KEY_B });
+    // Still let in, as it always was outside Required.
+    assert.equal(socket.Blocked, false, mode);
+    assert.equal(socket.rooms.has('client-1'), true, mode);
+    assert.ok(socket.handlers().includes('Heartbeat'), mode);
+    assert.equal(socket.Proven, false, mode);
+    assert.equal(socket.KeyChanged, true, mode);
+    assert.equal(socket.rooms.has(PROVEN_ROOM), false, mode);
+    // The record is what it was: nothing replaced it.
+    assert.equal(H.store.get('client-1'), KEY_A, mode);
+    assert.deepEqual(H.calls.trusted, [], mode);
+  }
+});
+
+test('the client itself stays proven beside a connection with a different key, whichever came first', async () => {
+  for (const mode of ['Preferred', 'Off']) {
+    const First = await setup({ mode, keys: { 'client-1': KEY_A } });
+    const Client = await First.connect({ encrypted: true, key: KEY_A });
+    const Other = await First.connect({ encrypted: true, key: KEY_B, address: '10.0.0.9' });
+    assert.deepEqual([Client.Proven, Other.Proven], [true, false], mode);
+
+    const Second = await setup({ mode, keys: { 'client-1': KEY_A } });
+    const Early = await Second.connect({ encrypted: true, key: KEY_B, address: '10.0.0.9' });
+    const Late = await Second.connect({ encrypted: true, key: KEY_A });
+    assert.deepEqual([Early.Proven, Late.Proven], [false, true], mode);
+    assert.equal(Second.store.get('client-1'), KEY_A, mode);
+  }
+});
+
+test('a third key is no nearer to the record than the second was', async () => {
+  const H = await setup({ keys: { 'client-1': KEY_A } });
+  await H.connect({ encrypted: true, key: KEY_B });
+  const Third = await H.connect({ encrypted: true, key: KEY_C });
+  assert.equal(Third.Proven, false);
+  assert.equal(H.store.get('client-1'), KEY_A);
+});
+
+test('while the client keys cannot be read no connection is proven', async () => {
+  for (const mode of ['Preferred', 'Required', 'Off']) {
+    const H = await setup({ mode, keys: { 'client-1': KEY_A } });
+    H.state.keysUnreadable = true;
+    // Any key then looks like a first one, the right one and a wrong one alike.
+    for (const key of [KEY_A, KEY_B]) {
+      const socket = await H.connect({ encrypted: true, key });
+      assert.equal(socket.Blocked, false, mode);
+      assert.equal(socket.Proven, false, mode);
+      assert.equal(socket.rooms.has(PROVEN_ROOM), false, mode);
+    }
+    assert.deepEqual(H.calls.keyChange, [], 'nor is it called a different key');
+  }
+});
+
+test('Required is as it was: a different key is refused, and nothing of it is proven', async () => {
+  const H = await setup({ mode: 'Required', keys: { 'client-1': KEY_A } });
+  const socket = await H.connect({ encrypted: true, key: KEY_B });
+  assert.equal(socket.Blocked, true);
+  assert.equal(socket.Proven, false);
+  assert.equal(socket.rooms.has(PROVEN_ROOM), false);
+  assert.equal(H.store.get('client-1'), KEY_A);
+  assert.deepEqual(H.calls.keyChange, []);
+});
+
+// --- Connections that are never judged ---------------------------------------------
+
+test('a connection that was never judged is not proven: one waiting to be adopted, or told it already is', async () => {
+  // Nobody knows this machine yet.
+  const Waiting = await setup({ known: [] });
+  const Pending = await Waiting.connect({ adopted: false, encrypted: true, key: KEY_A });
+  assert.equal(Pending.Proven, false);
+  assert.equal(Pending.rooms.has(PROVEN_ROOM), false);
+
+  // A known client's ID, on a connection that says it is not adopted: it is told
+  // that it is, and from then on its terminal and administrator answers are
+  // listened to. It was never judged, so they count for nothing.
+  const Said = [];
+  const terminal = {
+    SetAvailability: (socket) => Said.push(['terminal', socket.Proven]),
+    HandleOutput() {},
+    HandleExit() {},
+    HandleDisconnect() {},
+  };
+  const elevation = {
+    SetAvailability: (socket) => Said.push(['elevation', socket.Proven]),
+    HandleDisconnect() {},
+  };
+  const H = await setup({ terminal, elevation, keys: { 'client-1': KEY_A } });
+  const socket = await H.connect({ adopted: false, encrypted: true, key: KEY_A });
+  await socket.trigger('AdoptionHeartbeat', { Hostname: 'copy' });
+  assert.equal(socket.Adopted, true);
+  assert.equal(socket.Proven, false);
+  assert.equal(socket.rooms.has(PROVEN_ROOM), false);
+  await socket.trigger('TerminalAvailability', {
+    Available: true,
+    Shells: [{ ID: 'sh', Label: 'sh' }],
+  });
+  await socket.trigger('ElevationAvailability', { Available: true, Mode: 'native' });
+  assert.deepEqual(Said, [
+    ['terminal', false],
+    ['elevation', false],
+  ]);
+});
+
+// --- What the client's entry is told -----------------------------------------------
+
+test("the client's entry says a connection has a different key, and whether it is all there is of the client", async () => {
+  const H = await setup({ keys: { 'client-1': KEY_A } });
+  const Other = await H.connect({ encrypted: true, key: KEY_B, address: '::ffff:10.0.0.9' });
+  // Alone: it may be the client itself, reset or reinstalled.
+  assert.deepEqual(H.calls.keyChange, [['client-1', { Addresses: ['10.0.0.9'], Alone: true }]]);
+
+  // The client proven arrives: the other one is then another machine.
+  const Client = await H.connect({ encrypted: true, key: KEY_A });
+  assert.deepEqual(H.calls.keyChange.at(-1), [
+    'client-1',
+    { Addresses: ['10.0.0.9'], Alone: false },
+  ]);
+
+  // Socket.IO has taken a closing socket out of the namespace by the time its
+  // disconnect is handled.
+  H.sockets.delete(Client.id);
+  H.rooms.set('client-1', new Set([Other.id]));
+  await Client.trigger('disconnect', 'transport close');
+  await settle();
+  assert.deepEqual(H.calls.keyChange.at(-1), [
+    'client-1',
+    { Addresses: ['10.0.0.9'], Alone: true },
+  ]);
+
+  H.sockets.delete(Other.id);
+  H.rooms.delete('client-1');
+  await Other.trigger('disconnect', 'transport close');
+  await settle();
+  assert.deepEqual(H.calls.keyChange.at(-1), ['client-1', null]);
+});
+
+test('every address such a connection comes from is named once, and a plain one is not counted', async () => {
+  const H = await setup({ keys: { 'client-1': KEY_A } });
+  await H.connect({ encrypted: true, key: KEY_C, address: '10.0.0.20' });
+  await H.connect({ encrypted: true, key: KEY_B, address: '10.0.0.9' });
+  await H.connect({ encrypted: true, key: KEY_B, address: '10.0.0.9' });
+  await H.connect({ encrypted: false, address: '10.0.0.30' });
+  assert.deepEqual(H.calls.keyChange.at(-1), [
+    'client-1',
+    { Addresses: ['10.0.0.20', '10.0.0.9'], Alone: true },
+  ]);
+});
+
+test('a client with nothing but proven or plain connections is told nothing of the kind', async () => {
+  const H = await setup({ keys: { 'client-1': KEY_A } });
+  const Client = await H.connect({ encrypted: true, key: KEY_A });
+  const Plain = await H.connect({ encrypted: false });
+  assert.deepEqual([Client.Proven, Plain.Proven], [true, false]);
+  for (const socket of [Plain, Client]) {
+    H.sockets.delete(socket.id);
+    await socket.trigger('disconnect', 'transport close');
+  }
+  await settle();
+  assert.deepEqual(H.calls.keyChange, []);
+});
+
+test('it is said again when the client list is loaded again', async () => {
+  const H = await setup({ keys: { 'client-1': KEY_A } });
+  await H.connect({ encrypted: true, key: KEY_B });
+  H.calls.keyChange.length = 0;
+  H.broadcast.emit('ClientListLoaded');
+  await settle();
+  assert.deepEqual(H.calls.keyChange, [['client-1', { Addresses: ['10.0.0.5'], Alone: true }]]);
+});
+
+// --- The setting changes, the key is accepted --------------------------------------
+
+test('switching to Required drops a connection that was let in with a different key, to be refused', async () => {
+  const H = await setup({ known: ['client-1', 'client-2'], keys: { 'client-1': KEY_A } });
+  const Client = await H.connect({ encrypted: true, key: KEY_A });
+  const Other = await H.connect({ encrypted: true, key: KEY_B });
+  const Unrelated = await H.connect({ uuid: 'client-2', encrypted: true, key: KEY_C });
+
+  await H.changeMode('Required');
+  assert.equal(Other.conn.closed, 1);
+  assert.equal(Client.conn.closed, 0);
+  assert.equal(Unrelated.conn.closed, 0);
+
+  // Going back to Preferred drops nobody for it.
+  const Back = await setup({ mode: 'Off', keys: { 'client-1': KEY_A } });
+  const Stays = await Back.connect({ encrypted: true, key: KEY_B });
+  await Back.changeMode('Preferred');
+  assert.equal(Stays.conn.closed, 0);
+});
+
+test('accepting the key lets the connection that presented it come back as the client proven', async () => {
+  const H = await setup({ keys: { 'client-1': KEY_A } });
+  const Before = await H.connect({ encrypted: true, key: KEY_B });
+  assert.equal(Before.Proven, false);
+
+  // What Reset Encryption Key does (ClientManager.ResetEncryptionKey): the key
+  // on record is forgotten, and the client's connections are dropped.
+  H.store.delete('client-1');
+  H.broadcast.emit('ClientEncryptionKeyReset', 'client-1');
+  assert.equal(Before.conn.closed, 1);
+  H.sockets.delete(Before.id);
+  await Before.trigger('disconnect', 'transport close');
+  await settle();
+  assert.deepEqual(H.calls.keyChange.at(-1), ['client-1', null]);
+
+  const After = await H.connect({ encrypted: true, key: KEY_B });
+  assert.equal(After.Proven, true);
+  assert.equal(H.store.get('client-1'), KEY_B);
+  assert.equal(After.rooms.has(PROVEN_ROOM), true);
+});

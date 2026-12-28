@@ -61,13 +61,18 @@ function load({ enabled = true, clients } = {}) {
 }
 
 let SocketCount = 0;
-/** A client's socket. `answer` decides how it replies to TerminalOpen. */
-function makeSocket({ uuid = 'client-1', encrypted = true, answer } = {}) {
+/**
+ * A client's socket. `answer` decides how it replies to TerminalOpen. `proven`:
+ * the server judged it to be the client (encrypted, with the key on record for
+ * it), which an encrypted connection is unless a test says otherwise.
+ */
+function makeSocket({ uuid = 'client-1', encrypted = true, proven = encrypted, answer } = {}) {
   const Socket = {
     id: `sock-${++SocketCount}`,
     UUID: uuid,
     connected: true,
     Encrypted: encrypted,
+    Proven: proven,
     Blocked: false,
     sent: [],
     opens: [],

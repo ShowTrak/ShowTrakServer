@@ -94,35 +94,38 @@ test('outside Required nothing is refused', () => {
   }
 });
 
-test('outside Required an encrypted client still gets its key recorded', () => {
+test('outside Required an encrypted client still gets its first key recorded, and only that one', () => {
   const { JudgeClientTransport } = loadPolicy();
   assert.deepEqual(JudgeClientTransport('preferred', true, 'new'), {
     Admit: true,
     TrustKey: true,
-    KeyReplaced: false,
+    KeyChanged: false,
   });
-  // A client that was reset and adopted again: the new key replaces the old.
-  assert.deepEqual(JudgeClientTransport('preferred', true, 'mismatch'), {
-    Admit: true,
-    TrustKey: true,
-    KeyReplaced: true,
-  });
+  // A different key later (a client that was reset, or another machine using
+  // its ID) is let in, but never put on record in place of the first.
+  for (const Mode of ['off', 'preferred']) {
+    assert.deepEqual(JudgeClientTransport(Mode, true, 'mismatch'), {
+      Admit: true,
+      TrustKey: false,
+      KeyChanged: true,
+    });
+  }
   assert.deepEqual(JudgeClientTransport('preferred', true, 'match'), {
     Admit: true,
     TrustKey: false,
-    KeyReplaced: false,
+    KeyChanged: false,
   });
   // No usable key: nothing to record.
   assert.deepEqual(JudgeClientTransport('preferred', true, 'none'), {
     Admit: true,
     TrustKey: false,
-    KeyReplaced: false,
+    KeyChanged: false,
   });
   // A plain connection proves nothing about a key, whatever it claims.
   assert.deepEqual(JudgeClientTransport('preferred', false, 'new'), {
     Admit: true,
     TrustKey: false,
-    KeyReplaced: false,
+    KeyChanged: false,
   });
 });
 
@@ -141,12 +144,12 @@ test('Required admits the key on record, and takes a first key on trust', () => 
   assert.deepEqual(JudgeClientTransport('required', true, 'match'), {
     Admit: true,
     TrustKey: false,
-    KeyReplaced: false,
+    KeyChanged: false,
   });
   assert.deepEqual(JudgeClientTransport('required', true, 'new'), {
     Admit: true,
     TrustKey: true,
-    KeyReplaced: false,
+    KeyChanged: false,
   });
 });
 

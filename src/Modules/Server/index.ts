@@ -29,6 +29,7 @@ import { Manager as UpdateManager } from '../UpdateManager';
 import { OSC } from '../OSC';
 import { Wait } from '../Utils';
 import { SetupClientNamespace } from './client-namespace';
+import { ProvenRoom } from './client-namespace-context';
 import { SetupWebUiNamespace } from './webui-namespace';
 import { SetupSdkNamespace } from './sdk-namespace';
 import { SendAudioLevel, type AudioControlIO } from './audio-control';
@@ -272,9 +273,19 @@ SetScriptDispatchHandler((UUID: string, RequestID: string, ScriptID: string, Opt
       // The options are a fourth argument an older client never looks at. One
       // that would have to (a script set to run as administrator) is never
       // sent the run at all: see ResolveDispatchBlockReason.
-      io.to(UUID).emit('ExecuteScript', RequestID, ScriptID, Variables, {
-        Elevated: Options.Elevated === true,
-      });
+      //
+      // A run as administrator goes to the client's proven connections only.
+      // Anything else connected as that client (a plain connection, or one with
+      // a different key from the one on record) is in the client's room, but
+      // is not sent the run. Nor is it heard about it: ./administrator-runs.
+      const Elevated = Options.Elevated === true;
+      io.to(Elevated ? ProvenRoom(UUID) : UUID).emit(
+        'ExecuteScript',
+        RequestID,
+        ScriptID,
+        Variables,
+        { Elevated }
+      );
     });
 });
 

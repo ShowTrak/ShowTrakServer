@@ -3,11 +3,15 @@
 // decide what to offer and how to explain what it does not. Compiled into both
 // programs: no Node and no DOM here.
 
+import { IsKeyChangeUnaccepted, type KeyChangeSubject } from './key-change';
+
 /**
- * Why a terminal cannot be opened on a client. The same list as the protocol's
- * `TerminalBlockReason`, spelled out here because this folder imports nothing
- * from either process: a reason added there and not here fails to compile
- * wherever a client's reported state is passed in.
+ * Why a terminal cannot be opened on a client. The protocol's
+ * `TerminalBlockReason` list, spelled out here because this folder imports
+ * nothing from either process: a reason added there and not here fails to
+ * compile wherever a client's reported state is passed in. And one more that
+ * this server works out for itself and no client ever reports: 'key-changed'
+ * (see ./key-change).
  */
 export type TerminalBlockReason =
   | 'feature-disabled'
@@ -15,7 +19,8 @@ export type TerminalBlockReason =
   | 'client-too-old'
   | 'client-disabled'
   | 'unencrypted'
-  | 'unsupported';
+  | 'unsupported'
+  | 'key-changed';
 
 /** The part of a client's reported terminal state this file reads. */
 export interface TerminalReport {
@@ -34,7 +39,7 @@ export const TERMINAL_MAX_COLS = 500;
 export const TERMINAL_MAX_ROWS = 300;
 
 /** What is known about a client when asking whether it can have a terminal. */
-export interface TerminalSubject {
+export interface TerminalSubject extends KeyChangeSubject {
   Online?: boolean | null;
   Integrated?: boolean | null;
   /** What the client reported; null or absent when it never has. */
@@ -50,9 +55,11 @@ export function GetTerminalBlockReason(
   if (!Client || Client.Integrated) return 'client-too-old';
   if (!Client.Online) return 'offline';
   const Reported = Client.Terminal;
+  if (Reported && Reported.Available) return null;
+  // Whatever else it said, or did not say: it is not the client proven.
+  if (IsKeyChangeUnaccepted(Client)) return 'key-changed';
   // A client that knows the feature says so as soon as it connects.
   if (!Reported) return 'client-too-old';
-  if (Reported.Available) return null;
   return Reported.Reason || 'unsupported';
 }
 
@@ -64,6 +71,8 @@ const BLOCK_MESSAGES: Record<TerminalBlockReason, string> = {
   unencrypted:
     'Live Terminal needs an encrypted connection to this client. Set Client Encryption to Preferred or Required in ShowTrak Preferences.',
   unsupported: 'Live Terminal is not available on this client.',
+  'key-changed':
+    'Live Terminal is off for this client: it connected with a different encryption key from the one on record. If the client was reset or reinstalled, accept its new key with Reset Encryption Key on its Info tab.',
 };
 
 /** A sentence for the operator. */

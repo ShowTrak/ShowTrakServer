@@ -30,7 +30,7 @@ const ENCRYPTION_OFF = {
   '../SecureTransport/policy': {
     GetClientEncryptionMode: async () => 'off',
     BuildSecureOffer: () => null,
-    JudgeClientTransport: () => ({ Admit: true, TrustKey: false, KeyReplaced: false }),
+    JudgeClientTransport: () => ({ Admit: true, TrustKey: false, KeyChanged: false }),
   },
 };
 

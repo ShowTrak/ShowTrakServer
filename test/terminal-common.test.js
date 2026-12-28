@@ -65,6 +65,7 @@ test('every reason has a sentence that says what to do about it', () => {
     'client-disabled',
     'unencrypted',
     'unsupported',
+    'key-changed',
   ];
   const Messages = Reasons.map(DescribeTerminalBlock);
   assert.equal(new Set(Messages).size, Reasons.length, 'each is told apart');

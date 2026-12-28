@@ -62,22 +62,24 @@ test('an encrypted client first key is recorded, and its transport noted', async
   assert.deepEqual(H.calls.transport, [['client-1', { Encrypted: true, Block: null }]]);
 });
 
-test('Preferred: a changed key replaces the one on record', async () => {
+test('Preferred: a changed key is let in, but the one on record is kept', async () => {
   const H = await setup({ keys: { 'client-1': KEY_A } });
   const socket = await H.connect({ encrypted: true, key: KEY_B });
   assert.equal(socket.Blocked, false);
-  assert.equal(H.store.get('client-1'), KEY_B);
-  // Said in the audit log: it is either a reset client or somebody else.
-  assert.deepEqual(H.calls.keyReplaced, ['client-1']);
+  assert.equal(H.store.get('client-1'), KEY_A);
+  assert.deepEqual(H.calls.trusted, []);
+  // Said on the client's entry: it is either a reset client or somebody else.
+  // (What such a connection is kept from: client-namespace-proven.test.js.)
+  assert.deepEqual(H.calls.keyChange, [['client-1', { Addresses: ['10.0.0.5'], Alone: true }]]);
 });
 
 test('a key that is the first, or the same, is nothing to report', async () => {
   const First = await setup();
   await First.connect({ encrypted: true, key: KEY_A });
-  assert.deepEqual(First.calls.keyReplaced, []);
+  assert.deepEqual(First.calls.keyChange, []);
   const Same = await setup({ keys: { 'client-1': KEY_A } });
   await Same.connect({ encrypted: true, key: KEY_A });
-  assert.deepEqual(Same.calls.keyReplaced, []);
+  assert.deepEqual(Same.calls.keyChange, []);
 });
 
 test('a key claimed over plain HTTP is never recorded', async () => {

@@ -1,8 +1,8 @@
 // Status changes of a ShowTrak client for the audit log (pure): its encryption
-// standing, a duplicate identity, connects and disconnects, the monitored items
-// of every domain (see ./status-items), its system-check alarms, and degraded
-// or recovered. Each phase below reads the live client once and adds its
-// entries in the order the log shows them.
+// standing, a changed key, a duplicate identity, connects and disconnects, the
+// monitored items of every domain (see ./status-items), its system-check
+// alarms, and degraded or recovered. Each phase below reads the live client
+// once and adds its entries in the order the log shows them.
 import type { AuditSegment } from '@showtrak/protocol';
 import { Device, Entity, Line } from './message';
 import type { SummaryPart } from './message';
@@ -58,6 +58,7 @@ export interface ClientStatusLike {
   Encrypted?: unknown;
   EncryptionBlock?: unknown;
   DuplicateIdentity?: { Addresses?: unknown } | null;
+  EncryptionKeyChange?: { Addresses?: unknown } | null;
 }
 
 type ClientDomain = 'usb' | 'display' | 'audio' | 'network' | 'storage' | 'apps';
@@ -87,6 +88,9 @@ export interface ClientAuditState {
   // The addresses two machines are connected as it from, while they are (see
   // ClientView.DuplicateIdentity), as one string.
   Duplicate?: string | null;
+  // Whether a connection is here as it with a different key from the one on
+  // record (see Client.EncryptionKeyChange).
+  KeyChange?: boolean;
 }
 
 // A client and the server not talking because of encryption, one line each.
@@ -284,6 +288,7 @@ export function DiffClientStatus(
   const Diff: ClientDiff = { State, Owned: !Previous, Entries: [], Client, UUID, Base: null };
 
   DiffEncryptionBlock(Diff);
+  DiffKeyChange(Diff);
   DiffDuplicateIdentity(Diff);
   if (Client.Online) DiffOnline(Diff);
   else DiffOffline(Diff);
@@ -298,6 +303,39 @@ function DiffEncryptionBlock(Diff: ClientDiff): void {
   const Words = Block ? BLOCK_WORDS[Block] : null;
   if (Words) Say(Diff, 'warning', [NameEntity(Diff), Words.Summary], Words.Details);
   Edit(Diff).Block = Block;
+}
+
+// A connection that is here as this client with a different key from the one
+// on record, which is kept. Said once when it starts and once when it is over:
+// that connection has gone, or the operator accepted the key (an entry of its
+// own). Where from is a detail, and one that can change without it being news.
+function DiffKeyChange(Diff: ClientDiff): void {
+  const Change = Diff.Client.EncryptionKeyChange;
+  if (!!Change === !!Diff.State.KeyChange) return;
+  if (Change) {
+    const Addresses = (Array.isArray(Change.Addresses) ? Change.Addresses : [])
+      .map((Address) => Text(Address))
+      .filter(Boolean);
+    Say(
+      Diff,
+      'warning',
+      [
+        NameEntity(Diff),
+        ' has a connection with a different encryption key from the one on record',
+      ],
+      [
+        `Connected from: ${Addresses.join(', ') || 'unknown'}.`,
+        'The key on record was kept. That connection gets no Live Terminal and no administrator scripts until the key is accepted.',
+        "The client's Info tab says what to do.",
+      ]
+    );
+  } else {
+    Say(Diff, 'success', [
+      NameEntity(Diff),
+      ' no longer has a connection with a different encryption key',
+    ]);
+  }
+  Edit(Diff).KeyChange = !!Change;
 }
 
 // Two machines connected as this one client. Said once when it starts and

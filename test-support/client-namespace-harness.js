@@ -24,13 +24,20 @@ const loggerStub = {
   }),
 };
 
-function makeSocket({ uuid = 'client-1', adopted = true, encrypted = false, key, issued } = {}) {
+function makeSocket({
+  uuid = 'client-1',
+  adopted = true,
+  encrypted = false,
+  key,
+  issued,
+  address = '10.0.0.5',
+} = {}) {
   const emitted = [];
   return {
     id: `sock-${Math.random().toString(36).slice(2, 8)}`,
     handshake: {
       query: { UUID: uuid, Adopted: adopted ? 'true' : 'false' },
-      address: '10.0.0.5',
+      address,
       headers: {},
       auth: key === undefined ? {} : { ClientKey: key },
       ...(issued === undefined ? {} : { issued }),
@@ -75,6 +82,9 @@ function makeSocket({ uuid = 'client-1', adopted = true, encrypted = false, key,
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
+// `state.keysUnreadable`, set by a test: the file of client keys cannot be read,
+// as SecureTransport then answers (any key looks like a first one, and none can
+// be put on record).
 async function setup({
   mode = 'Preferred',
   known = ['client-1'],
@@ -84,14 +94,14 @@ async function setup({
   executions,
   loaded = Promise.resolve(),
 } = {}) {
-  const state = { mode, lookupFails: false, token: 'server-token-1' };
+  const state = { mode, lookupFails: false, token: 'server-token-1', keysUnreadable: false };
   const calls = {
     transport: [],
     online: [],
     disconnected: [],
     trusted: [],
     pending: [],
-    keyReplaced: [],
+    keyChange: [],
     integrated: [],
   };
   const store = new Map(Object.entries(keys));
@@ -103,12 +113,13 @@ async function setup({
       GetCertificate: () => 'PEM',
       CheckClientKey: (uuid, key) => {
         if (typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key)) return 'none';
-        if (!store.has(uuid)) return 'new';
+        if (state.keysUnreadable || !store.has(uuid)) return 'new';
         return store.get(uuid) === key ? 'match' : 'mismatch';
       },
       ForgetClientKey: (uuid) => store.delete(uuid),
       TrustClientKey: (uuid, key) => {
         calls.trusted.push([uuid, key]);
+        if (state.keysUnreadable) return false;
         store.set(uuid, key);
         return true;
       },
@@ -165,9 +176,7 @@ async function setup({
           Disconnected: async (uuid, options) => {
             calls.disconnected.push([uuid, options]);
           },
-          NoteEncryptionKeyReplaced: async (uuid) => {
-            calls.keyReplaced.push(uuid);
-          },
+          SetEncryptionKeyChange: async (...said) => [null, !!calls.keyChange.push(said)],
         },
       },
       '../IdentifyManager': { Manager: { HandleDisconnect: async () => {} } },

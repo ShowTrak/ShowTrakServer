@@ -10,6 +10,7 @@ import { Manager as ScriptExecutionManager } from '../ScriptExecutionManager';
 import { Manager as SocketValidation } from '../SocketValidation';
 import { Manager as SettingsManager } from '../SettingsManager';
 import { Manager as VariableManager } from '../VariableManager';
+import { AwaitsAdministratorRun } from './administrator-runs';
 import { BuildSecureOffer } from '../SecureTransport/policy';
 import { IsOwnRequest } from './client-answers';
 import type { AckPayloadOf, ClientConnection } from './client-namespace-context';
@@ -107,7 +108,13 @@ function RegisterClientRequestHandlers({ Namespace, socket, GuardedOn }: ClientC
       // Asked once by each run of the client's program, on its first connection:
       // what an earlier one was sent, this one is not running.
       const ConnectedAt = socket.handshake.issued;
-      if (typeof ConnectedAt === 'number') {
+      // Not on the word of a connection that is not the client proven while a run
+      // as administrator is under way: that run was never sent to it, and is not
+      // its to end (./administrator-runs).
+      if (
+        typeof ConnectedAt === 'number' &&
+        (socket.Proven || !(await AwaitsAdministratorRun(socket.UUID)))
+      ) {
         await ScriptExecutionManager.FailInterrupted(socket.UUID, ConnectedAt);
       }
       // Global toggle for the on-screen abort countdown, applied to every

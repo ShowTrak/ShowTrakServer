@@ -38,6 +38,7 @@ import {
   Bounce,
   BounceUnjudged,
   BounceUnknown,
+  ForgetKeyChange,
   LoadEncryptionMode,
   RejectServerIdentityMismatch,
   ReleaseUnknownClient,
@@ -106,6 +107,9 @@ function StampConnection(socket: ClientSocket): void {
     socket.IP = socket.IP.substring(7); // Remove IPv6 prefix if present
   }
   socket.Encrypted = IsEncryptedSocket(socket.request && socket.request.socket);
+  // Until it is judged as an adopted client (ApplyClientEncryption), and for good
+  // if it never is.
+  socket.Proven = false;
   socket.Blocked = false;
   socket.SecureHandoffAt = 0;
 }
@@ -134,6 +138,7 @@ function RegisterDisconnectHandler({ Namespace, socket, GuardedOn }: ClientConne
       return;
     }
     ClientManager.ForgetHeartbeatSource(socket.UUID, socket.id);
+    ForgetKeyChange(Namespace, socket);
     // A reconnecting client can open its new socket before the server notices
     // the old one is gone; a half-open connection only surfaces at the next
     // ping timeout. Socket.IO takes a socket out of its rooms before emitting

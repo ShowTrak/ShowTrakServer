@@ -8,11 +8,13 @@ import { Manager as ClientManager } from '../ClientManager';
 import { Manager as SocketValidation } from '../SocketValidation';
 import { Manager as SecureTransport, type ClientKeyVerdict } from '../SecureTransport';
 import { IsObject } from '@showtrak/protocol/common';
+import type { ClientKeyChangeView } from '../../common/key-change';
 import {
   BuildSecureOffer,
   GetClientEncryptionMode,
   JudgeClientTransport,
 } from '../SecureTransport/policy';
+import { ProvenRoom } from './client-namespace-context';
 import type {
   AckPayloadOf,
   ClientConnection,
@@ -74,8 +76,10 @@ async function ApplyEncryptionChange(Namespace: ClientNamespaceState): Promise<v
   }
   for (const socket of io.sockets.sockets.values()) {
     socket.emit('SecurePolicy', BuildSecureOffer(Mode, socket.Encrypted));
-    // A refused client reconnects and is judged under the new setting.
-    if (socket.Blocked) Bounce(socket);
+    // A refused client reconnects and is judged under the new setting. So does
+    // one that was let in with a different key from the one on record, now that
+    // such a key is refused.
+    if (socket.Blocked || (Mode === 'required' && socket.KeyChanged)) Bounce(socket);
   }
   if (Mode !== 'required') return;
   Namespace.RequiredSwitchTimer = setTimeout(() => {
@@ -159,10 +163,52 @@ function PresentedKeyVerdict(socket: ClientSocket): ClientKeyVerdict {
 }
 
 /**
+ * Whether a connection is here as this client with a different key from the one
+ * on record, as the client's entry shows it: null when none is. `Leaving` is a
+ * connection that is closing, and no longer counts.
+ */
+function KeyChangeOf(
+  Namespace: ClientNamespaceState,
+  UUID: string,
+  Leaving?: ClientSocket
+): ClientKeyChangeView | null {
+  const Addresses = new Set<string>();
+  let Proven = false;
+  for (const Other of Namespace.io.sockets?.sockets?.values() ?? []) {
+    if (Other === Leaving || Other.UUID !== UUID || Other.Blocked || !Other.Transport) continue;
+    if (Other.KeyChanged) Addresses.add(Other.IP);
+    else if (Other.Proven) Proven = true;
+  }
+  if (Addresses.size === 0) return null;
+  return { Addresses: Array.from(Addresses).filter(Boolean).sort(), Alone: !Proven };
+}
+
+// Say it on the client's entry (and from there in the audit log). Not awaited
+// where a connection is being let in: its handlers must be in place before its
+// first events arrive.
+function ShowKeyChange(UUID: string, Change: ClientKeyChangeView | null): Promise<unknown> {
+  return ClientManager.SetEncryptionKeyChange(UUID, Change).catch((err) =>
+    Logger.error('Failed to record a changed client key:', err)
+  );
+}
+
+/**
+ * A connection of this client is closing. What its entry says about a different
+ * key follows the connections that are left: nothing once the one that
+ * presented it has gone, and that it is all there is of the client once a
+ * proven one has.
+ */
+function ForgetKeyChange(Namespace: ClientNamespaceState, socket: ClientSocket): void {
+  const Change = KeyChangeOf(Namespace, socket.UUID, socket);
+  if (socket.KeyChanged || Change) void ShowKeyChange(socket.UUID, Change);
+}
+
+/**
  * Apply the client-encryption setting to an adopted client this server knows.
  * Returns why the connection is refused (its only handlers are then already in
  * place, and the caller records the refusal and stops), or null when it is let
- * in.
+ * in. One that is let in is also judged, here and only here, for whether it is
+ * the client proven (Socket.Proven).
  */
 function ApplyClientEncryption(Connection: ClientConnection): ClientEncryptionBlock | null {
   const { Namespace, socket } = Connection;
@@ -170,20 +216,24 @@ function ApplyClientEncryption(Connection: ClientConnection): ClientEncryptionBl
   // setting. (An unknown one carries on as before, so it can be told to
   // unadopt and be adopted again; adoption itself is always plain.)
   const Mode = Namespace.EncryptionMode;
-  const Verdict = JudgeClientTransport(Mode, socket.Encrypted, PresentedKeyVerdict(socket));
+  const KeyVerdict = PresentedKeyVerdict(socket);
+  const Verdict = JudgeClientTransport(Mode, socket.Encrypted, KeyVerdict);
   if (!Verdict.Admit) {
     RefuseClient(Connection, Verdict.Block);
     return Verdict.Block;
   }
-  if (Verdict.TrustKey) {
-    SecureTransport.TrustClientKey(socket.UUID, PresentedKey(socket));
-    if (Verdict.KeyReplaced) {
-      Logger.warn(
-        `Client ${socket.UUID} presented a new key; replacing the one on record ` +
-          '(it was reset or adopted again)'
-      );
-      void ClientManager.NoteEncryptionKeyReplaced(socket.UUID);
-    }
+  // A first key counts once it is on record: not while the record cannot be
+  // read, when any key would look like the first.
+  const Recorded =
+    Verdict.TrustKey && SecureTransport.TrustClientKey(socket.UUID, PresentedKey(socket));
+  socket.Proven = KeyVerdict === 'match' || Recorded;
+  socket.KeyChanged = Verdict.KeyChanged;
+  if (socket.Proven) socket.join(ProvenRoom(socket.UUID));
+  if (Verdict.TrustKey && !Recorded) {
+    Logger.warn(
+      `The key client ${socket.UUID} presented could not be put on record, so this ` +
+        'connection gets no Live Terminal and no administrator runs. Its next one is judged afresh'
+    );
   }
   socket.Transport = { Encrypted: socket.Encrypted, Block: null };
   // Not awaited: the client's handlers must be in place before its first
@@ -191,6 +241,10 @@ function ApplyClientEncryption(Connection: ClientConnection): ClientEncryptionBl
   ClientManager.SetTransport(socket.UUID, socket.Transport).catch((err) =>
     Logger.error('Failed to record client transport:', err)
   );
+  // Only when there is something to say: a key that differs from the record on
+  // this connection, or on another that this one now stands beside.
+  const Change = KeyChangeOf(Namespace, socket.UUID);
+  if (Change) void ShowKeyChange(socket.UUID, Change);
   return null;
 }
 
@@ -200,7 +254,7 @@ function ApplyClientEncryption(Connection: ClientConnection): ClientEncryptionBl
 // last one admitted is the one shown, as before.
 function RestoreConnections(Namespace: ClientNamespaceState): void {
   for (const socket of Namespace.io.sockets.sockets.values()) {
-    RestoreConnection(socket).catch((err) =>
+    RestoreConnection(Namespace, socket).catch((err) =>
       Logger.error('Failed to restore what a client connection said:', err)
     );
   }
@@ -209,11 +263,15 @@ function RestoreConnections(Namespace: ClientNamespaceState): void {
 }
 
 // A client the show now open does not know is not found, which is as it should be.
-async function RestoreConnection(socket: ClientSocket): Promise<void> {
+async function RestoreConnection(
+  Namespace: ClientNamespaceState,
+  socket: ClientSocket
+): Promise<void> {
   // Online first: anything else announces the entry, which would read as the
   // client having gone, and its next heartbeat as it having come back.
   if (socket.Transport && !socket.Blocked) await ClientManager.RestoreOnline(socket.UUID);
   if (socket.Transport) await ClientManager.SetTransport(socket.UUID, socket.Transport);
+  if (socket.KeyChanged) await ShowKeyChange(socket.UUID, KeyChangeOf(Namespace, socket.UUID));
   const { Actions, State } = socket.Integration ?? {};
   if (Actions) await ClientManager.SetIntegratedActions(socket.UUID, Actions);
   if (State) await ClientManager.SetIntegratedState(socket.UUID, State.State, State.Message);
@@ -329,6 +387,7 @@ export {
   Bounce,
   BounceUnjudged,
   BounceUnknown,
+  ForgetKeyChange,
   LoadEncryptionMode,
   RejectServerIdentityMismatch,
   ReleaseUnknownClient,

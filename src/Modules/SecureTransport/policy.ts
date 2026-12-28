@@ -8,6 +8,12 @@
 //              who can still pose as a client that cannot encrypt.
 //   Required   An adopted client must be encrypted and must present the key
 //              this server has on record for it. Anything else is refused.
+//
+// Whatever the setting, the key on record is never replaced by a connection:
+// the first key a client presents goes on record, and a different one later is
+// only accepted by the operator (ClientManager.ResetEncryptionKey). Outside
+// Required a connection with a different key is still let in, but it is not the
+// client proven: see Socket.Proven in ../Server/client-namespace-context.
 import type { ClientEncryptionBlock, SecureTransportOffer } from '@showtrak/protocol';
 
 import { Manager as SettingsManager } from '../SettingsManager';
@@ -61,10 +67,10 @@ export function BuildSecureOffer(
 export type TransportVerdict =
   | {
       Admit: true;
-      /** Put the presented key on record (first key, or a replacement). */
+      /** Put the presented key on record: it is the first this client has shown. */
       TrustKey: boolean;
-      /** The presented key replaces a different one that was on record. */
-      KeyReplaced: boolean;
+      /** Let in with a key that differs from the one on record, which is kept. */
+      KeyChanged: boolean;
     }
   | { Admit: false; Block: ClientEncryptionBlock };
 
@@ -78,18 +84,20 @@ export function JudgeClientTransport(
   KeyVerdict: ClientKeyVerdict
 ): TransportVerdict {
   if (Mode !== 'required') {
-    // Nothing is refused. An encrypted client's key is still recorded, so the
-    // record is already there if the operator later switches to Required; a
-    // changed key (a client that was reset and adopted again) simply replaces
-    // the old one, since a plain connection would have been let in anyway.
+    // Nothing is refused. An encrypted client's first key is still recorded, so
+    // the record is already there if the operator later switches to Required. A
+    // different key later is let in as well, since a plain connection would have
+    // been let in anyway, but it does not replace the one on record: that is
+    // what tells the client from another machine using its ID.
     if (!Encrypted || KeyVerdict === 'none' || KeyVerdict === 'match') {
-      return { Admit: true, TrustKey: false, KeyReplaced: false };
+      return { Admit: true, TrustKey: false, KeyChanged: false };
     }
-    return { Admit: true, TrustKey: true, KeyReplaced: KeyVerdict === 'mismatch' };
+    if (KeyVerdict === 'new') return { Admit: true, TrustKey: true, KeyChanged: false };
+    return { Admit: true, TrustKey: false, KeyChanged: true };
   }
   if (!Encrypted) return { Admit: false, Block: 'required' };
-  if (KeyVerdict === 'match') return { Admit: true, TrustKey: false, KeyReplaced: false };
+  if (KeyVerdict === 'match') return { Admit: true, TrustKey: false, KeyChanged: false };
   // The first key a client presents is taken on trust, as its adoption was.
-  if (KeyVerdict === 'new') return { Admit: true, TrustKey: true, KeyReplaced: false };
+  if (KeyVerdict === 'new') return { Admit: true, TrustKey: true, KeyChanged: false };
   return { Admit: false, Block: 'key' };
 }
