@@ -100,7 +100,7 @@ async function ApplyEncryptionChange(Namespace: ClientNamespaceState): Promise<v
       // under Off, or under Preferred with no key or with one that could not be
       // put on record): refused, or judged, when it comes back.
       if (socket.Adopted && !socket.Encrypted && !socket.Blocked) Bounce(socket);
-      else if (IsUnproven(socket)) BounceToJudge(socket, 'it is not the client proven');
+      else if (IsUnproven(socket)) BounceToJudge(socket, NOT_SHOWN);
     }
     // The ones let in under Off were among them.
     Namespace.LetInUnderOff = new Set();
@@ -126,9 +126,13 @@ function IsUnproven(socket: ClientSocket): boolean {
 }
 
 // Dropped to come back and be judged, with the reason in the log: all that is
-// seen of it otherwise is a client that disconnected and came back.
+// seen of it otherwise is a client that disconnected and came back. The address
+// tells it from the client's other connections. The key it presented is not written.
+const NOT_SHOWN = 'it has not shown the key on record for the client';
+const ANOTHER_KEY = 'the key it presented is not the one on record';
 function BounceToJudge(socket: ClientSocket, Why: string): void {
-  Logger.log(`A connection of client ${socket.UUID} is dropped to be judged: ${Why}`);
+  const From = socket.IP ? ` from ${socket.IP}` : '';
+  Logger.log(`A connection of client ${socket.UUID}${From} is dropped to be judged afresh: ${Why}`);
   Bounce(socket);
 }
 
@@ -151,7 +155,7 @@ function WaitOrJudge(
   Mode: ClientEncryptionMode
 ): void {
   if (Mode !== 'off' && PresentedKeyVerdict(socket) === 'mismatch') {
-    BounceToJudge(socket, 'let in while client encryption was off, with a different key');
+    BounceToJudge(socket, ANOTHER_KEY);
   } else {
     Namespace.LetInUnderOff.add(socket);
   }
@@ -166,7 +170,7 @@ function JudgeAfterGrace(Namespace: ClientNamespaceState): void {
     const Waiting = Namespace.LetInUnderOff;
     Namespace.LetInUnderOff = new Set();
     for (const socket of Namespace.io.sockets.sockets.values()) {
-      if (Waiting.has(socket)) BounceToJudge(socket, 'let in while client encryption was off');
+      if (Waiting.has(socket)) BounceToJudge(socket, NOT_SHOWN);
     }
   }, REQUIRED_SWITCH_GRACE_MS);
   Namespace.JudgeTimer = Timer;

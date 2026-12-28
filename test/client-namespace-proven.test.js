@@ -316,21 +316,23 @@ test('leaving Off, an encrypted connection that is not the client proven comes b
     // Neither was looked at under Off: a different key, and a first one.
     const Other = await H.connect({ encrypted: true, key: KEY_B });
     const First = await H.connect({ uuid: 'client-2', encrypted: true, key: KEY_C });
+    // And one that showed no key, which is no different key either.
+    const NoKey = await H.connect({ encrypted: true });
     assert.deepEqual(
-      [Other.KeyChanged, First.Proven, H.store.has('client-2')],
-      [false, false, false]
+      [Other.KeyChanged, First.Proven, H.store.has('client-2'), NoKey.Proven],
+      [false, false, false, false]
     );
 
     // Not at the switch: dropped then, whatever uses client-2's ID would be back
     // with the first key before the client itself has changed to TLS. Where a
     // different key is on record there is no first key to wait for.
     await H.changeMode(mode);
-    assert.deepEqual([Other.conn.closed, First.conn.closed], [1, 0], mode);
+    assert.deepEqual([Other.conn.closed, First.conn.closed, NoKey.conn.closed], [1, 0, 0], mode);
     H.sockets.delete(Other.id);
     t.mock.timers.tick(14_000);
-    assert.deepEqual([First.conn.closed, First.Proven], [0, false], mode);
+    assert.deepEqual([First.conn.closed, First.Proven, NoKey.conn.closed], [0, false, 0], mode);
     t.mock.timers.tick(2_000);
-    assert.deepEqual([Other.conn.closed, First.conn.closed], [1, 1], mode);
+    assert.deepEqual([Other.conn.closed, First.conn.closed, NoKey.conn.closed], [1, 1, 1], mode);
     assert.equal(Client.conn.closed, 0, mode);
     // A plain one is left to the setting itself: Required drops it, to be refused.
     assert.equal(Plain.conn.closed, mode === 'Required' ? 1 : 0, mode);
@@ -462,9 +464,45 @@ test('a connection that Required has refused is not dropped again when that time
   const H = await setup({ keys: { 'client-1': KEY_A } });
   await H.changeMode('Required');
   const Refused = await H.connect({ encrypted: true, key: KEY_B });
+  // An older client, which keeps the connection it was refused on.
+  const Plain = await H.connect({ encrypted: false });
   assert.deepEqual([Refused.Blocked, Refused.Encrypted], [true, true]);
+  assert.deepEqual([Plain.Blocked, Plain.Encrypted], [true, false]);
   t.mock.timers.tick(16_000);
-  assert.equal(Refused.conn.closed, 0);
+  assert.deepEqual([Refused.conn.closed, Plain.conn.closed], [0, 0]);
+});
+
+// All that is seen of such a drop otherwise is a client that went and came back.
+test('the log says which connection is dropped to be judged, and why, and never its key', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const mode of ['Preferred', 'Required']) {
+    const H = await setup({
+      mode: 'Off',
+      known: ['client-1', 'client-2'],
+      keys: { 'client-1': KEY_A },
+    });
+    await H.connect({ encrypted: true, key: KEY_A });
+    const Other = await H.connect({ encrypted: true, key: KEY_B, address: '10.0.0.9' });
+    await H.connect({ uuid: 'client-2', encrypted: true, key: KEY_C, address: '::ffff:10.0.0.7' });
+    await H.changeMode(mode);
+    // Dropped at the switch, it has gone by the time the others are judged.
+    H.sockets.delete(Other.id);
+    t.mock.timers.tick(16_000);
+    assert.deepEqual(
+      H.calls.logged.filter((Line) => Line.includes('dropped')),
+      [
+        'A connection of client client-1 from 10.0.0.9 is dropped to be judged afresh: the key it presented is not the one on record',
+        'A connection of client client-2 from 10.0.0.7 is dropped to be judged afresh: it has not shown the key on record for the client',
+      ],
+      mode
+    );
+    const Keys = [KEY_A, KEY_B, KEY_C];
+    assert.deepEqual(
+      H.calls.logged.filter((Line) => Keys.some((Key) => Line.includes(Key))),
+      [],
+      mode
+    );
+  }
 });
 
 test('accepting the key lets the connection that presented it come back as the client proven', async () => {

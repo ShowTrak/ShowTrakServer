@@ -13,16 +13,20 @@ const KEY_A = 'a'.repeat(64);
 const KEY_B = 'b'.repeat(64);
 const OFFER = { Certificate: 'PEM', Required: false };
 
-const loggerStub = {
-  CreateLogger: () => ({
-    log: () => {},
-    info: () => {},
-    warn: () => {},
-    error: () => {},
-    debug: () => {},
-    success: () => {},
-  }),
-};
+// A logger that keeps what is written to it, a line each.
+function recordingLogger(lines) {
+  const said = (...Parts) => void lines.push(Parts.map(String).join(' '));
+  return {
+    CreateLogger: () => ({
+      log: said,
+      info: said,
+      warn: said,
+      error: said,
+      debug: said,
+      success: said,
+    }),
+  };
+}
 
 function makeSocket({
   uuid = 'client-1',
@@ -103,6 +107,7 @@ async function setup({
     pending: [],
     keyChange: [],
     integrated: [],
+    logged: [],
   };
   const store = new Map(Object.entries(keys));
   const broadcast = new EventEmitter();
@@ -129,7 +134,7 @@ async function setup({
   const { SetupClientNamespace } = loadWithMocks(
     dist('Server', 'client-namespace.js'),
     {
-      '../Logger': loggerStub,
+      '../Logger': recordingLogger(calls.logged),
       '../Broadcast': { Manager: broadcast },
       '../SettingsManager': {
         Manager: { GetValue: async (Key) => (Key === 'CLIENT_ENCRYPTION' ? state.mode : null) },
