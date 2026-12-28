@@ -377,3 +377,34 @@ test('a server that had no SDK API key does not take away the one here', (t) => 
   assert.ok(load(NewDir).Transfer.ApplyPendingImport());
   assert.deepEqual(settings(NewDir), { SDK_API_KEY: 'own-key', SDK_API_ENABLED: true });
 });
+
+test('paired ShowTrak Remote devices move with the server, and an older file leaves them alone', (t) => {
+  const Devices = (Dir) => JSON.parse(fs.readFileSync(file(Dir, 'remote-devices.json'), 'utf8'));
+  const Device = {
+    DeviceID: 'device-1',
+    TokenHash: 'c'.repeat(64),
+    DeviceName: 'iPad',
+    Platform: 'ios',
+    PairedAt: 1,
+    LastSeenAt: 2,
+  };
+  const Export = (Payload) =>
+    Format.ReadIdentityFile(
+      Format.WriteIdentityFile(Payload, { ExportedAt: 1, ExportedFrom: 'OLD', ServerVersion: '1' })
+    ).Payload;
+  const OldDir = makeStorage(t);
+  const NewDir = makeStorage(t);
+  const Older = Export(load(OldDir).Transfer.ReadCurrent());
+  fs.writeFileSync(file(OldDir, 'remote-devices.json'), JSON.stringify([Device]));
+  const Whole = Export(load(OldDir).Transfer.ReadCurrent());
+
+  const New = load(NewDir);
+  New.Transfer.StageImport(Whole);
+  assert.ok(load(NewDir).Transfer.ApplyPendingImport());
+  assert.deepEqual(Devices(NewDir), [Device]);
+
+  assert.equal(Older.RemoteDevices, null);
+  New.Transfer.StageImport(Older);
+  assert.ok(load(NewDir).Transfer.ApplyPendingImport());
+  assert.deepEqual(Devices(NewDir), [Device]);
+});

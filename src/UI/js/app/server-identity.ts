@@ -116,8 +116,8 @@ function DescribeFile(Info: ServerIdentityFileInfo): void {
       : '';
   $('#IDENTITY_IMPORT_NOTE').text(
     (Info.IsCurrent
-      ? 'This is the identity this server already has. Importing it changes nothing but the record of client keys, and the SDK API key and switch if they are in the file.'
-      : "Importing replaces this server's own identity with the one in the file, after a restart. Clients adopted by this server as it is now will refuse it until they are factory reset. If the SDK API key is in the file, it replaces the one here, and integrations have to use it. The identity being replaced is kept in the Storage folder. Do not run the old and the new server at the same time.") +
+      ? 'This is the identity this server already has. Importing it changes nothing but the record of client keys, and the SDK API key and switch and the paired ShowTrak Remote devices if they are in the file.'
+      : "Importing replaces this server's own identity with the one in the file, after a restart. Clients adopted by this server as it is now will refuse it until they are factory reset. If the SDK API key is in the file, it replaces the one here, and integrations have to use it. If paired ShowTrak Remote devices are in the file, they replace the ones here. The identity being replaced is kept in the Storage folder. Do not run the old and the new server at the same time.") +
       Encryption
   );
 }

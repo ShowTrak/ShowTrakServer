@@ -14,6 +14,9 @@
 // installation as well: integrations (Companion, the SDK) are set up with that
 // key and would be refused by a replacement that made one of its own.
 //
+// And the paired ShowTrak Remote devices, for the same reason. (By a hash of what
+// each one signs in with, as they are stored.)
+//
 // The file holds all of it, as readable JSON. One of them is the private key,
 // and whoever has the file can pass for this server to every client. It is not
 // encrypted (the operator asked for a file that simply opens, with nothing to
@@ -21,7 +24,9 @@
 // dialog says so.
 //
 // Nothing here touches the disk or the running server; see ./index.
-import { IsObject } from '@showtrak/protocol/common';
+import { IsArray, IsObject } from '@showtrak/protocol/common';
+import type { RemoteDeviceRow } from '../DB/rows';
+import { ReadRemoteDevices } from '../RemoteDeviceManager/device-rows';
 import { CertificateFingerprint, KeyMatchesCertificate } from '../SecureTransport/certificate';
 
 export const FILE_FORMAT = 'ShowTrakServerIdentity';
@@ -59,6 +64,11 @@ export interface IdentityPayload {
    * carried: the importing server then keeps its own.
    */
   Sdk: SdkSettings | null;
+  /**
+   * The paired ShowTrak Remote devices (Storage/remote-devices.json). Null in a
+   * file made before they were carried: the importing server then keeps its own.
+   */
+  RemoteDevices: RemoteDeviceRow[] | null;
 }
 
 export interface SdkSettings {
@@ -118,7 +128,7 @@ export function ValidatePayload(Value: unknown): IdentityPayload {
     throw new IdentityFileError('damaged');
   };
   if (!IsObject(Value)) return Fail();
-  const { Identity, Tls, ClientKeys, ClientEncryption, Sdk } = Value;
+  const { Identity, Tls, ClientKeys, ClientEncryption, Sdk, RemoteDevices } = Value;
   // Absent is an older file. Present and not one of the three is not something
   // to guess at: this decides whether unencrypted clients are let in.
   if (ClientEncryption !== undefined && ClientEncryption !== null) {
@@ -156,6 +166,7 @@ export function ValidatePayload(Value: unknown): IdentityPayload {
     ClientKeys: Keys,
     ClientEncryption: ReadClientEncryption(ClientEncryption),
     Sdk: ReadSdkSettings(Sdk),
+    RemoteDevices: IsArray(RemoteDevices) ? ReadRemoteDevices(RemoteDevices) : null,
   };
 }
 
@@ -177,6 +188,8 @@ export function WriteIdentityFile(
       ...(Whole.ClientEncryption ? { ClientEncryption: Whole.ClientEncryption } : {}),
       // Servers up to 3.38.1-beta06 do not know it and skip it.
       ...(Whole.Sdk ? { Sdk: Whole.Sdk } : {}),
+      // Nor up to 3.38.1-beta08 this.
+      ...(Whole.RemoteDevices ? { RemoteDevices: Whole.RemoteDevices } : {}),
       Identity: Whole.Identity,
       Tls: Whole.Tls,
       ClientKeys: Whole.ClientKeys,

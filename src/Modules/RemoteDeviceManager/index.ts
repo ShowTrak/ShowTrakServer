@@ -20,23 +20,21 @@
 //   screen is worthless the moment the code is redeemed.
 //
 // The plaintext device token is returned exactly once, at pairing. Only its
-// SHA-256 hash is stored, so a leaked database yields no working credential.
+// SHA-256 hash is stored (./device-store), so a leaked file yields no working
+// credential.
 import crypto from 'crypto';
 
 import { CreateLogger } from '../Logger';
-import { Manager as DB } from '../DB';
-import { CreateRemoteDevicesRepository } from '../DB/repositories/remote-devices';
 import { Manager as UUIDManager } from '../UUID';
 import { Ok, Fail } from '../Utils';
 import type { RemoteDeviceRow } from '../DB/rows';
 import type { RemoteDeviceView, Result } from '@showtrak/protocol';
 import { RecordEdit } from '../AuditLog/edits';
 import { Device, Line } from '../AuditLog/message';
-import { AuditBefore, AuditStep } from '../Shared/audit-names';
+import { AuditStep } from '../Shared/audit-names';
+import { RemoteDeviceStore } from './device-store';
 
 const Logger = CreateLogger('RemoteDeviceManager');
-
-const RemoteDevicesRepo = CreateRemoteDevicesRepository(DB);
 
 // 32 bytes = 256 bits. Far beyond brute force, and never typed by a human, so
 // there is no usability argument for anything shorter.
@@ -118,6 +116,15 @@ function SweepPairingCodes(Now: number): void {
 }
 
 const Manager = {
+  /** As the server starts: take the devices over from the show that is open, once. */
+  async Init(): Promise<void> {
+    try {
+      await RemoteDeviceStore.Read();
+    } catch (Err) {
+      Logger.error('The paired ShowTrak Remote devices are not available yet:', Err);
+    }
+  },
+
   /**
    * Issue a single-use pairing code for display as a QR. Any previously issued
    * code is discarded: the pane only ever shows one QR, so keeping older codes
@@ -160,14 +167,17 @@ const Manager = {
   async Pair(DeviceName: unknown, Platform: unknown): Promise<Result<PairingResult>> {
     const DeviceID = UUIDManager.Generate();
     const DeviceToken = crypto.randomBytes(TOKEN_BYTES).toString('hex');
-    const [Err] = await RemoteDevicesRepo.Insert(
+    const Row: RemoteDeviceRow = {
       DeviceID,
-      HashToken(DeviceToken),
-      SanitizeDeviceName(DeviceName),
-      SanitizePlatform(Platform),
-      Date.now()
-    );
-    if (Err) {
+      TokenHash: HashToken(DeviceToken),
+      DeviceName: SanitizeDeviceName(DeviceName),
+      Platform: SanitizePlatform(Platform),
+      PairedAt: Date.now(),
+      LastSeenAt: null,
+    };
+    try {
+      await RemoteDeviceStore.Change((Rows) => [...Rows, Row]);
+    } catch (Err) {
       Logger.error('Failed to persist a paired device:', Err);
       return Fail('Failed to pair device');
     }
@@ -183,35 +193,49 @@ const Manager = {
    * Returns null for an unknown or revoked token; the caller turns that into a
    * distinguishable handshake error so the app can drop its stored token and
    * re-prompt, rather than retrying a credential that will never work again.
+   * Throws while the devices cannot be read, when nothing is known about it.
    */
   async Verify(Token: unknown): Promise<RemoteDeviceView | null> {
     const Presented = typeof Token === 'string' ? Token.trim() : '';
     if (!Presented) return null;
-    const [Err, Row] = await RemoteDevicesRepo.GetByTokenHash(HashToken(Presented));
-    if (Err || !Row) return null;
+    const Hash = HashToken(Presented);
+    const Row = (await RemoteDeviceStore.Read()).find((Entry) => Entry.TokenHash === Hash);
+    if (!Row) return null;
     // Best-effort: a failed timestamp write must not cost a legitimate device its
     // session. The column is only ever read by the settings pane.
-    const [TouchErr] = await RemoteDevicesRepo.TouchLastSeen(Row.DeviceID, Date.now());
-    if (TouchErr) Logger.warn('Failed to update device LastSeenAt:', TouchErr);
+    try {
+      const LastSeenAt = Date.now();
+      await RemoteDeviceStore.Change((Rows) =>
+        Rows.map((Entry) => (Entry.DeviceID === Row.DeviceID ? { ...Entry, LastSeenAt } : Entry))
+      );
+    } catch (Err) {
+      Logger.warn('Failed to update device LastSeenAt:', Err);
+    }
     return ToView(Row);
   },
 
   async GetAll(): Promise<Result<RemoteDeviceView[]>> {
-    const [Err, Rows] = await RemoteDevicesRepo.GetAll();
-    if (Err) return Fail('Failed to read paired devices');
-    return Ok((Rows || []).map(ToView));
+    try {
+      const Rows = await RemoteDeviceStore.Read();
+      return Ok([...Rows].sort((A, B) => B.PairedAt - A.PairedAt).map(ToView));
+    } catch {
+      return Fail('Failed to read paired devices');
+    }
   },
 
   async Revoke(DeviceID: unknown): Promise<Result<string>> {
     const ID = typeof DeviceID === 'string' ? DeviceID.trim() : '';
     if (!ID) return Fail('No device specified');
-    const Name = await AuditBefore(async () => {
-      const [, Rows] = await RemoteDevicesRepo.GetAll();
-      const Row = (Rows || []).find((Entry) => Entry.DeviceID === ID);
-      return Row ? ToView(Row).DeviceName : null;
-    });
-    const [Err] = await RemoteDevicesRepo.Delete(ID);
-    if (Err) return Fail('Failed to revoke device');
+    let Name: string | null = null;
+    try {
+      await RemoteDeviceStore.Change((Rows) => {
+        const Row = Rows.find((Entry) => Entry.DeviceID === ID);
+        Name = Row ? ToView(Row).DeviceName : null;
+        return Rows.filter((Entry) => Entry.DeviceID !== ID);
+      });
+    } catch {
+      return Fail('Failed to revoke device');
+    }
     Logger.log('Revoked a Remote device', { DeviceID: ID });
     if (Name) {
       await RecordRemoteDeviceEdit(
@@ -223,8 +247,11 @@ const Manager = {
   },
 
   async RevokeAll(): Promise<Result<null>> {
-    const [Err] = await RemoteDevicesRepo.DeleteAll();
-    if (Err) return Fail('Failed to revoke devices');
+    try {
+      await RemoteDeviceStore.Change(() => []);
+    } catch {
+      return Fail('Failed to revoke devices');
+    }
     Logger.log('Revoked every Remote device.');
     await RecordRemoteDeviceEdit(Line('Revoked every ShowTrak Remote device'), 'warning');
     return Ok(null);

@@ -22,7 +22,7 @@
 //
 //   Device token: issued when a ShowTrak Remote device pairs (with the
 //                workspace PIN, a scanned pairing code, or nothing when PIN
-//                protection is off) and persisted in the RemoteDevices table.
+//                protection is off) and kept with this installation.
 //                Revocable per device from Settings.
 //
 // The distinction matters beyond bookkeeping: a device session is stamped with
@@ -66,6 +66,7 @@ import {
   ToPublicDummy,
   ToPublicFreeKiosk,
 } from './serializers';
+import { Manager as RemoteDeviceManager } from '../RemoteDeviceManager';
 import { ToPublicSettings } from '../RemoteAccess';
 import { MaskSecrets } from '../RemoteAccess/stored-secrets';
 import {
@@ -192,6 +193,10 @@ function SetupSdkNamespace(io: SdkIOServer) {
 
   // Ensure a key exists so the operator can always find one in Settings.
   EnsureApiKey().catch(() => {});
+
+  // Before another show can be opened: the first start after they moved out of the
+  // show takes them from the one that is open now.
+  void RemoteDeviceManager.Init();
 
   RegisterSdkPushSinks(sdk);
 

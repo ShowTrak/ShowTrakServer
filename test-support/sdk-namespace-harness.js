@@ -166,6 +166,7 @@ function remoteDeviceManagerStub(getState) {
     // whether it verified a token, minted one, or redeemed a pairing code.
     '../RemoteDeviceManager': {
       Manager: {
+        Init: async () => {},
         Verify: async (Token) => {
           getState().verifyCalls.push(Token);
           return getState().devicesByToken[Token] || null;

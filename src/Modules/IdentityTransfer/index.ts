@@ -14,7 +14,7 @@
 // The Client Encryption setting, the SDK API key and the SDK API switch travel
 // with the identity and are put in place at the same moment, straight into the
 // install settings file: the settings have not been loaded yet when an import
-// is applied.
+// is applied. So do the paired ShowTrak Remote devices, in their own file.
 import path from 'path';
 import fs from 'fs';
 
@@ -26,6 +26,8 @@ import { CreateLogger } from '../Logger';
 import { CreateStoredFileReader } from '../Shared/stored-file';
 import { ReplaceFileSync } from '@showtrak/protocol/runtime';
 import { IsObject } from '@showtrak/protocol/common';
+import type { RemoteDeviceRow } from '../DB/rows';
+import { ReadRemoteDevices } from '../RemoteDeviceManager/device-rows';
 import {
   ValidatePayload,
   type ClientEncryptionValue,
@@ -43,9 +45,19 @@ const TLS_FILE = 'server-tls.json';
 const CLIENT_KEYS_FILE = 'client-keys.json';
 // Where install-level settings are kept (see SettingsManager/install-settings).
 const INSTALL_SETTINGS_FILE = 'install-settings.json';
+const REMOTE_DEVICES_FILE = 'remote-devices.json';
 const CLIENT_ENCRYPTION_SETTING = 'CLIENT_ENCRYPTION';
 const SDK_KEY_SETTING = 'SDK_API_KEY';
 const SDK_ENABLED_SETTING = 'SDK_API_ENABLED';
+
+// Every file an import replaces or changes.
+const REPLACED_FILES = [
+  TLS_FILE,
+  IDENTITY_FILE,
+  CLIENT_KEYS_FILE,
+  INSTALL_SETTINGS_FILE,
+  REMOTE_DEVICES_FILE,
+];
 
 // The Client Encryption setting as stored, or null when it never was (the
 // server is then on the default).
@@ -54,6 +66,15 @@ function StoredClientEncryption(): string | null {
     const Parsed: unknown = JSON.parse(fs.readFileSync(InStorage(INSTALL_SETTINGS_FILE), 'utf8'));
     const Value = IsObject(Parsed) ? Parsed[CLIENT_ENCRYPTION_SETTING] : null;
     return typeof Value === 'string' ? Value : null;
+  } catch {
+    return null;
+  }
+}
+
+// The paired ShowTrak Remote devices as stored, or null when they are not (yet).
+function StoredRemoteDevices(): RemoteDeviceRow[] | null {
+  try {
+    return ReadRemoteDevices(JSON.parse(fs.readFileSync(InStorage(REMOTE_DEVICES_FILE), 'utf8')));
   } catch {
     return null;
   }
@@ -110,9 +131,7 @@ function Stamp(Now: Date): string {
 // Copies what is about to be replaced into a folder of its own. Returns the
 // folder, or null when there was nothing to keep.
 function BackUpCurrent(Now: Date): string | null {
-  const Present = [IDENTITY_FILE, TLS_FILE, CLIENT_KEYS_FILE, INSTALL_SETTINGS_FILE].filter(
-    (Name) => fs.existsSync(InStorage(Name))
-  );
+  const Present = REPLACED_FILES.filter((Name) => fs.existsSync(InStorage(Name)));
   if (Present.length === 0) return null;
   let Folder = path.join(InStorage(BACKUP_FOLDER), Stamp(Now));
   for (let Attempt = 2; fs.existsSync(Folder); Attempt += 1) {
@@ -135,7 +154,7 @@ function BackUpCurrent(Now: Date): string | null {
 // there was none of goes. Each on its own, so that one that will not does not
 // stop the rest.
 function PutBack(Folder: string | null): void {
-  for (const Name of [TLS_FILE, IDENTITY_FILE, CLIENT_KEYS_FILE, INSTALL_SETTINGS_FILE]) {
+  for (const Name of REPLACED_FILES) {
     const Kept = Folder ? path.join(Folder, Name) : null;
     try {
       if (Kept && fs.existsSync(Kept)) {
@@ -187,6 +206,7 @@ export const Manager = {
       ClientKeys: SecureTransport.ListClientKeys(),
       ClientEncryption,
       Sdk,
+      RemoteDevices: StoredRemoteDevices(),
     };
   },
 
@@ -270,6 +290,12 @@ export const Manager = {
       );
       ReplaceFileSync(InStorage(IDENTITY_FILE), JSON.stringify(Payload.Identity, null, 2));
       WritePrivateFile(InStorage(CLIENT_KEYS_FILE), JSON.stringify(Payload.ClientKeys, null, 2));
+      if (Payload.RemoteDevices) {
+        WritePrivateFile(
+          InStorage(REMOTE_DEVICES_FILE),
+          JSON.stringify(Payload.RemoteDevices, null, 2)
+        );
+      }
       const Previous = StoredClientEncryption();
       WriteInstallSettings(ImportedSettings(Payload));
       fs.rmSync(PendingPath, { force: true });

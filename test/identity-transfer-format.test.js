@@ -25,6 +25,16 @@ function makePayload() {
     },
     ClientEncryption: 'Required',
     Sdk: { ApiKey: 'k'.repeat(48), Enabled: false },
+    RemoteDevices: [
+      {
+        DeviceID: 'device-1',
+        TokenHash: 'd'.repeat(64),
+        DeviceName: 'iPad',
+        Platform: 'ios',
+        PairedAt: 1700000000004,
+        LastSeenAt: null,
+      },
+    ],
   };
 }
 
@@ -222,6 +232,7 @@ test('an identity read back carries nothing it was not meant to', () => {
     ...Payload,
     Extra: 'x',
     Sdk: { ...Payload.Sdk, Extra: 'x' },
+    RemoteDevices: [{ ...Payload.RemoteDevices[0], Extra: 'x' }, { DeviceID: 'no-token' }],
     Identity: { ...Payload.Identity, Extra: 'x' },
     ClientKeys: { c: { Hash: 'c'.repeat(64), SetAt: 5, Key: 'never stored' } },
   });
@@ -229,10 +240,12 @@ test('an identity read back carries nothing it was not meant to', () => {
     'ClientEncryption',
     'ClientKeys',
     'Identity',
+    'RemoteDevices',
     'Sdk',
     'Tls',
   ]);
   assert.deepEqual(Cleaned.Sdk, Payload.Sdk);
+  assert.deepEqual(Cleaned.RemoteDevices, Payload.RemoteDevices);
   assert.deepEqual(Cleaned.Identity, Payload.Identity);
   assert.deepEqual(Cleaned.ClientKeys, { c: { Hash: 'c'.repeat(64), SetAt: 5 } });
 });
