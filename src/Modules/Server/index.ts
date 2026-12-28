@@ -38,6 +38,7 @@ import { Manager as IdentifyManager } from '../IdentifyManager';
 import { RunWithAuditSource } from '../AuditLog/source';
 import { DIST_ROOT } from '../Config/dist-root';
 import { CreateWebUiAssetHandler } from './static-assets';
+import { SCRIPT_FOLDER_ROUTE, ServeScriptOwnFiles, ServeScriptsFolder } from './script-files';
 import { RegisterReadRoutes, sendApiError, sendApiSuccess } from './http-read-api';
 
 const Logger = CreateLogger('WebServer');
@@ -181,12 +182,11 @@ function CreateHttpApp() {
     return sendApiError(res, 404, 'API_ROUTE_NOT_FOUND', 'API route not found');
   });
 
-  // Script files for ShowTrak Clients, served exactly as before: clients verify
-  // what they download against its checksum, so nothing here re-encodes them.
+  // Script files for ShowTrak Clients (./script-files). Not what has a name starting
+  // with a dot in its path, under any name: what belongs to a script is served
+  // further down.
   const ScriptDirectory = AppDataManager.GetScriptsDirectory();
-  // Not what has a name starting with a dot in its path (.git, .env, .ssh): no login
-  // is asked for here. The ones that belong to a script are served further down.
-  app.use(express.static(ScriptDirectory));
+  app.use(ServeScriptsFolder(express, ScriptDirectory));
   // Serve Web UI (PWA) at root. Its text assets go through the compressing
   // handler (./static-assets); images, fonts and audio through express.static.
   // Vendor URLs are versioned (and cached for long) only in a shipped build: a
@@ -201,18 +201,11 @@ function CreateHttpApp() {
   app.get('/', (_req: Request, res: Response) => {
     res.sendFile(path.join(WebUIRoot, 'index.html'));
   });
-  // Names starting with a dot in the folder of a script: the catalog lists those files
-  // too, and one the client cannot fetch fails the whole deployment. Served from that
-  // folder as the root, so that no spelling of the rest of the path leads out of it. A
-  // script's ID has only these characters (ListScriptFolders).
+  // The files of a script in the catalog that ServeScriptsFolder keeps back. After the
+  // Web UI, so that none of its own requests has to ask the catalog first.
   app.use(
-    /^\/(?<ScriptID>[A-Za-z0-9_-]+)(?=\/)/,
-    async (req: Request, res: Response, next: NextFunction) => {
-      const Script = await ScriptManager.Get(String(req.params.ScriptID));
-      if (!Script) return next();
-      const Folder = path.join(ScriptDirectory, Script.ID);
-      return express.static(Folder, { dotfiles: 'allow' })(req, res, next);
-    }
+    SCRIPT_FOLDER_ROUTE,
+    ServeScriptOwnFiles(express, ScriptDirectory, (ID) => ScriptManager.Get(ID))
   );
   return app;
 }
