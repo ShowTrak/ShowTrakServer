@@ -168,10 +168,7 @@ const Manager = {
       null,
       (Views || []).map((View) => ({
         ...View,
-        Checks: (View.Checks || []).map((Check) => ({
-          ...Check,
-          Settings: MonitoringMethods.RedactSettings(Check.Method, Check.Settings),
-        })),
+        Checks: (View.Checks || []).map(MonitoringMethods.RedactCheck),
       })),
     ];
   },

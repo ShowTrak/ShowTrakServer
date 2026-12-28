@@ -8,9 +8,8 @@ import type {
   SdkRpcResponse,
 } from '@showtrak/protocol';
 import { CreateLogger } from '../Logger';
-import { IsArray } from '@showtrak/protocol/common';
 import { GetHandler } from '../../main/handler-registry';
-import { AuthorizeChannel, ToRemoteResult } from '../RemoteAccess';
+import { AnswerRemote, AuthorizeChannel } from '../RemoteAccess';
 import { ControlService } from '../ControlService';
 import { CloseMonitorLiveLevels, OpenMonitorLiveLevels } from '../../main/monitoring-live';
 import { RunWithAuditSource } from '../AuditLog/source';
@@ -150,11 +149,10 @@ function RegisterSdkRpcBridge(socket: SdkSocket): void {
         if (!Decision.allowed) return ack && ack({ error: Decision.reason || 'forbidden' });
         const Handler = GetHandler(channel);
         if (typeof Handler !== 'function') return ack && ack({ error: 'unknown_channel' });
-        const Args = IsArray(args) ? args : [];
         const Result = await RunWithAuditSource(socket.AuditSource || 'ShowTrak Remote', () =>
-          Handler(null, ...Args)
+          AnswerRemote(channel, Handler, args)
         );
-        if (ack) ack({ result: ToRemoteResult(channel, Result) });
+        if (ack) ack({ result: Result });
       } catch (e) {
         Logger.error('SDK rpc failed:', e);
         if (ack) ack({ error: 'failed' });

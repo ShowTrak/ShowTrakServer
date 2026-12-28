@@ -54,6 +54,7 @@ import {
   SUPPRESSED_BULK_ACTIONS,
   ToPublicSettings,
 } from '../RemoteAccess';
+import { MaskSecrets } from '../RemoteAccess/stored-secrets';
 import {
   AuthorizeWebChannel,
   ClearLoginFailures,
@@ -133,7 +134,10 @@ async function SendWebUiInitialState(socket: WebSocket): Promise<void> {
     socket.emit('SetFullClientList', Views, gErr ? [] : (groups || []).map(ToPublicGroup));
 
     const [mErr, monitors] = await MonitoringTargetManager.GetAll();
-    socket.emit('SetFullMonitoringTargetList', mErr ? [] : monitors || []);
+    socket.emit(
+      'SetFullMonitoringTargetList',
+      mErr ? [] : MaskSecrets('SetFullMonitoringTargetList', monitors || [])
+    );
 
     // The favourite list is what the browser's right-click menu is built
     // from, so it has to arrive with the first paint like the monitor list
@@ -153,7 +157,10 @@ async function SendWebUiInitialState(socket: WebSocket): Promise<void> {
     socket.emit('SetFullFreeKioskTerminalList', kErr ? [] : kiosks || []);
 
     const [aErr, rules] = await AlertsManager.GetAll();
-    socket.emit('SetFullAlertRuleList', aErr ? [] : rules || []);
+    socket.emit(
+      'SetFullAlertRuleList',
+      aErr ? [] : MaskSecrets('SetFullAlertRuleList', rules || [])
+    );
 
     // Tile tag badges are derived from this list, so it has to arrive with
     // the first paint just like the client list itself.

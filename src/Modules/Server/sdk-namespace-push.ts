@@ -19,6 +19,7 @@ import {
 } from './serializers';
 import { RegisterRendererSink } from '../../main/renderer-bus';
 import { ToPublicSettings } from '../RemoteAccess';
+import { MaskSecrets } from '../RemoteAccess/stored-secrets';
 import type { SdkNamespace, SdkSocket } from './sdk-namespace-handshake';
 
 type PublicClientInput = Parameters<typeof ToPublicClient>[0];
@@ -130,6 +131,8 @@ function TransformSdkPush(channel: string, args: unknown[]): unknown[] {
       return [((args[0] as PublicFreeKioskInput[]) || []).map(ToPublicFreeKiosk)];
     case 'FreeKioskTerminalUpdated':
       return [ToPublicFreeKiosk(args[0] as PublicFreeKioskInput)];
+    case 'SetFullAlertRuleList':
+      return [MaskSecrets(channel, args[0])];
     default:
       return args;
   }

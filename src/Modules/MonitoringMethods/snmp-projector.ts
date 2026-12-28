@@ -8,7 +8,18 @@
 // device doesn't answer is shown as "not reported", never a failure. See
 // ./_snmp-projector-profiles for the per-brand tables and their provenance.
 import snmp from 'net-snmp';
-import { Esc, Pill, Rows, Row, TextRow, Note, FormatLatency, HealthPill, MonoRow } from './debug';
+import {
+  Esc,
+  Pill,
+  Rows,
+  Row,
+  TextRow,
+  Note,
+  FormatLatency,
+  HealthPill,
+  MonoRow,
+  SnmpRow,
+} from './debug';
 import {
   IDENTITY_OIDS,
   GetProfile,
@@ -382,7 +393,7 @@ function Debug(Result: MonitoringResult, Target: MonitoringTargetLike): string {
 
   const Head = Rows([
     TextRow('Host', `${Config.Address || '-'}:${Config.Port}`),
-    IdentityRow('SNMP', `v${Config.Version} · ${Config.Community}`),
+    SnmpRow(Config.Version, Config.Community),
     Row('Profile', ProfileValue),
     Row('Status', HealthPill(Result)),
     Reachable
@@ -416,10 +427,6 @@ function Debug(Result: MonitoringResult, Target: MonitoringTargetLike): string {
     Notes.push('<div class="mt-2">' + Note(Profile.Note) + '</div>');
   }
   return Head + Notes.join('');
-}
-
-function IdentityRow(Label: string, Value: unknown): string {
-  return Row(Label, `<span class="font-monospace">${Esc(String(Value))}</span>`);
 }
 
 export const Name = 'Projector Status (SNMP)';

@@ -377,6 +377,17 @@ function wireLogin() {
 
 wireLogin();
 
+// A stored password or webhook address reaches a browser as "[stored, not shown: ...]"
+// (src/Modules/RemoteAccess/stored-secrets.ts). Selecting the field selects all of
+// that, so typing replaces it and Delete clears it.
+function StoredSecretField(e: Event) {
+  const Field = e.target;
+  if (!(Field instanceof HTMLInputElement) || !Field.value.startsWith('[stored, not shown')) return;
+  Field.select();
+}
+document.addEventListener('focusin', StoredSecretField);
+document.addEventListener('click', StoredSecretField);
+
 // Server greeting: decides whether to prompt for a passcode or start directly.
 socket.on('hello', (config: WebUiConfig) => {
   if (started) {

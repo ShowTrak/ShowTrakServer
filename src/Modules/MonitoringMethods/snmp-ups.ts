@@ -15,11 +15,11 @@ import {
   RunUpsHealth,
   ParseThresholds,
   UpsDebug,
-  IdentityRow,
   EvaluateHealth,
   type SnmpSession,
   type UpsTarget,
 } from './_snmp-ups-shared';
+import { SnmpRow } from './debug';
 import { DEFAULT_MONITORING_INTERVAL_MS } from '../Config/constants';
 import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
 import { AddressPortError } from './_target-checks';
@@ -94,9 +94,7 @@ async function Run(Target: MonitoringTargetLike): Promise<MonitoringResult> {
 
 function Debug(Result: MonitoringResult, Target: MonitoringTargetLike): string {
   const Config = ParseConfig(Target);
-  return UpsDebug(Result, Config.Address, Config.Port, [
-    IdentityRow('SNMP', `v${Config.Version} · ${Config.Community}`),
-  ]);
+  return UpsDebug(Result, Config.Address, Config.Port, [SnmpRow(Config.Version, Config.Community)]);
 }
 
 export const Name = 'UPS Health (SNMP v1/v2c)';

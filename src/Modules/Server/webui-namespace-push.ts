@@ -7,6 +7,7 @@ import type { ClientPatch, ClientView, GroupView } from '@showtrak/protocol';
 import { ToPublicClient, ToPublicGroup } from './serializers';
 import { RegisterRendererSink } from '../../main/renderer-bus';
 import { PUSH_ALLOWLIST, SUPPRESSED_BULK_ACTIONS, ToPublicSettings } from '../RemoteAccess';
+import { MaskSecrets } from '../RemoteAccess/stored-secrets';
 import type { WebNamespace, WebSocket } from './webui-namespace-session';
 
 // Source shape accepted by the public client serializer (used when transforming
@@ -31,6 +32,10 @@ function TransformWebPush(channel: string, args: unknown[]): unknown[] {
     // The browser has no settings pane, so it gets the public rows and no groups.
     case 'UpdateSettings':
       return [ToPublicSettings(args[0] as unknown[]), []];
+    case 'SetFullMonitoringTargetList':
+    case 'MonitoringTargetUpdated':
+    case 'SetFullAlertRuleList':
+      return [MaskSecrets(channel, args[0])];
     default:
       return args;
   }

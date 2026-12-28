@@ -2,6 +2,7 @@
 // monitors and their checks, and the metric alarms of FreeKiosk terminals.
 import type { MonitoringCheckView } from '@showtrak/protocol';
 import { IsArray } from '@showtrak/protocol/common';
+import { Manager as MonitoringMethods } from '../MonitoringMethods';
 import { TRIGGERS } from './triggers';
 import type { AlertContext } from './evaluation';
 import { evaluateAgainstRules } from './dispatch';
@@ -24,6 +25,17 @@ const FreeKioskAlarmState = new Map<string, Set<string>>();
 // baseline instead of alerting: a terminal that was already over threshold when
 // ShowTrak started has not just gone wrong.
 const FreeKioskSeenState = new Set<string>();
+
+// A monitor for an alert's RawData, which leaves the server: the HTTP action posts it
+// and every browser is sent it. No password a check holds goes along.
+function WithoutSecrets(Target: AlertTargetLike): AlertTargetLike {
+  if (!IsArray(Target.Checks)) return Target;
+  const Checks = Target.Checks as Array<MonitoringCheckView | null>;
+  return {
+    ...Target,
+    Checks: Checks.map((Check) => Check && MonitoringMethods.RedactCheck(Check)),
+  };
+}
 
 // The degraded edge, shared by clients, monitors and checks: hold a fault that
 // was already true at first sight, announce a new one, and announce the
@@ -234,7 +246,7 @@ export async function HandleMonitoringTargetUpdated(Target: AlertTargetLike) {
     TriggerType: TRIGGERS.CLIENT_OFFLINE,
     Severity: 'warning',
     LastError: Target.LastError || null,
-    RawData: Target,
+    RawData: WithoutSecrets(Target),
   });
 
   if (typeof Prev !== 'boolean') {
@@ -249,7 +261,7 @@ export async function HandleMonitoringTargetUpdated(Target: AlertTargetLike) {
           ...TargetBase,
           TriggerType: TRIGGERS.CLIENT_ONLINE,
           Severity: 'success',
-          RawData: Target,
+          RawData: WithoutSecrets(Target),
         })
       );
     }
@@ -273,13 +285,13 @@ export async function HandleMonitoringTargetUpdated(Target: AlertTargetLike) {
         Degraded: true,
         LastLatencyMs: Target.LastLatencyMs == null ? null : Target.LastLatencyMs,
         LastError: Target.LastError || null,
-        RawData: Target,
+        RawData: WithoutSecrets(Target),
       }),
       () => ({
         ...TargetBase,
         TriggerType: TRIGGERS.CLIENT_RECOVERED,
         Severity: 'success',
-        RawData: Target,
+        RawData: WithoutSecrets(Target),
       })
     )
   );
@@ -351,7 +363,7 @@ function announceCheck(
     TriggerType: TRIGGERS.CLIENT_OFFLINE,
     Severity: 'warning',
     LastError: Check.LastError || null,
-    RawData: Check,
+    RawData: MonitoringMethods.RedactCheck(Check),
   });
 
   if (typeof PrevCheck !== 'boolean') {
@@ -366,7 +378,7 @@ function announceCheck(
           ...BaseContext,
           TriggerType: TRIGGERS.CLIENT_ONLINE,
           Severity: 'success',
-          RawData: Check,
+          RawData: MonitoringMethods.RedactCheck(Check),
         })
       );
     }
@@ -386,13 +398,13 @@ function announceCheck(
         Degraded: true,
         LastLatencyMs: Check.LastLatencyMs == null ? null : Check.LastLatencyMs,
         LastError: Check.LastError || null,
-        RawData: Check,
+        RawData: MonitoringMethods.RedactCheck(Check),
       }),
       () => ({
         ...BaseContext,
         TriggerType: TRIGGERS.CLIENT_RECOVERED,
         Severity: 'success',
-        RawData: Check,
+        RawData: MonitoringMethods.RedactCheck(Check),
       })
     )
   );

@@ -341,6 +341,12 @@ const Manager = {
     return RedactSensitiveValues(Array.isArray(Method.Settings) ? Method.Settings : [], Values);
   },
 
+  // A check with its settings masked like that.
+  RedactCheck: <Check extends { Method: string; Settings?: unknown }>(View: Check) => ({
+    ...View,
+    Settings: Manager.RedactSettings(View.Method, View.Settings),
+  }),
+
   // --- Controllable actions ------------------------------------------------
 
   GetActions: (ID: string): MonitoringActionDef[] => {

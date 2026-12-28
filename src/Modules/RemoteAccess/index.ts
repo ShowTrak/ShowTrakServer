@@ -23,6 +23,7 @@
 
 import { Manager as SettingsManager } from '../SettingsManager';
 import { Manager as ModeManager } from '../ModeManager';
+import { MaskSecrets, RestoreSecrets } from './stored-secrets';
 import type { SubscribeChannel } from '../IPCRegistry/channels';
 import { IsArray } from '@showtrak/protocol/common';
 import type { OSCBulkActionType, SdkRpcError } from '@showtrak/protocol';
@@ -309,7 +310,27 @@ export function ToRemoteResult(Channel: string, Result: unknown): unknown {
     const { ApiKey: _ApiKey, ...Rest } = Result as Record<string, unknown>;
     return Rest;
   }
-  return Result;
+  return MaskSecrets(Channel, Result);
+}
+
+/**
+ * Answer an authorised invoke from a remote surface: what it was given in place of
+ * a stored secret is the secret again for the handler, and no secret leaves with
+ * the answer.
+ */
+export async function AnswerRemote(
+  Channel: string,
+  Handler: (event: null, ...args: unknown[]) => unknown,
+  RawArgs: unknown
+): Promise<unknown> {
+  let Args: unknown[];
+  try {
+    Args = RestoreSecrets(Channel, IsArray(RawArgs) ? RawArgs : []);
+  } catch (Err) {
+    // The answer of a handler that refuses what it was sent.
+    return [Err instanceof Error ? Err.message : String(Err), null];
+  }
+  return ToRemoteResult(Channel, await Handler(null, ...Args));
 }
 
 /** Reduce a settings list to the rows a remote surface may see. */

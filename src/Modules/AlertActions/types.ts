@@ -1,9 +1,12 @@
 // Shared types for the AlertActions family.
-import type { AlertActionSettingField } from '@showtrak/protocol';
+import type { AlertActionSettingField as SettingField } from '@showtrak/protocol';
 
 // An action's settings schema reaches the rule editor as it is declared
-// (GetAlertActionTypes), so each field is the protocol's.
-export type { AlertActionSettingField };
+// (GetAlertActionTypes), so each field is the protocol's. `Sensitive` marks a
+// credential, as it does in the monitoring methods' schemas.
+export interface AlertActionSettingField extends SettingField {
+  Sensitive?: boolean;
+}
 
 export interface AlertActionResult {
   Success: boolean;

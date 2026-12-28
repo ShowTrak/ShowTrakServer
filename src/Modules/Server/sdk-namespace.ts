@@ -39,6 +39,7 @@
 // ./sdk-namespace-push, and what a connected socket can send (the command map,
 // the rpc bridge, live levels) in ./sdk-namespace-handlers.
 
+import type { AlertRuleView } from '@showtrak/protocol';
 import { CreateLogger } from '../Logger';
 import { Manager as BroadcastManager } from '../Broadcast';
 import { Manager as SettingsManager } from '../SettingsManager';
@@ -66,6 +67,7 @@ import {
   ToPublicFreeKiosk,
 } from './serializers';
 import { ToPublicSettings } from '../RemoteAccess';
+import { MaskSecrets } from '../RemoteAccess/stored-secrets';
 import {
   AuthenticateSdkSocket,
   EndSessionsNotAdmitted,
@@ -172,7 +174,10 @@ async function SendSdkInitialState(socket: SdkSocket): Promise<void> {
       }
       try {
         const [aErr, Rules] = await AlertsManager.GetAll();
-        socket.emit('SetFullAlertRuleList', aErr ? [] : Rules || []);
+        socket.emit(
+          'SetFullAlertRuleList',
+          aErr ? [] : (MaskSecrets('SetFullAlertRuleList', Rules || []) as AlertRuleView[])
+        );
       } catch {
         socket.emit('SetFullAlertRuleList', []);
       }

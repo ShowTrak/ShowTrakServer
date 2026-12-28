@@ -13,7 +13,7 @@ import type {
 const ID = 'telegram-bot';
 
 const Settings: AlertActionSettingField[] = [
-  { Key: 'BotToken', Label: 'Bot Token', Type: 'string', Default: '' },
+  { Key: 'BotToken', Label: 'Bot Token', Type: 'string', Default: '', Sensitive: true },
   { Key: 'ChatID', Label: 'Chat ID', Type: 'string', Default: '' },
   TIMEOUT_SETTING_FIELD,
 ];

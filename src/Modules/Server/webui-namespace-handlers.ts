@@ -5,7 +5,6 @@
 // connection handler awaits anything (see there).
 import type { WebUiResponse } from '@showtrak/protocol';
 import { CreateLogger } from '../Logger';
-import { IsArray } from '@showtrak/protocol/common';
 import { GetHandler } from '../../main/handler-registry';
 import { CloseLogConsole, OpenLogConsole } from '../../main/log-console';
 import {
@@ -16,7 +15,7 @@ import {
 } from '../../main/monitoring-live';
 import { GetRainbowMode, SetRainbowMode } from '../../main/rainbow-mode';
 import { RunWithAuditSource } from '../AuditLog/source';
-import { ToRemoteResult } from '../RemoteAccess';
+import { AnswerRemote } from '../RemoteAccess';
 import {
   AuthorizeWebChannel,
   ClearLoginFailures,
@@ -116,12 +115,11 @@ function RegisterRpcBridge(socket: WebSocket): void {
       if (!Decision.allowed) return cb && cb({ error: Decision.reason || 'forbidden' });
       const Handler = GetHandler(channel);
       if (typeof Handler !== 'function') return cb && cb({ error: 'unknown_channel' });
-      const Args = IsArray(args) ? args : [];
       const Address = (socket.handshake && socket.handshake.address) || '';
       const Result = await RunWithAuditSource(Address ? `Web UI (${Address})` : 'Web UI', () =>
-        Handler(null, ...Args)
+        AnswerRemote(channel, Handler, args)
       );
-      if (cb) cb({ result: ToRemoteResult(channel, Result) });
+      if (cb) cb({ result: Result });
     } catch (e) {
       Logger.error('Web UI rpc failed:', e);
       if (cb) cb({ error: 'failed' });

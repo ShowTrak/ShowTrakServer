@@ -66,6 +66,15 @@ export function MonoRow(Label: string, Value: unknown): string {
   return Row(Label, `<span class="font-monospace">${Esc(String(Value))}</span>`);
 }
 
+// The SNMP version and community. The community is a secret: a remote surface does
+// not get what is in the marked span (../RemoteAccess/stored-secrets).
+export function SnmpRow(Version: unknown, Community: unknown): string {
+  return Row(
+    'SNMP',
+    `<span class="font-monospace">${Esc(`v${String(Version)} · `)}<span data-secret>${Esc(Community)}</span></span>`
+  );
+}
+
 export function Rows(List?: Array<string | false | null | undefined> | null): string {
   return `<div class="d-grid gap-0">${(List || []).filter(Boolean).join('')}</div>`;
 }

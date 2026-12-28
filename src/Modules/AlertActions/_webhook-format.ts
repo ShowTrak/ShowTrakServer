@@ -37,7 +37,7 @@ export function NormalizeMode(Value: unknown): WebhookMode {
 // --- Settings ------------------------------------------------------------------
 
 export const WEBHOOK_SETTINGS: AlertActionSettingField[] = [
-  { Key: 'WebhookURL', Label: 'Webhook URL', Type: 'string', Default: '' },
+  { Key: 'WebhookURL', Label: 'Webhook URL', Type: 'string', Default: '', Sensitive: true },
   ModeSettingField,
   TIMEOUT_SETTING_FIELD,
 ];

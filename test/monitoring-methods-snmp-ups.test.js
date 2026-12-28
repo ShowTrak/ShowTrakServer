@@ -385,7 +385,7 @@ test('the debug panel shows the host, transport identity and readings', async ()
 
   const Html = Ups.Debug(Result, T);
   assert.match(Html, /10\.0\.0\.20:1610/);
-  assert.match(Html, /v2c · showtrak/);
+  assert.match(Html, /v2c · <span data-secret>showtrak<\/span>/);
   assert.match(Html, /Healthy/);
   assert.match(Html, /Normal/); // battery status + output source labels
   assert.match(Html, /100%/);
