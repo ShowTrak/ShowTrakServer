@@ -167,6 +167,32 @@ async function EnsureApiKey(): Promise<void> {
   }
 }
 
+// How long a connection made while the SDK API is off is kept waiting before it is
+// dropped. Whatever connects keeps trying by itself, so this is also about how
+// often each one tries, and how soon it is back once the API is on again.
+const SDK_OFF_HOLD_MS = 5000;
+// The addresses already named in the log since the SDK API was last on.
+const LoggedWhileOff = new Set<string>();
+
+// The SDK API is off: drop the connection without an answer. An installed SDK
+// (up to 1.8.1, Companion and ShowTrak Remote with it) gives up for good once it
+// is told that it is refused, and has to be restarted by hand when the API is on
+// again. A connection that only closes is one it retries on its own.
+function DropWhileOff(socket: SdkSocket, IP: string): void {
+  if (!LoggedWhileOff.has(IP)) {
+    LoggedWhileOff.add(IP);
+    Logger.log('SDK connection not let in: the SDK API is off', { ip: IP });
+  }
+  const Timer = setTimeout(() => {
+    try {
+      socket.conn.close();
+    } catch {
+      /* intentional: already gone */
+    }
+  }, SDK_OFF_HOLD_MS);
+  if (typeof Timer.unref === 'function') Timer.unref();
+}
+
 // Refuse an IP that is still cooling off, logged and told when to try again.
 // Returns whether it was refused.
 function RefusedWhileThrottled(
@@ -206,9 +232,14 @@ async function AuthenticateSdkSocket(socket: SdkSocket, next: (err?: Error) => v
     PairingThrottle.Sweep(Now);
 
     const Cfg = await GetSdkConfig();
-    if (!Cfg.Enabled) return next(new Error('SDK API is disabled'));
-
     const Auth = (socket.handshake && socket.handshake.auth) || {};
+    if (!Cfg.Enabled) {
+      // Pairing is one attempt with a person waiting, who is told why it fails.
+      if (Auth.pair === true) return next(new Error('SDK API is disabled'));
+      return DropWhileOff(socket, IP);
+    }
+    LoggedWhileOff.clear();
+
     const PresentedToken = String(Auth.deviceToken || '').trim();
     const PresentedKey = String(Auth.apiKey || '');
 
@@ -315,9 +346,9 @@ async function EndSessionsNotAdmitted(Sockets: () => Iterable<SdkSocket>): Promi
       id: Socket.id,
     });
     try {
-      // Closed underneath rather than disconnected: an SDK then tries once more
-      // on its own and is told why it is refused, where one that is disconnected
-      // only ever learns that it is.
+      // Closed underneath rather than disconnected, which an SDK takes as final:
+      // it tries again on its own. After a changed key it is then told why it is
+      // refused; while the SDK API is off it goes on trying (DropWhileOff).
       Socket.conn.close();
     } catch {
       /* intentional: one dead socket must not block ending the rest */

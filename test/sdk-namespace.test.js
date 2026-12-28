@@ -94,12 +94,40 @@ test('a whitespace-only configured key counts as not configured', async () => {
   assert.match(String(Err.message), /not configured/i);
 });
 
-test('the feature switch refuses connections even with the right key', async () => {
+test('while the SDK API is off a connection is dropped without an answer', async (t) => {
+  // Told that it is refused, an SDK (1.8.1 and earlier) stops for good: Companion
+  // stayed dead after the switch was turned off and on again. One whose connection
+  // only closes tries again by itself.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  state = freshState();
+  state.settings.SDK_API_ENABLED = 0;
+  state.devicesByToken['good-token'] = { DeviceID: 'device-1' };
+  const { NS } = boot();
+  for (const Options of [
+    { apiKey: 'a'.repeat(48) },
+    { apiKey: 'wrong' },
+    { auth: { deviceToken: 'good-token' } },
+  ]) {
+    const Socket = fakeSocket(Options);
+    let Closed = false;
+    Socket.conn = { close: () => (Closed = true) };
+    let Answered = false;
+    void NS.middleware(Socket, () => (Answered = true));
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    assert.equal(Closed, false, 'it retries at once if it is dropped at once');
+    t.mock.timers.tick(5000);
+    assert.equal(Closed, true);
+    assert.equal(Answered, false);
+  }
+});
+
+test('a device that asks to pair while the SDK API is off is told so', async () => {
+  // One attempt, with somebody waiting for the outcome.
   state = freshState();
   state.settings.SDK_API_ENABLED = 0;
   const { NS } = boot();
-  const Err = await handshake(NS, fakeSocket({ apiKey: 'a'.repeat(48) }));
-  assert.match(String(Err.message), /disabled/i);
+  const Err = await handshake(NS, fakeSocket({ auth: { pair: true } }));
+  assert.match(String(Err.message), /SDK API is disabled/);
 });
 
 test('an unset enabled flag defaults to ON', async () => {
