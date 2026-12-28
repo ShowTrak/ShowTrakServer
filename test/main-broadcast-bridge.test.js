@@ -231,6 +231,40 @@ test('a script change schedules a deployment only when the fingerprint moves', a
   assert.equal(deployments.scheduled, First + 1);
 });
 
+// No scripts directory is not a catalog without scripts: what the clients hold is
+// not taken from them because a folder was moved, a drive pulled or a share lost.
+test('nothing is deployed while there is no scripts directory, and everything once it is back', async () => {
+  state.fingerprint = 'fp-C';
+  await emit('ScriptsUpdated');
+  const Before = deployments.scheduled;
+
+  // Whatever the fingerprint says meanwhile.
+  state.directoryMissing = true;
+  state.directoryReturned = true;
+  await emit('ScriptsUpdated');
+  state.fingerprint = 'fp-D';
+  await emit('ScriptsUpdated');
+  assert.equal(deployments.scheduled, Before);
+  assert.equal(channels().filter((C) => C === 'SetScriptList').length, 3, 'the window is told');
+
+  // Back with what was deployed last: a client that came online meanwhile got
+  // nothing, so they all get it. Once.
+  state.fingerprint = 'fp-C';
+  state.directoryMissing = false;
+  await emit('ScriptsUpdated');
+  assert.equal(deployments.scheduled, Before + 1);
+  await emit('ScriptsUpdated');
+  assert.equal(deployments.scheduled, Before + 1);
+
+  // Back with something else: one deployment, not one for each reason.
+  state.directoryReturned = true;
+  state.fingerprint = 'fp-E';
+  await emit('ScriptsUpdated');
+  assert.equal(deployments.scheduled, Before + 2);
+  await emit('ScriptsUpdated');
+  assert.equal(deployments.scheduled, Before + 2);
+});
+
 // --- ReinitializeSystem -----------------------------------------------------
 
 test('ReinitializeSystem reloads caches then pushes the full topology', async () => {

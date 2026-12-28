@@ -103,6 +103,9 @@ async function UpdateScriptExecutions(Executions: ScriptExecutionInfo[]): Promis
 // trigger deployment when the fingerprint has actually changed to avoid reacting
 // to filesystem noise (Spotlight, Time Machine, etc.) that fires the directory
 // watcher without any script content changing.
+// Not while there is no scripts directory: the clients keep what they hold (see
+// DeployTo in ./deployment). Once it is back they all get what is in it, also when
+// that is what was deployed last: a client that came online meanwhile got nothing.
 let LastScriptDeploymentFingerprint: string | null = null;
 async function OnScriptsUpdated(): Promise<void> {
   // From the first moment: a run asked for right after a save is not to be sent
@@ -111,7 +114,9 @@ async function OnScriptsUpdated(): Promise<void> {
   try {
     await UpdateScriptList();
     const CurrentFingerprint = await ScriptManager.GetDeploymentFingerprint();
-    if (CurrentFingerprint !== LastScriptDeploymentFingerprint) {
+    if (ScriptManager.IsDirectoryMissing()) return;
+    const Returned = ScriptManager.TakeDirectoryReturn();
+    if (Returned || CurrentFingerprint !== LastScriptDeploymentFingerprint) {
       LastScriptDeploymentFingerprint = CurrentFingerprint;
       ScheduleScriptChangeDeployment();
     }

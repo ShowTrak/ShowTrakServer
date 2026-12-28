@@ -190,6 +190,17 @@ async function DeployTo(
     });
     return;
   }
+  // With no scripts directory the catalog is empty, and deploying it would delete
+  // every script these clients hold: because a folder was moved, a drive pulled or
+  // a share lost. They keep what they have, and all get what is in the directory
+  // once it is back (see OnScriptsUpdated in ./broadcast-bridge-scripts).
+  if (ScriptManager.IsDirectoryMissing()) {
+    Logger.warn('Skipping script deployment; there is no scripts directory', {
+      reason: Reason,
+      targets: DeployTargets.length,
+    });
+    return;
+  }
 
   Logger.log('Triggering script deployment', {
     reason: Reason,

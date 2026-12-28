@@ -102,6 +102,10 @@ interface ScriptManagerType {
   GetDeploymentFingerprint(): Promise<string>;
   /** Whether a client that reports this fingerprint holds the scripts as they are now. */
   IsCurrentDeployment(Reported: string): Promise<boolean>;
+  /** Whether the catalog is empty because there is no scripts directory to read. */
+  IsDirectoryMissing(): boolean;
+  /** Whether the scripts directory was missing since this was last asked. */
+  TakeDirectoryReturn(): boolean;
   Get(ID: string): Promise<ScriptCatalogEntry | null>;
   GetEditable(ID: string): Promise<Result<ScriptEditable>>;
   SaveFields(ID: string, Fields: ScriptEditableInput): Promise<Result<ScriptSaveResult>>;
@@ -124,6 +128,14 @@ let DeploymentFingerprint = '';
 // the empty catalog stands only while it is the watch it was read under.
 const EMPTY_RESCAN_MS = 5000;
 let LastScan: { Directory: string; At: number; Watch: number } | null = null;
+// No scripts directory is not a catalog without scripts. A folder that was moved, a
+// drive that was pulled or a share that is lost leaves nothing to read, and what is
+// deployed then would delete every script on every client. So nothing is deployed
+// while it is missing (see DeployTo in main/deployment), the fingerprint goes on
+// saying what the clients were last sent, and once the directory is back they all
+// get what is in it (see OnScriptsUpdated in main/broadcast-bridge-scripts).
+let DirectoryMissing = false;
+let DirectoryWasMissing = false;
 
 // Methods are assigned incrementally below (some helpers reference Manager.X
 // before all are defined), so the surface is declared up front and populated.
@@ -160,6 +172,8 @@ async function ScanScripts(): Promise<ScriptCatalogEntry[]> {
   Logger.log(`Loading scripts from ${ScriptsDirectory}`);
   if (!(await FileExists(ScriptsDirectory))) {
     Scripts = [];
+    DirectoryMissing = true;
+    DirectoryWasMissing = true;
     LastScan = { Directory: ScriptsDirectory, At: Date.now(), Watch: 0 };
     return Scripts;
   }
@@ -178,6 +192,7 @@ async function ScanScripts(): Promise<ScriptCatalogEntry[]> {
   }
   PruneChecksumCache(ScriptsDirectory, TempScripts);
   Scripts = TempScripts;
+  DirectoryMissing = false;
   DeploymentFingerprint = BuildDeploymentFingerprint(CatalogForClients(Scripts));
   LastScan = { Directory: ScriptsDirectory, At: Date.now(), Watch };
   return Scripts;
@@ -208,6 +223,14 @@ Manager.IsCurrentDeployment = async (Reported) => {
   if (!Reported) return false;
   if (Reported === (await Manager.GetDeploymentFingerprint())) return true;
   return Reported === BuildDeploymentFingerprint(CatalogForClients(Scripts), { WithIcon: false });
+};
+
+Manager.IsDirectoryMissing = () => DirectoryMissing;
+
+Manager.TakeDirectoryReturn = () => {
+  if (DirectoryMissing || !DirectoryWasMissing) return false;
+  DirectoryWasMissing = false;
+  return true;
 };
 
 Manager.GetDeploymentFingerprint = async () => {

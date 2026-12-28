@@ -25,6 +25,7 @@ const restore = installModuleMocks([
     value: M({
       GetDeploymentFingerprint: async () => CURRENT,
       IsCurrentDeployment: async (Reported) => Reported === CURRENT,
+      IsDirectoryMissing: () => false,
     }),
   },
   {

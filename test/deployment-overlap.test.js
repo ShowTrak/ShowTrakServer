@@ -47,6 +47,8 @@ installModuleMocks([
       GetScripts: async () => [{ ID: 'a', isValid: true }],
       GetDeploymentFingerprint: async () => Fingerprint,
       IsCurrentDeployment: async (Reported) => Reported === Fingerprint,
+      IsDirectoryMissing: () => false,
+      TakeDirectoryReturn: () => false,
     }),
   },
   {

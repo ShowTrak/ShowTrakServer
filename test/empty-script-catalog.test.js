@@ -88,6 +88,43 @@ test('emptied again, the catalog is empty at once and the folder is not walked f
   assert.equal(State.Walks, Walks);
 });
 
+// No Scripts folder is not a folder without scripts. What the clients were last
+// sent stays what they are held to, so that nothing is taken from them because the
+// folder was moved, a drive pulled or a share lost, and once it is back they are
+// all owed what is in it.
+test('a Scripts folder that is missing is told apart from one without scripts', async (t) => {
+  const State = Load(t, true);
+  const { Manager } = State;
+  State.Write('Kept');
+  assert.equal((await Manager.GetScripts()).length, 1);
+  const Deployed = await Manager.GetDeploymentFingerprint();
+  assert.deepEqual([Manager.IsDirectoryMissing(), Manager.TakeDirectoryReturn()], [false, false]);
+
+  const Away = `${State.Dir}.away`;
+  t.after(() => fs.rmSync(Away, { recursive: true, force: true }));
+  fs.renameSync(State.Dir, Away);
+  assert.deepEqual(await Manager.ReloadScripts(), []);
+  assert.equal(Manager.IsDirectoryMissing(), true);
+  assert.equal(await Manager.GetDeploymentFingerprint(), Deployed);
+  assert.equal(await Manager.IsCurrentDeployment(Deployed), true);
+  assert.equal(Manager.TakeDirectoryReturn(), false, 'not back yet');
+
+  fs.renameSync(Away, State.Dir);
+  assert.equal((await Manager.ReloadScripts()).length, 1);
+  assert.equal(Manager.IsDirectoryMissing(), false);
+  assert.equal(await Manager.GetDeploymentFingerprint(), Deployed);
+  assert.deepEqual([Manager.TakeDirectoryReturn(), Manager.TakeDirectoryReturn()], [true, false]);
+
+  // A folder that is there and holds no script is a catalog: an empty one, which
+  // is what the clients are then held to.
+  fs.rmSync(path.join(State.Dir, 'Kept'), { recursive: true });
+  assert.deepEqual(await Manager.ReloadScripts(), []);
+  assert.equal(Manager.IsDirectoryMissing(), false);
+  assert.notEqual(await Manager.GetDeploymentFingerprint(), Deployed);
+  assert.equal(await Manager.IsCurrentDeployment(Deployed), false);
+  assert.equal(Manager.TakeDirectoryReturn(), false);
+});
+
 test('a folder that cannot be watched is looked at again, but not at every request', async (t) => {
   const State = Load(t, false);
   t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });

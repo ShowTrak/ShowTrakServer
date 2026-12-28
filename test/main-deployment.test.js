@@ -35,6 +35,7 @@ const state = {
   addTaskId: 1,
   executions: [],
   clientGetThrows: false,
+  directoryMissing: false,
 };
 
 /** Register a client the deployment resolver will see. */
@@ -46,6 +47,7 @@ function client(UUID, { Online = true, ScriptsFingerprint = 'fp-old', Integrated
 const scriptMgr = recordingManager({
   GetDeploymentFingerprint: () => state.serverFingerprint,
   IsCurrentDeployment: async (Reported) => !!Reported && Reported === state.serverFingerprint,
+  IsDirectoryMissing: () => state.directoryMissing,
   GetScripts: () => state.scripts,
 });
 const clientMgr = recordingManager({
@@ -99,6 +101,7 @@ function freshDeployment() {
   state.scripts = [{ ID: 'a', isValid: true }];
   state.addTaskId = 1;
   state.clientGetThrows = false;
+  state.directoryMissing = false;
   logs.warns.length = 0;
   logs.errors.length = 0;
   for (const M of [scriptMgr, clientMgr, serverMgr, execMgr]) M.__calls.length = 0;
@@ -414,6 +417,38 @@ test('a failing queued flush is caught and logged', async () => {
   D.ReconcileDeploymentQueueAfterExecutions([]);
   await new Promise((resolve) => setImmediate(resolve));
   assert.ok(logs.errors.length >= 1);
+});
+
+// --- No scripts directory ----------------------------------------------------
+
+// The catalog is empty then, and a deployment of it deletes every script on the
+// client: because a folder was moved, a drive pulled or a share lost.
+test('with no scripts directory nothing is deployed, whoever asks', async () => {
+  const D = freshDeployment();
+  client('pc-1');
+  client('pc-2', { ScriptsFingerprint: 'fp-server' });
+  state.directoryMissing = true;
+  for (const Reason of ['manual-request', 'client-online', 'run-requested', 'scripts-changed']) {
+    await D.TriggerScriptDeployment(['pc-1', 'pc-2'], Reason);
+  }
+  assert.deepEqual(dispatches(), []);
+  assert.equal(logs.warns.length, 4, 'and the log says so each time');
+
+  // It is back: the same requests go out.
+  state.directoryMissing = false;
+  await D.TriggerScriptDeployment(['pc-1', 'pc-2'], 'client-online');
+  assert.deepEqual(
+    dispatches().map((Args) => Args[1]),
+    [['pc-1']]
+  );
+});
+
+test('a client with nothing to get is not logged as held back', async () => {
+  const D = freshDeployment();
+  client('pc-1', { ScriptsFingerprint: 'fp-server' });
+  state.directoryMissing = true;
+  await D.TriggerScriptDeployment(['pc-1'], 'client-online');
+  assert.deepEqual([dispatches().length, logs.warns.length], [0, 0]);
 });
 
 // --- The debounce timer -----------------------------------------------------

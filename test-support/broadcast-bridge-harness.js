@@ -41,6 +41,8 @@ const state = {
   scripts: [{ ID: 'a' }],
   decorated: [{ ID: 'a', Whitelist: null }],
   fingerprint: 'fp-1',
+  directoryMissing: false,
+  directoryReturned: false,
   routes: [{ Path: '/a' }],
   isSerialCritical: [null, false],
   isNameCritical: [null, false],
@@ -109,6 +111,13 @@ const scriptMgr = recordingManager({
   GetScripts: () => state.scripts,
   GetDeploymentFingerprint: () => state.fingerprint,
   IsCurrentDeployment: async (Reported) => Reported === state.fingerprint,
+  IsDirectoryMissing: () => state.directoryMissing,
+  // Once, as the real one answers it.
+  TakeDirectoryReturn: () => {
+    const Returned = state.directoryReturned && !state.directoryMissing;
+    if (Returned) state.directoryReturned = false;
+    return Returned;
+  },
 });
 const whitelistMgr = recordingManager({ DecorateCatalog: () => state.decorated });
 const adoptionMgr = recordingManager({
@@ -257,6 +266,8 @@ function reset() {
   state.scripts = [{ ID: 'a' }];
   state.decorated = [{ ID: 'a', Whitelist: null }];
   state.fingerprint = 'fp-1';
+  state.directoryMissing = false;
+  state.directoryReturned = false;
   state.isSerialCritical = [null, false];
   state.isNameCritical = [null, false];
   state.isApplicationCritical = [null, false];
