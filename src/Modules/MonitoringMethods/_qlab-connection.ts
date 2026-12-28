@@ -43,7 +43,7 @@ import {
 const Logger = CreateLogger('QLab');
 
 const CONNECT_TIMEOUT_MS = 5000; // give up an unestablished TCP connect after this
-const HEARTBEAT_MS = 10000; // re-query core attributes to refresh + prove liveness
+const HEARTBEAT_MS = 10000; // re-query core attributes, or look for the workspace again
 const STALE_AFTER_MS = 20000; // no successful contact within this → snapshot offline
 const INTEREST_TTL_MS = MONITORING_INTEREST_TTL_MS; // close a connection unobserved this long
 const SWEEP_INTERVAL_MS = 30000;
@@ -104,6 +104,8 @@ interface Connection {
   LastInterestAt: number;
   LastContactAt: number;
   ReconnectAttempts: number;
+  WorkspaceAsks: number; // how often this socket has sent /workspaces
+  WorkspaceJoined: boolean; // the wanted workspace was found over this socket
   ReconnectTimer: NodeJS.Timeout | null;
   HeartbeatTimer: NodeJS.Timeout | null;
   UpdateTimer: NodeJS.Timeout | null;
@@ -145,6 +147,8 @@ class QLabConnectionManagerImpl {
         LastInterestAt: Date.now(),
         LastContactAt: 0,
         ReconnectAttempts: 0,
+        WorkspaceAsks: 0,
+        WorkspaceJoined: false,
         ReconnectTimer: null,
         HeartbeatTimer: null,
         UpdateTimer: null,
@@ -178,6 +182,8 @@ class QLabConnectionManagerImpl {
   private Connect(Conn: Connection): void {
     Conn.State = 'connecting';
     Conn.Stream = Buffer.alloc(0);
+    Conn.WorkspaceAsks = 0;
+    Conn.WorkspaceJoined = false;
     const Socket = new net.Socket();
     Conn.Socket = Socket;
     Socket.setTimeout(CONNECT_TIMEOUT_MS);
@@ -186,10 +192,11 @@ class QLabConnectionManagerImpl {
       Socket.setTimeout(0);
       Conn.ReconnectAttempts = 0;
       // Passcode first (if any), then resolve the workspace; subscription + initial
-      // queries happen once /workspaces replies.
+      // queries happen once /workspaces names it. The heartbeat asks again until then.
       if (Conn.Params.Passcode) this.Send(Conn, '/connect', [Conn.Params.Passcode]);
       this.Send(Conn, '/alwaysReply', [{ Int: 1 }]);
-      this.Send(Conn, '/workspaces', []);
+      this.AskForWorkspace(Conn);
+      this.EnsureHeartbeat(Conn);
     });
 
     Socket.on('data', (Chunk: Buffer) => this.OnData(Conn, Chunk));
@@ -356,6 +363,7 @@ class QLabConnectionManagerImpl {
     const Addr = Reply.Address;
 
     if (Addr.endsWith('/workspaces')) {
+      if (Conn.WorkspaceJoined) return; // a late answer to a question asked twice
       const List = Array.isArray(Reply.Data) ? Reply.Data : [];
       const Wanted = Conn.Params.Workspace;
       // With no workspace configured, target whichever workspace is open (the
@@ -424,10 +432,23 @@ class QLabConnectionManagerImpl {
 
   private OnWorkspaceReady(Conn: Connection): void {
     if (!Conn.Snapshot.WorkspaceID) return;
+    Conn.WorkspaceJoined = true;
+    // The opening messages only counted for the workspaces open at that moment. One
+    // that was opened later has not had the passcode, and QLab may have denied
+    // /alwaysReply. Sent once per connection, right or wrong: QLab delays a client that
+    // repeats a wrong passcode.
+    if (Conn.WorkspaceAsks > 1) {
+      if (Conn.Params.Passcode) this.Send(Conn, this.Ws(Conn, '/connect'), [Conn.Params.Passcode]);
+      this.Send(Conn, '/alwaysReply', [{ Int: 1 }]);
+    }
     // Subscribe to updates for this workspace, then seed all core attributes.
     this.Send(Conn, this.Ws(Conn, '/updates'), [{ Int: 1 }]);
     this.QueryCore(Conn);
-    this.EnsureHeartbeat(Conn);
+  }
+
+  private AskForWorkspace(Conn: Connection): void {
+    Conn.WorkspaceAsks += 1;
+    this.Send(Conn, '/workspaces', []);
   }
 
   // Query the always-tracked attributes (mode, running cues, overrides).
@@ -444,17 +465,17 @@ class QLabConnectionManagerImpl {
     Conn.UpdateTimer = setTimeout(() => {
       Conn.UpdateTimer = null;
       // If we haven't resolved the workspace yet, re-resolve; else refresh core.
-      if (!Conn.Snapshot.WorkspaceID) this.Send(Conn, '/workspaces', []);
+      if (!Conn.WorkspaceJoined) this.AskForWorkspace(Conn);
       else this.QueryCore(Conn);
     }, UPDATE_DEBOUNCE_MS);
     if (typeof Conn.UpdateTimer.unref === 'function') Conn.UpdateTimer.unref();
   }
 
+  // Runs from connect until the connection drops.
   private EnsureHeartbeat(Conn: Connection): void {
     if (Conn.HeartbeatTimer) return;
     Conn.HeartbeatTimer = setInterval(() => {
-      if (Conn.State !== 'ready') return;
-      if (!Conn.Snapshot.WorkspaceID) this.Send(Conn, '/workspaces', []);
+      if (!Conn.WorkspaceJoined) this.AskForWorkspace(Conn);
       else this.QueryCore(Conn);
     }, HEARTBEAT_MS);
     if (typeof Conn.HeartbeatTimer.unref === 'function') Conn.HeartbeatTimer.unref();
