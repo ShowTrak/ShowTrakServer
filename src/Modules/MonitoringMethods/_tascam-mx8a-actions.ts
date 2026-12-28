@@ -26,6 +26,7 @@ import {
 } from './_tascam-mx8a-settings';
 import { DescribeError, IsError, ParseReply, RunMxSession } from './_tascam-mx8a-protocol';
 import type { LiveSession } from './_tascam-mx8a-levels';
+import { RetryBusy } from './_tascam-mx8a-live';
 import {
   BUSY_ERROR,
   LiveAskFor,
@@ -222,6 +223,7 @@ export async function RunAction(
   const Built = BuildActionCommand(ActionID, Params || {});
   if (!Built.Ok) return { Success: false, Error: Built.Error };
   const Key = LiveKey(Config);
+  RetryBusy(Key);
   const Ask = await LiveAskFor(Key, Config.TimeoutMs);
   if (Ask === 'unanswered') return { Success: false, Error: NotSent };
   if (Ask) return SendOverLive(Ask.Live, Ask.Ask, Built);

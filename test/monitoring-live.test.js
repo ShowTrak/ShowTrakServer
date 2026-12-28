@@ -28,6 +28,7 @@ function load() {
     '../Modules/MonitoringMethods': {
       stableStringify: (v) => JSON.stringify(v),
       Manager: {
+        RetryLiveLevels: (method, check) => events.push(`retry ${check.Address}`),
         StartLiveLevels: (method, check, onFrame) => {
           const stream = { method, check, onFrame, stopped: false };
           started.push(stream);
@@ -217,4 +218,20 @@ test('one stream serves a monitor view and its tile; each sees only its own', as
   assert.deepEqual(dash[dash.length - 1], { Tiles: [] });
   hub.CloseMonitorLiveLevels('desktop:1');
   hub.CloseMonitorTileLevels('desktop:1');
+});
+
+test('opening a view whose check streams already without levels has it try again', () => {
+  const { hub, targets, tiles, started, events } = load();
+  targets.set(1, [check(11)]);
+  tiles.push({ TargetID: 1, ...check(11) });
+  hub.OpenMonitorTileLevels('desktop', () => undefined);
+  hub.OpenMonitorLiveLevels('desktop:1', 1, () => undefined);
+  assert.deepEqual(events, ['start 0'], 'nothing is wrong yet');
+  hub.CloseMonitorLiveLevels('desktop:1');
+
+  started[0].onFrame({ State: 'unavailable', Message: 'taken', Channels: [] });
+  hub.OpenMonitorLiveLevels('desktop:1', 1, () => undefined);
+  assert.deepEqual(events, ['start 0', 'retry 10.0.0.5']);
+  hub.CloseMonitorLiveLevels('desktop:1');
+  hub.CloseMonitorTileLevels('desktop');
 });

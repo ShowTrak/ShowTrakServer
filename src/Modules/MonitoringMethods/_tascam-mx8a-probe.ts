@@ -20,6 +20,7 @@ import {
   type LoginState,
 } from './_tascam-mx8a-protocol';
 import type { LiveSession } from './_tascam-mx8a-levels';
+import { RetryBusy } from './_tascam-mx8a-live';
 import {
   ClearUnanswered,
   LiveAskFor,
@@ -223,6 +224,8 @@ async function QueryOwnSession(Config: MxConfig, Channels: MonitoredChannel[]): 
       Probe.Snapshot.Login = 'unanswered';
     }
     if (Probe.Snapshot.Login === 'ok' && !Probe.Snapshot.Incomplete) ClearUnanswered(Key);
+    // Whoever held the connection has let go of it.
+    if (Probe.Snapshot.Login === 'ok') RetryBusy(Key);
     if (Probe.Snapshot.Login !== 'unexpected')
       NoteAnswered(Config, Probe.Snapshot.Login === 'busy');
     if (Probe.Snapshot.Login === 'ok' && Probe.Snapshot.Incomplete) {

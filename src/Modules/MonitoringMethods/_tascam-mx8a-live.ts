@@ -71,6 +71,7 @@ import {
   DiagFor,
   FormatDuration,
   LIVE_SUMMARY_MS,
+  LiveForUnit,
   LiveKey,
   LiveSessions,
   Logger,
@@ -281,7 +282,10 @@ async function MeterLiveConnection(
   // Turned away by a connection of our own the unit has not let go of yet.
   const Ours = State === 'busy' && RecentlyUnanswered(Live.Key);
   NoteAnswered(Live.Config, State === 'busy' && !Ours);
-  if (State === 'busy') return SetLiveProblem(Live, Ours ? UNANSWERED_ERROR : BUSY_ERROR);
+  if (State === 'busy') {
+    Stats.TurnedAway = true;
+    return SetLiveProblem(Live, Ours ? UNANSWERED_ERROR : BUSY_ERROR);
+  }
   if (State === 'refused') return SetLiveProblem(Live, 'The unit refused the password');
   if (State === 'unexpected') {
     return SetLiveProblem(Live, `Unexpected reply "${Reply.slice(0, 60)}"`);
@@ -359,8 +363,18 @@ function LiveConnectionClosed(
   if (Live.State !== 'unavailable' && !Live.RetrySoon) {
     SetLiveProblem(Live, Live.EndReason ? UNANSWERED_ERROR : 'The unit closed the connection');
   }
-  const Delay = Live.RetrySoon ? 0 : Live.Message === BUSY_ERROR ? BUSY_RETRY_MS : LIVE_RETRY_MS;
+  Live.Refusals = Stats.TurnedAway ? Live.Refusals + 1 : 0;
+  const Delay = Live.RetrySoon
+    ? 0
+    : Live.Refusals
+      ? BUSY_RETRY_MS[Math.min(Live.Refusals, BUSY_RETRY_MS.length) - 1]!
+      : LIVE_RETRY_MS;
   Live.RetrySoon = false;
+  ReconnectIn(Live, Delay);
+}
+
+function ReconnectIn(Live: LiveSession, Delay: number): void {
+  if (Live.RetryTimer) clearTimeout(Live.RetryTimer);
   Live.RetryTimer = setTimeout(() => {
     Live.RetryTimer = null;
     if (Live.Stopped) return;
@@ -369,6 +383,19 @@ function LiveConnectionClosed(
     ConnectLive(Live);
   }, Delay);
   if (typeof Live.RetryTimer.unref === 'function') Live.RetryTimer.unref();
+}
+
+// Stop waiting longer and longer for a unit that turned the live connection away:
+// an operator wants it now, or the unit has just been seen to be free.
+export function RetryBusy(Key: string): void {
+  const Live = LiveForUnit(Key);
+  if (!Live || !Live.Refusals) return;
+  Live.Refusals = 0;
+  if (Live.RetryTimer) ReconnectIn(Live, BUSY_RETRY_MS[0]!);
+}
+
+export function RetryLiveLevels(Target: MonitoringTargetLike): void {
+  RetryBusy(LiveKey(ParseConfig(Target)));
 }
 
 function StopLive(Live: LiveSession): void {
@@ -443,6 +470,7 @@ export function StartLiveLevels(
       RetryTimer: null,
       FrameTimer: null,
       LingerTimer: null,
+      Refusals: 0,
       RetrySoon: false,
       Connection: null,
       Resync: null,
@@ -473,6 +501,7 @@ export function StartLiveLevels(
       ConnectLive(Session);
     } else RestartLive(Session, 'the password was changed');
   }
+  RetryBusy(Key);
   const Wanted = ParseLevelsWanted(Target);
   Session.Subscribers.set(OnFrame, Wanted);
   ScheduleResync(Session);

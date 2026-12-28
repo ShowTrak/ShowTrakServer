@@ -569,6 +569,11 @@ const Manager = {
     }
   },
 
+  // Have a running stream that is waiting to try its device again do so soon.
+  RetryLiveLevels: (ID: string, Target: MonitoringTargetLike): void => {
+    Methods.get(ID)?.RetryLiveLevels?.(Target);
+  },
+
   // Start a check's live level stream; null when it has none. The returned
   // function stops it and never throws.
   StartLiveLevels: (

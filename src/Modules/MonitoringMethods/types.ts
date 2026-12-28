@@ -250,6 +250,11 @@ export interface MonitoringMethod {
     OnFrame: (Frame: LiveLevelsFrame) => void
   ): () => void;
   /**
+   * An operator opened the view of a check that is streaming already and has no
+   * levels: try the device again now rather than after the wait it is in.
+   */
+  RetryLiveLevels?(Target: MonitoringTargetLike): void;
+  /**
    * The widget this check puts on its monitor's tile when it is the monitor's
    * only check, or null for the usual latency line. Result is the check's last
    * probe result (null before the first). Must be pure and must never throw.

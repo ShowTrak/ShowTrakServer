@@ -54,7 +54,13 @@ import {
 import { MeterToDb, ParseLevelsWanted } from './_tascam-mx8a-levels';
 import { LiveSessions, UNANSWERED_ERROR } from './_tascam-mx8a-unit';
 import { QueryUnit, type MuteReading, type MxSnapshot } from './_tascam-mx8a-probe';
-import { GetTileWidget, HasLiveLevels, SetLiveLevel, StartLiveLevels } from './_tascam-mx8a-live';
+import {
+  GetTileWidget,
+  HasLiveLevels,
+  RetryLiveLevels,
+  SetLiveLevel,
+  StartLiveLevels,
+} from './_tascam-mx8a-live';
 import { Actions, BuildActionCommand, DescribeAction, RunAction } from './_tascam-mx8a-actions';
 
 export type { ChannelKind, MonitoredChannel } from './_tascam-mx8a-settings';
@@ -248,5 +254,6 @@ export {
   HasLiveLevels,
   GetTileWidget,
   StartLiveLevels,
+  RetryLiveLevels,
   SetLiveLevel,
 };

@@ -141,6 +141,8 @@ export interface LiveSession {
   // Set while nobody is subscribed: the session is kept this long in case a
   // viewer comes straight back (a settings save restarts every stream).
   LingerTimer: ReturnType<typeof setTimeout> | null;
+  // Connections turned away in a row (see BUSY_RETRY_MS).
+  Refusals: number;
   // Reconnect at once rather than after LIVE_RETRY_MS (the password changed).
   RetrySoon: boolean;
   // The current connection, settled once it has closed.
@@ -160,6 +162,8 @@ export interface LiveStats {
   // When the unit accepted the connection (performance.now()).
   OpenedAt: number | null;
   LoggedInAt: number | null;
+  // Refused as "Another User Already Connected".
+  TurnedAway: boolean;
   MeterLines: number;
   Commands: number;
   ReplyMsTotal: number;

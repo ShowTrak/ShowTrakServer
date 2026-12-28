@@ -40,6 +40,7 @@ interface Stream {
   ForView: boolean;
   ForTile: boolean;
   Stop: () => void;
+  Retry: () => void;
   Last: MonitorLiveLevelsCheck;
 }
 
@@ -180,6 +181,7 @@ function Sync(): void {
       ForView: Live.ForView,
       ForTile: Live.ForTile,
       Stop: () => undefined,
+      Retry: () => MonitoringMethods.RetryLiveLevels(Live.Method, Live.Check),
       Last: {
         CheckID: Live.CheckID,
         Name: Live.Name,
@@ -262,6 +264,10 @@ export function OpenMonitorLiveLevels(
   if (!Number.isInteger(ID) || ID <= 0) {
     CloseMonitorLiveLevels(Key);
     return { TargetID: ID, Checks: [] };
+  }
+  // Streaming for a tile or another viewer already, but without levels.
+  for (const Stream of Streams.values()) {
+    if (Stream.TargetID === ID && Stream.Last.State === 'unavailable') Stream.Retry();
   }
   Viewers.set(Key, { TargetID: ID, Send });
   Sync();

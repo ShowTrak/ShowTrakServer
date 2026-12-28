@@ -26,9 +26,11 @@ export const UNIT_LINGER_MS = 1500;
 // it go; connecting again sooner is turned away as "Another User Already
 // Connected" (seen on CI against a local socket, and expected of the real unit).
 const UNIT_RELEASE_MS = 1000;
-// A turned-away connection (another session of ours was still closing, or a
-// controller briefly connected) tries again sooner than other failures.
-export const BUSY_RETRY_MS = 1500;
+// The wait after each refusal in a row. The first is short: another session of
+// ours was still closing, or a controller briefly connected. One that stays would
+// otherwise cost the unit a new connection every 1.5 s for as long as it does.
+// Starts again when an operator opens the levels or runs an action (RetryBusy).
+export const BUSY_RETRY_MS = [1500, 5000, 15_000, 60_000];
 // What a session turned away because the unit is taken reports.
 export const BUSY_ERROR =
   'Another controller (MX Connect, a control system or another ShowTrak) holds the unit’s only control connection. Disconnect it and try again.';
@@ -196,6 +198,7 @@ export function NewLiveStats(Number_: number): LiveStats {
     StartedAt: Now,
     OpenedAt: null,
     LoggedInAt: null,
+    TurnedAway: false,
     MeterLines: 0,
     Commands: 0,
     ReplyMsTotal: 0,
