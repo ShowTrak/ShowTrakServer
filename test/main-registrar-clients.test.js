@@ -66,6 +66,7 @@ test('every client channel is registered', () => {
     'IdentifyClient',
     'StopIdentifyingClient',
     'ResetClientEncryptionKey',
+    'DismissNewClientKey',
     'AdoptDevice',
     'UnadoptClient',
     'CreateUnassignedClients',
@@ -247,6 +248,18 @@ test('resetting a client encryption key goes to ClientManager, for a valid UUID 
     assert.ok(BadErr, `refused: ${JSON.stringify(Bad)}`);
   }
   assert.equal(clientMgr.__callsTo('ResetEncryptionKey').length, 0);
+});
+
+test('a new client key is dismissed for one client, or for all of them', async () => {
+  clientMgr.__calls.length = 0;
+  for (const Which of [UUID_A, null]) {
+    assert.deepEqual(await call('DismissNewClientKey', Which), [null, true]);
+  }
+  assert.ok((await call('DismissNewClientKey', ''))[0]);
+  assert.deepEqual(
+    clientMgr.__callsTo('DismissNewEncryptionKey').map(({ args }) => args),
+    [[UUID_A], [null]]
+  );
 });
 
 test('re-adopting an existing client is not an error', async () => {

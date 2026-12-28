@@ -9,6 +9,7 @@ import { ResolveEntityTags } from './lib/tag-badges';
 import { RenderTagBadgeRow } from './lib/tag-badge-view';
 import {
   GetClientCompactStatusLabel,
+  GetClientNewKeyText,
   GetClientTileStateClass,
   GetTileWarningText,
   VitalsBarScale,
@@ -26,6 +27,7 @@ export function RenderClientTile(Client: ClientView): string {
   const WarningText = GetTileWarningText(Client);
   const TileStateClass = GetClientTileStateClass(Client);
   const IdentifyingClass = Client && Client.Identifying ? 'IDENTIFYING' : '';
+  const NewKeyClass = GetClientNewKeyText(Client) ? 'NEW_KEY' : '';
   // Tag badges take the type line's place when the client carries any: both
   // elements are emitted and exactly one is display:none, so the tile keeps its
   // fixed height either way. See lib/tag-badge-view.
@@ -35,7 +37,7 @@ export function RenderClientTile(Client: ClientView): string {
   // List view only: the chevron and one row per monitored item (list-view.ts).
   const ItemParts = RenderClientItemParts(Client);
   const ExpandedClass = ItemParts.Expanded ? 'CHECKS_EXPANDED' : '';
-  return `<div ID="CLIENT_TILE_${Safe(UUID)}" class="SHOWTRAK_PC ${TileStateClass} ${IdentifyingClass} ${ExpandedClass} ${
+  return `<div ID="CLIENT_TILE_${Safe(UUID)}" class="SHOWTRAK_PC ${TileStateClass} ${IdentifyingClass} ${NewKeyClass} ${ExpandedClass} ${
     UUID && Selected.includes(UUID) ? 'SELECTED' : ''
   }" data-uuid="${Safe(UUID)}" data-flip-key="client:${Safe(UUID)}" data-item-shape="${Safe(ItemParts.Shape)}" draggable="${AppMode === 'EDIT' ? 'true' : 'false'}">
 				<button type="button" class="CLIENT_TILE_COG" aria-label="Edit Client" title="Edit Client">
@@ -216,6 +218,8 @@ export function UpdateClientTile(Data: ClientView): void {
   const Initialising = !!Data.Initialising && !!Online && !Degraded;
   const Identifying = !!Data.Identifying;
   const HasVitals = !!(Online && Vitals);
+  const NewKey = GetClientNewKeyText(Data) !== null;
+  if (Changed(Refs, 'new-key', String(NewKey))) Refs.Tile.classList.toggle('NEW_KEY', NewKey);
 
   if (
     Changed(Refs, 'state', `${!!Online}|${Degraded}|${Initialising}|${Identifying}|${HasVitals}`)

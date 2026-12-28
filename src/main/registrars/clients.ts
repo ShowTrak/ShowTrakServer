@@ -262,6 +262,15 @@ function registerClientControls(): void {
       (UUID: string) => ClientManager.ResetEncryptionKey(UUID)
     )
   );
+
+  // Stop showing that a client has a new key; null does so for every client.
+  RPC.handle(
+    'DismissNewClientKey',
+    createTupleHandler<[string | null], boolean>(
+      (UUID: unknown) => (UUID === null ? null : IPCValidation.UUID(UUID)),
+      (UUID: string | null) => ClientManager.DismissNewEncryptionKey(UUID)
+    )
+  );
 }
 
 function registerAdoption(): void {

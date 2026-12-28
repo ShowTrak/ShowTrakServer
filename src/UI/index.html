@@ -3211,6 +3211,33 @@ Loading licence...</pre>
                         id="CLIENT_INFO_KEY_CHANGE_TEXT"
                       ></span>
                     </div>
+                    <!-- Shown until dismissed for a client that had no key on
+                         record and gave its first one while encryption is
+                         required. Shaped like the blocks above. -->
+                    <div
+                      class="ci-duplicate-identity d-none"
+                      id="CLIENT_INFO_NEW_KEY"
+                      role="status"
+                    >
+                      <span class="ci-duplicate-identity-label">New Encryption Key</span>
+                      <span class="ci-duplicate-identity-text" id="CLIENT_INFO_NEW_KEY_TEXT"></span>
+                      <div class="d-flex flex-wrap gap-2 mt-2" id="CLIENT_INFO_NEW_KEY_ACTIONS">
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-light"
+                          id="CLIENT_INFO_NEW_KEY_DISMISS"
+                        >
+                          Dismiss
+                        </button>
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-light d-none"
+                          id="CLIENT_INFO_NEW_KEY_DISMISS_ALL"
+                        >
+                          Dismiss for All Clients
+                        </button>
+                      </div>
+                    </div>
                     <!-- Shown only while the client's key does not match the
                          one on record: the server is refusing it, or has let it
                          in without Live Terminal and administrator scripts. -->

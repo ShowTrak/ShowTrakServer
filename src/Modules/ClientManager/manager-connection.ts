@@ -8,6 +8,7 @@ import { Manager as DB } from '../DB';
 import { CreateClientsRepository } from '../DB/repositories/clients';
 import { Manager as BroadcastManager } from '../Broadcast';
 import { Manager as SecureTransport } from '../SecureTransport';
+import { NewClientKeys } from '../SecureTransport/new-client-keys';
 import type {
   ClientElevationView,
   ClientEncryptionBlock,
@@ -186,6 +187,42 @@ export async function SetEncryptionKeyChange(
   return Ok(true);
 }
 
+// A client that was adopted earlier proved itself with a first key while encryption
+// is required, and nobody was waiting for one (see SecureTransport/new-client-keys).
+export async function NoteNewEncryptionKey(UUID: string, IP: string): Promise<Result<boolean>> {
+  const [Err, Target] = await Manager.Get(UUID);
+  if (Err) return Fail(Err);
+  if (!Target) return Fail('Client Not Found');
+  const Address = NormaliseAddress(IP) || IP || 'an unknown address';
+  Logger.warn(`Client ${UUID} had no key on record and gave its first one from ${Address}`);
+  Target.NewEncryptionKey = { Address, At: Date.now() };
+  NewClientKeys.Mark(UUID, Target.NewEncryptionKey);
+  await AuditStep(() =>
+    RecordAction({
+      ...ClientAuditBase(Target),
+      Severity: 'warning',
+      Summary: Line(Entity(ClientDisplayName(Target)), ' connected with a new encryption key'),
+      Details: [
+        `Connected from: ${Address}.`,
+        'There was no key on record for this client, so this one was accepted. From now on only this key is.',
+      ],
+    })
+  );
+  BroadcastManager.emit('ClientUpdated', Target);
+  return Ok(true);
+}
+
+// The operator has seen it: for one client, or for all of them.
+export async function DismissNewEncryptionKey(UUID: string | null): Promise<Result<boolean>> {
+  for (const Dismissed of NewClientKeys.Dismiss(UUID)) {
+    const Target = ClientIndex.get(Dismissed);
+    if (!Target) continue;
+    Target.NewEncryptionKey = null;
+    BroadcastManager.emit('ClientUpdated', Target);
+  }
+  return Ok(true);
+}
+
 // Forget the key a client proves itself with, so the next one it presents is
 // taken on trust. For a client that was reset or reinstalled, which would
 // otherwise be refused for good while the server requires encryption, and go
@@ -195,6 +232,7 @@ export async function ResetEncryptionKey(UUID: string): Promise<Result<boolean>>
   if (Err) return Fail(Err);
   if (!Target) return Fail('Client Not Found');
   SecureTransport.ForgetClientKey(UUID);
+  Target.NewEncryptionKey = null;
   Logger.log(`Encryption key reset for client ${UUID}`);
   await AuditStep(() =>
     RecordAction({

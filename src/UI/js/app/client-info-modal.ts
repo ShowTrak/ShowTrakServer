@@ -6,6 +6,7 @@ import { Capabilities } from './state/capabilities';
 import type { ClientView } from '@showtrak/protocol';
 import { openModal } from './lib/modal';
 import {
+  AllClients,
   ClientInfoOpenUUID,
   ClientInfoRefreshTimer,
   FormatClientVersionLabel,
@@ -25,6 +26,7 @@ import {
   GetClientDuplicateIdentityText,
   GetClientElevationDisplay,
   GetClientKeyChangeText,
+  GetClientNewKeyText,
 } from './lib/client-list-layout';
 import {
   HideStatusTimelineTooltip,
@@ -157,6 +159,18 @@ export async function OpenClientInfo(UUID: string, Options: { Tab?: ClientInfoTa
       await RefreshOpenClient();
     });
 
+  const DismissNewKey = async (Target: string | null) => {
+    const [Err] = await window.API.DismissNewClientKey(Target);
+    if (Err) await Notify(`Failed to dismiss the new encryption key: ${Err}`, 'error');
+    await RefreshOpenClient();
+  };
+  $('#CLIENT_INFO_NEW_KEY_DISMISS')
+    .off('click.clientinfo')
+    .on('click.clientinfo', () => ClientInfoOpenUUID && DismissNewKey(ClientInfoOpenUUID));
+  $('#CLIENT_INFO_NEW_KEY_DISMISS_ALL')
+    .off('click.clientinfo')
+    .on('click.clientinfo', () => DismissNewKey(null));
+
   // mark modal as open for this UUID and clear when hidden
   setClientInfoOpenUUID(UUID);
   try {
@@ -217,6 +231,20 @@ export async function OpenClientInfo(UUID: string, Options: { Tab?: ClientInfoTa
   }
 }
 
+// The notice about a client's new encryption key, with what dismisses it.
+function RenderNewKeyNotice(Client: ClientView): void {
+  const Text = GetClientNewKeyText(Client);
+  $('#CLIENT_INFO_NEW_KEY_TEXT').text(Text || '');
+  $('#CLIENT_INFO_NEW_KEY').toggleClass('d-none', !Text);
+  // Dismissed in the server's own window only, like Reset Encryption Key.
+  $('#CLIENT_INFO_NEW_KEY_ACTIONS').toggleClass('d-none', !!Capabilities.isWeb);
+  // Switching to Required can give every client a new key at once.
+  $('#CLIENT_INFO_NEW_KEY_DISMISS_ALL').toggleClass(
+    'd-none',
+    AllClients.filter((Each) => GetClientNewKeyText(Each)).length < 2
+  );
+}
+
 export function RenderClientInfoDetails(Client: ClientView) {
   const IsIntegrated = IsIntegratedClientEntity(Client);
 
@@ -267,6 +295,7 @@ export function RenderClientInfoDetails(Client: ClientView) {
     const KeyChange = GetClientKeyChangeText(Client, !Capabilities.isWeb);
     $('#CLIENT_INFO_KEY_CHANGE_TEXT').text(KeyChange || '');
     $('#CLIENT_INFO_KEY_CHANGE').toggleClass('d-none', !KeyChange);
+    RenderNewKeyNotice(Client);
     // Only a key that differs from the one on record has something to reset: a
     // client refused for it, or one let in without its Live Terminal and
     // administrator scripts. And only on the server itself: a browser is not

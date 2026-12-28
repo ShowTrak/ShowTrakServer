@@ -19,7 +19,11 @@ import type {
 } from '@showtrak/protocol';
 import { SCRIPT_COLOURS } from './script-colours';
 import { DescribeElevationBlock, GetElevationBlockReason } from '../../../../common/elevation';
-import { IsKeyChangeUnaccepted, type ClientKeyChangeView } from '../../../../common/key-change';
+import {
+  IsKeyChangeUnaccepted,
+  type ClientKeyChangeView,
+  type ClientNewKeyView,
+} from '../../../../common/key-change';
 
 /** A single tile in a group's merged order, across every client-like type. */
 export type MergedTileEntry =
@@ -113,7 +117,19 @@ export function GetClientDuplicateIdentityText(
  */
 export type ClientWithKeyChange = Partial<ClientView> & {
   EncryptionKeyChange?: ClientKeyChangeView | null;
+  NewEncryptionKey?: ClientNewKeyView | null;
 };
+
+/** What to tell the operator about a client's new key, or null when it has none to look at. */
+export function GetClientNewKeyText(Client: ClientWithKeyChange | null | undefined): string | null {
+  const Key = Client ? Client.NewEncryptionKey : null;
+  if (!Key) return null;
+  return (
+    `This client had no encryption key on record, and connected with a new one from ${Key.Address} ` +
+    `on ${new Date(Key.At).toLocaleString()}. The key was accepted and everything works as before. ` +
+    'If that is not the machine you expect at this address, find it and take it off the network.'
+  );
+}
 
 /**
  * What to tell the operator while a connection is here as this client with a

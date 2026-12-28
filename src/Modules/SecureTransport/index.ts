@@ -29,6 +29,7 @@ import { CreateLogger } from '../Logger';
 import { CreateStoredFileReader } from '../Shared/stored-file';
 import { ReplaceFileSync } from '@showtrak/protocol/runtime';
 import { IsObject } from '@showtrak/protocol/common';
+import { NewClientKeys } from './new-client-keys';
 import {
   CertificateFingerprint,
   CreateServerCertificate,
@@ -286,6 +287,7 @@ export const Manager = {
 
   /** Drop a client's key, so the next one it presents is taken on trust. */
   ForgetClientKey(UUID: string): boolean {
+    NewClientKeys.Expect(UUID);
     const Keys = ClientKeysIfReadable();
     if (!Keys || !Keys.delete(UUID)) return false;
     SaveClientKeys(Keys);

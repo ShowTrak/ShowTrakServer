@@ -11,6 +11,7 @@ import type {
   USBDevice,
 } from '@showtrak/protocol';
 import type { ShowOpenedAPI } from './common/show-opened';
+import type { NewKeyAPI } from './common/key-change';
 import type { InvokeChannel, SubscribeChannel } from './Modules/IPCRegistry/channels';
 
 // Compile-time exhaustiveness helper: instantiating it with a non-never type
@@ -115,6 +116,7 @@ const INVOKE_CHANNEL_LIST = [
   'IdentifyClient',
   'StopIdentifyingClient',
   'ResetClientEncryptionKey',
+  'DismissNewClientKey',
   'ExecuteScript',
   'TriggerIntegratedEvent',
   'Scripts:ClearSettledExecutions',
@@ -335,7 +337,7 @@ function subscribe<Args extends unknown[], Payload extends unknown[] = Args>(
   return () => ipcRenderer.removeListener(channel, handler);
 }
 
-const API: ShowTrakAPI & ShowOpenedAPI = {
+const API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI = {
   OpenDiscordInviteLinkInBrowser: async () => invoke('OpenDiscordInviteLinkInBrowser'),
   OpenShowTrakWebsiteInBrowser: async () => invoke('OpenShowTrakWebsiteInBrowser'),
   OpenShowTrakGithubInBrowser: async () => invoke('OpenShowTrakGithubInBrowser'),
@@ -491,6 +493,7 @@ const API: ShowTrakAPI & ShowOpenedAPI = {
   IdentifyClient: async (UUID) => invoke('IdentifyClient', UUID),
   StopIdentifyingClient: async (UUID) => invoke('StopIdentifyingClient', UUID),
   ResetClientEncryptionKey: async (UUID) => invoke('ResetClientEncryptionKey', UUID),
+  DismissNewClientKey: async (UUID) => invoke('DismissNewClientKey', UUID),
   UpdateClient: async (UUID, Data) => invoke('UpdateClient', UUID, Data),
   MarkClientUSBDeviceCritical: async (UUID, Device) =>
     invoke('MarkClientUSBDeviceCritical', UUID, Device),

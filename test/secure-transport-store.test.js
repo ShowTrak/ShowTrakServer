@@ -175,14 +175,17 @@ test('trusting a new key replaces the old one', (t) => {
   assert.equal(load(Dir).Manager.CheckClientKey('client-1', KEY_B), 'match');
 });
 
-test('forgetting a key makes the next one new again', (t) => {
+test('forgetting a key makes the next one new again, and one that is waited for', (t) => {
   const Dir = makeStorage(t);
   const { Manager } = load(Dir);
+  const { NewClientKeys } = require('../dist/Modules/SecureTransport/new-client-keys');
   Manager.TrustClientKey('client-1', KEY_A);
   assert.equal(Manager.ForgetClientKey('client-1'), true);
   assert.equal(Manager.ForgetClientKey('client-1'), false, 'nothing left to forget');
   assert.equal(Manager.CheckClientKey('client-1', KEY_B), 'new');
   assert.equal(load(Dir).Manager.HasClientKey('client-1'), false);
+  assert.equal(NewClientKeys.WasExpected('client-1'), true);
+  assert.equal(NewClientKeys.WasExpected('client-1'), false, 'the one after it is not');
 });
 
 test('a damaged key file reads as no keys on record', (t) => {

@@ -211,6 +211,17 @@ body.st-static-bars .SHOWTRAK_PC .progress-bar[data-type='RAM'] {
   white-space: nowrap;
 }
 
+/* A client with a new encryption key: a key before its name, so that a name cut
+   off at the end does not take it away. Its Info tab says more. */
+.SHOWTRAK_PC.NEW_KEY > [data-type='Nickname']::before {
+  content: '\f44e' / 'New encryption key';
+  margin-right: 0.35em;
+  font-family: 'bootstrap-icons';
+  font-weight: 400;
+  color: var(--warning-text);
+  vertical-align: -0.1em;
+}
+
 .SHOWTRAK_PC > [data-type='Hostname'],
 .SHOWTRAK_PC.PENDING > [data-type='PENDING_HOSTNAME'] {
   font-size: var(--tile-hostname-font-size);

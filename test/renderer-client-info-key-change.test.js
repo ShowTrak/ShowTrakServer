@@ -95,3 +95,30 @@ test('a client without one shows neither, and a refused key is offered its reset
   assert.deepEqual(render(false, { EncryptionBlock: 'key' }), { Notice: null, Offered: true });
   assert.deepEqual(render(true, { EncryptionBlock: 'key' }), { Notice: null, Offered: false });
 });
+
+test('a new key is shown with a way to dismiss it, which a browser is not offered', () => {
+  const { setAllClients } = require('../dist-test/UI/js/app/state/index.js');
+  const Key = { Address: '10.0.0.9', At: Date.now() };
+  const shown = (isWeb, Client) => {
+    render(isWeb, Client);
+    return {
+      Notice: Hidden.get('#CLIENT_INFO_NEW_KEY') ? null : Shown.get('#CLIENT_INFO_NEW_KEY_TEXT'),
+      Dismiss: !Hidden.get('#CLIENT_INFO_NEW_KEY_ACTIONS'),
+      All: !Hidden.get('#CLIENT_INFO_NEW_KEY_DISMISS_ALL'),
+    };
+  };
+  setAllClients([{ UUID: 'client-1', NewEncryptionKey: Key }, { UUID: 'client-2' }]);
+  assert.equal(shown(false, {}).Notice, null);
+  const Desktop = shown(false, { NewEncryptionKey: Key });
+  assert.match(Desktop.Notice, /connected with a new one from 10\.0\.0\.9 on /);
+  assert.doesNotMatch(Desktop.Notice, /[\u2014\u2013]/);
+  assert.deepEqual([Desktop.Dismiss, Desktop.All], [true, false]);
+  assert.equal(shown(true, { NewEncryptionKey: Key }).Dismiss, false);
+  // More than one: they can go together.
+  setAllClients([
+    { UUID: 'client-1', NewEncryptionKey: Key },
+    { UUID: 'client-2', NewEncryptionKey: Key },
+  ]);
+  assert.equal(shown(false, { NewEncryptionKey: Key }).All, true);
+  setAllClients([]);
+});

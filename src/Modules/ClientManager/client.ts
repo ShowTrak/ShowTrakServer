@@ -50,7 +50,7 @@ import type {
   ClientMacAddressView,
   RunningApplicationItem,
 } from '@showtrak/protocol';
-import type { ClientKeyChangeView } from '../../common/key-change';
+import type { ClientKeyChangeView, ClientNewKeyView } from '../../common/key-change';
 import { EmptyAudioView, EmptyObservedAudio, type ObservedAudio } from './audio';
 import type { DisplayViewEntry } from './display';
 import type { CriticalApplicationEntry } from './applications';
@@ -196,6 +196,7 @@ class Client {
   // Set while a connection is here as this client with a different key from the
   // one on record (see common/key-change). Runtime only.
   EncryptionKeyChange: ClientKeyChangeView | null = null;
+  NewEncryptionKey: ClientNewKeyView | null = null; // see SecureTransport/new-client-keys
   // What the client's current connection said about the Live Terminal (null
   // until it does; older clients never do). Runtime only.
   Terminal: ClientTerminalView | null = null;

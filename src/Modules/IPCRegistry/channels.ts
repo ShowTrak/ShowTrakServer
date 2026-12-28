@@ -91,6 +91,7 @@ const INVOKE_CHANNELS = [
   'IdentifyClient',
   'StopIdentifyingClient',
   'ResetClientEncryptionKey',
+  'DismissNewClientKey',
 
   // Client self-update
   'CheckForUpdatesOnClient',

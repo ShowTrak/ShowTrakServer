@@ -8,6 +8,7 @@ import { Manager as BroadcastManager } from '../Broadcast';
 import { Manager as ClientManager } from '../ClientManager';
 import { Manager as SocketValidation } from '../SocketValidation';
 import { Manager as SecureTransport, type ClientKeyVerdict } from '../SecureTransport';
+import { NewClientKeys } from '../SecureTransport/new-client-keys';
 import { IsObject } from '@showtrak/protocol/common';
 import type { ClientKeyChangeView } from '../../common/key-change';
 import {
@@ -318,6 +319,12 @@ function ApplyClientEncryption(Connection: ClientConnection): ClientEncryptionBl
     Logger.warn(
       `The key client ${socket.UUID} presented could not be put on record, so this ` +
         'connection gets no Live Terminal and no administrator runs. Its next one is judged afresh'
+    );
+  }
+  // Under Preferred a client gives its first key in its own time, which is no news.
+  if (Recorded && !NewClientKeys.WasExpected(socket.UUID) && Mode === 'required') {
+    ClientManager.NoteNewEncryptionKey(socket.UUID, socket.IP).catch((err) =>
+      Logger.error('Failed to show a new client key:', err)
     );
   }
   socket.Transport = { Encrypted: socket.Encrypted, Block: null };

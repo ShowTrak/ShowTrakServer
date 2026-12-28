@@ -275,6 +275,7 @@ function clientAndGroupMethods(rpc: Rpc) {
     // Not on any remote allowlist, so a browser is refused: trust in a client
     // is reset at the server itself.
     ResetClientEncryptionKey: async (UUID) => rpc('ResetClientEncryptionKey', UUID),
+    DismissNewClientKey: async (UUID) => rpc('DismissNewClientKey', UUID),
     UnadoptClient: async (UUID) => rpc('UnadoptClient', UUID),
     ReplaceClient: async (CurrentUUID, ReplacementUUID) =>
       rpc('ReplaceClient', CurrentUUID, ReplacementUUID),

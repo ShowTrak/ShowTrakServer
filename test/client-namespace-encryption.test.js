@@ -128,6 +128,30 @@ test('Required: a first key is taken on trust', async () => {
   assert.equal(H.store.get('client-1'), KEY_A);
 });
 
+test('Required: a first key nobody was waiting for is said, and the client keeps everything', async () => {
+  const H = await setup({ mode: 'Required' });
+  const socket = await H.connect({ encrypted: true, key: KEY_A });
+  assert.deepEqual(H.calls.newKey, [['client-1', '10.0.0.5']]);
+  // The client proven: Live Terminal and administrator runs are its as before.
+  assert.equal(socket.Proven, true);
+  assert.deepEqual(H.calls.keyChange, []);
+  // Its next connection has the key on record.
+  await H.connect({ encrypted: true, key: KEY_A });
+  assert.equal(H.calls.newKey.length, 1);
+});
+
+test('a first key is no news after an adoption or a key reset, nor under Preferred', async () => {
+  const Reset = await setup({ mode: 'Required', keys: { 'client-1': KEY_A } });
+  Reset.SecureTransport.Manager.ForgetClientKey('client-1');
+  await Reset.connect({ encrypted: true, key: KEY_B });
+  assert.equal(Reset.store.get('client-1'), KEY_B);
+  assert.deepEqual(Reset.calls.newKey, []);
+
+  const Preferred = await setup();
+  await Preferred.connect({ encrypted: true, key: KEY_A });
+  assert.deepEqual(Preferred.calls.newKey, []);
+});
+
 test('Required: the wrong key, or none, is refused even over TLS', async () => {
   const H = await setup({ mode: 'Required', keys: { 'client-1': KEY_A } });
   const wrong = await H.connect({ encrypted: true, key: KEY_B });

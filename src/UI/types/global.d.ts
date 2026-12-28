@@ -7,10 +7,11 @@
 import type { ShowTrakAPI } from '@showtrak/protocol';
 import type {} from '../../Modules/IPCRegistry/show-file-api';
 import type { ShowOpenedAPI } from '../../common/show-opened';
+import type { NewKeyAPI } from '../../common/key-change';
 
 declare global {
   interface Window {
-    API: ShowTrakAPI & ShowOpenedAPI;
+    API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI;
   }
 }
 

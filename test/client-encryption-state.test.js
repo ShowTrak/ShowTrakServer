@@ -119,6 +119,46 @@ test('resetting a key forgets it and asks for the client to be bounced', async (
 
 const said = (Entry) => Entry.Summary.map((Segment) => Segment.T).join('');
 
+test('a new key is shown on the client and in the audit log until it is dismissed', async () => {
+  const { Manager, events, audit } = await loadClientManager();
+  const { ToPublicClient } = require('../dist/Modules/Server/serializers');
+  for (const UUID of ['c1', 'c2']) await Manager.Create(UUID);
+  // The Web UI is sent this view, and the server's own window the entry's fields.
+  const shown = async (UUID) => {
+    const [, Entry] = await Manager.Get(UUID);
+    assert.deepEqual({ ...Entry }.NewEncryptionKey, ToPublicClient(Entry).NewEncryptionKey);
+    return { ...Entry }.NewEncryptionKey;
+  };
+  assert.equal(await shown('c1'), null);
+
+  events.length = 0;
+  for (const UUID of ['c1', 'c2']) await Manager.NoteNewEncryptionKey(UUID, '::ffff:10.0.0.5');
+  assert.equal((await shown('c1')).Address, '10.0.0.5');
+  assert.equal(named(events, 'ClientUpdated').length, 2);
+  assert.equal(audit.length, 2);
+  assert.equal(audit[0].Severity, 'warning');
+  const Said = audit[0].Summary.map((Part) => Part.T).join('');
+  assert.match(Said, / connected with a new encryption key$/);
+  assert.match(audit[0].Details[0], /10\.0\.0\.5/);
+
+  // Opening a show makes the entries anew, and does not take it away.
+  await Manager.ClearCache();
+  assert.equal((await shown('c1')).Address, '10.0.0.5');
+
+  events.length = 0;
+  await Manager.DismissNewEncryptionKey('c1');
+  assert.equal(await shown('c1'), null);
+  assert.equal(named(events, 'ClientUpdated').length, 1);
+  assert.notEqual(await shown('c2'), null);
+  await Manager.DismissNewEncryptionKey(null);
+  assert.equal(await shown('c2'), null);
+
+  // Reset Encryption Key: the next one is waited for, so there is nothing to look at.
+  await Manager.NoteNewEncryptionKey('c1', '10.0.0.5');
+  await Manager.ResetEncryptionKey('c1');
+  assert.equal(await shown('c1'), null);
+});
+
 test('a key reset is in the audit log as something the operator did', async () => {
   const { Manager, audit } = await loadClientManager();
   await Manager.Create('c1');

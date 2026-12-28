@@ -2,6 +2,7 @@
 // warm index and the Client calls that hold its list, and how its entries read
 // in the audit log; plus the other per-client side tables (MAC addresses,
 // system checks) that hydrate a Client the same way.
+import { NewClientKeys } from '../SecureTransport/new-client-keys';
 import { Manager as DB } from '../DB';
 import {
   CreateCriticalEntitiesRepository,
@@ -386,6 +387,7 @@ export const CLIENT_SIDE_INDEXES: readonly ClientSideIndex[] = [...CRITICAL_INDE
 // being copied at each `new Client(...)` site. Returns the same instance for
 // chaining.
 export function applyCriticalState(Entity: Client): Client {
+  Entity.NewEncryptionKey = NewClientKeys.Get(Entity.UUID);
   for (const Index of CLIENT_SIDE_INDEXES) Index.applyState(Entity);
   return Entity;
 }

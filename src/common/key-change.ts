@@ -19,6 +19,23 @@ export interface ClientKeyChangeView {
   Alone: boolean;
 }
 
+/**
+ * Set on a client that gave a first key nobody was waiting for while encryption is
+ * required (see SecureTransport/new-client-keys), until an operator dismisses it.
+ * Something to look at, nothing more: the key is the one on record from then on.
+ */
+export interface ClientNewKeyView {
+  /** Where the client connected from with it. */
+  Address: string;
+  At: number;
+}
+
+/** What the renderer can ask the server beside the shared protocol's ShowTrakAPI. */
+export interface NewKeyAPI {
+  /** Stop showing a client's new key, or everyone's: null. */
+  DismissNewClientKey(UUID: string | null): Promise<[string | null, boolean | null]>;
+}
+
 /** The part of a client this file reads. */
 export interface KeyChangeSubject {
   EncryptionKeyChange?: { Alone?: boolean | null } | null;

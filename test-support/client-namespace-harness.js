@@ -90,6 +90,33 @@ function makeSocket({
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
+// The keys on record are `store`; which first keys are waited for is really kept.
+function secureTransportStub({ state, store, calls }) {
+  // The real one, made anew for each test: it remembers who is waited for.
+  const NewKeys = loadWithMocks(dist('SecureTransport', 'new-client-keys.js'), {});
+  const SecureTransport = {
+    Manager: {
+      GetCertificate: () => 'PEM',
+      CheckClientKey: (uuid, key) => {
+        if (typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key)) return 'none';
+        if (state.keysUnreadable || !store.has(uuid)) return 'new';
+        return store.get(uuid) === key ? 'match' : 'mismatch';
+      },
+      ForgetClientKey: (uuid) => {
+        NewKeys.NewClientKeys.Expect(uuid);
+        return store.delete(uuid);
+      },
+      TrustClientKey: (uuid, key) => {
+        calls.trusted.push([uuid, key]);
+        if (state.keysUnreadable) return false;
+        store.set(uuid, key);
+        return true;
+      },
+    },
+  };
+  return { NewKeys, SecureTransport };
+}
+
 // `state.keysUnreadable`, set by a test: the file of client keys cannot be read,
 // as SecureTransport then answers (any key looks like a first one, and none can
 // be put on record).
@@ -110,6 +137,7 @@ async function setup({
     trusted: [],
     pending: [],
     keyChange: [],
+    newKey: [],
     integrated: [],
     logged: [],
   };
@@ -117,23 +145,7 @@ async function setup({
   const broadcast = new EventEmitter();
   const sockets = new Map();
 
-  const SecureTransport = {
-    Manager: {
-      GetCertificate: () => 'PEM',
-      CheckClientKey: (uuid, key) => {
-        if (typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key)) return 'none';
-        if (state.keysUnreadable || !store.has(uuid)) return 'new';
-        return store.get(uuid) === key ? 'match' : 'mismatch';
-      },
-      ForgetClientKey: (uuid) => store.delete(uuid),
-      TrustClientKey: (uuid, key) => {
-        calls.trusted.push([uuid, key]);
-        if (state.keysUnreadable) return false;
-        store.set(uuid, key);
-        return true;
-      },
-    },
-  };
+  const { NewKeys, SecureTransport } = secureTransportStub({ state, store, calls });
 
   const { SetupClientNamespace } = loadWithMocks(
     dist('Server', 'client-namespace.js'),
@@ -155,6 +167,7 @@ async function setup({
         Manager: elevation || { SetAvailability: () => {}, HandleDisconnect: () => {} },
       },
       '../SecureTransport': SecureTransport,
+      '../SecureTransport/new-client-keys': NewKeys,
       // The policy module's own view of SecureTransport (it asks for the certificate).
       './index': SecureTransport,
       '../VariableManager': {
@@ -185,6 +198,7 @@ async function setup({
           Disconnected: async (uuid, options) => {
             calls.disconnected.push([uuid, options]);
           },
+          NoteNewEncryptionKey: async (...said) => [null, !!calls.newKey.push(said)],
           SetEncryptionKeyChange: async (...said) => [null, !!calls.keyChange.push(said)],
         },
       },
@@ -241,6 +255,7 @@ async function setup({
     sockets,
     state,
     rooms,
+    SecureTransport,
   };
 }
 

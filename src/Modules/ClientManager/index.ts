@@ -69,6 +69,8 @@ export interface ClientManagerType {
   // Its entry was read from the database again while it is connected.
   RestoreOnline(UUID: string): Promise<void>;
   ResetEncryptionKey(UUID: string): Promise<Result<boolean>>;
+  NoteNewEncryptionKey(UUID: string, IP: string): Promise<Result<boolean>>;
+  DismissNewEncryptionKey(UUID: string | null): Promise<Result<boolean>>;
   // A TLS connection from this address was abandoned before it carried
   // anything (see SecureTransport/certificate-refusals).
   NoteAbandonedSecureConnection(Address: string, Now?: number): void;
@@ -207,6 +209,8 @@ Manager.NoteHeartbeatSource = ManagerConnection.NoteHeartbeatSource;
 Manager.ForgetHeartbeatSource = ManagerConnection.ForgetHeartbeatSource;
 Manager.SetEncryptionKeyChange = ManagerConnection.SetEncryptionKeyChange;
 Manager.ResetEncryptionKey = ManagerConnection.ResetEncryptionKey;
+Manager.NoteNewEncryptionKey = ManagerConnection.NoteNewEncryptionKey;
+Manager.DismissNewEncryptionKey = ManagerConnection.DismissNewEncryptionKey;
 Manager.SetTerminal = ManagerConnection.SetTerminal;
 Manager.SetElevation = ManagerConnection.SetElevation;
 Manager.Disconnected = ManagerConnection.Disconnected;

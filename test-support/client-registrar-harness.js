@@ -60,6 +60,7 @@ const clientMgr = recordingManager({
   AddMacAddress: () => [null, true],
   RemoveMacAddress: () => [null, true],
   ResetEncryptionKey: () => [null, true],
+  DismissNewEncryptionKey: () => [null, true],
 });
 
 const adoptionMgr = recordingManager({
