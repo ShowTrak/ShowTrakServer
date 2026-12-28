@@ -71,6 +71,8 @@ function openList() {
     return `${named ? `${Request.Script.Name}: ` : ''}${inline.textContent}${hover}`;
   };
   return {
+    // Which rows give their text a line of its own, below the names.
+    noted: () => list.children.map((el) => el.classList.contains('has-note')),
     show(oneScript, ...rows) {
       RenderExecutionList(list, null, rows, oneScript, () => {});
       return list.children.map((el) =>
@@ -123,4 +125,20 @@ test('a run that waits for a deployment says so, and in full when the row cuts i
   );
   // One that only waits for its turn has no more to say than the row shows.
   assert.deepEqual(list.show('Cues', row('3', 'Cues', 'Pending', 'Queued')), ['Queued']);
+});
+
+test('a reason or a waiting text goes below the names, and a reason is there in full', () => {
+  const list = openList();
+  const Reason = `Not started: the latest version of this script could not be deployed (${'x'.repeat(200)})`;
+  const [refused] = list.show(
+    null,
+    row('1', 'Cues', 'Failed', 'Failed', Reason),
+    row('2', 'Cues', 'Pending', WAITING),
+    row('3', 'Cues', 'Pending', 'Queued')
+  );
+  assert.equal(refused, `Cues: ${Reason} (hover: ${Reason})`);
+  assert.deepEqual(list.noted(), [true, true, false]);
+  // Once it no longer waits, the row is an ordinary one again.
+  list.show('Cues', row('2', 'Cues', 'Pending', 'Queued'));
+  assert.deepEqual(list.noted(), [false]);
 });

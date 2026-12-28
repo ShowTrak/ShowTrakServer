@@ -100,6 +100,10 @@
   display: grid;
   gap: 4px;
 }
+/* A long client name wraps here rather than widening the panel. */
+.exec-deploy-failures .badge {
+  white-space: normal;
+}
 .exec-deploy-fail-reason {
   font-size: var(--fs-2xs);
   color: var(--text-soft);
@@ -415,6 +419,27 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* A row with a reason, or with what it waits for: the names are whole, and a text
+   that does not fit beside them goes below them, cut after three lines. */
+.exec-item.has-note .exec-left {
+  flex-wrap: wrap;
+}
+.exec-item.has-note .badge.exec-chip {
+  max-width: 100%;
+  white-space: normal;
+}
+.exec-item.has-note .exec-inline-slot {
+  flex: 0 1 auto;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  white-space: normal;
+  text-align: left;
+}
+/* A reason that fits beside the names stays at the right edge. */
+.exec-item.has-note .exec-inline-error {
+  margin-left: auto;
 }
 .exec-actions {
   min-width: 22px;

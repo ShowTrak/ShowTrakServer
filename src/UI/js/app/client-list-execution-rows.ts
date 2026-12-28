@@ -321,7 +321,7 @@ function RenderExecutionRow(
   // deployment or by another script's runs: each row then says which it is.
   if (Row.Chip) Row.Chip.classList.toggle('d-none', !!uniformScriptName);
   PatchExecutionRow(Row, container, state, indicatorKey, indicatorHtml, fillPercent, timeBadge);
-  PatchExecutionInline(Row.Inline, state, Request, rawScriptName, rawStatusText);
+  PatchExecutionInline(Row, state, Request, rawScriptName, rawStatusText);
 }
 
 // Right-side indicator: check / spinner / info icon / queued dot. Swapped
@@ -389,7 +389,7 @@ function PatchExecutionRow(
 // Inline status/error text (sits on the same row, never a block below).
 // Returned as data so it can be applied to a persistent span via textContent.
 function PatchExecutionInline(
-  inlineEl: HTMLElement | null,
+  Row: ExecutionRow,
   state: ExecutionVisualState,
   Request: ScriptExecutionView,
   rawScriptName: string,
@@ -398,10 +398,15 @@ function PatchExecutionInline(
   let inlineClass = '';
   let inlineText = '';
   let inlineTitle = '';
+  // A reason, or what a run waits for: it goes on a line of its own, so that it does
+  // not squeeze the client's and the script's name out of the row.
+  let isNote = false;
   if (state === 'failed' && Request.Error && rawScriptName !== 'Deploying Scripts') {
     inlineClass = 'exec-inline exec-inline-error';
-    inlineText = truncateExecutionLabel(Request.Error, 60);
+    // Whole: the stylesheet cuts it after a few lines.
+    inlineText = String(Request.Error).trim();
     inlineTitle = String(Request.Error);
+    isNote = true;
   } else if (state === 'running') {
     // While running, StatusText carries the live tail of the script's console
     // output. Show it monospace so it reads as terminal output; fall back to a
@@ -415,8 +420,11 @@ function PatchExecutionInline(
     inlineText = rawStatusText && rawStatusText !== 'Pending' ? rawStatusText : 'Queued';
     // What it waits for, in full: the row may cut it off.
     inlineTitle = inlineText === 'Queued' ? '' : inlineText;
+    isNote = inlineText.startsWith('Queued: ');
   }
 
+  Row.El.classList.toggle('has-note', isNote);
+  const inlineEl = Row.Inline;
   if (inlineEl) {
     const nextClass = `exec-inline-slot${inlineClass ? ` ${inlineClass}` : ''}`;
     if (inlineEl.className !== nextClass) inlineEl.className = nextClass;
