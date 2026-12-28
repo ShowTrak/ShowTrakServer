@@ -101,3 +101,27 @@ test('dns Debug renders the no-records branch with the error note', () => {
   assert.match(html, /Failed/);
   assert.match(html, /No DNS records returned/);
 });
+
+// The process-wide resolver reads the computer's DNS servers once. A Server
+// started before the machine joined the show network then never resolved a name.
+test('a lookup on the system resolver uses the DNS servers the computer has now', async () => {
+  let Working = false; // what the computer is set to
+  const dns = loadDns({
+    resolve: async () => {
+      throw new Error('queryA ETIMEOUT'); // the servers of when the app started
+    },
+    Resolver: class {
+      constructor() {
+        this.Works = Working;
+      }
+      async resolve() {
+        if (!this.Works) throw new Error('queryA ETIMEOUT');
+        return ['10.0.0.5'];
+      }
+    },
+  });
+  const Target = { Address: 'console.show', Settings: { RecordType: 'A' } };
+  assert.equal((await dns.Run(Target)).Success, false);
+  Working = true;
+  assert.equal((await dns.Run(Target)).Success, true);
+});

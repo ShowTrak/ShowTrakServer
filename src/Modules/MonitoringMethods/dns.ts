@@ -80,19 +80,18 @@ async function Run(Target: MonitoringTargetLike): Promise<MonitoringResult> {
   const ResolverIp = Cfg.Resolver == null ? '' : String(Cfg.Resolver).trim();
   const ResolverPort = Number.isFinite(Cfg.ResolverPort) ? (Cfg.ResolverPort as number) | 0 : 53;
 
-  let Resolver: dns.promises.Resolver | typeof dns.promises;
+  // A new one for every lookup, so that it uses the DNS servers the computer has
+  // now: the process-wide resolver keeps those it had when ShowTrak started.
+  const Resolver = new dns.promises.Resolver();
   if (ResolverIp) {
     if (!net.isIP(ResolverIp)) {
       return { Success: false, Error: `Resolver must be an IP address: ${ResolverIp}` };
     }
-    Resolver = new dns.promises.Resolver();
     try {
       Resolver.setServers([`${ResolverIp}:${ResolverPort}`]);
     } catch (Err) {
       return { Success: false, Error: `Invalid resolver: ${(Err as Error).message}` };
     }
-  } else {
-    Resolver = dns.promises;
   }
 
   const Started = Date.now();
