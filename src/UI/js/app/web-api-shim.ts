@@ -44,7 +44,17 @@ export interface WebUiSocket {
   on(event: string, handler: (...args: never[]) => void): void;
   off(event: string, handler: (...args: never[]) => void): void;
   connect(): void;
+  disconnect(): void;
 }
+
+// What a request that was out when the connection dropped ends with: its answer can
+// no longer come, and whatever waits for it (a queue of saves) would wait for ever.
+const CONNECTION_LOST =
+  'The connection to the server dropped before it answered. Check whether the change was saved.';
+
+// Requests answered with the value itself, not with an `[Err, value]` tuple: they
+// have no place for an error, so losing the connection rejects them instead.
+const ANSWERS_WITH_VALUE = /(^|:)(Get|Generate)|^RunMonitoringCheckNow$/;
 
 // Build the rpc caller. Denials/failures resolve to an `[Err, null]` tuple
 // (the dominant renderer return shape), so callers that destructure `[Err]`
@@ -52,14 +62,27 @@ export interface WebUiSocket {
 // the server is trusted to emit it (the assertions below are the single
 // wire->type boundary).
 function makeRpc(socket: WebUiSocket) {
+  const open = new Set<() => void>();
+  socket.on('disconnect', () => {
+    const lost = [...open];
+    open.clear();
+    for (const fail of lost) fail();
+  });
   return <T = unknown>(channel: string, ...args: unknown[]): Promise<T> =>
-    new Promise<T>((resolve) => {
+    new Promise<T>((resolve, reject) => {
+      const fail = () => {
+        if (ANSWERS_WITH_VALUE.test(channel)) reject(new Error(CONNECTION_LOST));
+        else resolve([CONNECTION_LOST, null] as unknown as T);
+      };
+      open.add(fail);
       try {
         socket.emit('rpc', channel, args, (res: Ack) => {
+          open.delete(fail);
           if (res && Object.prototype.hasOwnProperty.call(res, 'result')) resolve(res.result as T);
           else resolve([res && res.error ? res.error : 'forbidden', null] as unknown as T);
         });
       } catch (e) {
+        open.delete(fail);
         resolve([e instanceof Error ? e.message : String(e), null] as unknown as T);
       }
     });

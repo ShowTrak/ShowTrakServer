@@ -13,7 +13,7 @@
 // here.
 import type { MonitoringCheckView, MonitoringTargetView } from '@showtrak/protocol';
 import { AppMode, Capabilities, MonitoringMethodsCache, MonitoringTargets } from './state';
-import { HandleNonFatalError, Safe } from './utils';
+import { ErrorMessage, HandleNonFatalError, Safe } from './utils';
 import { ConfirmationDialog, Notify } from './selection-init';
 import { ClearTagPicker, RenderReadOnlyTagChips, RenderTagPicker } from './tag-picker';
 import type { TagPickerMount } from './tag-picker';
@@ -262,9 +262,10 @@ function QueueSave(Order: number[] | null): Promise<void> {
   if (!Mounted || !Editing) return SaveChain;
   const Monitor = Mounted;
   const Edits = CollectEdits();
-  SaveChain = SaveChain.then(() => SaveNow(Monitor, Edits, Order)).catch((err) =>
-    HandleNonFatalError('MonitorInfoEdit:Save', err)
-  );
+  SaveChain = SaveChain.then(() => SaveNow(Monitor, Edits, Order)).catch((err) => {
+    HandleNonFatalError('MonitorInfoEdit:Save', err);
+    void Notify(ErrorMessage(err, 'Failed to save'), 'error');
+  });
   return SaveChain;
 }
 
