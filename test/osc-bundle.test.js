@@ -27,3 +27,19 @@ test('a real OSC bundle runs its messages', async () => {
   assert.ok(plain > 0, 'control: the plain message works');
   assert.ok(broadcastEvents.length > 0, 'the bundle produced no action and no traffic entry');
 });
+
+test('a message that never finishes does not hold up the rest of its bundle', async () => {
+  const { OSC, handlers } = loadOSC();
+  const Started = [];
+  OSC.CreateRoute('/Test/Dead', () => {
+    Started.push('dead');
+    return new Promise(() => {});
+  });
+  OSC.CreateRoute('/Test/Alive', async () => {
+    Started.push('alive');
+    return true;
+  });
+  void handlers.bundle({ elements: [['/Test/Dead'], { elements: [['/Test/Alive']] }] }, {});
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(Started, ['dead', 'alive']);
+});

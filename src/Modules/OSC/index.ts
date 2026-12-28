@@ -255,15 +255,17 @@ async function HandleOSCMessage(Route: unknown, Info: OSCRemoteInfo | undefined)
   return Logger.warn(`OSC Incomplete but has matching path: ${RawPath}`);
 }
 
-// A bundle: several messages in one packet, handled in order as if each had come
-// alone. Its time tag is not honoured: the messages run on arrival.
+// A bundle: several messages in one packet, started in order as if each had come
+// alone. None waits for the one before it, which may be for a device that does not
+// answer. Its time tag is not honoured: the messages run on arrival.
 async function HandleOSCBundle(Bundle: unknown, Info: OSCRemoteInfo | undefined): Promise<void> {
   const Elements = (Bundle as { elements?: unknown } | null)?.elements;
   if (!Array.isArray(Elements)) return;
-  for (const Element of Elements) {
-    if (Array.isArray(Element)) await HandleOSCMessage(Element, Info);
-    else await HandleOSCBundle(Element, Info);
-  }
+  await Promise.all(
+    Elements.map((Element) =>
+      Array.isArray(Element) ? HandleOSCMessage(Element, Info) : HandleOSCBundle(Element, Info)
+    )
+  );
 }
 
 const OSC = {
