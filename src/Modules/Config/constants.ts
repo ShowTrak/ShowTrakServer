@@ -7,6 +7,9 @@ export const APP_PORT = 3000;
 // UDP port the inbound OSC control server listens on.
 export const OSC_PORT = 3333;
 
+// The setting that lets an OSC message or an HTTP request close this server.
+export const SHUTDOWN_SETTING_KEY = 'SYSTEM_ALLOW_SHUTDOWN_OVER_OSC_HTTP';
+
 // UDP port sACN (ANSI E1.31) streaming DMX is transmitted on. A single shared
 // receiver binds here and joins the multicast group for each monitored universe.
 export const SACN_PORT = 5568;

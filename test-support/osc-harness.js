@@ -266,7 +266,7 @@ function freeKioskManagerStub(kioskCalls) {
 // `WithSocket` mirrors node-osc exposing its dgram socket as `_sock`; pass false
 // to model a build where that internal is gone and the Server is the only place
 // a socket error can surface.
-function loadOSC(overrides = {}, { WithSocket = true, WakeOnLan = true } = {}) {
+function loadOSC(overrides = {}, { WithSocket = true, WakeOnLan = true, Shutdown = true } = {}) {
   const handlers = {};
   const socketHandlers = {};
   const broadcastEvents = [];
@@ -277,11 +277,13 @@ function loadOSC(overrides = {}, { WithSocket = true, WakeOnLan = true } = {}) {
     ...controlServiceStub(controlCalls),
     'node-osc': oscServerStub({ handlers, socketHandlers, WithSocket }),
     '../Logger': noopLogger,
-    // The only setting the OSC module reads: the Wake on LAN preference, per
-    // request. `WakeOnLan` is its stored value (on by default, as shipped).
+    // The settings the OSC module reads, per request: the Wake on LAN preference
+    // (on by default, as shipped) and whether shutting the server down is allowed.
     '../SettingsManager': {
       Manager: {
-        GetValue: async (Key) => (Key === 'SYSTEM_ALLOW_WOL' ? WakeOnLan : null),
+        GetValue: async (Key) =>
+          ({ SYSTEM_ALLOW_WOL: WakeOnLan, SYSTEM_ALLOW_SHUTDOWN_OVER_OSC_HTTP: Shutdown })[Key] ??
+          null,
       },
     },
     '../Broadcast': { Manager: { emit: (...args) => broadcastEvents.push(args) } },

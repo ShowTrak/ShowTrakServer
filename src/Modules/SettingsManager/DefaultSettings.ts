@@ -3,6 +3,7 @@ import {
   ALERT_AUDIO_DEDUPE_MAX_MS,
   DEFAULT_MONITORING_INTERVAL_MS,
   OSC_PORT,
+  SHUTDOWN_SETTING_KEY,
 } from '../Config/constants';
 import { FOG_TASK_TYPES, FogTaskPermissionKey } from '../Config/fog';
 import {
@@ -256,6 +257,17 @@ export const DefaultSettings: SettingDefinition[] = [
     Min: 1,
     Max: 65535,
     OnUpdateEvent: 'OscSettingsChanged',
+  },
+  {
+    Group: 'Network',
+    Key: SHUTDOWN_SETTING_KEY,
+    Title: 'Allow Shutdown over OSC and HTTP',
+    Description:
+      'Lets an OSC message or an HTTP request close ShowTrak Server. Every other command works either way.',
+    Type: 'BOOLEAN',
+    // On in an installation from before this setting: see ./index.
+    DefaultValue: false,
+    Scope: 'INSTALL',
   },
   {
     Group: 'SDK / Integration API',

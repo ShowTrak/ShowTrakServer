@@ -36,6 +36,7 @@ import { SendAudioLevel, type AudioControlIO } from './audio-control';
 import type { AudioLevelRequest } from '@showtrak/protocol';
 import { Manager as IdentifyManager } from '../IdentifyManager';
 import { RunWithAuditSource } from '../AuditLog/source';
+import { IsFromAnotherSite } from './cross-site';
 import { DIST_ROOT } from '../Config/dist-root';
 import { CreateWebUiAssetHandler } from './static-assets';
 import { SCRIPT_FOLDER_ROUTE, ServeScriptOwnFiles, ServeScriptsFolder } from './script-files';
@@ -110,6 +111,15 @@ function CreateHttpApp() {
         source: sourceIP,
       });
     });
+    if (req.method !== 'GET' && req.method !== 'HEAD' && IsFromAnotherSite(req.headers)) {
+      res.locals.debugTrafficDetail = `Refused: sent by a web page of another site (${req.headers.origin})`;
+      return sendApiError(
+        res,
+        403,
+        'CROSS_SITE_REQUEST',
+        'Actions sent by a web page of another site are refused'
+      );
+    }
     next();
   });
 

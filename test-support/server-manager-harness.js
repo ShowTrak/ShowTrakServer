@@ -7,16 +7,16 @@ const { loggerStub } = require('./server-module-harness');
 
 /** The routes an Express stand-in records: paths per verb, and each handler. */
 function recordedRoutes() {
-  return { getRoutes: [], postRoutes: [], getHandlers: {}, postHandlers: {} };
+  return { getRoutes: [], postRoutes: [], getHandlers: {}, postHandlers: {}, uses: [] };
 }
 
-/** An Express stand-in that records every GET/POST route into `routes`. */
+/** An Express stand-in that records every GET/POST route and middleware into `routes`. */
 function recordingExpress(routes) {
-  const { getRoutes, postRoutes, getHandlers, postHandlers } = routes;
+  const { getRoutes, postRoutes, getHandlers, postHandlers, uses } = routes;
   return Object.assign(
     () => {
       const app = () => {};
-      app.use = () => {};
+      app.use = (...args) => void uses.push(args);
       app.get = (routePath, handler) => {
         getRoutes.push(routePath);
         if (typeof handler === 'function') getHandlers[routePath] = handler;

@@ -181,3 +181,32 @@ test('opening a show keeps the key while the install settings cannot be read', a
   assert.equal(await Settings.GetValue('SDK_API_KEY'), KEY);
   assert.equal(stored().SDK_API_KEY, KEY);
 });
+
+const SHUTDOWN = 'SYSTEM_ALLOW_SHUTDOWN_OVER_OSC_HTTP';
+
+test('shutdown over OSC and HTTP is off in a new installation, and stays off after a restart', async (t) => {
+  const { start, stored } = await install(t);
+  const Settings = start();
+  assert.equal(await Settings.GetValue(SHUTDOWN), false);
+  const [err] = await Settings.Set('SDK_API_KEY', KEY);
+  assert.equal(err, null);
+  assert.equal(await start().GetValue(SHUTDOWN), false);
+  assert.equal(stored()[SHUTDOWN], false);
+});
+
+test('shutdown over OSC and HTTP goes on working in an installation that was there before', async (t) => {
+  const FromShow = await install(t, { show: { SDK_API_KEY: KEY } });
+  assert.equal(await FromShow.start().GetValue(SHUTDOWN), true);
+  const FromFile = await install(t, { file: { SDK_API_KEY: KEY } });
+  const Settings = FromFile.start();
+  assert.equal(await Settings.GetValue(SHUTDOWN), true);
+
+  // Turned off there, it is off for good, whichever show is opened.
+  const [err] = await Settings.Set(SHUTDOWN, false);
+  assert.equal(err, null);
+  const [openErr] = await FromFile.DB.ReplaceWithFile(await oldShowFile(t, { [SHUTDOWN]: 1 }));
+  assert.equal(openErr, null);
+  await Settings.Reload();
+  assert.equal(await Settings.GetValue(SHUTDOWN), false);
+  assert.equal(await FromFile.start().GetValue(SHUTDOWN), false);
+});

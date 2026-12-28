@@ -15,6 +15,7 @@ import {
 } from './osc-route-helpers';
 import type { CreateOSCRoute, RouteResult } from './osc-route-helpers';
 import { ControlService } from '../ControlService';
+import { SHUTDOWN_SETTING_KEY } from '../Config/constants';
 import { Manager as SettingsManager } from '../SettingsManager';
 import { IsWakeOnLanAllowed, WOL_DISABLED_MESSAGE, WOL_SETTING_KEY } from '../WOLManager/policy';
 
@@ -23,11 +24,20 @@ import { Manager as ClientManager } from '../ClientManager';
 
 const Logger = CreateLogger('OSC');
 
+// Closing the server over OSC and HTTP is a setting of this installation: null when
+// it is allowed. Neither asks who is calling, so a new installation has it off.
+async function refuseShutdownWhenOff(): Promise<RouteResult | null> {
+  if (await SettingsManager.GetValue(SHUTDOWN_SETTING_KEY)) return null;
+  return refuse('Shutdown over OSC and HTTP is turned off in ShowTrak Preferences, under Network');
+}
+
 function RegisterSystemRoutes(CreateRoute: CreateOSCRoute): void {
   // System Control
   CreateRoute(
     '/API/Shutdown',
     async (_Req) => {
+      const Refused = await refuseShutdownWhenOff();
+      if (Refused) return Refused;
       Logger.warn('Received shutdown command via OSC');
       Broadcast.emit('Shutdown');
       return successResult('Shutdown requested');
@@ -38,6 +48,8 @@ function RegisterSystemRoutes(CreateRoute: CreateOSCRoute): void {
   CreateRoute(
     '/API/Shutdown/Force',
     async (_Req) => {
+      const Refused = await refuseShutdownWhenOff();
+      if (Refused) return Refused;
       Logger.warn('Received force shutdown command via OSC');
       Broadcast.emit('ShutdownForce');
       return successResult('Force shutdown requested');

@@ -339,6 +339,40 @@ function realOscTagRouteMocks({ broadcastEvents, routes, wakeOnLanAllowed }) {
   };
 }
 
+test('an action sent to the HTTP API by a web page of another site is refused', () => {
+  const routes = recordedRoutes();
+  loadWithMocks(serverPath('index.js'), dispatchTestMocks({ emits: [], queue: [], routes }));
+  const [, Api] = routes.uses.find(([Path]) => Path === '/API');
+  /** What becomes of a request: 'next' when it goes on to its route, or the status. */
+  const ask = (method, headers) => {
+    let Outcome = null;
+    const res = {
+      locals: {},
+      on() {},
+      status: (Code) => ((Outcome = Code), res),
+      json: () => res,
+    };
+    Api({ method, headers }, res, () => (Outcome = 'next'));
+    return Outcome;
+  };
+  const host = '10.0.0.2:3000';
+  for (const origin of [
+    'http://evil.example',
+    'http://10.0.0.2:8080', // another program's page on the same machine
+    'null', // a file, or a page that hides where it is from
+  ]) {
+    assert.equal(ask('POST', { host, origin }), 403, origin);
+  }
+  // Companion, curl, the SDK and other programs say nothing of a site.
+  assert.equal(ask('POST', { host }), 'next');
+  // The server's own pages, by address, by name and behind a proxy with TLS.
+  assert.equal(ask('POST', { host, origin: `http://${host}` }), 'next');
+  assert.equal(ask('POST', { host: 'ShowTrak.local', origin: 'http://showtrak.local' }), 'next');
+  assert.equal(ask('POST', { host: 'showtrak.home', origin: 'https://showtrak.home' }), 'next');
+  // Reading changes nothing.
+  assert.equal(ask('GET', { host, origin: 'http://evil.example' }), 'next');
+});
+
 test('Server mirrors the REAL OSC tag routes to HTTP POST and they resolve end-to-end', async () => {
   // Loads the real Server AND the real OSC module together (OSC is NOT mocked),
   // so this proves the actual shipped tag OSC routes materialize as HTTP routes

@@ -117,6 +117,17 @@ test('OSC force shutdown route emits ShutdownForce broadcast', async () => {
   assert.ok(broadcastEvents.some(([event]) => event === 'ShutdownForce'));
 });
 
+test('with shutdown over OSC and HTTP turned off, neither shutdown route closes the server', async () => {
+  const { OSC, handlers, broadcastEvents } = loadOSC({}, { Shutdown: false });
+  await handlers.message(['/API/Shutdown']);
+  await handlers.message(['/API/Shutdown/Force']);
+  assert.ok(!broadcastEvents.some(([event]) => event.startsWith('Shutdown')));
+  // The HTTP API answers with what the route says.
+  const Route = OSC.GetRoutes().find(({ Path }) => Path === '/API/Shutdown');
+  const Answer = await Route.Callback({});
+  assert.match(JSON.stringify(Answer), /turned off in ShowTrak Preferences, under Network/);
+});
+
 test('OSC dispatches a client route with a valid UUID', async () => {
   const { handlers, broadcastEvents } = loadOSC();
   await handlers.message(['/API/Client/good/WakeOnLAN']);

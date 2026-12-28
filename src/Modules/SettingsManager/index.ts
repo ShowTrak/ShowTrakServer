@@ -5,6 +5,7 @@
 // - Emits 'SettingsUpdated' and optional per-setting events on change
 import { PASSCODE_RULE, ReadPasscode } from '../../common/passcode';
 import { CreateLogger } from '../Logger';
+import { SHUTDOWN_SETTING_KEY } from '../Config/constants';
 import { DefaultSettings, Groups } from './DefaultSettings';
 import type { Setting, SettingDefinition, SettingGroup, SettingValue } from '@showtrak/protocol';
 import type { SettingRow } from '../DB/rows';
@@ -19,6 +20,12 @@ import { CurrentAuditSource } from '../AuditLog/source';
 import { AuditStep, Seconds } from '../Shared/audit-names';
 
 const Logger = CreateLogger('Settings');
+
+// Install settings that start differently in an installation that is older than the
+// setting: what used to work goes on working there.
+const EXISTING_INSTALLATION_VALUES: Record<string, SettingValue> = {
+  [SHUTDOWN_SETTING_KEY]: true,
+};
 
 // Secrets whose values must never reach a log line: the log file is what an
 // operator sends back when asked, and the log console streams to the Web UI.
@@ -197,6 +204,13 @@ const Manager: SettingsManagerShape = {
       if (InstallErr) throw InstallErr;
       const ShowValues = ByKey(ShowRows);
       const InstallValues = ByKey(InstallRows);
+      // A ShowTrak Server that has run here before has stored something: the SDK
+      // API key at least, which every start makes sure of.
+      const IsNewInstallation = InstallValues.size === 0 && ShowValues.size === 0;
+      const ExistingInstallationValue = (Key: string): SettingRow | null =>
+        !IsNewInstallation && Object.hasOwn(EXISTING_INSTALLATION_VALUES, Key)
+          ? { Key, Value: EXISTING_INSTALLATION_VALUES[Key] }
+          : null;
       // Install-scoped settings adopted from the open show, written in one go.
       const Seeds: Record<string, unknown> = {};
 
@@ -212,7 +226,7 @@ const Manager: SettingsManagerShape = {
           const Current = InForce.get(Setting.Key);
           ManualSetting =
             Current === undefined
-              ? ShowValues.get(Setting.Key) || null
+              ? ShowValues.get(Setting.Key) || ExistingInstallationValue(Setting.Key)
               : { Key: Setting.Key, Value: Current };
           Seeds[Setting.Key] = ManualSetting ? ManualSetting.Value : Setting.DefaultValue;
         }
