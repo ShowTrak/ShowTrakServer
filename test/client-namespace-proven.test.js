@@ -31,13 +31,28 @@ test('a connection that presents the key on record is the client proven, whateve
 });
 
 test('so is the one that shows the first key for its client, which is on record from then on', async () => {
-  for (const mode of ['Preferred', 'Required', 'Off']) {
+  for (const mode of ['Preferred', 'Required']) {
     const H = await setup({ mode });
     const socket = await H.connect({ encrypted: true, key: KEY_A });
     assert.equal(socket.Proven, true, mode);
     assert.equal(socket.rooms.has(PROVEN_ROOM), true, mode);
     assert.equal(H.store.get('client-1'), KEY_A, mode);
   }
+});
+
+// Under Off nothing is offered, and the client's own connections are plain. A first
+// key there comes from whatever names the client's ID: on record it would be the
+// client proven from then on, and the client itself the one with a different key.
+test('not while the setting is Off: a first key is not put on record there', async () => {
+  const H = await setup({ mode: 'Off' });
+  const socket = await H.connect({ encrypted: true, key: KEY_A });
+  assert.equal(socket.Blocked, false);
+  assert.equal(socket.rooms.has('client-1'), true);
+  assert.equal(socket.Proven, false);
+  assert.equal(socket.rooms.has(PROVEN_ROOM), false);
+  assert.equal(H.store.has('client-1'), false, 'the key of a passer-by is on record');
+  assert.deepEqual(H.calls.trusted, []);
+  assert.deepEqual(H.calls.keyChange, []);
 });
 
 test('a plain connection is not, whatever key it claims', async () => {
@@ -79,7 +94,11 @@ test('nor is one with a different key from the one on record, which is kept', as
     assert.equal(socket.rooms.has('client-1'), true, mode);
     assert.ok(socket.handlers().includes('Heartbeat'), mode);
     assert.equal(socket.Proven, false, mode);
-    assert.equal(socket.KeyChanged, true, mode);
+    // Under Off the client's own connections are plain, so this one is not held
+    // against it: its entry would send the operator to Reset Encryption Key, which
+    // gives the record away.
+    assert.equal(socket.KeyChanged, mode === 'Preferred', mode);
+    assert.equal(H.calls.keyChange.length, mode === 'Preferred' ? 1 : 0, mode);
     assert.equal(socket.rooms.has(PROVEN_ROOM), false, mode);
     // The record is what it was: nothing replaced it.
     assert.equal(H.store.get('client-1'), KEY_A, mode);
@@ -254,12 +273,41 @@ test('switching to Required drops a connection that was let in with a different 
   assert.equal(Other.conn.closed, 1);
   assert.equal(Client.conn.closed, 0);
   assert.equal(Unrelated.conn.closed, 0);
+});
 
-  // Going back to Preferred drops nobody for it.
-  const Back = await setup({ mode: 'Off', keys: { 'client-1': KEY_A } });
-  const Stays = await Back.connect({ encrypted: true, key: KEY_B });
-  await Back.changeMode('Preferred');
-  assert.equal(Stays.conn.closed, 0);
+test('switching to Off drops one too: its key is no longer held against the client', async () => {
+  const H = await setup({ keys: { 'client-1': KEY_A } });
+  const Client = await H.connect({ encrypted: true, key: KEY_A });
+  const Other = await H.connect({ encrypted: true, key: KEY_B });
+  assert.equal(Other.KeyChanged, true);
+  await H.changeMode('Off');
+  assert.equal(Other.conn.closed, 1);
+  assert.equal(Client.conn.closed, 0);
+});
+
+test('leaving Off, an encrypted connection that is not the client proven comes back to be judged', async () => {
+  for (const mode of ['Preferred', 'Required']) {
+    const H = await setup({
+      mode: 'Off',
+      known: ['client-1', 'client-2'],
+      keys: { 'client-1': KEY_A },
+    });
+    const Client = await H.connect({ encrypted: true, key: KEY_A });
+    const Plain = await H.connect({ encrypted: false });
+    // Neither was looked at under Off: a different key, and a first one.
+    const Other = await H.connect({ encrypted: true, key: KEY_B });
+    const First = await H.connect({ uuid: 'client-2', encrypted: true, key: KEY_C });
+    assert.deepEqual(
+      [Other.KeyChanged, First.Proven, H.store.has('client-2')],
+      [false, false, false]
+    );
+
+    await H.changeMode(mode);
+    assert.deepEqual([Other.conn.closed, First.conn.closed], [1, 1], mode);
+    assert.equal(Client.conn.closed, 0, mode);
+    // A plain one is left to the setting itself (Required gives it time to switch).
+    assert.equal(Plain.conn.closed, 0, mode);
+  }
 });
 
 test('accepting the key lets the connection that presented it come back as the client proven', async () => {

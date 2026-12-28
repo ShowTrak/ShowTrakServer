@@ -147,7 +147,7 @@ test('with the client proven here as well, it names the other connection and off
     assert.match(Second, /The connection whose key matches keeps both\./);
     assert.match(
       Second,
-      /another machine is using this client's ID: take that machine off the network\.$/
+      /two machines are using this client's ID: find the one that does not belong and take it off the network\.$/
     );
     assert.doesNotMatch(Second, /Reset Encryption Key/);
     plain(Second);

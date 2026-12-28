@@ -135,7 +135,7 @@ export function GetClientKeyChangeText(
     return (
       `A second connection is here as this client, with a different encryption key from the one on record${From}. ` +
       'It gets no Live Terminal and no administrator scripts. The connection whose key matches keeps both. ' +
-      "If it stays, another machine is using this client's ID: take that machine off the network."
+      "If it stays, two machines are using this client's ID: find the one that does not belong and take it off the network."
     );
   }
   return (

@@ -1,7 +1,8 @@
 // The operator's client-encryption setting, and what it means for a connection.
 //
 //   Off        Nothing is offered. A client that pinned earlier is told, over
-//              its encrypted connection, to go back to plain HTTP.
+//              its encrypted connection, to go back to plain HTTP. No key is put
+//              on record, and none is held against a client.
 //   Preferred  Clients that can encrypt do; the rest (older clients, SDK apps)
 //              connect as they always have. This protects against someone
 //              listening on the network. It does not stop an active attacker,
@@ -10,10 +11,11 @@
 //              this server has on record for it. Anything else is refused.
 //
 // Whatever the setting, the key on record is never replaced by a connection:
-// the first key a client presents goes on record, and a different one later is
-// only accepted by the operator (ClientManager.ResetEncryptionKey). Outside
-// Required a connection with a different key is still let in, but it is not the
-// client proven: see Socket.Proven in ../Server/client-namespace-context.
+// the first key a client presents under Preferred or Required goes on record, and
+// a different one later is only accepted by the operator
+// (ClientManager.ResetEncryptionKey). Outside Required a connection with a
+// different key is still let in, but it is not the client proven: see
+// Socket.Proven in ../Server/client-namespace-context.
 import type { ClientEncryptionBlock, SecureTransportOffer } from '@showtrak/protocol';
 
 import { Manager as SettingsManager } from '../SettingsManager';
@@ -83,6 +85,18 @@ export function JudgeClientTransport(
   Encrypted: boolean,
   KeyVerdict: ClientKeyVerdict
 ): TransportVerdict {
+  if (Mode === 'off') {
+    // Nothing is offered, so no client of this server has reason to present a key
+    // it has not presented before: a first key under Off is anything on the network
+    // that names the client's ID. On record it would make that the client proven,
+    // and the client itself the one with a different key once the setting is
+    // Preferred. So nothing is recorded, and a key that differs from the record is
+    // not held against the client either: its own connections are plain here, and
+    // its entry would tell the operator to accept the other machine's key. The
+    // connection is not the client proven, and is judged again when the setting
+    // changes (ApplyEncryptionChange in ../Server/client-namespace-admission).
+    return { Admit: true, TrustKey: false, KeyChanged: false };
+  }
   if (Mode !== 'required') {
     // Nothing is refused. An encrypted client's first key is still recorded, so
     // the record is already there if the operator later switches to Required. A

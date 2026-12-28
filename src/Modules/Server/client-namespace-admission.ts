@@ -78,8 +78,11 @@ async function ApplyEncryptionChange(Namespace: ClientNamespaceState): Promise<v
     socket.emit('SecurePolicy', BuildSecureOffer(Mode, socket.Encrypted));
     // A refused client reconnects and is judged under the new setting. So does
     // one that was let in with a different key from the one on record, now that
-    // such a key is refused.
-    if (socket.Blocked || (Mode === 'required' && socket.KeyChanged)) Bounce(socket);
+    // such a key is refused (Required) or no longer held against the client (Off),
+    // and an encrypted one that was let in under Off without being the client
+    // proven: its key was neither recorded nor compared then.
+    const Unjudged = Previous === 'off' && socket.Encrypted && !!socket.Transport && !socket.Proven;
+    if (socket.Blocked || (Mode !== 'preferred' && socket.KeyChanged) || Unjudged) Bounce(socket);
   }
   if (Mode !== 'required') return;
   Namespace.RequiredSwitchTimer = setTimeout(() => {

@@ -103,13 +103,11 @@ test('outside Required an encrypted client still gets its first key recorded, an
   });
   // A different key later (a client that was reset, or another machine using
   // its ID) is let in, but never put on record in place of the first.
-  for (const Mode of ['off', 'preferred']) {
-    assert.deepEqual(JudgeClientTransport(Mode, true, 'mismatch'), {
-      Admit: true,
-      TrustKey: false,
-      KeyChanged: true,
-    });
-  }
+  assert.deepEqual(JudgeClientTransport('preferred', true, 'mismatch'), {
+    Admit: true,
+    TrustKey: false,
+    KeyChanged: true,
+  });
   assert.deepEqual(JudgeClientTransport('preferred', true, 'match'), {
     Admit: true,
     TrustKey: false,
@@ -127,6 +125,22 @@ test('outside Required an encrypted client still gets its first key recorded, an
     TrustKey: false,
     KeyChanged: false,
   });
+});
+
+test('while the setting is Off no key is put on record, and none is held against a client', () => {
+  const { JudgeClientTransport } = loadPolicy();
+  // Nothing is offered under Off, so a first key there is not the client's own
+  // doing: on record it would make whatever presented it the client proven. And the
+  // client's own connections are plain, so a different key says nothing about it.
+  for (const Encrypted of [false, true]) {
+    for (const Key of ['none', 'new', 'match', 'mismatch']) {
+      assert.deepEqual(
+        JudgeClientTransport('off', Encrypted, Key),
+        { Admit: true, TrustKey: false, KeyChanged: false },
+        `${Encrypted} ${Key}`
+      );
+    }
+  }
 });
 
 test('Required refuses a plain connection whatever key it claims', () => {
