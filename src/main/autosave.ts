@@ -8,10 +8,32 @@
 import { CreateLogger } from '../Modules/Logger';
 import { Manager as SettingsManager } from '../Modules/SettingsManager';
 import { Manager as BackupManager } from '../Modules/BackupManager';
+import { Manager as BroadcastManager } from '../Modules/Broadcast';
 
 const Logger = CreateLogger('Main');
 
 let AutosaveTimer: ReturnType<typeof setInterval> | null = null;
+
+// The operator relies on autosave, so a failure is raised as a ShowTrak alert:
+// once, not at every retry, and again only after a save has worked in between
+// (by whatever way) or another show was opened.
+let FailureAlerted = false;
+BroadcastManager.on('ShowFileChanged', () => {
+  FailureAlerted = false;
+});
+
+function AlertFailure(Err: unknown): void {
+  if (FailureAlerted) return;
+  FailureAlerted = true;
+  const Reason = Err instanceof Error ? Err.message : String(Err);
+  BroadcastManager.emit('CreateShowTrakAlert', {
+    Title: 'Autosave Failed',
+    Message: `Changes to the show are not being saved: ${Reason}`,
+    Severity: 'error',
+    TriggerType: null,
+    UUID: null,
+  });
+}
 
 async function RunAutosaveTick(): Promise<void> {
   try {
@@ -27,11 +49,13 @@ async function RunAutosaveTick(): Promise<void> {
     const [Err] = await BackupManager.Save(CurrentPath);
     if (Err) {
       Logger.error('Autosave failed:', Err);
+      AlertFailure(Err);
       return;
     }
     Logger.log('Autosave completed to:', CurrentPath);
   } catch (Err) {
     Logger.error('Autosave tick error:', Err);
+    AlertFailure(Err);
   }
 }
 

@@ -244,6 +244,31 @@ test('a failed save is logged and the schedule keeps running', async () => {
   assert.equal(calls.save.length, 2);
 });
 
+test('a failing autosave raises one alert, and another once a save has worked in between', async () => {
+  const { Manager: Broadcast } = require('../dist/Modules/Broadcast');
+  Broadcast.removeAllListeners();
+  const Alerts = [];
+  Broadcast.on('CreateShowTrakAlert', (Payload) => Alerts.push(Payload));
+  const A = freshAutosave({ intervalMinutes: 1, saveResult: ['the share is gone', null] });
+  await A.scheduleAutosave();
+  const Tick = async () => {
+    mock.timers.tick(MINUTE);
+    await flush();
+  };
+
+  await Tick();
+  await Tick();
+  assert.equal(calls.save.length, 2, 'still tried again');
+  assert.equal(Alerts.length, 1);
+  assert.equal(Alerts[0].Severity, 'error');
+  assert.match(Alerts[0].Message, /not being saved: the share is gone/);
+
+  Broadcast.emit('ShowFileChanged'); // what every successful save tells
+  await Tick();
+  assert.equal(Alerts.length, 2);
+  Broadcast.removeAllListeners();
+});
+
 test('a throwing settings read during a tick is caught, not left unhandled', async () => {
   const A = freshAutosave({ intervalMinutes: 1 });
   await A.scheduleAutosave();
