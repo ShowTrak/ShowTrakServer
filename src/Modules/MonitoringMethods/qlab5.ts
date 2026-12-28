@@ -245,6 +245,10 @@ export function EvaluateHealth(Snapshot: QLabSnapshot, Options: HealthOptions): 
     const Wanted = Options.RunningCues;
     if (!Wanted.length) {
       Out.push({ Key: 'cues', Label: 'Cues running', Ok: null, Detail: 'No cues listed' });
+    } else if (Snapshot.RunningCuesKnown === false) {
+      // The workspace has not said (yet, or it does not answer this check): that
+      // is not the same as none of them running.
+      Out.push({ Key: 'cues', Label: 'Cues running', Ok: null, Detail: 'Running cues unknown' });
     } else {
       const Running = Snapshot.RunningCues || [];
       const Matched = Wanted.filter((W) => Running.some((C) => CueMatches(C, W)));

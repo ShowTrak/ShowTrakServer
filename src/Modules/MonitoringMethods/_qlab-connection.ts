@@ -67,6 +67,7 @@ export interface QLabSnapshot {
   WorkspaceName: string | null;
   ShowMode: boolean | null; // true = show mode, false = edit mode, null = unknown
   RunningCues: QLabCueRef[];
+  RunningCuesKnown: boolean; // the joined workspace has said which cues are running
   Overrides: Partial<Record<OverrideKey, boolean>>;
   LastContactAt: number;
   Stale: boolean;
@@ -82,10 +83,20 @@ function EmptySnapshot(): QLabSnapshot {
     WorkspaceName: null,
     ShowMode: null,
     RunningCues: [],
+    RunningCuesKnown: false,
     Overrides: {},
     LastContactAt: 0,
     Stale: true,
   };
+}
+
+// What a workspace said of itself goes when it is left, and when one is joined: a
+// workspace that does not answer (opened again with a passcode this check does not
+// have) must not be shown with the mode and the running cues of the one before it.
+function ForgetWorkspaceState(Snap: QLabSnapshot): void {
+  Snap.ShowMode = null;
+  Snap.RunningCues = [];
+  Snap.RunningCuesKnown = false;
 }
 
 // --- Connection -------------------------------------------------------------
@@ -412,6 +423,7 @@ class QLabConnectionManagerImpl {
         Snap.WorkspaceFound = false;
         Snap.WorkspaceID = null;
         Snap.Error = Wanted ? 'Workspace not open in QLab' : 'No workspaces open in QLab';
+        ForgetWorkspaceState(Snap);
         Conn.State = 'ready'; // reachable, just wrong/missing workspace
       }
       return;
@@ -428,6 +440,7 @@ class QLabConnectionManagerImpl {
 
     if (Addr.endsWith('/runningOrPausedCues')) {
       Snap.RunningCues = NormalizeCueList(Reply.Data);
+      Snap.RunningCuesKnown = true;
       Snap.Ready = true;
       return;
     }
@@ -460,6 +473,7 @@ class QLabConnectionManagerImpl {
     if (!Conn.Snapshot.WorkspaceID) return;
     Conn.WorkspaceJoined = true;
     Conn.WorkspaceMissed = false;
+    ForgetWorkspaceState(Conn.Snapshot);
     // The opening messages only counted for the workspaces open at that moment. One
     // that was opened later has not had the passcode, and QLab may have denied
     // /alwaysReply. Sent once each time a workspace is joined, right or wrong, and

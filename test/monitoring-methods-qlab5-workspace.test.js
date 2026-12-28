@@ -78,8 +78,8 @@ function startQLab(open = []) {
       if (!ws) return reply(address, 'error');
       if (scoped[2] === '/connect') return reply(address, 'ok', join(ws, args[0]));
       if (!mayUse(ws)) return reply(address, 'denied');
-      if (scoped[2] === '/showMode') return reply(address, 'ok', true);
-      if (scoped[2] === '/runningOrPausedCues') return reply(address, 'ok', []);
+      if (scoped[2] === '/showMode') return reply(address, 'ok', ws.mode !== 'edit');
+      if (scoped[2] === '/runningOrPausedCues') return reply(address, 'ok', ws.cues || []);
       if (alwaysReply) reply(address, 'ok');
     };
     socket.on('data', (chunk) => {
@@ -494,3 +494,43 @@ test('qlab5 notices its workspace closing without a word while another stays ope
     assert.equal(qlab.count('/workspace/OTHER/updates'), 0, 'the other one is not joined');
   });
 });
+
+// A workspace that is opened again with another passcode denies this check's
+// questions. What the one before it said must not be shown as its answers.
+for (const road of ['without a word', 'with its notice']) {
+  test(`qlab5 forgets what a workspace said once it has closed ${road}`, async (t) => {
+    const settings = {
+      Passcode: '1111',
+      CheckMode: true,
+      ExpectedMode: 'show',
+      CheckRunningCues: true,
+      RunningCues: ['5'],
+    };
+    const running = { ...hamlet('1111'), cues: [{ uniqueID: 'C5', number: '5', name: 'Walk in' }] };
+    await withCheck(t, { open: [running], settings }, async ({ qlab, check }) => {
+      const details = () => (check.run().SubChecks || []).map((sub) => sub.Detail);
+      await waitFor(() => details().includes('1/1 running'), 'the running cue');
+      assert.deepEqual(details(), ['In show mode', '1/1 running']);
+
+      if (road === 'without a word') {
+        qlab.closeQuietly('WS');
+        await check.heartbeatAndRecheck();
+      } else {
+        qlab.closeWorkspace();
+        await settle();
+        t.mock.timers.tick(RECONNECT_MS);
+      }
+      await check.waitForError(/^Workspace not open in QLab$/);
+      assert.deepEqual([check.run().ShowMode, check.run().RunningCues], [null, []]);
+
+      // Open again in edit mode, nothing running, and a passcode this check does not have.
+      qlab.state.open.push({ ...hamlet('2222'), mode: 'edit' });
+      await check.heartbeat();
+      await waitFor(() => check.run().Success, 'the workspace to be found again');
+      await settle();
+      assert.deepEqual(details(), ['Mode unknown', 'Running cues unknown']);
+      assert.deepEqual([check.run().ShowMode, check.run().RunningCues], [null, []]);
+      assert.equal(check.run().Degraded, undefined);
+    });
+  });
+}
