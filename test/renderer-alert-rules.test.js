@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 
 // Exercises the pure trigger/summary layer of src/UI/js/app/alert-rules.ts.
@@ -358,4 +359,35 @@ test('a multi-trigger, multi-action rule reads correctly end to end', () => {
     Summary,
     'When FOH PC is offline or is degraded, create a ShowTrak alert and play an alert sound.'
   );
+});
+
+// --- Leaving the editor -----------------------------------------------------
+
+test('a click beside the modal or Escape closes the list, never the rule editor', (t) => {
+  const Html = fs.readFileSync(path.join(__dirname, '..', 'src', 'UI', 'index.html'), 'utf8');
+  const Tag = Html.match(/<div[^>]*id="SHOWTRAK_MODAL_ALERT_MANAGER"[^>]*>/)[0];
+  // With these Bootstrap asks (hidePrevented) instead of closing the modal.
+  assert.match(Tag, /data-bs-backdrop="static"/);
+  assert.match(Tag, /data-bs-keyboard="false"/);
+
+  let EditorShown = true;
+  let Ask;
+  let Closed = 0;
+  const Previous = global.$;
+  t.after(() => (global.$ = Previous));
+  global.$ = () => {
+    const El = {
+      off: () => El,
+      on: (_Name, Handler) => ((Ask = Handler), El),
+      hasClass: () => !EditorShown,
+      modal: () => (Closed += 1),
+    };
+    return El;
+  };
+  AlertRules.BindAlertManagerDismissal();
+  Ask({ preventDefault() {} });
+  assert.equal(Closed, 0);
+  EditorShown = false;
+  Ask({ preventDefault() {} });
+  assert.equal(Closed, 1);
 });

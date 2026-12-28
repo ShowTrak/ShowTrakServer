@@ -480,6 +480,18 @@ export function RenderAlertModalHeaders() {
     );
 }
 
+// A click beside the modal, or Escape. The list closes as any other modal does; the
+// rule editor stays, because only its own buttons save the rule.
+export function BindAlertManagerDismissal() {
+  $('#SHOWTRAK_MODAL_ALERT_MANAGER')
+    .off('hidePrevented.bs.modal.alertRule')
+    .on('hidePrevented.bs.modal.alertRule', (Event) => {
+      if (!$('#ALERT_MANAGER_EDITOR_PANEL').hasClass('d-none')) return;
+      Event.preventDefault();
+      closeModal('SHOWTRAK_MODAL_ALERT_MANAGER');
+    });
+}
+
 export async function OpenAlertRuleManager() {
   await CloseAllModals();
   await EnsureAlertCatalogsLoaded();
@@ -487,6 +499,7 @@ export async function OpenAlertRuleManager() {
   await PopulateAlertScopeOptions();
 
   RenderAlertModalHeaders();
+  BindAlertManagerDismissal();
   BindScopeDropdownHandlers();
   BindAlertTriggerDropdown();
   ResetAlertRuleEditor();
