@@ -18,6 +18,7 @@ import { DisposeMonitoringNotePopovers } from './monitoring-editor/method-fields
 import { HandleNonFatalError } from './utils';
 import { StartMonitorLiveLevels, StopMonitorLiveLevels } from './live-levels';
 import { openModal } from './lib/modal';
+import { PatchAroundTypedField } from './lib/keep-typed-field';
 import {
   RefreshClientInfoTabs,
   ResetClientInfoTab,
@@ -214,7 +215,8 @@ function ElementFromPart(Html: string): Element | null {
 }
 
 /**
- * Swap the changed children of a pane drawn from the same entity's parts.
+ * Swap the changed children of a pane drawn from the same entity's parts,
+ * around the field of an action whose value is being typed.
  * False (nothing touched or only some parts swapped) when it is not that pane
  * any more, or a part is not exactly one element: the caller redraws it whole.
  */
@@ -234,6 +236,13 @@ function PatchTimelineParts(Container: HTMLElement, Key: string, Parts: string[]
     if (Part === Drawn.Parts[Index]) continue;
     const Next = ElementFromPart(Part);
     if (!Next) return false;
+    // An action's value being typed here keeps its field. One that is behind is
+    // noted as drawn from nothing, so the next render redraws it.
+    const Patched = PatchAroundTypedField(Drawn.Els[Index]!, Next);
+    if (Patched) {
+      Drawn.Parts[Index] = Patched === 'current' ? Part : '';
+      continue;
+    }
     Drawn.Els[Index]!.replaceWith(Next);
     Drawn.Els[Index] = Next;
     Drawn.Parts[Index] = Part;

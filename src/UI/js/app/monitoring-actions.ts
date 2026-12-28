@@ -30,6 +30,7 @@ import {
 import type { TargetActionMethod } from './lib/target-actions';
 import {
   ClearActionParamDrafts,
+  DescribeActionWithParams,
   GetActionParams,
   GetGroupActionParams,
   GetMethodAction,
@@ -451,6 +452,21 @@ function FindCheck(
 }
 
 /**
+ * The values to send: `Params`, with whatever the fields beside the pressed
+ * button hold at this moment, so what is asked about and sent is what the
+ * operator sees. Read before any question, never after it.
+ */
+function ParamsBeside(Button: Element, Params: Record<string, unknown>): Record<string, unknown> {
+  const Row = Button.closest('.monitor-action, .monitor-group-action-with-params');
+  const Shown = { ...Params };
+  for (const Field of Row?.querySelectorAll<HTMLInputElement>('[data-param-key]') || []) {
+    const Key = Field.getAttribute('data-param-key')!;
+    if (Field.value !== String(Shown[Key] ?? '')) Shown[Key] = Field.value;
+  }
+  return Shown;
+}
+
+/**
  * Delegated handlers for the controls menu. Delegated rather than bound because
  * the menu is replaced wholesale on every target push, so anything bound to the
  * elements themselves would be thrown away with them.
@@ -501,13 +517,16 @@ function WireCheckActions(Host: string, Rerender: () => void): void {
   // the moment the parameter does.
   $(document).on('input change', `${Host} .monitor-action-param`, function () {
     const $El = $(this);
-    SetActionParamDraft(
+    const Changed = SetActionParamDraft(
       String($El.attr('data-check-id') || ''),
       String($El.attr('data-action-id') || ''),
       String($El.attr('data-param-key') || ''),
       String($El.val() ?? '')
     );
-    Rerender();
+    // Leaving the field sends a `change` for a value already drawn. Pressing the
+    // run button is what leaves it, so a redraw then would swap the button away
+    // in the middle of the press.
+    if (Changed) Rerender();
   });
 
   $(document).on('click', `${Host} .monitor-action-btn`, async function () {
@@ -516,10 +535,14 @@ function WireCheckActions(Host: string, Rerender: () => void): void {
     const ActionID = String($(this).attr('data-action-id') || '');
     const Action = GetMethodAction(Found.Check.Method, ActionID);
     if (!Action) return;
+    const Params = ParamsBeside(this as Element, GetActionParams(Found.Check, Action));
 
     if (Action.Destructive) {
+      const What = DescribeActionWithParams(Action, Params, (Field) =>
+        ResolveParamOptions(Found.Check, Field.Key, Field)
+      );
       const Confirmed = await ConfirmationDialog(
-        `${Action.Label} on "${Found.Target.Nickname || Found.Check.Address}"?`,
+        `${What} on "${Found.Target.Nickname || Found.Check.Address}"?`,
         { ConfirmLabel: Action.Label }
       );
       if (!Confirmed) return;
@@ -531,7 +554,7 @@ function WireCheckActions(Host: string, Rerender: () => void): void {
       [Number(Found.Target.TargetID)],
       Found.Check.Method,
       ActionID,
-      GetActionParams(Found.Check, Action),
+      Params,
       Action.Label
     );
   });
@@ -540,7 +563,7 @@ function WireCheckActions(Host: string, Rerender: () => void): void {
 /** A target's Actions tab: its parameter pickers and its buttons. */
 function WireTargetActions(Host: string): void {
   // Drafts only, no re-render: there is no star here whose meaning depends on
-  // the value, and redrawing mid-typing would drop focus from a text field.
+  // the value.
   $(document).on('input change', `${Host} .monitor-group-action-param`, function () {
     const $El = $(this);
     SetGroupActionParamDraft(
@@ -563,25 +586,26 @@ function WireTargetActions(Host: string): void {
     );
     const Action = Group?.Actions.find((Entry) => Entry.ID === ActionID);
     if (!Group || !Action) return;
+    const Params = ParamsBeside(
+      this as Element,
+      GetGroupActionParams(Target.TargetID, Group, Action)
+    );
 
     if (Action.Destructive) {
       const Where =
         Group.Checks.length === 1
           ? `"${Target.Nickname || Group.Checks[0]!.Address}"`
           : `all ${Group.Checks.length} ${Group.Name} checks on "${Target.Nickname}"`;
-      const Confirmed = await ConfirmationDialog(`${Action.Label} on ${Where}?`, {
+      const What = DescribeActionWithParams(Action, Params, (Field) =>
+        MergeActionParamOptions(Group.Checks, Field)
+      );
+      const Confirmed = await ConfirmationDialog(`${What} on ${Where}?`, {
         ConfirmLabel: Action.Label,
       });
       if (!Confirmed) return;
     }
 
-    await RunMonitoringAction(
-      [Number(Target.TargetID)],
-      Method,
-      ActionID,
-      GetGroupActionParams(Target.TargetID, Group, Action),
-      Action.Label
-    );
+    await RunMonitoringAction([Number(Target.TargetID)], Method, ActionID, Params, Action.Label);
   });
 }
 
@@ -594,7 +618,7 @@ function WireActionStars(Host: string): void {
     const Action = GetMethodAction(Found.Check.Method, ActionID);
     if (!Action) return;
 
-    const Params = GetActionParams(Found.Check, Action);
+    const Params = ParamsBeside(this as Element, GetActionParams(Found.Check, Action));
     const Next = !IsActionFavourited(Found.Check.Method, Action, Params);
     try {
       const [Err] = await window.API.SetMonitoringActionFavourite(

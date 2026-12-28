@@ -160,16 +160,66 @@ export function GetGroupActionParams(
   return Params;
 }
 
+// ---- Confirmation text -------------------------------------------------------
+
+/** Whether `Text` already opens with the word(s) `Noun`, as "Preset 3" does. */
+function OpensWith(Text: string, Noun: string): boolean {
+  return Text.toLowerCase().startsWith(`${Noun.toLowerCase()} `);
+}
+
+/**
+ * An action with the values it is about to be sent with, for the question asked
+ * before it runs: "Recall Preset 12", "Set Input - Digital 2", "Load Snapshot -
+ * Snapshot bank Main, Snapshot 4". A picked value reads as its label, and a field
+ * left empty is not mentioned.
+ */
+export function DescribeActionWithParams(
+  Action: MonitoringActionDef,
+  Params: Record<string, unknown>,
+  OptionsFor: (
+    Field: NonNullable<MonitoringActionDef['Params']>[number]
+  ) => Array<{ value: string; label: string }>
+): string {
+  const Fields = Action.Params || [];
+  const Values = Fields.map((Field) => {
+    const Value = String(Params[Field.Key] ?? '').trim();
+    const Picked = Value ? OptionsFor(Field).find((Option) => Option.value === Value) : undefined;
+    return { Field, Text: Picked ? Picked.label : Value, Picked: !!Picked };
+  }).filter((Entry) => Entry.Text);
+  const Only = Values[0];
+  if (!Only) return Action.Label;
+
+  // "Recall Preset" already names its one value, a "Preset" or "Preset number".
+  const Noun = Action.Label.split(' ').pop()!;
+  const Named = [Only.Field.Key, Only.Field.Label.split(' ')[0]!].some(
+    (Name) => Name.toLowerCase() === Noun.toLowerCase()
+  );
+  if (Fields.length === 1 && Named) {
+    if (OpensWith(Only.Text, Noun)) return Action.Label.slice(0, -Noun.length) + Only.Text;
+    return `${Action.Label}${Only.Picked ? ' -' : ''} ${Only.Text}`;
+  }
+  const List = Values.map(({ Field, Text }) =>
+    OpensWith(Text, Field.Label) ? Text : `${Field.Label} ${Text}`
+  );
+  return `${Action.Label} - ${List.join(', ')}`;
+}
+
 // ---- Drafts -----------------------------------------------------------------
 
-/** Record a parameter edit so it survives the panel's next re-render. */
+/**
+ * Record a parameter edit so it survives the panel's next re-render. False when
+ * that is the value it already had.
+ */
 export function SetActionParamDraft(
   CheckID: string,
   ActionID: string,
   ParamKey: string,
   Value: string
-): void {
-  ActionParamDrafts.set(DraftKey(CheckID, ActionID, ParamKey), Value);
+): boolean {
+  const Key = DraftKey(CheckID, ActionID, ParamKey);
+  if (ActionParamDrafts.get(Key) === Value) return false;
+  ActionParamDrafts.set(Key, Value);
+  return true;
 }
 
 /** Record a parameter edit on a target's Actions tab (see GroupDraftOwner). */
