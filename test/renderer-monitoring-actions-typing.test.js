@@ -285,3 +285,14 @@ test('an action with several fields gives them a line under its name, kept while
   assert.match(Css, /\n\.monitor-action-label \{[^}]*overflow-wrap: anywhere;/);
   assert.doesNotMatch(/\n\.monitor-action-label \{[^}]*/.exec(Css)[0], /nowrap/);
 });
+
+test('the mouse wheel has no spin button to step an action value with, in either place', () => {
+  // The browser steps a focused number field through its spin button, hidden or
+  // not; only one that is not drawn at all leaves the wheel to the page.
+  const Css = cssPart('05-6-check-actions-levels.css');
+  const Rule = /([^{}]*)\{\s*display: none;\s*\}/g;
+  const Selectors = [...Css.matchAll(Rule)].map((Match) => Match[1]).join();
+  for (const Place of PLACES) {
+    assert.ok(Selectors.includes(`.${Place.Param}::-webkit-inner-spin-button`), Place.Name);
+  }
+});

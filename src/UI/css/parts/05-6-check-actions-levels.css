@@ -157,6 +157,14 @@ button.monitor-action-label:focus-visible {
   font-size: var(--fs-sm);
 }
 
+/* The wheel over a focused number field steps its value, through the hidden
+   spin button. Without that button it scrolls what is behind the field, and a
+   number nobody typed is never sent to a device. The arrow keys still step. */
+.monitor-action-param::-webkit-inner-spin-button,
+.monitor-group-action-param::-webkit-inner-spin-button {
+  display: none;
+}
+
 .monitor-action-go {
   flex: 0 0 auto;
   display: inline-flex;
