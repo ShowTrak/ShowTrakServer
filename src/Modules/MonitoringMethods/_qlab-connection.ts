@@ -51,6 +51,7 @@ const SWEEP_INTERVAL_MS = 30000;
 const RECONNECT_BASE_MS = 2000;
 const RECONNECT_MAX_MS = 30000;
 const UPDATE_DEBOUNCE_MS = 200; // coalesce bursts of update notifications
+const WORKSPACE_RECHECK_MS = 1000; // ask again this soon when a list lacks the joined workspace
 const MAX_STREAM_BYTES = 4_000_000; // guard against unbounded reply buffering
 const COMMAND_TIMEOUT_MS = 3000; // a control message QLab has not answered by now has failed
 const REFRESH_TIMEOUT_MS = 1500; // how long an action waits for the post-action re-read
@@ -107,9 +108,11 @@ interface Connection {
   ReconnectAttempts: number;
   WorkspaceAsks: number; // how often this socket has sent /workspaces
   WorkspaceJoined: boolean; // the wanted workspace was found over this socket
+  WorkspaceMissed: boolean; // the last list of workspaces did not have the joined one
   ReconnectTimer: NodeJS.Timeout | null;
   HeartbeatTimer: NodeJS.Timeout | null;
   UpdateTimer: NodeJS.Timeout | null;
+  RecheckTimer: NodeJS.Timeout | null;
   Snapshot: QLabSnapshot;
   Waiters: ReplyWaiter[];
 }
@@ -150,9 +153,11 @@ class QLabConnectionManagerImpl {
         ReconnectAttempts: 0,
         WorkspaceAsks: 0,
         WorkspaceJoined: false,
+        WorkspaceMissed: false,
         ReconnectTimer: null,
         HeartbeatTimer: null,
         UpdateTimer: null,
+        RecheckTimer: null,
         Snapshot: EmptySnapshot(),
         Waiters: [],
       };
@@ -185,6 +190,7 @@ class QLabConnectionManagerImpl {
     Conn.Stream = Buffer.alloc(0);
     Conn.WorkspaceAsks = 0;
     Conn.WorkspaceJoined = false;
+    Conn.WorkspaceMissed = false;
     const Socket = new net.Socket();
     Conn.Socket = Socket;
     Socket.setTimeout(CONNECT_TIMEOUT_MS);
@@ -368,13 +374,22 @@ class QLabConnectionManagerImpl {
       if (Conn.WorkspaceJoined) {
         // Asked at every heartbeat: QLab's notice that a workspace closed may never
         // come, and this list is then the only way to learn of it. Still in it, or an
-        // answer that is no list: nothing to do. Gone from it: no longer joined, so
-        // that the workspace gets the passcode and the subscription again when it is
-        // back, and the check says meanwhile that it is not open.
-        if (Reply.Status !== 'ok' || !Array.isArray(Reply.Data)) return;
-        if (List.some((W) => IsWorkspaceWithID(W, Snap.WorkspaceID))) return;
-        Conn.WorkspaceJoined = false;
-        Snap.Ready = false;
+        // answer that is no list: nothing to do.
+        if (!Array.isArray(Reply.Data)) return;
+        if (List.some((W) => IsWorkspaceWithID(W, Snap.WorkspaceID))) {
+          Conn.WorkspaceMissed = false;
+          return;
+        }
+        // Not in it. One list is not taken at its word: leaving takes GO away until
+        // the next heartbeat, and a check with no workspace named would move to
+        // another open workspace and stay there. QLab is asked again in a moment,
+        // and only a second list without it means that the workspace has closed.
+        if (!Conn.WorkspaceMissed) {
+          Conn.WorkspaceMissed = true;
+          this.ScheduleRecheck(Conn);
+          return;
+        }
+        this.LeaveWorkspace(Conn);
       }
       const Wanted = Conn.Params.Workspace;
       // With no workspace configured, target whichever workspace is open (the
@@ -444,10 +459,12 @@ class QLabConnectionManagerImpl {
   private OnWorkspaceReady(Conn: Connection): void {
     if (!Conn.Snapshot.WorkspaceID) return;
     Conn.WorkspaceJoined = true;
+    Conn.WorkspaceMissed = false;
     // The opening messages only counted for the workspaces open at that moment. One
     // that was opened later has not had the passcode, and QLab may have denied
-    // /alwaysReply. Sent once per connection, right or wrong: QLab delays a client that
-    // repeats a wrong passcode.
+    // /alwaysReply. Sent once each time a workspace is joined, right or wrong, and
+    // one is joined once per heartbeat at most: QLab delays a client that repeats a
+    // wrong passcode.
     if (Conn.WorkspaceAsks > 1) {
       if (Conn.Params.Passcode) this.Send(Conn, this.Ws(Conn, '/connect'), [Conn.Params.Passcode]);
       this.Send(Conn, '/alwaysReply', [{ Int: 1 }]);
@@ -457,9 +474,28 @@ class QLabConnectionManagerImpl {
     this.QueryCore(Conn);
   }
 
+  // No longer joined: the workspace gets the passcode and the subscription again
+  // when it is back, and the check says meanwhile that it is not open.
+  private LeaveWorkspace(Conn: Connection): void {
+    Conn.WorkspaceJoined = false;
+    Conn.WorkspaceMissed = false;
+    Conn.Snapshot.Ready = false;
+  }
+
   private AskForWorkspace(Conn: Connection): void {
     Conn.WorkspaceAsks += 1;
     this.Send(Conn, '/workspaces', []);
+  }
+
+  // A second look at QLab's list, soon after one that did not have the joined
+  // workspace in it: see ApplyReply.
+  private ScheduleRecheck(Conn: Connection): void {
+    if (Conn.RecheckTimer) return;
+    Conn.RecheckTimer = setTimeout(() => {
+      Conn.RecheckTimer = null;
+      this.AskForWorkspace(Conn);
+    }, WORKSPACE_RECHECK_MS);
+    if (typeof Conn.RecheckTimer.unref === 'function') Conn.RecheckTimer.unref();
   }
 
   // Query the always-tracked attributes (mode, running cues, overrides).
@@ -539,6 +575,10 @@ class QLabConnectionManagerImpl {
     if (Conn.UpdateTimer) {
       clearTimeout(Conn.UpdateTimer);
       Conn.UpdateTimer = null;
+    }
+    if (Conn.RecheckTimer) {
+      clearTimeout(Conn.RecheckTimer);
+      Conn.RecheckTimer = null;
     }
     if (!keepReconnect && Conn.ReconnectTimer) {
       clearTimeout(Conn.ReconnectTimer);
