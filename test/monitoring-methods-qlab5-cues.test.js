@@ -84,6 +84,10 @@ test('qlab5 sends no passcode that is still being typed', async (t) => {
     check.target.Settings.Passcode = ' 1111 ';
     await waitFor(() => cueDetail(check)[0] === '1/1 running', 'the whole passcode to be used');
     assert.deepEqual(qlab.passcodes(), [['/connect', '1111']]);
+    // One that is longer than QLab's own is whole too, and is sent as it stands.
+    check.target.Settings.Passcode = '11111';
+    await waitFor(() => cueDetail(check)[0] === DENIED, 'the longer passcode to be refused');
+    assert.deepEqual(qlab.passcodes().at(-1), ['/connect', '11111']);
   });
 });
 
