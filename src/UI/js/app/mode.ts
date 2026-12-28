@@ -19,6 +19,7 @@ import { UpdateSelectionCount } from './selection-init';
 import { SyncListView } from './list-view';
 import { ApplyClientInfoEditMode } from './client-info-edit';
 import { ApplyMonitorInfoEditMode } from './monitor-info-edit';
+import { ApplyMonitoringLock } from './monitoring-lock';
 import { ApplyDummyInfoEditMode } from './dummy-info-edit';
 import { ApplyFreeKioskInfoEditMode } from './freekiosk-info-edit';
 import { ParseViewMode, ResolveStoredViewMode } from './lib/list-view';
@@ -302,6 +303,7 @@ export function InitMode() {
       ApplyClientInfoEditMode();
       ApplyMonitorInfoEditMode();
       ApplyDummyInfoEditMode();
+      ApplyMonitoringLock();
       void ApplyFreeKioskInfoEditMode().catch((err) =>
         HandleNonFatalError('Mode:ApplyFreeKioskInfoEditMode', err)
       );
