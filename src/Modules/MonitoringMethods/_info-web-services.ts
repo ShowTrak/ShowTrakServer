@@ -17,7 +17,7 @@ export const WebServicesInfo = {
       'Opens a TCP connection to a host and port and succeeds when the handshake completes. No data is sent.',
     Setup: [
       'Set the port of the service you want to confirm is listening.',
-      'Online = connection accepted. Degraded = actively refused (ECONNREFUSED / RESET). Offline = no response or host unreachable.',
+      'Online = connection accepted. Offline = refused, reset or no response, or host unreachable.',
     ],
   },
   http: {

@@ -35,7 +35,7 @@ const Settings: MonitoringSettingField[] = [
     Label: 'Expected value / substring',
     Type: 'string',
     Default: '',
-    Note: 'Compared as text. Degraded when the value at the JSON path (or the body) does not match.',
+    Note: 'Compared as text. Offline when the value at the JSON path (or the body) does not match.',
   },
   FOLLOW_REDIRECTS_FIELD,
   {

@@ -88,7 +88,7 @@ interface EvaluateParams {
 // Pure decision logic, separated from the receiver so it can be unit-tested with
 // a hand-built snapshot. Result semantics match MonitoringTarget.Tick:
 //   Success:true               -> online (target source is transmitting)
-//   Success:false + Degraded   -> amber (universe present, but from another source)
+//   Success:false + Degraded   -> offline (universe present, but from another source)
 //   Success:false              -> offline (universe not seen from anyone)
 export function EvaluateArtnet(P: EvaluateParams): MonitoringResult {
   return EvaluateUniverse({
@@ -147,7 +147,7 @@ function Debug(Result: MonitoringResult, Target: MonitoringTargetLike): string {
   const StatusPill = Online
     ? Pill('success', 'Receiving')
     : Degraded
-      ? Pill('warning', (Result && (Result.DegradedReason as string)) || 'Degraded')
+      ? Pill('danger', (Result && (Result.DegradedReason as string)) || 'Offline')
       : Pill('danger', 'Not receiving');
 
   const Head = Rows([

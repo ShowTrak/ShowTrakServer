@@ -1,6 +1,6 @@
 // sACN monitoring: confirms a specific transmitter (source IP) is sending a
 // given universe (1-63999) AND that its per-packet priority (0-200) matches the
-// configured value. Reachable-but-wrong-priority reports as degraded (amber).
+// configured value. Reachable-but-wrong-priority reports as offline.
 // Shares the single-socket receiver in _sacn-shared.ts with the sacn-universe
 // method, so watching the same universe from both never opens a second listener.
 import {

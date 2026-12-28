@@ -300,7 +300,7 @@ class MonitoringCheck {
         this.Online = false;
         this.Degraded = false;
         this.LastLatencyMs = null;
-        this.LastError = (Result && Result.Error) || 'Check failed';
+        this.LastError = (Result && (Result.Error || Result.DegradedReason)) || 'Check failed';
       } else if (this.LastChecked != null) {
         // Held: keep the last verdict but record that a probe did run.
         this.LastChecked = Now;

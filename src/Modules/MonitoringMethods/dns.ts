@@ -41,7 +41,7 @@ const Settings: MonitoringSettingField[] = [
     Label: 'Expected value',
     Type: 'string',
     Default: '',
-    Note: 'Degraded when no answer contains this substring. Leave blank to confirm only that the name resolves.',
+    Note: 'Offline when no answer contains this substring. Leave blank to confirm only that the name resolves.',
   },
   {
     Key: 'Timeout',

@@ -180,3 +180,14 @@ test('thresholds are clamped to 1-10 and blanks mean inherit', () => {
   Normalize.SetDefaultFailureThreshold('nope');
   assert.equal(Normalize.GetDefaultFailureThreshold(), 4);
 });
+
+test('a device that answers wrongly is offline, and the reason is shown', async () => {
+  // An sACN universe at the wrong priority: a failed result that has only a reason.
+  const { MonitoringTarget } = load();
+  const target = makeTarget(MonitoringTarget);
+  const DegradedReason = 'Priority 90 (expected 100)';
+  await runAll(target, [{ Success: false, Degraded: true, DegradedReason }]);
+  assert.equal(target.Online, false);
+  assert.equal(target.Degraded, false);
+  assert.equal(target.LastError, DegradedReason);
+});

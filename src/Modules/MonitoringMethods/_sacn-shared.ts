@@ -399,7 +399,7 @@ interface EvaluateParams {
 // Pure decision logic, separated from the receiver so it can be unit-tested with
 // a hand-built snapshot. Result semantics match MonitoringTarget.Tick:
 //   Success:true                 -> online (source seen, priority OK if required)
-//   Success:false + Degraded     -> amber (present but wrong source/priority)
+//   Success:false + Degraded     -> offline (present but wrong source/priority)
 //   Success:false                -> offline (universe not seen from anyone)
 export function EvaluateSacn(P: EvaluateParams): MonitoringResult {
   return EvaluateUniverse({
@@ -489,7 +489,7 @@ export function BuildSacnDebug(
   const StatusPill = Online
     ? Pill('success', 'Receiving')
     : Degraded
-      ? Pill('warning', (Result && (Result.DegradedReason as string)) || 'Degraded')
+      ? Pill('danger', (Result && (Result.DegradedReason as string)) || 'Offline')
       : Pill('danger', 'Not receiving');
 
   const Head = Rows([

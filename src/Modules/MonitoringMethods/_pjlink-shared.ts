@@ -206,8 +206,8 @@ export async function RunPJLinkProbe(
 
   if (!Snapshot.Reachable) {
     const ErrMsg = Snapshot.Error || 'No reply from projector';
-    // tcp-port convention: an actively refused/reset port means something
-    // answered: degraded rather than plain offline.
+    // tcp-port convention: an actively refused/reset port is flagged, because
+    // something answered. It still reads offline.
     const IsResponseError =
       !Snapshot.AuthFailed && (ErrMsg.includes('ECONNREFUSED') || ErrMsg.includes('ECONNRESET'));
     return {

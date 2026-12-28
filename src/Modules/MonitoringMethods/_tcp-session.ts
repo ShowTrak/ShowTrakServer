@@ -190,7 +190,7 @@ export class ReplyQueue {
 /**
  * Liveness by TCP handshake alone: connect, then close without sending a byte.
  * A refused or reset connection means the host answered but nothing is
- * listening, so it reads degraded rather than offline.
+ * listening: offline, like any failed probe.
  */
 export function ProbeTcpConnect(
   Address: string,

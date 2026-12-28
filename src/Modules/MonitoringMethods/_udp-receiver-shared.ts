@@ -230,9 +230,9 @@ export interface UniverseEvaluation<S extends HeardSource> {
 }
 
 // The verdict on one universe from the sources heard within the grace period,
-// newest first: online when the target's address is among them, Degraded when
-// only another source is (or MatchProblem objects to the target's), offline
-// when nobody is.
+// newest first: online when the target's address is among them, else offline,
+// with the reason when only another source is (or MatchProblem objects to the
+// target's).
 export function EvaluateUniverse<S extends HeardSource>(
   P: UniverseEvaluation<S>
 ): MonitoringResult {

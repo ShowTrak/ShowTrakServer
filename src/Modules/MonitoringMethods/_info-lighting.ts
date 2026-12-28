@@ -14,7 +14,7 @@ export const LightingInfo = {
   },
   'sacn-universe-priority': {
     Summary:
-      'As the sACN universe check, but also asserts the stream arrives at a specific per-packet priority (0–200). Degraded = the universe is present but at a different priority than expected.',
+      'As the sACN universe check, but also asserts the stream arrives at a specific per-packet priority (0–200). Offline = no such universe from that source, or at a different priority than expected.',
     Setup: ['Enter the source IP, universe, and expected priority.'],
   },
   'artnet-universe': {
