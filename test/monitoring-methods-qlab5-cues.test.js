@@ -303,6 +303,38 @@ test('qlab5 goes on saying that QLab denies it while the connection is made agai
   });
 });
 
+// QLab says nothing at all for a while (it hangs, or the network is gone): every
+// question is left open, and then the connection is cut. On the next connection the
+// moment before the first answer is no fault, although the old question was open for
+// longer than twenty seconds: this connection has only just asked. That moment was
+// announced as degraded, and the answer as a recovery.
+test('qlab5 does not say so for a QLab that said nothing at all and is back', async (t) => {
+  const open = [{ ...hamlet(), cues: [CUE_5] }];
+  await withCheck(t, { open, settings: cueSettings, clock: true }, async ({ qlab, check }) => {
+    await waitFor(() => cueDetail(check)[0] === '1/1 running', 'the running cue');
+    // The last that is heard of it: its answers to a heartbeat, without the one
+    // about the running cues.
+    qlab.state.mute = (address) => address.endsWith('/runningOrPausedCues');
+    await check.heartbeat();
+    qlab.state.silent = true;
+    for (let i = 0; i < 3; i++) await check.heartbeat();
+    assert.equal(check.run().Success, false, 'no word for thirty seconds');
+    qlab.drop();
+    await settle();
+    qlab.state.silent = false;
+    t.mock.timers.tick(RECONNECT_MS);
+    await waitFor(
+      () => qlab.count('/workspace/WS/updates') === 2,
+      'the workspace to be joined again'
+    );
+    await settle();
+    assert.deepEqual(cueDetail(check), ['1/1 running', undefined], 'only just asked');
+    qlab.state.mute = null;
+    await check.heartbeat();
+    assert.deepEqual(cueDetail(check), ['1/1 running', undefined]);
+  });
+});
+
 // The wait is for an answer over the connection there is now: after a long loss of
 // the network, the moment before the first answer on the new connection is the same
 // moment again, and no fault.

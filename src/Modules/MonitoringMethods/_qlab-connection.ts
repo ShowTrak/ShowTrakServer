@@ -628,9 +628,12 @@ class QLabConnectionManagerImpl {
   private Drop(Conn: Connection, Reason: string): void {
     const WasReady = Conn.State === 'ready';
     // A question that was open goes with the connection, and the wait for its answer
-    // starts again on the next one. Not when the answer was overdue already: a check
-    // that says so must not look recovered because the network dropped as well.
-    if (!this.CuesOverdue(Conn)) Conn.CuesAskedAt = 0;
+    // starts again on the next one. Not when the answer was overdue already and QLab
+    // went on talking after it was asked: a check that says so must not look recovered
+    // because the network dropped as well. A QLab that said nothing at all any more
+    // left every question open, and the next connection has only just asked.
+    const WentOn = Conn.LastContactAt - Conn.CuesAskedAt > HEARTBEAT_MS / 2;
+    if (!this.CuesOverdue(Conn) || !WentOn) Conn.CuesAskedAt = 0;
     Conn.State = 'failed';
     Conn.Snapshot.Connected = false;
     Conn.Snapshot.Ready = false;
