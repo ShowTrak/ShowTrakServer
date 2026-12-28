@@ -116,30 +116,73 @@ test('qlab5 takes a refusal back once QLab answers, and ignores one about anothe
   const settings = { ...cueSettings, Passcode: '1111' };
   await withCheck(t, { open, settings }, async ({ qlab, check }) => {
     await waitFor(() => cueDetail(check)[0] === '1/1 running', 'the running cue');
-    // Another workspace, named in the address or beside it.
+    const given = () => qlab.count('/workspace/WS/connect');
+    // Another workspace, named in the address or beside it. And only a refusal
+    // counts, and only one of this question: QLab answers `error` for a cue it does
+    // not have, and denies a command to a passcode that may only view.
     qlab.say('/workspace/OTHER/runningOrPausedCues', 'denied');
     qlab.say('/runningOrPausedCues', 'denied', undefined, 'OTHER');
-    await settle();
-    assert.deepEqual(cueDetail(check), ['1/1 running', undefined]);
-    // The workspace itself denies it once (QLab forgot this connection for a moment).
-    qlab.say('/workspace/WS/runningOrPausedCues', 'denied');
-    await settle();
-    assert.deepEqual(cueDetail(check), [DENIED, true]);
-    assert.deepEqual(check.run().RunningCues, [], 'what it said before no longer counts');
-    await check.heartbeat();
-    assert.deepEqual(cueDetail(check), ['1/1 running', undefined]);
-    // A refusal that names no workspace at all counts too.
-    qlab.say('/runningOrPausedCues', 'denied');
-    await settle();
-    assert.deepEqual(cueDetail(check), [DENIED, true]);
-    await check.heartbeat();
-    // Only a refusal counts, and only one of this question: QLab answers `error` for
-    // a cue it does not have, and denies a command to a passcode that may only view.
     qlab.say('/workspace/WS/runningOrPausedCues', 'error');
     qlab.say('/workspace/WS/cue/5/start', 'denied');
     qlab.say('/workspace/WS/showMode', 'denied');
     await settle();
-    assert.deepEqual(cueDetail(check), ['1/1 running', undefined]);
+    assert.deepEqual([...cueDetail(check), given()], ['1/1 running', undefined, 0]);
+    // The workspace is opened again with another passcode: it denies the question,
+    // and does so again after it was given the one this check has.
+    qlab.state.open[0].passcode = '2222';
+    qlab.reopen('WS');
+    await check.heartbeat();
+    assert.deepEqual([...cueDetail(check), given()], [DENIED, true, 1]);
+    assert.deepEqual(check.run().RunningCues, [], 'what it said before no longer counts');
+    // QLab is set to ask for no passcode: the next answer takes the refusal back.
+    qlab.state.open[0].passcode = undefined;
+    await check.heartbeat();
+    assert.deepEqual([...cueDetail(check), given()], ['1/1 running', undefined, 1]);
+    // A refusal that names no workspace at all counts too.
+    qlab.say('/runningOrPausedCues', 'denied');
+    await settle();
+    assert.deepEqual([...cueDetail(check), given()], ['1/1 running', undefined, 2]);
+  });
+});
+
+// Closed and opened again between two looks at the list: nothing told this
+// connection, and the workspace has had neither the passcode nor the request for its
+// updates from it. That it denies the question is the first that is heard of it.
+test('qlab5 joins a workspace again that was closed and opened without a list showing it', async (t) => {
+  const open = [{ ...hamlet('1111'), cues: [CUE_5] }];
+  const settings = { ...cueSettings, Passcode: '1111' };
+  await withCheck(t, { open, settings }, async ({ qlab, check }) => {
+    await waitFor(() => cueDetail(check)[0] === '1/1 running', 'the running cue');
+    const before = qlab.passcodes().length;
+    qlab.reopen('WS');
+    qlab.state.open[0].cues = [];
+    assert.equal((await check.act('go')).Success, false, 'until the next heartbeat');
+    await check.heartbeat();
+    assert.deepEqual(cueDetail(check), ['Not running: 5', true], 'what it says now');
+    assert.equal((await check.act('go')).Success, true);
+    assert.deepEqual(qlab.passcodes().slice(before), [['/workspace/WS/connect', '1111']]);
+    assert.equal(qlab.count('/workspace/WS/updates'), 2);
+    // And the next time it happens.
+    qlab.reopen('WS');
+    await check.heartbeat();
+    assert.equal((await check.act('go')).Success, true);
+    assert.equal(qlab.passcodes().length, before + 2);
+  });
+});
+
+test('qlab5 sends nothing for a refusal that comes when its workspace has closed', async (t) => {
+  const open = [{ ...hamlet('1111'), cues: [CUE_5] }];
+  const settings = { ...cueSettings, Passcode: '1111' };
+  await withCheck(t, { open, settings }, async ({ qlab, check }) => {
+    await waitFor(() => cueDetail(check)[0] === '1/1 running', 'the running cue');
+    qlab.closeQuietly('WS');
+    await check.heartbeatAndRecheck();
+    await check.waitForError(/^Workspace not open in QLab$/);
+    const sent = qlab.received.length;
+    qlab.say('/runningOrPausedCues', 'denied');
+    await settle();
+    assert.equal(qlab.received.length, sent);
+    assert.match(check.run().Error, /^Workspace not open in QLab$/);
   });
 });
 
@@ -234,6 +277,12 @@ test('qlab5 goes on saying that QLab denies it while the connection is made agai
     qlab.state.mute = null;
     await check.heartbeat();
     assert.deepEqual(cueDetail(check), [DENIED, true]);
+    // Each connection opened with the passcode, and neither repeated it when the
+    // workspace denied the question: it had only just been given it.
+    assert.deepEqual(qlab.passcodes(), [
+      ['/connect', '9999'],
+      ['/connect', '9999'],
+    ]);
   });
 });
 

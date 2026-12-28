@@ -322,7 +322,9 @@ test('qlab5 gives the passcode again to a workspace that was opened again betwee
     qlab.state.hide = { uniqueID: 'WS', times: 1 };
     await check.heartbeatAndRecheck();
     assert.deepEqual(qlab.passcodes().at(-1), ['/workspace/WS/connect', '1111']);
-    assert.equal(qlab.count('/workspace/WS/updates'), 2, 'subscribed again');
+    // Twice: when it denied the question at the heartbeat, and for the list that
+    // had it again.
+    assert.equal(qlab.count('/workspace/WS/updates'), 3, 'subscribed again');
     const result = check.run();
     assert.deepEqual([result.Success, result.Degraded], [true, undefined]);
     assert.equal(result.SubChecks[0].Detail, '1/1 running');

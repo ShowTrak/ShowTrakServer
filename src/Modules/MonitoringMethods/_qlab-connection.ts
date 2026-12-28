@@ -70,9 +70,9 @@ export interface QLabSnapshot {
   ShowMode: boolean | null; // true = show mode, false = edit mode, null = unknown
   RunningCues: QLabCueRef[];
   RunningCuesKnown: boolean; // the joined workspace has said which cues are running
-  // QLab denies this connection the joined workspace: there is no passcode on the
-  // check, a wrong one, or one that may not view. What the workspace said before is
-  // forgotten then.
+  // QLab denies this connection the joined workspace, also after it was given the
+  // passcode once more: there is none on the check, a wrong one, or one that may not
+  // view. What the workspace said before is forgotten then.
   AccessRefused: boolean;
   // The question about the running cues has been open for ANSWER_OVERDUE_MS.
   RunningCuesOverdue: boolean;
@@ -101,12 +101,13 @@ function EmptySnapshot(): QLabSnapshot {
 }
 
 // What a workspace said of itself goes when a list of workspaces finds none to
-// join, when another workspace is joined, and when QLab denies the question: a
-// workspace that does not answer (opened again with a passcode this check does not
-// have) must not be shown with the mode and the running cues of the one before it.
-// Not when the same workspace is joined again, over a new connection or after a list
-// that lacked it: until it has answered or refused, what it said last still stands,
-// and a check that was degraded must not look recovered for that moment.
+// join, when another workspace is joined, and when QLab goes on denying the
+// question: a workspace that does not answer (opened again with a passcode this
+// check does not have) must not be shown with the mode and the running cues of the
+// one before it. Not when the same workspace is joined again, over a new connection
+// or after a list that lacked it: until it has answered or refused, what it said
+// last still stands, and a check that was degraded must not look recovered for that
+// moment.
 function ForgetWorkspaceState(Conn: Connection): void {
   const Snap = Conn.Snapshot;
   Snap.ShowMode = null;
@@ -142,6 +143,10 @@ interface Connection {
   // When the joined workspace was asked for its running cues and has not said them
   // since: the oldest such question, 0 when none is open.
   CuesAskedAt: number;
+  // The joined workspace has been sent what Join sends, the passcode with it or in
+  // the opening messages just before, since it last said which cues are running. A
+  // refusal is then its answer to that: see NoteRefusal.
+  AccessAsked: boolean;
   ReconnectTimer: NodeJS.Timeout | null;
   HeartbeatTimer: NodeJS.Timeout | null;
   UpdateTimer: NodeJS.Timeout | null;
@@ -194,6 +199,7 @@ class QLabConnectionManagerImpl {
         WorkspaceJoined: false,
         WorkspaceMissed: false,
         CuesAskedAt: 0,
+        AccessAsked: false,
         ReconnectTimer: null,
         HeartbeatTimer: null,
         UpdateTimer: null,
@@ -316,17 +322,24 @@ class QLabConnectionManagerImpl {
     this.ApplyReply(Conn, Reply);
   }
 
-  // QLab denies this connection the running cues of the joined workspace: it has no
-  // passcode for it, a wrong one, or one that may not view. What the workspace said
-  // before no longer counts, and the check says that it is not being told (see
-  // EvaluateHealth in qlab5). Only a reply that names another workspace is left out:
-  // whether QLab names one at all is not something to depend on.
+  // QLab denies this connection the running cues of the joined workspace. From one
+  // that had been answering, that is the first to be heard of it having been closed
+  // and opened again between two looks at the list: it has then had neither the
+  // passcode nor the requests from this connection, and is sent them again as at a
+  // join. Once only: QLab makes a client that repeats a wrong passcode wait longer
+  // each time. Denied again, or denied by a workspace that has just been sent them,
+  // there is no passcode on the check, a wrong one, or one that may not view: what
+  // the workspace said before no longer counts, and the check says that it is not
+  // being told (see EvaluateHealth in qlab5). Only a reply that names another
+  // workspace is left out: whether QLab names one at all is not something to depend
+  // on.
   private NoteRefusal(Conn: Connection, Reply: QLabReply): void {
-    if (!Reply.Address.endsWith('/runningOrPausedCues')) return;
-    const ID = String(Conn.Snapshot.WorkspaceID).toLowerCase();
+    if (!Reply.Address.endsWith('/runningOrPausedCues') || !Conn.Snapshot.WorkspaceID) return;
+    const ID = Conn.Snapshot.WorkspaceID.toLowerCase();
     const Named = /^\/workspace\/([^/]+)\//.exec(Reply.Address);
     if (Named && Named[1]!.toLowerCase() !== ID) return;
     if (Reply.WorkspaceID && Reply.WorkspaceID.toLowerCase() !== ID) return;
+    if (!Conn.AccessAsked) return this.Join(Conn, true);
     ForgetWorkspaceState(Conn);
     Conn.Snapshot.AccessRefused = true;
   }
@@ -500,6 +513,7 @@ class QLabConnectionManagerImpl {
       Snap.RunningCuesKnown = true;
       Snap.AccessRefused = false;
       Conn.CuesAskedAt = 0;
+      Conn.AccessAsked = false;
       Snap.Ready = true;
       return;
     }
@@ -538,11 +552,18 @@ class QLabConnectionManagerImpl {
     // one is joined once per heartbeat at most (a join follows a list of workspaces,
     // and those are asked for at a heartbeat and once after one that lacked the
     // workspace): QLab delays a client that repeats a wrong passcode.
-    if (Conn.WorkspaceAsks > 1) {
+    this.Join(Conn, Conn.WorkspaceAsks > 1);
+  }
+
+  // What a workspace is sent when it is joined: the passcode and the request to be
+  // answered (not when the opening messages have only just carried them), the
+  // request for its updates, and the questions for everything that is tracked.
+  private Join(Conn: Connection, WithPasscode: boolean): void {
+    Conn.AccessAsked = true;
+    if (WithPasscode) {
       if (Conn.Params.Passcode) this.Send(Conn, this.Ws(Conn, '/connect'), [Conn.Params.Passcode]);
       this.Send(Conn, '/alwaysReply', [{ Int: 1 }]);
     }
-    // Subscribe to updates for this workspace, then seed all core attributes.
     this.Send(Conn, this.Ws(Conn, '/updates'), [{ Int: 1 }]);
     this.QueryCore(Conn);
   }
