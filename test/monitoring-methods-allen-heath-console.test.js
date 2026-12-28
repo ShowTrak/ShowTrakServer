@@ -506,7 +506,7 @@ test('allen-heath actions: dLive scene recall checks the console answers first, 
   const ah = load();
   await withConsole({}, async (desk) => {
     const r = await act(ah, desk, 'scene.recall', { Scene: '130' });
-    assert.deepEqual(r, { Success: true, Detail: 'Scene 130 recalled' });
+    assert.deepEqual(r, { Success: true, Detail: 'Scene 130 sent, not confirmed by the console' });
     await new Promise((res) => setTimeout(res, 30));
     assert.deepEqual(desk.received, [...NAME_Q(0, 0), 0xb0, 0x00, 0x01, 0xc0, 0x01]);
   });
@@ -569,7 +569,10 @@ test('allen-heath actions: Avantis uses the dLive mute and scene messages, base 
       { Channel: 96 },
       { Family: 'avantis', MidiChannel: 12 }
     );
-    assert.deepEqual(r, { Success: true, Detail: 'Input 96 (Last) muted' });
+    assert.deepEqual(r, {
+      Success: true,
+      Detail: 'Mute sent to Input 96 (Last), not confirmed by the console',
+    });
     await new Promise((res) => setTimeout(res, 30));
     // No mute read-back on Avantis: it documents none.
     assert.deepEqual(desk.received, [...NAME_Q(11, 95), 0x9b, 0x5f, 0x7f, 0x9b, 0x5f, 0x00]);
@@ -593,15 +596,15 @@ test('allen-heath actions: SQ mute and scene send only the documented set messag
     const sq = { Family: 'sq', MidiChannel: 3 };
     assert.deepEqual(await act(ah, desk, 'mute.on', { Channel: 48 }, sq), {
       Success: true,
-      Detail: 'Input 48 muted',
+      Detail: 'Mute sent to Input 48, not confirmed by the console',
     });
     assert.deepEqual(await act(ah, desk, 'mute.off', { Channel: 1 }, sq), {
       Success: true,
-      Detail: 'Input 1 unmuted',
+      Detail: 'Unmute sent to Input 1, not confirmed by the console',
     });
     assert.deepEqual(await act(ah, desk, 'scene.recall', { Scene: 300 }, sq), {
       Success: true,
-      Detail: 'Scene 300 recalled',
+      Detail: 'Scene 300 sent, not confirmed by the console',
     });
     await new Promise((res) => setTimeout(res, 30));
     assert.deepEqual(desk.received, [

@@ -10,6 +10,7 @@ import type {
 } from './types';
 import {
   ParseConfig,
+  ParseIntValue,
   ParseStrip,
   ParseSwitch,
   ParseText,
@@ -50,7 +51,11 @@ const STRIP_PARAM: MonitoringSettingField = {
 };
 
 const SHOW_NOTE = 'A show must be open on the console.';
+// The active scene, and the one the next GO recalls.
 const SCENE_INDEX_PATH = '/$ctl/lib/$actidx';
+const SELECT_INDEX_PATH = '/$ctl/lib/$actionidx';
+// How long a scene may take to show as the active one.
+const SCENE_CONFIRM_MS = 2000;
 
 export const Actions: MonitoringActionDef[] = [
   {
@@ -86,7 +91,7 @@ export const Actions: MonitoringActionDef[] = [
         Note: 'The scene’s position in the open show’s list, starting at 1.',
       },
     ],
-    Note: `Selects the scene and presses Go. ${SHOW_NOTE}`,
+    Note: `Selects the scene, presses Go and reads the active scene back. ${SHOW_NOTE}`,
   },
   {
     ID: 'scene.next',
@@ -172,7 +177,10 @@ async function SetStripMute(
     };
   }
   if (Outcome.Muted == null) {
-    return { Success: true, Detail: `${Which} ${Verb} (the console did not confirm it)` };
+    return {
+      Success: true,
+      Detail: `${Mute ? 'Mute' : 'Unmute'} sent to ${Which}, not confirmed by the console`,
+    };
   }
   if (Outcome.Muted !== Mute) {
     return {
@@ -183,6 +191,25 @@ async function SetStripMute(
   return { Success: true, Detail: `${Which} ${Verb}` };
 }
 
+// One scene number from the console's library, or null when it did not say.
+async function ReadIndex(Session: WingSession, Path: string, Deadline: number) {
+  return ParseIntValue((await Session.Read([Path], Deadline)).get(Path)?.Msg) || null;
+}
+
+// Put the scene number in place and see it arrive. GO recalls whatever number is
+// there, so with a lost write it would recall another scene. Returns the other
+// number the console holds, or null when GO may be pressed.
+async function SelectScene(Session: WingSession, Scene: number, Deadline: number) {
+  let Selected: number | null = null;
+  for (let Attempt = 0; Attempt < 3 && Date.now() < Deadline; Attempt++) {
+    Session.Write(SELECT_INDEX_PATH, [{ Int: Scene }]);
+    const Until = Math.min(Deadline, Date.now() + Math.max(250, (Deadline - Date.now()) / 2));
+    Selected = await ReadIndex(Session, SELECT_INDEX_PATH, Until);
+    if (Selected === Scene || Session.Failure()) return null;
+  }
+  return Selected;
+}
+
 async function SceneAction(
   Config: WingConfig,
   Action: 'GO' | 'GONEXT' | 'GOPREV',
@@ -191,29 +218,54 @@ async function SceneAction(
   const Outcome = await WithWing(Config, async (Session, _Info, Deadline) => {
     // Without an open show the console ignores show control, so check first
     // and say so rather than report a recall that never happened.
-    const Replies = await Session.Read([STATUS_PATHS.Show], Deadline);
+    const Replies = await Session.Read([STATUS_PATHS.Show, SCENE_INDEX_PATH], Deadline);
     const Show = ParseText(Replies.get(STATUS_PATHS.Show)?.Msg);
     if (Show == null) {
       return { Error: 'Failed to read the open show from the console, so nothing was sent.' };
     }
     if (!Show) return { Error: 'No show is open on the console, so nothing was sent.' };
-    if (Action === 'GO') Session.Write('/$ctl/lib/$actionidx', [{ Int: Scene || 0 }]);
+    const Before = ParseIntValue(Replies.get(SCENE_INDEX_PATH)?.Msg) || null;
+    if (Scene != null) {
+      const Other = await SelectScene(Session, Scene, Deadline);
+      if (Other != null) {
+        return {
+          Error: `The console did not select scene ${Scene} (it holds ${Other}), so nothing was recalled.`,
+        };
+      }
+    }
     Session.Write('/$ctl/lib/$action', [Action]);
-    // A read after the writes keeps the socket open until the console has
-    // answered something sent after them, so closing cannot drop a queued
-    // write. The recall itself may still be loading, so the index is not
-    // judged.
-    await Session.Read([SCENE_INDEX_PATH], Math.min(Deadline, Date.now() + 1000));
-    return { Show };
+    // The scene may take a moment to load, so watch the active scene for a while.
+    const Until = Date.now() + SCENE_CONFIRM_MS;
+    let Now: number | null = null;
+    for (;;) {
+      const Read = await ReadIndex(Session, SCENE_INDEX_PATH, Until);
+      if (Read != null) Now = Read;
+      if (Now != null && (Now !== Before || Now === Scene)) break;
+      if (Session.Failure() || Date.now() + 100 >= Until) break;
+      await new Promise((Res) => setTimeout(Res, 100));
+    }
+    return { Show, Before, Now };
   });
   if ('Error' in Outcome) return { Success: false, Error: Outcome.Error };
-  const Detail =
-    Action === 'GO'
-      ? `Scene ${Scene} recalled`
-      : Action === 'GONEXT'
-        ? 'Next scene recalled'
-        : 'Previous scene recalled';
-  return { Success: true, Detail: `${Detail} in ${Outcome.Show}` };
+  const { Show, Before, Now } = Outcome;
+  const What =
+    Scene != null ? `Scene ${Scene}` : Action === 'GONEXT' ? 'Next scene' : 'Previous scene';
+  if (Now == null) {
+    return { Success: true, Detail: `${What} sent in ${Show}, not confirmed by the console` };
+  }
+  if (Now === Scene && Now === Before) {
+    return { Success: true, Detail: `${What} sent in ${Show}. It was already the active scene` };
+  }
+  if (Now === Scene || (Scene == null && Before != null && Now !== Before)) {
+    return {
+      Success: true,
+      Detail: `${What}${Scene == null ? ` (${Now})` : ''} recalled in ${Show}`,
+    };
+  }
+  if (Now !== Before) {
+    return { Success: true, Detail: `${What} sent in ${Show}. The console reports scene ${Now}` };
+  }
+  return { Success: false, Error: `${What} was sent, but the console still reports scene ${Now}` };
 }
 
 export async function RunAction(

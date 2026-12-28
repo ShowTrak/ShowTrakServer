@@ -314,7 +314,7 @@ const Actions: MonitoringActionDef[] = [
         Note: 'The scene number as shown on the console: 1 to 500 on dLive and Avantis, 1 to 300 on SQ.',
       },
     ],
-    Note: 'Recalls the scene on the base MIDI channel. On dLive the check must point at the MixRack (port 51325). An SQ ignores a scene that has not been saved.',
+    Note: 'Recalls the scene on the base MIDI channel. The console does not confirm it. On dLive the check must point at the MixRack (port 51325). An SQ ignores a scene that has not been saved.',
   },
   {
     ID: 'mute.on',
@@ -323,7 +323,7 @@ const Actions: MonitoringActionDef[] = [
     Group: 'Mute',
     Destructive: true,
     Params: [INPUT_PARAM],
-    Note: 'Mutes one input channel. It uses the Base MIDI channel setting, so check that it matches the console first.',
+    Note: 'Mutes one input channel. Only a dLive confirms it. It uses the Base MIDI channel setting, so check that it matches the console first.',
   },
   {
     ID: 'mute.off',
@@ -366,7 +366,8 @@ async function RunAction(
       ConfirmMuteNote: null,
     });
     if (!Outcome.Sent) return { Success: false, Error: Outcome.Error };
-    return { Success: true, Detail: `Scene ${Scene} recalled` };
+    // No Allen & Heath MIDI message reads the current scene back.
+    return { Success: true, Detail: `Scene ${Scene} sent, not confirmed by the console` };
   }
 
   if (ActionID === 'mute.on' || ActionID === 'mute.off') {
@@ -390,6 +391,12 @@ async function RunAction(
       return {
         Success: false,
         Error: `The console still reports ${Which} as ${Outcome.Muted ? 'muted' : 'unmuted'}`,
+      };
+    }
+    if (Outcome.Muted == null) {
+      return {
+        Success: true,
+        Detail: `${Mute ? 'Mute' : 'Unmute'} sent to ${Which}, not confirmed by the console`,
       };
     }
     return { Success: true, Detail: `${Which} ${Mute ? 'muted' : 'unmuted'}` };

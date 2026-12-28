@@ -41,13 +41,14 @@ function freeUdpPort() {
 //   dropFirst      true: ignore the first query for every address (lossy UDP)
 //   silent         true: never answer
 //   garbage        true: send a junk datagram before every reply
+//   snapshots      how many snapshots the session has
 //   ignoreSets     true: accept but do not apply mute sets (no command file)
 function startConsole(options) {
   const {
     feedbackPort,
     name = 'SD12',
     session = 'Main Show.ses',
-    snapshot = 3,
+    snapshots = 20,
     inputs = 48,
     mutes = {},
     names = {},
@@ -56,6 +57,7 @@ function startConsole(options) {
     garbage = false,
     ignoreSets = false,
   } = options;
+  let { snapshot = 3 } = options;
   const received = [];
   const seen = new Set();
   return new Promise((resolve) => {
@@ -67,6 +69,8 @@ function startConsole(options) {
         if (set && !silent && !ignoreSets && typeof msg.Args[0] === 'number') {
           mutes[set[1]] = msg.Args[0] >= 0.5 ? 1 : 0;
         }
+        const fire = /^\/Snapshots\/Recall_Snapshot\/(\d+)$/.exec(msg.Address);
+        if (fire && snapshot != null && Number(fire[1]) < snapshots) snapshot = Number(fire[1]);
         if (silent || !msg.Address.endsWith('/?')) continue;
         const p = msg.Address.slice(0, -2);
         if (dropFirst && !seen.has(p)) {
@@ -344,6 +348,26 @@ test('digico actions: Fire Snapshot sends one Recall_Snapshot with no arguments'
     await new Promise((res) => setTimeout(res, 50));
     assert.deepEqual(sets(desk), [{ Address: '/Snapshots/Recall_Snapshot/12', Args: [] }]);
   });
+});
+
+test('digico actions: a snapshot counts as fired only when the console reports it', async () => {
+  const fire = (options, index) =>
+    withConsole(options, async (desk, digico, listenPort) => {
+      const r = await act(digico, desk, listenPort, 'snapshot.fire', { Snapshot: index });
+      return [r.Success, r.Detail || r.Error];
+    });
+  assert.deepEqual(await fire({}, 55), [
+    false,
+    'Snapshot 55 was sent, but the console still reports snapshot 3',
+  ]);
+  assert.deepEqual(await fire({}, 3), [
+    true,
+    'Snapshot 3 sent. It was already the current snapshot',
+  ]);
+  assert.deepEqual(await fire({ snapshot: null }, 4), [
+    true,
+    'Snapshot 4 sent, not confirmed by the console',
+  ]);
 });
 
 test('digico actions: Mute and Unmute send a float, and read the mute back', async () => {

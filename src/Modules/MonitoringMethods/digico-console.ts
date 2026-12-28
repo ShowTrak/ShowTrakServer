@@ -80,6 +80,8 @@ const ID = 'digico-console';
 const MAX_CHANNELS = 64;
 // Pause before re-reading a mute that came back unchanged after an action.
 const READBACK_RETRY_MS = 300;
+// How long a fired snapshot may take to show as the current one.
+const SNAPSHOT_CONFIRM_MS = 2000;
 
 const Settings: MonitoringSettingField[] = [
   {
@@ -250,7 +252,7 @@ const Actions: MonitoringActionDef[] = [
         Note: 'The snapshot’s position in the console’s list, the same number this check shows as Current snapshot. It is not the number shown on the surface.',
       },
     ],
-    Note: 'Recalls the snapshot at that position in the list. Sent once.',
+    Note: 'Recalls the snapshot at that position in the list. Sent once, then the current snapshot is read back.',
   },
   {
     ID: 'mute.on',
@@ -298,7 +300,38 @@ async function RunAction(
     if (!Pre.Reachable) return { Success: false, Error: `${Pre.Error} Nothing was sent.` };
     const SendError = await SendDigico(Config, SnapshotRecallPacket(Index));
     if (SendError) return { Success: false, Error: SendError };
-    return { Success: true, Detail: `Snapshot ${Index} fired` };
+    // The console never confirms a recall, so watch its current snapshot.
+    const Before = Pre.Snapshot.CurrentSnapshot;
+    const Until = Date.now() + SNAPSHOT_CONFIRM_MS;
+    let Now: number | null = null;
+    for (;;) {
+      const Post = await QueryDigico(Config, { Channels: [] });
+      if (Post.Reachable && Post.Snapshot.CurrentSnapshot != null) {
+        Now = Post.Snapshot.CurrentSnapshot;
+      }
+      if (Now === Index || (Now != null && Now !== Before) || Date.now() >= Until) break;
+      await new Promise((Res) => setTimeout(Res, READBACK_RETRY_MS));
+    }
+    if (Now === Index) {
+      return {
+        Success: true,
+        Detail:
+          Now === Before
+            ? `Snapshot ${Index} sent. It was already the current snapshot`
+            : `Snapshot ${Index} fired`,
+      };
+    }
+    if (Now == null) {
+      return { Success: true, Detail: `Snapshot ${Index} sent, not confirmed by the console` };
+    }
+    const Reported = Now < 0 ? 'no snapshot' : `snapshot ${Now}`;
+    if (Now !== Before) {
+      return { Success: true, Detail: `Snapshot ${Index} sent. The console reports ${Reported}` };
+    }
+    return {
+      Success: false,
+      Error: `Snapshot ${Index} was sent, but the console still reports ${Reported}`,
+    };
   }
 
   if (ActionID === 'mute.on' || ActionID === 'mute.off') {
@@ -336,6 +369,12 @@ async function RunAction(
       return {
         Success: false,
         Error: `The console still reports ${Label} as ${After.Muted ? 'muted' : 'unmuted'}. Check that the iPad command file under Commands Allowed permits mute changes.`,
+      };
+    }
+    if (!After || After.Muted == null) {
+      return {
+        Success: true,
+        Detail: `${Mute ? 'Mute' : 'Unmute'} sent to ${Label}, not confirmed by the console`,
       };
     }
     return { Success: true, Detail: `${Label} ${Mute ? 'muted' : 'unmuted'}` };
