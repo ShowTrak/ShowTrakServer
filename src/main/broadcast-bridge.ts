@@ -151,12 +151,15 @@ async function ReinitializeSystem(): Promise<void> {
   // the previous show's values until some unrelated edit happened to clear it.
   VariableManager.Reset();
 
+  // Forget the previous show's clients before the group check below, which would
+  // otherwise look for their groups in the new show and write "no group" into it
+  // for every client that is in both.
+  await ClientManager.ClearCache();
   if (typeof GroupManager.ReconcileOrphanedGroups === 'function') {
     const [OrphanErr] = await GroupManager.ReconcileOrphanedGroups();
     if (OrphanErr) Logger.error('Failed to reconcile orphaned group assignments:', OrphanErr);
   }
 
-  await ClientManager.ClearCache();
   // A show saved before slugs existed has none until they are filled in, and
   // its clients could not be addressed until the next start.
   for (const Owner of [

@@ -302,6 +302,7 @@ module.exports = {
   modeBus,
   alertsMgr,
   clientMgr,
+  groupMgr,
   variableMgr,
   fogMgr,
   whitelistMgr,
