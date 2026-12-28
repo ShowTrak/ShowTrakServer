@@ -76,11 +76,16 @@ export function CreateMonitoringChecksRepository(DB: DBManager) {
     },
 
     // Normalize persisted checks that use a renamed monitoring method ID.
-    RenameMethod(NewMethod: string, OldMethod: string): Promise<DBResult<unknown>> {
-      return DB.Run('UPDATE MonitoringChecks SET Method = ? WHERE Method = ?', [
-        NewMethod,
-        OldMethod,
-      ]);
+    RenameMethod(
+      NewMethod: string,
+      OldMethod: string,
+      markDirty: boolean
+    ): Promise<DBResult<unknown>> {
+      return DB.Run(
+        'UPDATE MonitoringChecks SET Method = ? WHERE Method = ?',
+        [NewMethod, OldMethod],
+        { markDirty }
+      );
     },
 
     // Persist quietly (no dirty tracking): LastSuccessAt is telemetry-driven

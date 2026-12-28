@@ -42,16 +42,19 @@ let InitPromise: Promise<void> | null = null;
 
 // Rebuild TargetList from the DB and start every target's polling loop. Always
 // reached through Manager.Init(), which serialises concurrent callers.
-async function RunInit(): Promise<void> {
+async function RunInit(Opening: boolean): Promise<void> {
   // Retire any loops from a previous TargetList before it is discarded:
   // an orphaned target keeps ticking and broadcasting a stale snapshot
   // (old Nickname, old check set) against the same TargetID.
   for (const T of TargetList) T.StopLoop();
 
   // Normalize any persisted checks that use a renamed method ID so existing
-  // probes keep resolving to a registered method after a rename.
+  // probes keep resolving to a registered method after a rename. Not an edit when
+  // a show is opened: it runs on every load, and would leave each show unsaved.
+  // At start-up it still counts, because the save it leads to is what stamps a
+  // show whose upgrade was confirmed; without it the question comes back.
   for (const [OldMethod, NewMethod] of Object.entries(RENAMED_METHODS)) {
-    await ChecksRepo.RenameMethod(NewMethod, OldMethod);
+    await ChecksRepo.RenameMethod(NewMethod, OldMethod, !Opening);
   }
 
   const [Err, Rows] = await TargetsRepo.GetAll();
@@ -100,10 +103,11 @@ const Manager = {
   MIN_INTERVAL_MS,
   MAX_INTERVAL_MS,
 
-  async Init(): Promise<void> {
+  // `Opening` is set by Reload only: a show was opened, rather than the app started.
+  async Init({ Opening = false }: { Opening?: boolean } = {}): Promise<void> {
     if (Manager.Initialized) return;
     if (InitPromise) return InitPromise;
-    InitPromise = RunInit().finally(() => {
+    InitPromise = RunInit(Opening).finally(() => {
       InitPromise = null;
     });
     return InitPromise;
@@ -117,7 +121,7 @@ const Manager = {
     for (const Target of TargetList) Target.StopLoop();
     SetTargetList([]);
     Manager.Initialized = false;
-    await Manager.Init();
+    await Manager.Init({ Opening: true });
   },
 
   async Shutdown(): Promise<void> {
