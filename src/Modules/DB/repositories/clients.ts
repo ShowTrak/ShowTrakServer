@@ -223,15 +223,10 @@ async function RekeyClient(Ctx: RekeyContext): Promise<void> {
     StampUpdatedAt
   );
 
-  // The FOG host link follows the slot like the rest of its configuration
-  // (DeleteClientCascade drops it only because the client itself is gone).
-  // OR REPLACE because UUID is the primary key: should a stale link for the
-  // arriving UUID exist, the slot's link wins. Its task history moves too,
-  // so the FOG panel keeps labelling those tasks with the client.
-  const [fogLinkErr] = await run('UPDATE OR REPLACE FogHosts SET UUID = ? WHERE UUID = ?', [
-    NewUUID,
-    OldUUID,
-  ]);
+  // The FOG host link does not follow the slot: it names the old machine in FOG,
+  // and a task scheduled on the new one would image the old one. The task history
+  // does move, so the FOG panel keeps labelling those tasks with the client.
+  const [fogLinkErr] = await run('DELETE FROM FogHosts WHERE UUID = ?', [OldUUID]);
   if (fogLinkErr) throw fogLinkErr;
   const [fogTaskErr] = await run('UPDATE FogTasks SET UUID = ? WHERE UUID = ?', [NewUUID, OldUUID]);
   if (fogTaskErr) throw fogTaskErr;

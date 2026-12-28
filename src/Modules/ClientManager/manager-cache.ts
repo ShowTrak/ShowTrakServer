@@ -165,8 +165,8 @@ export async function ReplaceClient(
   BroadcastManager.emit('ClientListChanged');
   BroadcastManager.emit('ClientUpdated', ExistingClient);
   BroadcastManager.emit('AlertRuleListChanged');
-  // The transaction also rewrote tag scopes, script whitelists and the FOG host
-  // link. None of their managers cache those rows server-side (each read goes
+  // The transaction also rewrote tag scopes, script whitelists and FOG's task
+  // history. None of their managers cache those rows server-side (each read goes
   // to the DB), so refreshing means re-pushing what the UIs hold: the tag list,
   // the whitelist-decorated script catalog (from cache, fingerprint unchanged,
   // so no redeploy) and the FOG task panel.

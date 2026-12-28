@@ -579,6 +579,16 @@ export async function OpenClientReplacementModal(Client: ClientView) {
       const ReplacementUUID = String($(this).attr('data-replacement-uuid') || '').trim();
       if (!CurrentUUID || !ReplacementUUID) return;
 
+      const [, FogLink] = await window.API.GetFogHostLink(CurrentUUID);
+      if (FogLink) {
+        const Confirmed = await ConfirmationDialog(
+          `${currentName} is linked to the FOG host ${FogLink.FogHostName || FogLink.FogHostID}. ` +
+            'That is the old machine, so the link is removed. Link the new machine to its own FOG host afterwards.',
+          { ConfirmLabel: 'Replace Client' }
+        );
+        if (!Confirmed) return;
+      }
+
       $('#CLIENT_REPLACE_LIST .REPLACE_CLIENT_BTN').prop('disabled', true);
       const [Err] = await window.API.ReplaceClient(CurrentUUID, ReplacementUUID);
       if (Err) {

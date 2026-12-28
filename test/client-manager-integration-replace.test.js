@@ -84,7 +84,7 @@ test('ClientManager.ReplaceClient migrates settings and UUID references', async 
   assert.equal(updatedActions[0].Settings.UUID, 'replacement-client');
 });
 
-test('ClientManager.ReplaceClient carries tag scopes, script whitelists and the FOG link across', async () => {
+test('ClientManager.ReplaceClient carries tag scopes and script whitelists across, and drops the FOG link', async () => {
   const { Manager, DB, events } = await loadClientManager();
   await Manager.Create('slot-client');
 
@@ -137,10 +137,11 @@ test('ClientManager.ReplaceClient carries tag scopes, script whitelists and the 
 
   const [, oldLink] = await DB.Get('SELECT * FROM FogHosts WHERE UUID = ?', ['slot-client']);
   assert.equal(oldLink, undefined);
+  // Host 42 is the old machine: a task scheduled on the new one would image it.
   const [, newLink] = await DB.Get('SELECT FogHostID FROM FogHosts WHERE UUID = ?', [
     'real-client',
   ]);
-  assert.equal(newLink.FogHostID, 42);
+  assert.equal(newLink, undefined);
   const [, task] = await DB.Get('SELECT UUID FROM FogTasks WHERE FogTaskID = ?', [7]);
   assert.equal(task.UUID, 'real-client');
 
