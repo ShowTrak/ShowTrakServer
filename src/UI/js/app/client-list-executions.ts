@@ -182,11 +182,18 @@ async function HandleExecutions(AllExecutions: ScriptExecutionView[]) {
     hasRenderableDeploymentToast,
   } = ResolveDeployment(Executions, nonDeploymentExecutions);
 
+  // Script runs are listed whatever the deployments are doing: one that waits for a
+  // deployment, or was refused after one that failed, is shown with that deployment.
+  // Each row then says which script it is, or that it is the deployment.
+  const hasRuns = nonDeploymentExecutions.length > 0;
+  const panelScriptName = hasRenderableDeploymentToast && hasRuns ? null : uniformScriptName;
+
   // Ensure toast exists and is visible with dynamic title
-  if (hasRenderableDeploymentToast || nonDeploymentExecutions.length > 0) {
-    const ToastTitle = hasRenderableDeploymentToast
-      ? 'Deploying Scripts'
-      : uniformScriptName || 'Script Executions';
+  if (hasRenderableDeploymentToast || hasRuns) {
+    const ToastTitle =
+      hasRenderableDeploymentToast && !hasRuns
+        ? 'Deploying Scripts'
+        : panelScriptName || 'Script Executions';
     ShowExecutionToast(ToastTitle);
   }
 
@@ -212,14 +219,14 @@ async function HandleExecutions(AllExecutions: ScriptExecutionView[]) {
   if (!listEl) return;
 
   const renderExecutions = hasRenderableDeploymentToast
-    ? deploymentRequests
+    ? [...deploymentRequests, ...nonDeploymentExecutions]
     : nonDeploymentExecutions;
 
   RenderExecutionList(
     listEl,
     hasRenderableDeploymentToast ? deploymentSummary : null,
     renderExecutions,
-    uniformScriptName,
+    panelScriptName,
     PinExecutionPanel
   );
 }

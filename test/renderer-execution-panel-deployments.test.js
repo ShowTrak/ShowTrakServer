@@ -1,6 +1,7 @@
 // A script deployment that failed has to reach the operator: the execution panel
 // (client-list-executions.ts) opens for it although nothing else is running, stays
-// until it is closed, and does not open for a deployment that went well.
+// until it is closed, and does not open for a deployment that went well. A script run
+// that waits for a deployment, or was refused after one, is listed with it.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -57,7 +58,8 @@ function openPanel() {
       Notify() {},
     },
     './client-list-execution-rows': {
-      RenderExecutionList: (_el, summary, rows) => (panel.rendered = { summary, rows }),
+      RenderExecutionList: (_el, summary, rows, oneScript) =>
+        (panel.rendered = { summary, rows, oneScript }),
     },
   });
   InitExecutionPanelPush();
@@ -110,6 +112,62 @@ test('a failed deployment is not swept away with a script run that went well', a
   await afterDwell();
   assert.equal(panel.open, false);
   assert.equal(panel.cleared, 1);
+});
+
+const listed = (panel) => panel.rendered.rows.map((Request) => Request.Script.Name);
+
+test('a script run that waits for a deployment is listed with it, not hidden by it', async () => {
+  const panel = openPanel();
+  const Waiting = {
+    ...row('2', 'Lights', 'Pending'),
+    StatusText: 'Queued: waiting for script deployment',
+  };
+  await panel.push(deploy('1', 'Pending'), Waiting);
+  assert.equal(panel.open, true);
+  assert.deepEqual(listed(panel), ['Deploying Scripts', 'Lights'], 'the run is not shown');
+  assert.equal(panel.rendered.rows[1].StatusText, Waiting.StatusText);
+  assert.equal(panel.rendered.summary.pending, 1, 'nor is what it waits for');
+  // Two kinds of row: the title is not the deployment's, and each row names its own.
+  assert.equal(panel.title, 'Script Executions');
+  assert.equal(panel.rendered.oneScript, null);
+  // The deployment took longer than its own time limit, and the run still waits.
+  await panel.push(deploy('1', 'Failed', TIMED_OUT), Waiting);
+  assert.deepEqual(listed(panel), ['Deploying Scripts', 'Lights']);
+});
+
+test('a script run refused after a failed deployment is listed with it, each with its reason', async () => {
+  const panel = openPanel();
+  const Refused = row(
+    '2',
+    'Lights',
+    'Failed',
+    `Not started: the latest version of this script could not be deployed to this client (${NOT_FOUND})`
+  );
+  await panel.push(deploy('1', 'Failed', NOT_FOUND), Refused);
+  assert.equal(panel.open, true);
+  assert.deepEqual(
+    panel.rendered.rows.map((Request) => [Request.Script.Name, Request.Status, Request.Error]),
+    [
+      ['Deploying Scripts', 'Failed', NOT_FOUND],
+      ['Lights', 'Failed', Refused.Error],
+    ],
+    'the refused run is not shown'
+  );
+  assert.deepEqual(
+    panel.rendered.summary.failed.map((Request) => Request.Error),
+    [NOT_FOUND],
+    "the deployment's own failure stays in view"
+  );
+  await afterDwell();
+  assert.equal(panel.open, true, 'both stay until the operator closes the panel');
+});
+
+test('a deployment with no script run beside it is shown as it was', async () => {
+  const panel = openPanel();
+  await panel.push(deploy('1', 'Failed', NOT_FOUND), deploy('2', 'Completed'));
+  assert.equal(panel.title, 'Deploying Scripts');
+  assert.deepEqual(listed(panel), ['Deploying Scripts', 'Deploying Scripts']);
+  assert.equal(panel.rendered.oneScript, 'Deploying Scripts');
 });
 
 test('a deployment without an answer in time does not open the panel: it may still be going', async () => {

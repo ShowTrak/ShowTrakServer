@@ -19,6 +19,8 @@ import type { DeploymentSummary } from './client-list-executions';
 // The execution panel's rows by RequestID, with the parts each push touches.
 interface ExecutionRow {
   El: HTMLElement;
+  // The script's name, shown while the panel lists more than one.
+  Chip: HTMLElement | null;
   Actions: HTMLElement | null;
   Time: HTMLElement | null;
   Inline: HTMLElement | null;
@@ -286,10 +288,9 @@ function RenderExecutionRow(
     el.dataset.state = state;
     el.dataset.indicator = indicatorKey;
     el.style.setProperty('--exec-progress-scale', String(fillPercent / 100));
-    const scriptChip =
-      uniformScriptName || !rawScriptName
-        ? ''
-        : `<span class="badge bg-ghost-light text-light exec-chip" title="${Safe(rawScriptName)}">${Safe(truncateExecutionLabel(rawScriptName, 28))}</span>`;
+    const scriptChip = rawScriptName
+      ? `<span class="badge bg-ghost-light text-light exec-chip" data-script-chip title="${Safe(rawScriptName)}">${Safe(truncateExecutionLabel(rawScriptName, 28))}</span>`
+      : '';
     el.innerHTML = `
 				<div class="exec-fill"></div>
 				<div class="exec-row">
@@ -307,6 +308,7 @@ function RenderExecutionRow(
     container.appendChild(el);
     Row = {
       El: el,
+      Chip: el.querySelector<HTMLElement>('[data-script-chip]'),
       Actions: el.querySelector<HTMLElement>('.exec-actions'),
       Time: el.querySelector<HTMLElement>('.exec-time'),
       Inline: el.querySelector<HTMLElement>('[data-inline]'),
@@ -315,6 +317,9 @@ function RenderExecutionRow(
     ExecutionRows.set(key, Row);
   }
 
+  // A row made while the panel listed one script may since have been joined by a
+  // deployment or by another script's runs: each row then says which it is.
+  if (Row.Chip) Row.Chip.classList.toggle('d-none', !!uniformScriptName);
   PatchExecutionRow(Row, container, state, indicatorKey, indicatorHtml, fillPercent, timeBadge);
   PatchExecutionInline(Row.Inline, state, Request, rawScriptName, rawStatusText);
 }
@@ -408,7 +413,8 @@ function PatchExecutionInline(
   } else if (state === 'pending') {
     inlineClass = 'exec-inline exec-inline-stage';
     inlineText = rawStatusText && rawStatusText !== 'Pending' ? rawStatusText : 'Queued';
-    inlineTitle = '';
+    // What it waits for, in full: the row may cut it off.
+    inlineTitle = inlineText === 'Queued' ? '' : inlineText;
   }
 
   if (inlineEl) {
