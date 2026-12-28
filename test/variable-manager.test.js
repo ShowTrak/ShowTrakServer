@@ -410,3 +410,42 @@ test('the manager list reports how many clients override each variable', async (
   const Views = await Manager.GetAllViews();
   assert.equal(Views[0].OverrideCount, 2);
 });
+
+test('a value with accents is refused, and nothing is changed', async () => {
+  const { Manager, variables, overrides } = load();
+  const [, Name] = await Manager.Create('NAME');
+  const [, Room] = await Manager.Create('ROOM');
+  await Manager.SetDefault(Name.VariableID, 'Hall 1');
+
+  const [DefaultErr] = await Manager.SetDefault(Name.VariableID, 'Müller Straße');
+  assert.match(String(DefaultErr), /NAME contains ü ß\. Use only plain English letters/);
+  assert.equal(variables.get(Name.VariableID).DefaultValue, 'Hall 1');
+
+  const [ClientErr] = await Manager.SetClientValues('client-1', {
+    [Room.VariableID]: 'A',
+    [Name.VariableID]: 'Café',
+  });
+  assert.match(String(ClientErr), /NAME contains é/);
+  assert.equal(overrides.size, 0);
+
+  const [PlainErr] = await Manager.SetDefault(Name.VariableID, String.raw`C:\a b\~!"#%&'()*+{|}`);
+  assert.equal(PlainErr, null);
+  const [DescriptionErr] = await Manager.SetDescription(Name.VariableID, 'Straße');
+  assert.equal(DescriptionErr, null);
+});
+
+test('a value with accents that a show already has keeps working', async () => {
+  const { Manager, variables, overrides } = load();
+  const [, Name] = await Manager.Create('NAME');
+  variables.get(Name.VariableID).DefaultValue = 'Müller';
+  overrides.set(`client-1:${Name.VariableID}`, 'Straße');
+
+  const { Environment } = await Manager.GetPayload('client-1');
+  assert.deepEqual(Environment, { SHOWTRAK_VAR_NAME: 'Straße' });
+  // The editor saves every field, changed or not.
+  assert.equal(
+    (await Manager.SetClientValues('client-1', { [Name.VariableID]: 'Straße' }))[0],
+    null
+  );
+  assert.equal((await Manager.SetDefault(Name.VariableID, 'Müller'))[0], null);
+});

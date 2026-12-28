@@ -99,6 +99,18 @@ function SanitizeValue(Value: unknown): string {
 }
 
 /**
+ * Why a value cannot be set, or null. Only plain ASCII: Windows does not hand
+ * anything else to every program the way it was typed. A value from before this rule
+ * keeps working, and saving it again unchanged (`Stored`) is no change.
+ */
+function DescribeUnusableValue(Key: string, Value: string, Stored: unknown[]): string | null {
+  const NotAllowed = [...new Set(Value.match(/[^ -~]/gu))];
+  if (NotAllowed.length === 0 || Stored.includes(Value)) return null;
+  const Named = NotAllowed.slice(0, 5).join(' ');
+  return `The value of ${Key} contains ${Named}${NotAllowed.length > 5 ? ' ...' : ''}. Use only plain English letters, numbers and symbols, without accents.`;
+}
+
+/**
  * Coerce operator input into a legal, canonical variable key.
  *
  * Spaces and dashes become underscores (operators type "Game Version"), the
@@ -335,6 +347,8 @@ const Manager = {
     const [GetErr, Row] = await Manager.Get(VariableID);
     if (GetErr) return Fail(GetErr);
     const Value = SanitizeValue(DefaultValue);
+    const Unusable = Row && DescribeUnusableValue(Row.Key, Value, [Row.DefaultValue]);
+    if (Unusable) return Fail(Unusable);
     const [Err] = await VariablesRepo.UpdateDefault(VariableID, Value);
     if (Err) return Fail('Failed to update variable default');
 
@@ -423,6 +437,15 @@ const Manager = {
     if (ListErr) return Fail('Failed to load variables');
     const Known = new Set((Rows || []).map((Row) => Row.VariableID));
     const Before = await AuditBefore(() => Manager.GetClientViews(ClientUUID));
+
+    // All of them first: one that is refused leaves the others as they were.
+    for (const View of await Manager.GetClientViews(ClientUUID)) {
+      const Value = Values[View.VariableID];
+      if (Value == null) continue;
+      const Stored = [View.Value, View.DefaultValue];
+      const Unusable = DescribeUnusableValue(View.Key, SanitizeValue(Value), Stored);
+      if (Unusable) return Fail(Unusable);
+    }
 
     let Changed = false;
     for (const [RawID, RawValue] of Object.entries(Values)) {
