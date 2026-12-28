@@ -158,8 +158,8 @@ test('an empty Scripts folder that is replaced by another one is read again', as
   fs.mkdirSync(Scripts);
   State.Folder = Scripts;
   t.after(async () => {
-    // A scripts directory that is not there closes the watcher.
-    State.Folder = path.join(State.Dir, 'none');
+    // No scripts directory closes the watcher.
+    State.Folder = '';
     await State.Manager.GetScripts(true);
   });
   t.mock.timers.enable({ apis: ['Date'], now: 4_000_000 });
@@ -173,4 +173,49 @@ test('an empty Scripts folder that is replaced by another one is read again', as
   t.mock.timers.setTime(4_000_000 + 10000);
   assert.equal((await State.Manager.GetScripts()).length, 1);
   assert.equal(State.Walks, Walks);
+});
+
+// Deleted while the server runs, and a backup put there some seconds later: nothing
+// watches a folder that is not there, and the window and the clients must hear of
+// what is in it without anybody asking the server first.
+test('a Scripts folder that comes back after being away is read again, and everyone is told', async (t) => {
+  const State = Load(t, 'real');
+  const Scripts = path.join(State.Dir, 'Scripts');
+  State.Folder = Scripts;
+  State.Write('One', Scripts);
+  // The watcher module is the real one. What the system would report is left out,
+  // so that only the look for the folder can bring the scripts back.
+  t.mock.method(fs, 'watch', () => ({ on() {}, close() {}, unref() {} }));
+  t.after(async () => {
+    // No scripts directory ends the watch and the waiting.
+    State.Folder = '';
+    await State.Manager.GetScripts(true);
+  });
+  assert.equal((await State.Manager.GetScripts()).length, 1);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  fs.rmSync(Scripts, { recursive: true });
+  // What the watcher's report of that leads to.
+  await State.Manager.ReloadScripts();
+  assert.deepEqual(await State.Manager.GetScripts(), []);
+  State.Notes.length = 0;
+  State.Write('Two', Scripts);
+
+  const Told = () => State.Notes.filter(([Event]) => Event === 'ScriptsUpdated').length;
+  const turns = async (Until, Ms) => {
+    const Start = performance.now();
+    while (!Until() && performance.now() - Start < Ms) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  t.mock.timers.tick(4999);
+  await turns(() => Told() > 0, 100);
+  assert.equal(Told(), 0, 'not before the folder is looked for');
+  t.mock.timers.tick(1);
+  t.mock.timers.tick(350);
+  await turns(() => Told() > 0, 3000);
+  assert.equal(Told(), 1);
+  assert.deepEqual(
+    (await State.Manager.GetScripts()).map((Script) => Script.ID),
+    ['Two']
+  );
 });

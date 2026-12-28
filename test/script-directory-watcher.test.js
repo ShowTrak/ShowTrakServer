@@ -48,8 +48,8 @@ test('edits inside a script folder are noticed, also in one that came later', as
     });
     await step('a file in the folder made again', () => write(file('A', 'lib', 'x.sh'), '4'));
   } finally {
-    // A scripts directory that is not there closes the watcher.
-    EnsureScriptDirectoryWatcher(path.join(Outside, 'none'), async () => {});
+    // No scripts directory closes the watcher.
+    EnsureScriptDirectoryWatcher('', async () => {});
     fs.rmSync(Outside, { recursive: true, force: true });
   }
 });
@@ -62,8 +62,9 @@ function Rig(t) {
   State.reload = async () => void (State.Reloads += 1);
   State.ensure = () => EnsureScriptDirectoryWatcher(State.Dir, State.reload);
   t.after(() => {
-    // A scripts directory that is not there closes the watcher.
-    EnsureScriptDirectoryWatcher(path.join(Outside, 'none'), async () => {});
+    // No scripts directory closes the watcher, and nothing is waited for: a timer
+    // of one test's clock must not be left for the next test to clear.
+    EnsureScriptDirectoryWatcher('', async () => {});
     fs.rmSync(Outside, { recursive: true, force: true });
   });
   return State;
@@ -151,6 +152,101 @@ test('a watcher that fails is closed without stopping the app', async (t) => {
   assert.equal(Fakes[1].Closed, 1);
   await sleep(600);
   assert.equal(State.Reloads, 1);
+});
+
+// Turns of the event loop, for what a timer of the test's clock started.
+const settle = async () => {
+  for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve));
+};
+
+test('a folder that is not there is looked for, and the catalog is read once it is back', async (t) => {
+  const State = Rig(t);
+  FakeWatchers(t);
+  assert.ok(State.ensure() > 0);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  fs.rmSync(State.Dir, { recursive: true });
+  assert.equal(State.ensure(), 0);
+  // Still away: looked for every five seconds, and nothing to read.
+  for (let i = 0; i < 4; i += 1) t.mock.timers.tick(5000);
+  await settle();
+  assert.equal(State.Reloads, 0);
+  // Asked in between, which does not put the next look off. Then it is back, and
+  // nobody asks the server anything: that look finds it, and the reload that
+  // follows is the one that tells the window and the clients.
+  t.mock.timers.tick(4000);
+  assert.equal(State.ensure(), 0);
+  fs.mkdirSync(State.Dir);
+  t.mock.timers.tick(999);
+  await settle();
+  assert.equal(State.Reloads, 0);
+  t.mock.timers.tick(1);
+  t.mock.timers.tick(350);
+  await settle();
+  assert.equal(State.Reloads, 1);
+  // Found: it is not looked for any longer.
+  fs.rmSync(State.Dir, { recursive: true });
+  fs.mkdirSync(State.Dir);
+  t.mock.timers.tick(60_000);
+  await settle();
+  assert.equal(State.Reloads, 1);
+});
+
+test('found back by a question before that look, it is still read for everyone, once', async (t) => {
+  const State = Rig(t);
+  FakeWatchers(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  fs.rmSync(State.Dir, { recursive: true });
+  assert.equal(State.ensure(), 0);
+  t.mock.timers.tick(2000);
+  fs.mkdirSync(State.Dir);
+  // Whatever asked the server reads the folder for itself, and tells nobody.
+  assert.ok(State.ensure() > 0);
+  assert.equal(State.Reloads, 0);
+  t.mock.timers.tick(350);
+  await settle();
+  assert.equal(State.Reloads, 1);
+  t.mock.timers.tick(60_000);
+  await settle();
+  assert.equal(State.Reloads, 1);
+});
+
+test('a scripts directory that is no longer the one in use is not waited for', async (t) => {
+  const State = Rig(t);
+  FakeWatchers(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const Gone = path.join(State.Outside, 'Elsewhere');
+  let Reloads = 0;
+  assert.equal(
+    EnsureScriptDirectoryWatcher(Gone, async () => void (Reloads += 1)),
+    0
+  );
+  // The server's scripts directory is now another one, which is there.
+  assert.ok(State.ensure() > 0);
+  fs.mkdirSync(Gone);
+  t.mock.timers.tick(60_000);
+  await settle();
+  assert.deepEqual([Reloads, State.Reloads], [0, 0]);
+});
+
+test('a folder is another one when its number or its time of creation is', async (t) => {
+  const State = Rig(t);
+  FakeWatchers(t);
+  const Stat = fs.statSync;
+  let Said = { ino: 7n, birthtimeNs: 100n };
+  t.mock.method(fs, 'statSync', (Target, ...Rest) =>
+    Target === State.Dir ? Said : Stat(Target, ...Rest)
+  );
+  const First = State.ensure();
+  assert.ok(First > 0);
+  assert.equal(State.ensure(), First);
+  // Deleted and made again where the number is handed out again at once (ext4).
+  Said = { ino: 7n, birthtimeNs: 200n };
+  const Second = State.ensure();
+  assert.ok(Second > First);
+  assert.equal(State.ensure(), Second);
+  // And where no time of creation is kept (some network shares, old ext3 and ext4).
+  Said = { ino: 8n, birthtimeNs: 200n };
+  assert.ok(State.ensure() > Second);
 });
 
 test(

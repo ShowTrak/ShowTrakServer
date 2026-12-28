@@ -100,10 +100,41 @@ function ScheduleScriptDirectoryReload(Reload: () => Promise<unknown>) {
   if (typeof ScriptDirectoryReloadTimer.unref === 'function') ScriptDirectoryReloadTimer.unref();
 }
 
+// A folder that is not there cannot be watched, and nothing says when it is back.
+// So it is looked for every few seconds (one look, no walk), and once it is there
+// the catalog is reloaded as after any change, which is also what tells the window
+// and the clients. Without that the next question to the server would read the
+// folder for itself and tell nobody.
+const FOLDER_RETURN_CHECK_MS = 5000;
+let AwaitedFolder: { Path: string; Timer: ReturnType<typeof setTimeout> } | null = null;
+
+// Answers the path that was waited for, null when none was.
+function StopWaitingForFolder(): string | null {
+  if (!AwaitedFolder) return null;
+  const { Path, Timer } = AwaitedFolder;
+  clearTimeout(Timer);
+  AwaitedFolder = null;
+  return Path;
+}
+
+function WaitForFolder(ScriptsDirectory: string, Reload: () => Promise<unknown>) {
+  if (AwaitedFolder?.Path === ScriptsDirectory) return;
+  StopWaitingForFolder();
+  const Timer = setTimeout(() => {
+    AwaitedFolder = null;
+    if (FolderIdentity(ScriptsDirectory)) ScheduleScriptDirectoryReload(Reload);
+    else WaitForFolder(ScriptsDirectory, Reload);
+  }, FOLDER_RETURN_CHECK_MS);
+  // Like the reload timer, never the thing that keeps the process alive.
+  if (typeof Timer.unref === 'function') Timer.unref();
+  AwaitedFolder = { Path: ScriptsDirectory, Timer };
+}
+
 // Watch ScriptsDirectory (and nothing else), calling Reload once changes to it
 // settle. Answers the number of the watch that is on it now, 0 when it is not
 // watched. The number stays the same for as long as one watcher has listened to one
-// folder: what was read under another number may have missed a change.
+// folder: what was read under another number may have missed a change. A folder
+// that is not there is looked for until it is, and Reload called then.
 export function EnsureScriptDirectoryWatcher(
   ScriptsDirectory: string,
   Reload: () => Promise<unknown>
@@ -111,8 +142,14 @@ export function EnsureScriptDirectoryWatcher(
   const Folder = ScriptsDirectory ? FolderIdentity(ScriptsDirectory) : null;
   if (!Folder) {
     CloseScriptDirectoryWatcher();
+    if (ScriptsDirectory) WaitForFolder(ScriptsDirectory, Reload);
+    else StopWaitingForFolder();
     return 0;
   }
+  // The folder that was waited for is back, and this look found it before the
+  // timer did: whoever asked reads it for itself, so the reload is still owed.
+  // (Another scripts directory in use: the old one is simply no longer waited for.)
+  if (StopWaitingForFolder() === ScriptsDirectory) ScheduleScriptDirectoryReload(Reload);
   if (
     ScriptDirectoryWatcher &&
     ScriptDirectoryWatcherPath === ScriptsDirectory &&
@@ -152,10 +189,11 @@ export function EnsureScriptDirectoryWatcher(
         OnChange();
       }
     );
-    // A watcher that fails says so once and is closed by then: without a listener
-    // that would stop the whole app. The catalog is read again only if the folder
-    // is no longer the one that was watched, so that a folder which cannot be
-    // watched is not read over and over.
+    // A watcher that fails says so once and is closed by then. Without a listener
+    // that is an uncaught exception, which the app survives only through its last
+    // line of defence, and this module would go on taking the folder for watched.
+    // The catalog is read again only if the folder is no longer the one that was
+    // watched, so that a folder which cannot be watched is not read over and over.
     Watcher.on('error', (Err: Error) => {
       Logger.warn(
         `The watch on the scripts directory (${ScriptsDirectory}) failed: ${Err.message}`
