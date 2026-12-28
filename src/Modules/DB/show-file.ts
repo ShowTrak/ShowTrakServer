@@ -67,6 +67,72 @@ export async function SyncDirectory(Dir: string): Promise<void> {
   }
 }
 
+// Copying a file keeps its read-only mark (the Read-only tick on Windows, the
+// mode elsewhere), and SQLite opens such a file for reading only without a word.
+// The working database has to stay writable whatever the show file is.
+export function MakeWritable(FilePath: string): void {
+  try {
+    const { mode } = fs.statSync(FilePath);
+    if (!(mode & 0o200)) fs.chmodSync(FilePath, mode | 0o200);
+  } catch {
+    /* intentional: no such file yet, or not ours to change; opening it reports what is wrong */
+  }
+}
+
+// The working database while another file is put in its place: moved aside, and
+// moved back if the new one cannot be opened. The main file goes last and comes
+// back first, so while it is aside, whatever is at WorkingPath is the new one's.
+const SIDECARS = ['-journal', '-wal', '-shm'];
+const AsideOf = (WorkingPath: string) => `${WorkingPath}.previous`;
+
+export async function SetAside(WorkingPath: string): Promise<void> {
+  const Aside = AsideOf(WorkingPath);
+  DropAside(WorkingPath);
+  for (const Suffix of [...SIDECARS, '']) {
+    if (!fs.existsSync(`${WorkingPath}${Suffix}`)) continue;
+    // Retried: on Windows a virus scanner can hold either file for a moment.
+    await RenameWithRetry(`${WorkingPath}${Suffix}`, `${Aside}${Suffix}`);
+  }
+}
+
+export async function BringBack(WorkingPath: string): Promise<void> {
+  const Aside = AsideOf(WorkingPath);
+  if (fs.existsSync(Aside)) {
+    for (const Suffix of SIDECARS) fs.rmSync(`${WorkingPath}${Suffix}`, { force: true });
+    await RenameWithRetry(Aside, WorkingPath);
+  }
+  for (const Suffix of SIDECARS) {
+    if (!fs.existsSync(`${Aside}${Suffix}`)) continue;
+    await RenameWithRetry(`${Aside}${Suffix}`, `${WorkingPath}${Suffix}`);
+  }
+}
+
+export function DropAside(WorkingPath: string): void {
+  try {
+    for (const Suffix of ['', ...SIDECARS]) {
+      fs.rmSync(`${AsideOf(WorkingPath)}${Suffix}`, { force: true });
+    }
+  } catch {
+    /* intentional: replaced by the next open */
+  }
+}
+
+// At start: a swap that was cut off (a power cut) with the working database still
+// aside is undone.
+export function RecoverAside(WorkingPath: string): void {
+  const Aside = AsideOf(WorkingPath);
+  if (fs.existsSync(WorkingPath) || !fs.existsSync(Aside)) return;
+  try {
+    for (const Suffix of ['', ...SIDECARS]) {
+      if (fs.existsSync(`${Aside}${Suffix}`)) {
+        fs.renameSync(`${Aside}${Suffix}`, `${WorkingPath}${Suffix}`);
+      }
+    }
+  } catch (err) {
+    Logger.databaseError('Failed to bring back the working database:', err);
+  }
+}
+
 // Validate that SourcePath is a ShowTrak SQLite database before we trust it.
 // Opens read-only so a malformed or unrelated file can never corrupt the live
 // working database. Accepts the file if the header application_id matches or, as
@@ -123,7 +189,9 @@ export async function WithIncomingCopy(
 ): Promise<DBResult<string>> {
   const Incoming = `${WorkingPath}.incoming`;
   try {
+    fs.rmSync(Incoming, { force: true });
     fs.copyFileSync(SourcePath, Incoming);
+    MakeWritable(Incoming);
     const [DamageErr] = await CheckDatabaseIntact(Incoming);
     if (DamageErr) return [DamageErr, null];
     return await Use(Incoming);

@@ -28,17 +28,21 @@ export async function ConfigureConnection(Manager: DBManager): Promise<void> {
 // Create every table, apply the pending migrations and tag the header. The
 // schema module is required here, when the first connection has opened, rather
 // than at load. OnApplied runs after the last step, before the promise settles.
+// Resolves with the first table that could not be created, which leaves a
+// database this version cannot work with (a failed migration is tried again).
 export async function ApplySchema(
   Manager: DBManager,
   InMigrationTransaction: MigrationTransaction,
   OnApplied: () => void
-): Promise<void> {
+): Promise<unknown> {
+  let TableError: unknown = null;
   const Tables = require('./schema') as typeof import('./schema');
   for (const Table of Tables) {
     Logger.database(`Creating table: ${Table.Name}`);
     const [Err] = await Manager.Run(Table.SQL);
     if (Err) {
       Logger.databaseError(`Failed to create table ${Table.Name}:`, Err);
+      TableError ??= Err;
     } else {
       Logger.database(`Table ${Table.Name} created successfully.`);
     }
@@ -111,4 +115,5 @@ export async function ApplySchema(
   const [TagErr] = await Manager.Run(`PRAGMA application_id = ${SHOWTRAK_APPLICATION_ID}`);
   if (TagErr) Logger.databaseError('Failed to set application_id', TagErr);
   OnApplied();
+  return TableError;
 }

@@ -17,8 +17,13 @@ import type {
   TxRun,
 } from './types';
 import {
+  BringBack,
+  DropAside,
+  MakeWritable,
   ReadShowFileInfo,
+  RecoverAside,
   RenameWithRetry,
+  SetAside,
   SyncDirectory,
   SyncFile,
   ValidateDatabaseFile,
@@ -50,6 +55,8 @@ let readyPromise: Promise<void> | null = null;
 let connectionOpening = false;
 // The last OpenConnection could not open the file at all.
 let connectionFailed = false;
+// The last OpenConnection could not create the tables.
+let schemaError: unknown = null;
 let hasUnsavedChanges = false;
 // Bumped by every write that marks the show unsaved. A snapshot records it once
 // VACUUM INTO has finished, so MarkClean after a save can tell whether a write
@@ -229,7 +236,13 @@ Manager.InitializeSchema = async (): Promise<void> => {
   if (schemaInitialized) return;
   if (schemaInitializationPromise) return schemaInitializationPromise;
 
-  schemaInitializationPromise = ApplySchema(Manager, InMigrationTransaction, MarkSchemaInitialized);
+  schemaInitializationPromise = ApplySchema(
+    Manager,
+    InMigrationTransaction,
+    MarkSchemaInitialized
+  ).then((Err) => {
+    schemaError = Err;
+  });
 
   return schemaInitializationPromise;
 };
@@ -245,6 +258,8 @@ function OpenConnection(): Promise<void> {
   hasUnsavedChanges = false;
   connectionOpening = true;
   connectionFailed = false;
+  schemaError = null;
+  MakeWritable(dbPath);
   readyPromise = new Promise((resolve, reject) => {
     DB = new SqliteDatabase(dbPath, async (err: Error | null) => {
       if (err) {
@@ -569,85 +584,71 @@ Manager.ReplaceWithFile = async (SourcePath: string): Promise<DBResult<string>> 
   const [ValidationErr] = await ValidateDatabaseFile(SourcePath);
   if (ValidationErr) return [ValidationErr, null];
   return WithIncomingCopy(SourcePath, dbPath, (Incoming) =>
-    WithExclusiveConnection(() => SwapInFile(Incoming))
+    WithExclusiveConnection(() =>
+      ReopenAfter(() => RenameWithRetry(Incoming, dbPath), 'Failed to swap database file:')
+    )
   );
 };
 
 Manager.ReadFileInfo = ReadShowFileInfo;
 
-// Close the connection, change the database file on disk, then reconnect. When
-// closing or the change fails it reconnects to whatever file is there and
-// reports the error, logged with the message for the step that failed.
+// Close the connection, put another database file in place of the working one
+// (moved aside first), then reconnect. When any of it fails, the last step
+// included, it goes back to the database that was open and reports the error,
+// logged with the message for the step that failed.
 async function ReopenAfter(
   ChangeFile: () => void | Promise<void>,
-  CloseFailedMessage: string,
   ChangeFailedMessage: string
 ): Promise<DBResult<string>> {
+  // Going back to the open show does not save what was unsaved in it.
+  const WasUnsaved = hasUnsavedChanges;
+  const Reconnect = async () => {
+    await OpenConnection().catch(() => {});
+    hasUnsavedChanges = WasUnsaved;
+  };
   try {
-    await new Promise<void>((resolve, reject) => {
-      if (!DB) return resolve();
-      DB.close((err: Error | null) => (err ? reject(err) : resolve()));
-    });
+    await CloseLiveConnection();
   } catch (err) {
-    Logger.databaseError(CloseFailedMessage, err);
+    Logger.databaseError('Failed to close database before changing it:', err);
     // Reconnect to the existing file so the app is not left without a DB.
-    await OpenConnection().catch(() => {});
+    await Reconnect();
     return [err, null];
   }
 
+  let Changed = false;
   try {
+    await SetAside(dbPath);
     await ChangeFile();
-  } catch (err) {
-    Logger.databaseError(ChangeFailedMessage, err);
-    await OpenConnection().catch(() => {});
-    return [err, null];
-  }
-
-  try {
+    Changed = true;
     await OpenConnection();
+    if (schemaError) throw schemaError;
+    DropAside(dbPath);
+    return [null, dbPath];
   } catch (err) {
+    Logger.databaseError(
+      Changed ? 'Failed to open the new database, going back:' : ChangeFailedMessage,
+      err
+    );
+    // sqlite3 never answers on a connection that did not open, not even to close it.
+    if (connectionFailed) DB = null;
+    await CloseLiveConnection().catch(() => {});
+    await BringBack(dbPath).catch((BackErr: unknown) =>
+      Logger.databaseError('Failed to bring back the working database:', BackErr)
+    );
+    await Reconnect();
     return [err, null];
   }
-  return [null, dbPath];
 }
 
-function SwapInFile(SourcePath: string): Promise<DBResult<string>> {
-  return ReopenAfter(
-    async () => {
-      // Remove stale journal/WAL sidecars so the freshly copied file is read cleanly.
-      for (const Suffix of ['-journal', '-wal', '-shm']) {
-        const Sidecar = `${dbPath}${Suffix}`;
-        if (fs.existsSync(Sidecar)) fs.unlinkSync(Sidecar);
-      }
-      // Retried: on Windows a virus scanner can hold either file for a moment.
-      await RenameWithRetry(SourcePath, dbPath);
-    },
-    'Failed to close database before swap:',
-    'Failed to swap database file:'
-  );
-}
-
-// Reset the working database to an empty state: close the connection, delete the
-// database file and any sidecars, then reconnect (which recreates the schema
-// fresh). Used by "New".
+// Reset the working database to an empty state: close the connection, take the
+// database file and any sidecars away, then reconnect (which recreates the
+// schema fresh). Used by "New".
 Manager.ResetToEmpty = async (): Promise<DBResult<string>> => {
-  return WithExclusiveConnection(WipeAndReopen);
-};
-
-function WipeAndReopen(): Promise<DBResult<string>> {
-  return ReopenAfter(
-    () => {
-      // Remove the database and any stale journal/WAL sidecars so a clean,
-      // empty schema is recreated on reconnect.
-      for (const Suffix of ['', '-journal', '-wal', '-shm']) {
-        const Target = `${dbPath}${Suffix}`;
-        if (fs.existsSync(Target)) fs.unlinkSync(Target);
-      }
-    },
-    'Failed to close database before reset:',
-    'Failed to delete database file during reset:'
+  // Moved aside by ReopenAfter: nothing left there is a clean, empty database.
+  return WithExclusiveConnection(() =>
+    ReopenAfter(() => {}, 'Failed to move the database file away during reset:')
   );
-}
+};
 
 // Run one statement with the connection to itself. It queues behind open and
 // queued transactions like one, holds statements from outside until it ends,
@@ -742,6 +743,7 @@ Manager.HasData = async (): Promise<boolean> => {
 };
 
 // Establish the initial connection on module load.
+RecoverAside(dbPath);
 OpenConnection();
 
 export { Manager };
