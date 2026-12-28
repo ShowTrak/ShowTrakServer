@@ -70,9 +70,11 @@ export interface QLabSnapshot {
   ShowMode: boolean | null; // true = show mode, false = edit mode, null = unknown
   RunningCues: QLabCueRef[];
   RunningCuesKnown: boolean; // the joined workspace has said which cues are running
-  // Why it has not, when that is more than the moment before its first answer: QLab
-  // denies this connection the question, or has left it open for ANSWER_OVERDUE_MS.
-  RunningCuesRefused: boolean;
+  // QLab denies this connection the joined workspace: there is no passcode on the
+  // check, a wrong one, or one that may not view. What the workspace said before is
+  // forgotten then.
+  AccessRefused: boolean;
+  // The question about the running cues has been open for ANSWER_OVERDUE_MS.
   RunningCuesOverdue: boolean;
   Overrides: Partial<Record<OverrideKey, boolean>>;
   LastContactAt: number;
@@ -90,7 +92,7 @@ function EmptySnapshot(): QLabSnapshot {
     ShowMode: null,
     RunningCues: [],
     RunningCuesKnown: false,
-    RunningCuesRefused: false,
+    AccessRefused: false,
     RunningCuesOverdue: false,
     Overrides: {},
     LastContactAt: 0,
@@ -110,7 +112,7 @@ function ForgetWorkspaceState(Conn: Connection): void {
   Snap.ShowMode = null;
   Snap.RunningCues = [];
   Snap.RunningCuesKnown = false;
-  Snap.RunningCuesRefused = false;
+  Snap.AccessRefused = false;
   Conn.CuesAskedAt = 0;
 }
 
@@ -137,8 +139,8 @@ interface Connection {
   // The last list of workspaces did not have the joined one. Only read while one is
   // joined, and every join clears it.
   WorkspaceMissed: boolean;
-  // When the joined workspace was first asked for its running cues without having
-  // said them since, over this socket: 0 when nothing is owed.
+  // When the joined workspace was asked for its running cues and has not said them
+  // since: the oldest such question, 0 when none is open.
   CuesAskedAt: number;
   ReconnectTimer: NodeJS.Timeout | null;
   HeartbeatTimer: NodeJS.Timeout | null;
@@ -215,10 +217,14 @@ class QLabConnectionManagerImpl {
     // Derive freshness on read so a silently-dead socket surfaces as stale.
     const Now = Date.now();
     const Stale = !Conn.LastContactAt || Now - Conn.LastContactAt > STALE_AFTER_MS;
-    // The same for one question: QLab goes on answering, but not this.
-    const RunningCuesOverdue =
-      !Snap.RunningCuesKnown && Conn.CuesAskedAt > 0 && Now - Conn.CuesAskedAt > ANSWER_OVERDUE_MS;
+    const RunningCuesOverdue = this.CuesOverdue(Conn);
     return { ...Snap, Connected: Conn.State === 'ready', Stale, RunningCuesOverdue };
+  }
+
+  // The same as stale, for one question: QLab goes on answering, but not this. What
+  // it said about the running cues before is then too old to be shown as the truth.
+  private CuesOverdue(Conn: Connection): boolean {
+    return Conn.CuesAskedAt > 0 && Date.now() - Conn.CuesAskedAt > ANSWER_OVERDUE_MS;
   }
 
   private EnsureConnected(Conn: Connection): void {
@@ -232,7 +238,6 @@ class QLabConnectionManagerImpl {
     Conn.Stream = Buffer.alloc(0);
     Conn.WorkspaceAsks = 0;
     Conn.WorkspaceJoined = false;
-    Conn.CuesAskedAt = 0;
     const Socket = new net.Socket();
     Conn.Socket = Socket;
     Socket.setTimeout(CONNECT_TIMEOUT_MS);
@@ -323,7 +328,7 @@ class QLabConnectionManagerImpl {
     if (Named && Named[1]!.toLowerCase() !== ID) return;
     if (Reply.WorkspaceID && Reply.WorkspaceID.toLowerCase() !== ID) return;
     ForgetWorkspaceState(Conn);
-    Conn.Snapshot.RunningCuesRefused = true;
+    Conn.Snapshot.AccessRefused = true;
   }
 
   // Hand a reply to the first waiter expecting its address. Returns true when
@@ -493,7 +498,7 @@ class QLabConnectionManagerImpl {
     if (Addr.endsWith('/runningOrPausedCues')) {
       Snap.RunningCues = NormalizeCueList(Reply.Data);
       Snap.RunningCuesKnown = true;
-      Snap.RunningCuesRefused = false;
+      Snap.AccessRefused = false;
       Conn.CuesAskedAt = 0;
       Snap.Ready = true;
       return;
@@ -570,7 +575,7 @@ class QLabConnectionManagerImpl {
     if (Conn.State !== 'ready' || !Conn.Snapshot.WorkspaceID) return;
     this.Send(Conn, this.Ws(Conn, '/showMode'), []);
     this.Send(Conn, this.Ws(Conn, '/runningOrPausedCues'), []);
-    if (!Conn.Snapshot.RunningCuesKnown && !Conn.CuesAskedAt) Conn.CuesAskedAt = Date.now();
+    if (!Conn.CuesAskedAt) Conn.CuesAskedAt = Date.now();
     // Overrides are global (application-level), not workspace-scoped.
     for (const Key of OVERRIDE_KEYS) this.Send(Conn, `/overrides/${Key}`, []);
   }
@@ -599,6 +604,10 @@ class QLabConnectionManagerImpl {
 
   private Drop(Conn: Connection, Reason: string): void {
     const WasReady = Conn.State === 'ready';
+    // A question that was open goes with the connection, and the wait for its answer
+    // starts again on the next one. Not when the answer was overdue already: a check
+    // that says so must not look recovered because the network dropped as well.
+    if (!this.CuesOverdue(Conn)) Conn.CuesAskedAt = 0;
     Conn.State = 'failed';
     Conn.Snapshot.Connected = false;
     Conn.Snapshot.Ready = false;

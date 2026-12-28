@@ -396,9 +396,10 @@ for (const road of ['without a word', 'with its notice']) {
       await check.heartbeat();
       await waitFor(() => check.run().Success, 'the workspace to be found again');
       await settle();
-      assert.deepEqual(details(), ['Mode unknown', DENIED]);
+      assert.deepEqual(details(), [DENIED, DENIED]);
       assert.deepEqual([check.run().ShowMode, check.run().RunningCues], [null, []]);
-      // The cues this check is to watch are not being watched: not a green tile.
+      // What this check is to watch is not being watched: not a green tile, and the
+      // reason is given once.
       assert.deepEqual([check.run().Degraded, check.run().DegradedReason], [true, DENIED]);
     });
   });

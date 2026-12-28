@@ -203,6 +203,10 @@ function CueMatches(Cue: QLabCueRef, Wanted: string): boolean {
   return false;
 }
 
+// What a sub-check says when QLab denies this connection the workspace. The same for
+// each of them, so that the tile says it once.
+const ACCESS_DENIED = 'QLab denied access: check the OSC passcode';
+
 export function EvaluateHealth(Snapshot: QLabSnapshot, Options: HealthOptions): SubCheck[] {
   const Out: SubCheck[] = [];
 
@@ -228,7 +232,15 @@ export function EvaluateHealth(Snapshot: QLabSnapshot, Options: HealthOptions): 
 
   if (Options.CheckMode) {
     if (Snapshot.ShowMode == null) {
-      Out.push({ Key: 'mode', Label: 'Workspace mode', Ok: null, Detail: 'Mode unknown' });
+      // Not known yet is no fault. Denied is one, as for the running cues below: the
+      // operator asked for the mode to be watched, and it is not.
+      const Denied = Snapshot.AccessRefused === true;
+      Out.push({
+        Key: 'mode',
+        Label: 'Workspace mode',
+        Ok: Denied ? false : null,
+        Detail: Denied ? ACCESS_DENIED : 'Mode unknown',
+      });
     } else {
       const Actual = Snapshot.ShowMode ? 'show' : 'edit';
       const Ok = Actual === Options.ExpectedMode;
@@ -245,22 +257,20 @@ export function EvaluateHealth(Snapshot: QLabSnapshot, Options: HealthOptions): 
     const Wanted = Options.RunningCues;
     if (!Wanted.length) {
       Out.push({ Key: 'cues', Label: 'Cues running', Ok: null, Detail: 'No cues listed' });
-    } else if (Snapshot.RunningCuesKnown === false) {
-      // The workspace has not said: that is not the same as none of them running.
-      // Unknown is no fault for the moment before its first answer. It is one when
-      // QLab denies the question or leaves it open: the operator asked for these
-      // cues to be watched, and they are not.
-      const Detail = Snapshot.RunningCuesRefused
-        ? 'QLab denied access to the running cues: check the OSC passcode'
-        : Snapshot.RunningCuesOverdue
-          ? 'QLab has not said which cues are running'
-          : 'Running cues unknown';
+    } else if (Snapshot.AccessRefused === true || Snapshot.RunningCuesOverdue === true) {
+      // QLab denies the question, or has left it open for too long (then also when
+      // it had answered before: that answer is no longer the truth). The operator
+      // asked for these cues to be watched, and they are not: a fault.
       Out.push({
         Key: 'cues',
         Label: 'Cues running',
-        Ok: Detail === 'Running cues unknown' ? null : false,
-        Detail,
+        Ok: false,
+        Detail: Snapshot.AccessRefused ? ACCESS_DENIED : 'QLab has not said which cues are running',
       });
+    } else if (Snapshot.RunningCuesKnown === false) {
+      // The workspace has not said: that is not the same as none of them running,
+      // and no fault for the moment before its first answer.
+      Out.push({ Key: 'cues', Label: 'Cues running', Ok: null, Detail: 'Running cues unknown' });
     } else {
       const Running = Snapshot.RunningCues || [];
       const Matched = Wanted.filter((W) => Running.some((C) => CueMatches(C, W)));
@@ -379,7 +389,7 @@ function Run(Target: MonitoringTargetLike): MonitoringResult {
   return {
     Success: true,
     ...(Failing.length
-      ? { Degraded: true, DegradedReason: Failing.map((S) => S.Detail).join('; ') }
+      ? { Degraded: true, DegradedReason: [...new Set(Failing.map((S) => S.Detail))].join('; ') }
       : {}),
     ...SnapshotExtras(Snapshot, Sub),
   };

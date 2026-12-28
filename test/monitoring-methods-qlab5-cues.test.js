@@ -66,17 +66,48 @@ test('qlab5 uses a passcode that is corrected on the check at once', async (t) =
   });
 });
 
-test('qlab5 without a check on running cues is as it was when QLab denies them', async (t) => {
+// The mode is denied to the same passcodes as the running cues. A check that watches
+// it and is not told must not be green either.
+test('qlab5 says so for the mode as well when QLab denies it the workspace', async (t) => {
   const settings = { Passcode: '9999', CheckMode: true, ExpectedMode: 'show' };
   await withCheck(t, { open: [hamlet('1111')], settings }, async ({ check }) => {
-    await waitFor(() => check.run().Success, 'the workspace to be found');
-    await settle();
+    await waitFor(() => check.run().Degraded, 'the refusal to be shown');
     const result = check.run();
-    assert.deepEqual([result.Success, result.Degraded], [true, undefined]);
-    assert.deepEqual(
-      result.SubChecks.map((sub) => sub.Detail),
-      ['Mode unknown']
-    );
+    assert.deepEqual([result.Success, result.DegradedReason], [true, DENIED]);
+    assert.deepEqual(result.SubChecks, [
+      { Key: 'mode', Label: 'Workspace mode', Ok: false, Detail: DENIED },
+    ]);
+  });
+});
+
+test('qlab5 that watches neither is as it was when QLab denies it the workspace', async (t) => {
+  const settings = { Passcode: '9999' };
+  await withCheck(t, { open: [hamlet('1111')], settings }, async ({ check }) => {
+    await waitFor(() => check.run().Success, 'the workspace to be found');
+    await check.heartbeat();
+    const result = check.run();
+    assert.deepEqual([result.Success, result.Degraded, result.SubChecks], [true, undefined, []]);
+  });
+});
+
+// The workspace was in edit mode and the check said so. Then QLab stops answering
+// this connection (the workspace was closed and opened again between two looks at
+// the list, and has not had the passcode since). Forgetting the mode must not turn
+// the check green: that was announced as a recovery, with GO refused.
+test('qlab5 at fault for the mode does not look recovered when QLab starts to deny it', async (t) => {
+  const settings = { Passcode: '1111', CheckMode: true, ExpectedMode: 'show' };
+  const open = [{ ...hamlet('1111'), mode: 'edit' }];
+  await withCheck(t, { open, settings }, async ({ qlab, check }) => {
+    const state = () => [check.run().Degraded, check.run().DegradedReason];
+    await waitFor(() => check.run().Degraded, 'the wrong mode to be shown');
+    assert.deepEqual(state(), [true, 'In edit mode (expected show)']);
+    qlab.state.open[0].passcode = '2222';
+    qlab.reopen('WS');
+    await check.heartbeat();
+    assert.deepEqual(state(), [true, DENIED]);
+    assert.equal(check.run().ShowMode, null, 'what it said before no longer counts');
+    await check.heartbeat();
+    assert.deepEqual(state(), [true, DENIED]);
   });
 });
 
@@ -101,6 +132,14 @@ test('qlab5 takes a refusal back once QLab answers, and ignores one about anothe
     qlab.say('/runningOrPausedCues', 'denied');
     await settle();
     assert.deepEqual(cueDetail(check), [DENIED, true]);
+    await check.heartbeat();
+    // Only a refusal counts, and only one of this question: QLab answers `error` for
+    // a cue it does not have, and denies a command to a passcode that may only view.
+    qlab.say('/workspace/WS/runningOrPausedCues', 'error');
+    qlab.say('/workspace/WS/cue/5/start', 'denied');
+    qlab.say('/workspace/WS/showMode', 'denied');
+    await settle();
+    assert.deepEqual(cueDetail(check), ['1/1 running', undefined]);
   });
 });
 
@@ -125,6 +164,76 @@ test('qlab5 waits for the first answer about the running cues, but not for ever'
     qlab.state.mute = null;
     await check.heartbeat();
     assert.deepEqual(cueDetail(check), ['1/1 running', undefined]);
+  });
+});
+
+// What QLab said about the cues is old once it has left the question open as long: a
+// cue that has stopped since would otherwise be shown as running for good.
+test('qlab5 says so too when a workspace that had answered leaves the question open', async (t) => {
+  const open = [{ ...hamlet(), cues: [CUE_5] }];
+  await withCheck(t, { open, settings: cueSettings, clock: true }, async ({ qlab, check }) => {
+    await waitFor(() => cueDetail(check)[0] === '1/1 running', 'the running cue');
+    qlab.state.mute = (address) => address.endsWith('/runningOrPausedCues');
+    // Asked again at the first heartbeat, and twenty seconds have passed at the third.
+    for (let i = 0; i < 3; i++) await check.heartbeat();
+    assert.deepEqual(cueDetail(check), ['1/1 running', undefined], 'twenty seconds');
+    t.mock.timers.tick(1);
+    assert.deepEqual(cueDetail(check), [SILENT, true]);
+    qlab.state.mute = null;
+    await check.heartbeat();
+    assert.deepEqual(cueDetail(check), ['1/1 running', undefined]);
+  });
+});
+
+// A check that says so must not look recovered because the network dropped as well:
+// that was announced as a recovery, and twenty seconds later as degraded again.
+test('qlab5 goes on saying so when the connection is lost and made again', async (t) => {
+  const open = [{ ...hamlet(), cues: [CUE_5] }];
+  await withCheck(t, { open, settings: cueSettings, clock: true }, async ({ qlab, check }) => {
+    qlab.state.mute = (address) => address.endsWith('/runningOrPausedCues');
+    await waitFor(() => check.run().Success, 'the workspace to be found');
+    await settle();
+    await check.heartbeat();
+    await check.heartbeat();
+    t.mock.timers.tick(1);
+    assert.deepEqual(cueDetail(check), [SILENT, true]);
+    qlab.drop();
+    await settle();
+    assert.deepEqual(cueDetail(check), [SILENT, true], 'while the connection is lost');
+    t.mock.timers.tick(RECONNECT_MS);
+    await waitFor(
+      () => qlab.count('/workspace/WS/updates') === 2,
+      'the workspace to be joined again'
+    );
+    await settle();
+    assert.deepEqual(cueDetail(check), [SILENT, true], 'joined again, still not answered');
+    qlab.state.mute = null;
+    await check.heartbeat();
+    assert.deepEqual(cueDetail(check), ['1/1 running', undefined]);
+  });
+});
+
+// The same for a check that QLab denies: the new connection is denied as well, and
+// the moment before QLab says so again is no recovery.
+test('qlab5 goes on saying that QLab denies it while the connection is made again', async (t) => {
+  const open = [{ ...hamlet('1111'), cues: [CUE_5] }];
+  const settings = { ...cueSettings, Passcode: '9999' };
+  await withCheck(t, { open, settings }, async ({ qlab, check }) => {
+    await waitFor(() => cueDetail(check)[0] === DENIED, 'the refusal to be shown');
+    qlab.state.mute = (address) => address.endsWith('/runningOrPausedCues');
+    qlab.drop();
+    await settle();
+    assert.deepEqual(cueDetail(check), [DENIED, true], 'while the connection is lost');
+    t.mock.timers.tick(RECONNECT_MS);
+    await waitFor(
+      () => qlab.count('/workspace/WS/updates') === 2,
+      'the workspace to be joined again'
+    );
+    await settle();
+    assert.deepEqual(cueDetail(check), [DENIED, true], 'joined again, not yet answered');
+    qlab.state.mute = null;
+    await check.heartbeat();
+    assert.deepEqual(cueDetail(check), [DENIED, true]);
   });
 });
 
@@ -206,5 +315,45 @@ test('qlab5 forgets what a workspace said when it moves to another one', async (
     qlab.state.mute = null;
     await check.heartbeat();
     assert.deepEqual(details(), ['In edit mode (expected show)', 'Not running: 5']);
+  });
+});
+
+// Nor what QLab denied the first, or how long the first had left its question open.
+test('qlab5 does not hold a refusal against the workspace it moves to', async (t) => {
+  const settings = { ...cueSettings, Workspace: '' };
+  await withCheck(t, { open: [hamlet('1111')], settings }, async ({ qlab, check }) => {
+    await waitFor(() => cueDetail(check)[0] === DENIED, 'the refusal to be shown');
+    qlab.state.mute = (address) => address.startsWith('/workspace/NEXT/');
+    qlab.closeQuietly('WS');
+    qlab.state.open.push({ uniqueID: 'NEXT', displayName: 'Macbeth.qlab5', cues: [CUE_5] });
+    await check.heartbeatAndRecheck();
+    await waitFor(() => check.run().WorkspaceName === 'Macbeth.qlab5', 'the other workspace');
+    assert.deepEqual(cueDetail(check), ['Running cues unknown', undefined]);
+    qlab.state.mute = null;
+    await check.heartbeat();
+    assert.deepEqual(cueDetail(check), ['1/1 running', undefined]);
+  });
+});
+
+test('qlab5 starts the wait for an answer again for the workspace it moves to', async (t) => {
+  const settings = { ...cueSettings, Workspace: '' };
+  await withCheck(t, { open: [hamlet()], settings, clock: true }, async ({ qlab, check }) => {
+    qlab.state.mute = (address) => address.endsWith('/runningOrPausedCues');
+    await waitFor(() => check.run().Success, 'the workspace to be found');
+    await settle();
+    await check.heartbeat();
+    await check.heartbeat();
+    t.mock.timers.tick(1);
+    assert.deepEqual(cueDetail(check), [SILENT, true]);
+    qlab.closeQuietly('WS');
+    qlab.state.open.push({ uniqueID: 'NEXT', displayName: 'Macbeth.qlab5', cues: [CUE_5] });
+    await check.heartbeatAndRecheck();
+    await waitFor(() => check.run().WorkspaceName === 'Macbeth.qlab5', 'the other workspace');
+    assert.deepEqual(cueDetail(check), ['Running cues unknown', undefined]);
+    await check.heartbeat();
+    await check.heartbeat();
+    assert.deepEqual(cueDetail(check), ['Running cues unknown', undefined], 'twenty seconds');
+    t.mock.timers.tick(1);
+    assert.deepEqual(cueDetail(check), [SILENT, true]);
   });
 });
