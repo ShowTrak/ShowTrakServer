@@ -187,3 +187,10 @@ test('the type label is what an operator sees where a client shows its version',
   assert.equal(FreeKiosk.FREEKIOSK_TYPE_LABEL, 'KIOSK');
   assert.match(html, /data-type="FreeKioskLabel">KIOSK</);
 });
+
+test('an id from a show file somebody else made cannot put markup into the tile', () => {
+  const html = FreeKiosk.RenderFreeKioskTile(
+    terminal({ UUID: 'k"><script src=x></script>', LastSuccessAt: '"><img>' })
+  );
+  assert.doesNotMatch(html, /<script|<img/);
+});

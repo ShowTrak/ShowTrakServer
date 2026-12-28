@@ -290,3 +290,14 @@ test('the unit boundaries do not skip or double up', () => {
   assert.equal(timeAgo(Now - 23 * 3600_000), '23h ago');
   assert.equal(timeAgo(Now - 24 * 3600_000), '1d ago');
 });
+
+test('an id from a show file somebody else made cannot put markup into a tile', () => {
+  const { RenderClientTile } = require('../dist-test/UI/js/app/client-list-tiles.js');
+  const Evil = { UUID: 'x"><script src=x></script>', LastSeen: '"><img>' };
+  for (const Html of [
+    RenderDummyClientTile({ ...Evil, Nickname: 'Media Server', State: 'OFFLINE' }),
+    RenderClientTile({ ...Evil, Hostname: 'foh', Online: false }),
+  ]) {
+    assert.doesNotMatch(Html, /<script|<img/);
+  }
+});

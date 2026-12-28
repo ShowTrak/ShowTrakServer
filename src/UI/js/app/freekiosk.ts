@@ -212,11 +212,11 @@ export function RenderFreeKioskTile(K: FreeKioskTerminalView): string {
   const ItemParts = RenderFreeKioskItemParts(K);
 
   return `
-    <div id="FREEKIOSK_TILE_${K.UUID}" class="SHOWTRAK_PC FREEKIOSK ${TileStateClass(K)}${
+    <div id="FREEKIOSK_TILE_${Safe(K.UUID)}" class="SHOWTRAK_PC FREEKIOSK ${TileStateClass(K)}${
       ItemParts.Expanded ? ' CHECKS_EXPANDED' : ''
     }${
       Selected.includes(DragUUID) ? ' SELECTED' : ''
-    }" data-kiosk-uuid="${K.UUID}" data-uuid="${DragUUID}" data-flip-key="${DragUUID}" data-item-shape="${Safe(
+    }" data-kiosk-uuid="${Safe(K.UUID)}" data-uuid="${Safe(DragUUID)}" data-flip-key="${Safe(DragUUID)}" data-item-shape="${Safe(
       ItemParts.Shape
     )}" draggable="${AppMode === 'EDIT' ? 'true' : 'false'}">
       <button type="button" class="CLIENT_TILE_COG FREEKIOSK_TILE_COG" aria-label="Edit FreeKiosk Terminal" title="Edit FreeKiosk Terminal">
@@ -247,7 +247,7 @@ export function RenderFreeKioskTile(K: FreeKioskTerminalView): string {
       <div class="SHOWTRAK_PC_STATUS ${
         State === 'OFFLINE' ? 'd-grid' : 'd-none'
       }" data-type="INDICATOR_OFFLINE">
-        <h7 class="mb-0" data-type="OFFLINE_SINCE" data-offlinesince="${K.LastSuccessAt || ''}">
+        <h7 class="mb-0" data-type="OFFLINE_SINCE" data-offlinesince="${Safe(K.LastSuccessAt || '')}">
           ${OfflineBadgeContent()}
         </h7>
       </div>

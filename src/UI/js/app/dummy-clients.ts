@@ -82,11 +82,9 @@ export function RenderDummyClientTile(D: DummyClientView) {
     ResolveEntityTags(Tags, { ScopedID: String(D.UUID), GroupID: D.GroupID ?? null })
   );
   return `
-    <div id="DUMMY_TILE_${D.UUID}" class="SHOWTRAK_PC DUMMY ${TileStateClass}${
+    <div id="DUMMY_TILE_${Safe(D.UUID)}" class="SHOWTRAK_PC DUMMY ${TileStateClass}${
       Selected.includes(DragUUID) ? ' SELECTED' : ''
-    }" data-dummy-uuid="${
-      D.UUID
-    }" data-uuid="${DragUUID}" data-flip-key="${DragUUID}" draggable="${AppMode === 'EDIT' ? 'true' : 'false'}">
+    }" data-dummy-uuid="${Safe(D.UUID)}" data-uuid="${Safe(DragUUID)}" data-flip-key="${Safe(DragUUID)}" draggable="${AppMode === 'EDIT' ? 'true' : 'false'}">
       <button type="button" class="CLIENT_TILE_COG DUMMY_TILE_COG" aria-label="Edit Dummy Client" title="Edit Dummy Client">
         <i class="bi bi-gear"></i>
       </button>
@@ -113,7 +111,7 @@ export function RenderDummyClientTile(D: DummyClientView) {
       <div class="SHOWTRAK_PC_STATUS ${
         State === 'OFFLINE' ? 'd-grid' : 'd-none'
       }" data-type="INDICATOR_OFFLINE">
-        <h7 class="mb-0" data-type="OFFLINE_SINCE" data-offlinesince="${D.LastSeen || ''}">
+        <h7 class="mb-0" data-type="OFFLINE_SINCE" data-offlinesince="${Safe(D.LastSeen || '')}">
           ${OfflineBadgeContent()}
         </h7>
       </div>
