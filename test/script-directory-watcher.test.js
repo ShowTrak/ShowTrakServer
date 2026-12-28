@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { setTimeout: sleep } = require('node:timers/promises');
+const { settled } = require('../test-support/settled-stat');
 const {
   EnsureScriptDirectoryWatcher,
 } = require('../dist/Modules/ScriptManager/directory-watcher.js');
@@ -154,12 +155,8 @@ test('a watcher that fails is closed without stopping the app', async (t) => {
   assert.equal(State.Reloads, 1);
 });
 
-// The look asks the file system, which answers in its own time: a moment of real
-// time after each move of the test's clock.
-const realSetTimeout = setTimeout;
-const settle = () => new Promise((resolve) => realSetTimeout(resolve, 50));
-
-// The test's clock. `to` moves it to a time in milliseconds since it was started.
+// The test's clock. `to` moves it to a time in milliseconds since it was started,
+// and waits each time until the file system has answered the look (see settled).
 // The times in the tests are those at which a look (every 5,000) or a reload
 // (350 after it was scheduled) is due: a timer that is started while the clock is
 // being moved counts from where that move ends.
@@ -170,7 +167,7 @@ function Clock(t) {
     for (const To of Times) {
       t.mock.timers.tick(To - Now);
       Now = To;
-      await settle();
+      await settled();
     }
   };
 }
@@ -304,7 +301,7 @@ test('a look that a question overtook does not have the catalog read again', asy
   await to(5350);
   assert.equal(State.Reloads, 1);
   Answer();
-  await settle();
+  await settled();
   await to(5700, 10_350);
   assert.equal(State.Reloads, 1);
 });
@@ -358,7 +355,7 @@ test('a look that is on its way when another scripts directory is taken does no 
   assert.ok(State.ensure() > 0);
   fs.mkdirSync(Gone);
   Answer();
-  await settle();
+  await settled();
   await to(5350, 10_000, 10_350, 15_000, 15_350);
   assert.deepEqual([Reloads, State.Reloads, Looks], [0, 0, 1]);
 });

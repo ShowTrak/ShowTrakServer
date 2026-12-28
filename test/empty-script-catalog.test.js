@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { loadWithMocks } = require('../test-support/load-with-mocks');
+const { settled } = require('../test-support/settled-stat');
 
 // The real catalog over a folder of the test. `Watch` is what the folder watcher
 // answers (the number of its watch, nothing when it cannot watch) and `Asked` the
@@ -193,17 +194,16 @@ test('a Scripts folder that comes back after being away is read again, and every
   });
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const Told = () => State.Notes.filter(([Event]) => Event === 'ScriptsUpdated').length;
-  // The look asks the file system, which answers in its own time: real time passes
-  // while the clock of the test stands still.
-  const turns = async (Until, Ms) => {
-    const Start = performance.now();
-    while (!Until() && performance.now() - Start < Ms) {
-      await new Promise((resolve) => setImmediate(resolve));
-    }
-  };
-  const tick = async (Ms, Until = () => false) => {
+  // The look asks the file system, which answers in its own time: the clock of the
+  // test stands still until it has (see settled). So does the reload that follows,
+  // which is waited for until everyone has been told.
+  const tick = async (Ms) => {
     t.mock.timers.tick(Ms);
-    await turns(Until, Until() ? 0 : 60);
+    await settled();
+  };
+  const told = async (Times) => {
+    const Start = performance.now();
+    while (Told() < Times && performance.now() - Start < 10_000) await settled();
   };
   const IDs = async () => (await State.Manager.GetScripts()).map((Script) => Script.ID);
   assert.deepEqual(await IDs(), ['One']);
@@ -212,16 +212,16 @@ test('a Scripts folder that comes back after being away is read again, and every
   await tick(4999);
   assert.deepEqual([Told(), await IDs()], [0, ['One']], 'not before the folder is looked at');
   await tick(1);
-  t.mock.timers.tick(350);
-  await turns(() => Told() > 0, 3000);
+  await tick(350);
+  await told(1);
   assert.deepEqual([Told(), await IDs()], [1, []], 'gone');
 
   State.Write('Two', Scripts);
   await tick(4649);
   assert.equal(Told(), 1, 'not before the next look');
   await tick(1);
-  t.mock.timers.tick(350);
-  await turns(() => Told() > 1, 3000);
+  await tick(350);
+  await told(2);
   assert.deepEqual([Told(), await IDs()], [2, ['Two']], 'back');
   // The same folder at every look from here on: nothing more to tell.
   for (let i = 0; i < 3; i += 1) await tick(5000);
