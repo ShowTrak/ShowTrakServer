@@ -156,6 +156,7 @@ const ALARM_PART_LABELS: Record<string, string> = {
 let KioskFieldLabels: Map<string, string> | null = null;
 
 function KioskSettingLabel(Key: string): string {
+  if (Key === 'FailureThreshold') return 'Failures Before Offline';
   const Alarm = Key.match(/^A_(.+)_(On|Op|V|V2)$/);
   if (Alarm) {
     const Metric = FREEKIOSK_METRICS_BY_KEY.get(Alarm[1]!);
@@ -173,6 +174,7 @@ function KioskSettingValue(Key: string, Value: unknown): string | null {
   if (/_Op$/.test(Key) && typeof Value === 'string') {
     return OPERATOR_LABELS[Value as FreeKioskOperator] || Value;
   }
+  if (Key === 'FailureThreshold' && Value == null) return 'Default';
   return FormatValue(Value);
 }
 
@@ -525,7 +527,7 @@ const Manager = {
         Results.push({
           UUID,
           Success,
-          Error: Success ? null : Terminal.LastError,
+          Error: Success ? null : Terminal.LastPollError,
         });
       })
     );

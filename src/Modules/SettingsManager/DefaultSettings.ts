@@ -309,7 +309,7 @@ export const DefaultSettings: SettingDefinition[] = [
     Key: 'MONITORING_FAILURE_THRESHOLD',
     Title: 'Failures Before Offline',
     Description:
-      'Consecutive failed checks before a check is marked offline. Monitors can override this.',
+      'Consecutive failed checks before a check or a FreeKiosk terminal is marked offline. Monitors and terminals can override this.',
     Type: 'INTEGER',
     DefaultValue: 1,
     Min: 1,

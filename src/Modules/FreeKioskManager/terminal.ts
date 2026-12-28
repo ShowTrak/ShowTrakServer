@@ -26,6 +26,7 @@ import {
   NormalizeAddress,
   ParseSettings,
 } from './normalize';
+import { GetDefaultFailureThreshold } from '../MonitoringTargetManager/normalize';
 import type { FreeKioskTerminalRow } from '../DB/rows';
 import type { FreeKioskAlarmState, FreeKioskTerminalView } from '@showtrak/protocol';
 
@@ -80,6 +81,8 @@ class FreeKioskTerminal {
   LastError: string | null = null;
   LastChecked: number | null = null;
   LastSuccessAt: number | null = null;
+  /** Why the last poll failed, also when it did not make the terminal offline. */
+  LastPollError: string | null = null;
   LastLatencyMs: number | null = null;
   /** null until a control command has been attempted; see SetControlEnabled. */
   ControlEnabled: boolean | null = null;
@@ -89,6 +92,11 @@ class FreeKioskTerminal {
   private _stopped = true;
   private _running = false;
   private _gen = 0;
+  /** Failed polls in a row, and whether the last one was not enough to count. */
+  private _misses = 0;
+  private _held = false;
+  /** Which device the current verdict is about (see Run). */
+  private _judged: string | null = null;
   /** Last poll's readings, so the edge operators have something to compare to. */
   private _previous: Record<string, FreeKioskReading> | null = null;
   /**
@@ -175,27 +183,43 @@ class FreeKioskTerminal {
     };
   }
 
+  /** This terminal's own threshold, or the server-wide default. */
+  FailureThreshold(): number {
+    return Number(this.Settings.FailureThreshold) || GetDefaultFailureThreshold();
+  }
+
   /**
    * Poll once and fold the result into this terminal's live state.
    *
    * Returns true when the poll succeeded. Readings are deliberately RETAINED on
    * failure: an operator looking at a terminal that just dropped wants the last
    * thing it said, not a blank panel. LastSuccessAt is what marks them stale.
+   *
+   * Fewer failures in a row than the threshold change nothing at all: the last
+   * verdict stands, and a terminal that has never answered stays unknown.
    */
   async Run(): Promise<boolean> {
     const { Address, Port } = this;
     const [Err, Reading] = await GetStatus(this.Connection());
     // Re-addressed meanwhile: this answers for the old device.
     if (Address !== this.Address || Port !== this.Port) return false;
-    this.LastChecked = Date.now();
+    const Device = `${Address}:${Port}`;
+    this._held = false;
 
     if (Err || !Reading) {
+      this._misses++;
+      this.LastPollError = Err || 'No response from device';
+      // A verdict about the address it had before is not worth holding on to.
+      const Holdable = this.Online === null || (this.Online && this._judged === Device);
+      this._held = Holdable && this._misses < this.FailureThreshold();
+      if (this._held) return false;
+      this.LastChecked = Date.now();
       this.Online = false;
       this.Degraded = false;
       this.DegradedWarnings = [];
       this.Alarms = [];
       this.LastLatencyMs = null;
-      this.LastError = Err || 'No response from device';
+      this.LastError = this.LastPollError;
       // A failed poll must not leave the previous readings looking current, and
       // must not let an edge operator fire against a stale comparison when the
       // device comes back.
@@ -209,6 +233,9 @@ class FreeKioskTerminal {
       control_enabled: this.ControlEnabled,
     });
 
+    this._misses = 0;
+    this._judged = Device;
+    this.LastChecked = Date.now();
     this.Online = true;
     this._baseline = this._previous;
     this.ApplyAlarms(Values, this._baseline);
@@ -287,7 +314,7 @@ class FreeKioskTerminal {
     this._running = true;
     try {
       await this.Run();
-      if (this._stopped || Gen !== this._gen) return;
+      if (this._stopped || Gen !== this._gen || this._held) return;
       BroadcastManager.emit('FreeKioskTerminalUpdated', this.ToJSON());
     } catch (Err) {
       Logger.error(`Poll failed for FreeKiosk terminal ${this.UUID}:`, Err);
@@ -303,7 +330,8 @@ class FreeKioskTerminal {
   /** Poll immediately, outside the loop's schedule (Test Connection, Poll Now). */
   async RunNow(): Promise<boolean> {
     const Success = await this.Run();
-    if (!this._stopped) BroadcastManager.emit('FreeKioskTerminalUpdated', this.ToJSON());
+    if (!this._stopped && !this._held)
+      BroadcastManager.emit('FreeKioskTerminalUpdated', this.ToJSON());
     return Success;
   }
 

@@ -7,6 +7,8 @@ import {
   type FreeKioskOperator,
 } from '../FreeKiosk/metrics';
 
+import { ClampFailureThreshold } from '../MonitoringTargetManager/normalize';
+
 const MIN_INTERVAL_MS = 5000;
 const MAX_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -151,6 +153,10 @@ function ParseSettings(Value: unknown): Record<string, unknown> {
     Settings[Key] = Entry;
   }
   ResetWithdrawnComparisons(Source as Record<string, unknown>, Settings);
+  // Not an alarm field: failed polls in a row before offline. Absent inherits the
+  // server-wide default, as a monitoring check does.
+  const Threshold = ClampFailureThreshold((Source as Record<string, unknown>).FailureThreshold);
+  if (Threshold !== null) Settings.FailureThreshold = Threshold;
   return Settings;
 }
 

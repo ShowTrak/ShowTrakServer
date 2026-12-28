@@ -13,8 +13,9 @@
 //
 // What the terminal monitors is not on this tab: it is set on the section tabs
 // (freekiosk-monitoring.ts), which save as they change. This tab owns only the
-// display mode among the terminal's Settings, and its Save merges that over the
-// stored settings so it can never undo a monitoring change made meanwhile.
+// display mode and the failures before offline among the terminal's Settings,
+// and its Save merges those over the stored settings so it can never undo a
+// monitoring change made meanwhile.
 import { ChangedFields } from './lib/changed-fields';
 import type { FreeKioskTerminalView } from '@showtrak/protocol';
 import { AppMode, Capabilities, FreeKioskTerminals } from './state';
@@ -93,6 +94,7 @@ function SettingsSignature(Terminal: FreeKioskFormSource): string {
     Terminal.TimeoutMs,
     Terminal.GroupID,
     (Terminal.Settings || {}).DisplayMode ?? null,
+    (Terminal.Settings || {}).FailureThreshold ?? null,
   ]);
 }
 

@@ -2536,6 +2536,13 @@ Loading licence...</pre>
                   />
                 </div>
 
+                <!-- Failed polls in a row before the terminal reads offline. Options
+                     are filled by the editor, as for a monitor. -->
+                <div class="form-floating">
+                  <select class="form-select" id="FREEKIOSK_FAILURE_THRESHOLD"></select>
+                  <label for="FREEKIOSK_FAILURE_THRESHOLD">Failures Before Offline</label>
+                </div>
+
                 <div class="d-grid ci-edit-only fk-existing-only">
                   <button type="button" class="btn freekiosk-btn" id="FREEKIOSK_TEST_CONNECTION">
                     <i class="bi bi-broadcast"></i> Test Connection

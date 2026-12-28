@@ -24,6 +24,11 @@ import {
   CollectMonitoringCheckDynamicSettings,
   InitMonitoringNotePopovers,
 } from './monitoring-editor/method-fields';
+import {
+  LoadGlobalFailureThreshold,
+  ParseFailureThreshold,
+  RenderFailureThresholdSelect,
+} from './monitoring-editor/failure-threshold';
 
 export const FREEKIOSK_EDITOR_TAG_PICKER: TagPickerMount = {
   WrapperSelector: '#FREEKIOSK_TAGS_WRAPPER',
@@ -167,6 +172,13 @@ export async function FillFreeKioskForm(K: FreeKioskFormSource): Promise<void> {
   $('#FREEKIOSK_TIMEOUT').val(Timeout);
   $('#FREEKIOSK_TIMEOUT_LABEL').text(FormatInterval(Timeout));
 
+  RenderFailureThresholdSelect(
+    '#FREEKIOSK_FAILURE_THRESHOLD',
+    'Default',
+    await LoadGlobalFailureThreshold(),
+    ParseFailureThreshold((K.Settings || {}).FailureThreshold)
+  );
+
   await PopulateGroupSelect(K.GroupID ?? null);
   RenderSetupFields(K.Settings || {});
 }
@@ -194,7 +206,10 @@ export function BuildFreeKioskPayload(
     Interval: parseInt(String($('#FREEKIOSK_INTERVAL').val() || '30000'), 10),
     TimeoutMs: parseInt(String($('#FREEKIOSK_TIMEOUT').val() || '5000'), 10),
     GroupID,
-    Settings: CollectFreeKioskSetupSettings(),
+    Settings: {
+      ...CollectFreeKioskSetupSettings(),
+      FailureThreshold: ParseFailureThreshold($('#FREEKIOSK_FAILURE_THRESHOLD').val()),
+    },
   };
 
   Object.assign(
