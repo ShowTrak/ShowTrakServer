@@ -8,20 +8,28 @@ const os = require('node:os');
 const path = require('node:path');
 const { loadWithMocks } = require('../test-support/load-with-mocks');
 
-// The real catalog over a folder of the test. `Watched` is what the folder watcher
-// answers, `Walks` counts the times the folder was read.
-function Load(t, Watched) {
+// The real catalog over a folder of the test. `Watch` is what the folder watcher
+// answers (the number of its watch, nothing when it cannot watch) and `Asked` the
+// times it was asked; 'real' leaves the real watcher in. `Walks` counts the times
+// the folder was read.
+function Load(t, Watch) {
   const Dir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-empty-'));
   t.after(() => fs.rmSync(Dir, { recursive: true, force: true }));
-  const State = { Dir, Walks: 0, Notes: [], Folder: Dir };
+  const State = { Dir, Walks: 0, Notes: [], Folder: Dir, Watch, Asked: 0 };
   const Scan = require('../dist/Modules/ScriptManager/folder-scan');
+  const Watcher = {
+    EnsureScriptDirectoryWatcher: () => {
+      State.Asked += 1;
+      return State.Watch;
+    },
+  };
   const { Manager } = loadWithMocks(
     path.join(__dirname, '..', 'dist', 'Modules', 'ScriptManager', 'index.js'),
     {
       '../Logger': { CreateLogger: () => ({ error() {}, warn() {}, log() {} }) },
       '../AppData': { Manager: { GetScriptsDirectory: () => State.Folder } },
       '../Broadcast': { Manager: { emit: (Event, ...Args) => State.Notes.push([Event, ...Args]) } },
-      './directory-watcher': { EnsureScriptDirectoryWatcher: () => Watched },
+      ...(Watch === 'real' ? {} : { './directory-watcher': Watcher }),
       './folder-scan': {
         ...Scan,
         ListScriptFolders: (Folder) => {
@@ -32,13 +40,13 @@ function Load(t, Watched) {
     }
   );
   State.Manager = Manager;
-  State.Write = (ID) => {
-    fs.mkdirSync(path.join(Dir, ID), { recursive: true });
+  State.Write = (ID, Folder = Dir) => {
+    fs.mkdirSync(path.join(Folder, ID), { recursive: true });
     fs.writeFileSync(
-      path.join(Dir, ID, 'Script.json'),
+      path.join(Folder, ID, 'Script.json'),
       JSON.stringify({ Name: ID, Enabled: true, Platforms: { Linux: 'run.sh' } })
     );
-    fs.writeFileSync(path.join(Dir, ID, 'run.sh'), 'echo hi');
+    fs.writeFileSync(path.join(Folder, ID, 'run.sh'), 'echo hi');
   };
   return State;
 }
@@ -120,4 +128,49 @@ test('a Scripts folder that is not there yet is found once it is', async (t) => 
   fs.writeFileSync(path.join(Later, 'New', 'run.sh'), 'echo hi');
   t.mock.timers.setTime(2_000_000 + 5000);
   assert.equal((await State.Manager.Get('New')).ID, 'New');
+});
+
+test('the watch is asked again after five seconds, and another watch has the folder read again', async (t) => {
+  const State = Load(t, 1);
+  t.mock.timers.enable({ apis: ['Date'], now: 3_000_000 });
+  assert.deepEqual(await State.Manager.GetScripts(), []);
+  const Asked = State.Asked;
+  for (let i = 0; i < 50; i += 1) assert.deepEqual(await State.Manager.GetScripts(), []);
+  assert.equal(State.Asked, Asked, 'not asked within five seconds');
+  // Still the same watch: asked once, and nothing is read.
+  t.mock.timers.setTime(3_000_000 + 5000);
+  for (let i = 0; i < 50; i += 1) assert.deepEqual(await State.Manager.GetScripts(), []);
+  assert.equal(State.Asked, Asked + 1);
+  assert.equal(State.Walks, 1);
+  // Another watch: what happened in the folder before it began was not heard.
+  State.Write('Unheard');
+  State.Watch = 2;
+  t.mock.timers.setTime(3_000_000 + 10000);
+  assert.equal((await State.Manager.Get('Unheard')).ID, 'Unheard');
+  assert.equal(State.Walks, 2);
+});
+
+// The real watcher, which listens to the folder it was started on and not to the
+// path: an empty Scripts folder moved away, and a backup put in its place.
+test('an empty Scripts folder that is replaced by another one is read again', async (t) => {
+  const State = Load(t, 'real');
+  const Scripts = path.join(State.Dir, 'Scripts');
+  fs.mkdirSync(Scripts);
+  State.Folder = Scripts;
+  t.after(async () => {
+    // A scripts directory that is not there closes the watcher.
+    State.Folder = path.join(State.Dir, 'none');
+    await State.Manager.GetScripts(true);
+  });
+  t.mock.timers.enable({ apis: ['Date'], now: 4_000_000 });
+  assert.deepEqual(await State.Manager.GetScripts(), []);
+  fs.renameSync(Scripts, path.join(State.Dir, 'Scripts.old'));
+  State.Write('Restored', Scripts);
+  t.mock.timers.setTime(4_000_000 + 5000);
+  assert.equal((await State.Manager.Get('Restored')).ID, 'Restored');
+  // And the new folder is the one that is watched from here on.
+  const Walks = State.Walks;
+  t.mock.timers.setTime(4_000_000 + 10000);
+  assert.equal((await State.Manager.GetScripts()).length, 1);
+  assert.equal(State.Walks, Walks);
 });

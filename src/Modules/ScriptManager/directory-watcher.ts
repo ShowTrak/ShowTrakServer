@@ -9,6 +9,10 @@ const Logger = CreateLogger('ScriptManager');
 
 let ScriptDirectoryWatcher: fs.FSWatcher | null = null;
 let ScriptDirectoryWatcherPath: string | null = null;
+// The folder that watcher was started on (see FolderIdentity), and the number of
+// the watch: it goes up each time a watcher is started.
+let ScriptDirectoryWatcherFolder: string | null = null;
+let WatchNumber = 0;
 let ScriptDirectoryReloadTimer: ReturnType<typeof setTimeout> | null = null;
 // Where the system cannot watch a whole tree with one watcher (Linux), every folder
 // below the scripts directory has its own. Keyed by path, inode and time of creation:
@@ -65,6 +69,20 @@ function CloseScriptDirectoryWatcher() {
   }
   ScriptDirectoryWatcher = null;
   ScriptDirectoryWatcherPath = null;
+  ScriptDirectoryWatcherFolder = null;
+}
+
+// Which folder is at a path now, null when there is none. A watcher listens to the
+// folder it was started on, not to the path: once that folder was deleted or moved
+// away and another put in its place, it hears nothing of the new one. The inode and
+// the time of creation together tell the two apart.
+function FolderIdentity(Folder: string): string | null {
+  try {
+    const Stat = fs.statSync(Folder, { bigint: true });
+    return `${Stat.ino}:${Stat.birthtimeNs}`;
+  } catch {
+    return null;
+  }
 }
 
 function ScheduleScriptDirectoryReload(Reload: () => Promise<unknown>) {
@@ -83,17 +101,24 @@ function ScheduleScriptDirectoryReload(Reload: () => Promise<unknown>) {
 }
 
 // Watch ScriptsDirectory (and nothing else), calling Reload once changes to it
-// settle. Answers whether it is being watched now.
+// settle. Answers the number of the watch that is on it now, 0 when it is not
+// watched. The number stays the same for as long as one watcher has listened to one
+// folder: what was read under another number may have missed a change.
 export function EnsureScriptDirectoryWatcher(
   ScriptsDirectory: string,
   Reload: () => Promise<unknown>
-): boolean {
-  if (!ScriptsDirectory || !fs.existsSync(ScriptsDirectory)) {
+): number {
+  const Folder = ScriptsDirectory ? FolderIdentity(ScriptsDirectory) : null;
+  if (!Folder) {
     CloseScriptDirectoryWatcher();
-    return false;
+    return 0;
   }
-  if (ScriptDirectoryWatcher && ScriptDirectoryWatcherPath === ScriptsDirectory) {
-    return true;
+  if (
+    ScriptDirectoryWatcher &&
+    ScriptDirectoryWatcherPath === ScriptsDirectory &&
+    ScriptDirectoryWatcherFolder === Folder
+  ) {
+    return WatchNumber;
   }
 
   CloseScriptDirectoryWatcher();
@@ -111,28 +136,51 @@ export function EnsureScriptDirectoryWatcher(
   };
 
   try {
-    ScriptDirectoryWatcher = fs.watch(
+    const Watcher = fs.watch(
       ScriptsDirectory,
       { recursive: RecursiveWatchSupported },
       (_EventType: string, FileName: string | Buffer | null) => {
-        if (FileName && String(FileName).includes('.DS_Store')) return;
+        const Name = FileName ? String(FileName) : '';
+        if (Name.includes('.DS_Store')) return;
+        // Windows reports a watched folder that was deleted by its whole path, and
+        // goes on reporting it without end: each report would put the reload off
+        // again, for good, and keep a processor busy. Stop listening; the reload
+        // reads what is there now.
+        if (path.isAbsolute(Name) && ScriptDirectoryWatcher === Watcher) {
+          CloseScriptDirectoryWatcher();
+        }
         OnChange();
       }
     );
+    // A watcher that fails says so once and is closed by then: without a listener
+    // that would stop the whole app. The catalog is read again only if the folder
+    // is no longer the one that was watched, so that a folder which cannot be
+    // watched is not read over and over.
+    Watcher.on('error', (Err: Error) => {
+      Logger.warn(
+        `The watch on the scripts directory (${ScriptsDirectory}) failed: ${Err.message}`
+      );
+      if (ScriptDirectoryWatcher !== Watcher) return;
+      CloseScriptDirectoryWatcher();
+      if (FolderIdentity(ScriptsDirectory) !== Folder) OnChange();
+    });
     // Background filesystem watcher: like the reload timer above, it must never
     // be the thing holding the event loop open, or a clean shutdown (and the
     // test runner) would hang waiting on a watch that never ends on its own.
-    if (typeof ScriptDirectoryWatcher.unref === 'function') ScriptDirectoryWatcher.unref();
+    if (typeof Watcher.unref === 'function') Watcher.unref();
+    ScriptDirectoryWatcher = Watcher;
     ScriptDirectoryWatcherPath = ScriptsDirectory;
+    ScriptDirectoryWatcherFolder = Folder;
+    WatchNumber += 1;
     if (!RecursiveWatchSupported) WatchFoldersBelow(ScriptsDirectory, OnChange);
     Logger.log(
       `Watching scripts directory for changes: ${ScriptsDirectory} (${RecursiveWatchSupported ? 'recursive' : 'one watcher per folder'})`
     );
-    return true;
+    return WatchNumber;
   } catch (Err) {
     Logger.warn(
       `Failed to watch scripts directory (${ScriptsDirectory}): ${(Err as Error).message}`
     );
-    return false;
+    return 0;
   }
 }

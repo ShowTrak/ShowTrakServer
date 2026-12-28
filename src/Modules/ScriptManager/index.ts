@@ -118,13 +118,12 @@ let DeploymentFingerprint = '';
 // catalog or for a script (any path the HTTP server does not know does) must not walk
 // the folder again each time. A watched folder reloads when something in it changes;
 // one that cannot be watched is looked at again after EMPTY_RESCAN_MS at the earliest.
+// A watch is on the folder it was started on, not on the path: when that folder was
+// deleted or moved away and another put in its place, nothing more is heard. So the
+// watch itself is asked after EMPTY_RESCAN_MS (one look at the folder, no walk), and
+// the empty catalog stands only while it is the watch it was read under.
 const EMPTY_RESCAN_MS = 5000;
-let LastScan: { Directory: string; At: number; Watched: boolean } | null = null;
-
-function EmptyCatalogStands(): boolean {
-  if (!LastScan || LastScan.Directory !== AppDataManager.GetScriptsDirectory()) return false;
-  return LastScan.Watched || Date.now() - LastScan.At < EMPTY_RESCAN_MS;
-}
+let LastScan: { Directory: string; At: number; Watch: number } | null = null;
 
 // Methods are assigned incrementally below (some helpers reference Manager.X
 // before all are defined), so the surface is declared up front and populated.
@@ -132,6 +131,21 @@ const Manager = {} as ScriptManagerType;
 
 // The directory watcher's reload: Manager.ReloadScripts, looked up when it fires.
 const ReloadAfterDirectoryChange = () => Manager.ReloadScripts();
+
+// The number of the watch on the scripts directory, started now if there was none:
+// 0 when it cannot be watched.
+function WatchOn(ScriptsDirectory: string): number {
+  return Number(EnsureScriptDirectoryWatcher(ScriptsDirectory, ReloadAfterDirectoryChange)) || 0;
+}
+
+function EmptyCatalogStands(): boolean {
+  const ScriptsDirectory = AppDataManager.GetScriptsDirectory();
+  if (!LastScan || LastScan.Directory !== ScriptsDirectory) return false;
+  if (Date.now() - LastScan.At < EMPTY_RESCAN_MS) return true;
+  if (!LastScan.Watch || WatchOn(ScriptsDirectory) !== LastScan.Watch) return false;
+  LastScan.At = Date.now();
+  return true;
+}
 
 // A scan in progress, which a non-forced request joins rather than starting
 // a second walk of the same folders (boot, a client asking for the catalog and
@@ -141,13 +155,12 @@ let ScanInFlight: Promise<ScriptCatalogEntry[]> | null = null;
 async function ScanScripts(): Promise<ScriptCatalogEntry[]> {
   const TempScripts: ScriptCatalogEntry[] = [];
   const ScriptsDirectory = AppDataManager.GetScriptsDirectory();
-  const Watched =
-    EnsureScriptDirectoryWatcher(ScriptsDirectory, ReloadAfterDirectoryChange) === true;
+  const Watch = WatchOn(ScriptsDirectory);
 
   Logger.log(`Loading scripts from ${ScriptsDirectory}`);
   if (!(await FileExists(ScriptsDirectory))) {
     Scripts = [];
-    LastScan = { Directory: ScriptsDirectory, At: Date.now(), Watched: false };
+    LastScan = { Directory: ScriptsDirectory, At: Date.now(), Watch: 0 };
     return Scripts;
   }
 
@@ -166,7 +179,7 @@ async function ScanScripts(): Promise<ScriptCatalogEntry[]> {
   PruneChecksumCache(ScriptsDirectory, TempScripts);
   Scripts = TempScripts;
   DeploymentFingerprint = BuildDeploymentFingerprint(CatalogForClients(Scripts));
-  LastScan = { Directory: ScriptsDirectory, At: Date.now(), Watched };
+  LastScan = { Directory: ScriptsDirectory, At: Date.now(), Watch };
   return Scripts;
 }
 
