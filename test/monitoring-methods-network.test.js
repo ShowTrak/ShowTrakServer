@@ -139,6 +139,46 @@ test('http method validates status ranges and follows redirects', async () => {
   }
 });
 
+// A URL typed as the address says what to request; a plain host leaves that to
+// the settings, as it always has.
+test('http checks honour the scheme, port and path of a URL given as the address', async () => {
+  // Nothing is sent: each request ends in an error that says what it was for.
+  const Lib = (Scheme) => ({
+    request: (Opts) => {
+      throw new Error(`${Scheme} ${Opts.hostname}:${Opts.port} ${Opts.path}`);
+    },
+  });
+  for (const name of ['http.js', 'http-json.js']) {
+    const method = loadWithMocks(methodPath(name), { http: Lib('http'), https: Lib('https') });
+    const requested = async (Address, Settings = {}) => {
+      // What a new check has: HTTPS, port 0 (the protocol's), path "/".
+      const All = { Protocol: 'https', Port: 0, Path: '/', ...Settings };
+      return (await method.Run({ Address, Settings: All })).Error;
+    };
+    assert.equal(await requested('http://nas:8080/up?full=1'), 'http nas:8080 /up?full=1');
+    assert.equal(await requested('https://nas/up', { Protocol: 'http' }), 'https nas:443 /up');
+    assert.equal(await requested('http://nas'), 'http nas:80 /');
+    // A port or path of the operator's own.
+    assert.equal(await requested('http://nas/up', { Port: 81, Path: '/ok' }), 'http nas:81 /ok');
+    assert.equal(await requested('http://nas:80', { Port: 81 }), 'http nas:80 /');
+    assert.equal(await requested('http://[fd00::5]:80/up'), 'http fd00::5:80 /up');
+    // A plain host: everything comes from the settings.
+    assert.equal(await requested('nas'), 'https nas:443 /');
+    assert.equal(await requested('nas', { Protocol: 'http', Port: 81 }), 'http nas:81 /');
+    assert.equal(await requested('nas:8080/up'), 'https nas:8080 /');
+
+    const Html = method.Debug(
+      { Success: true },
+      { Address: 'http://nas/up', Settings: { Path: '/' } }
+    );
+    assert.match(Html, /GET http:\/\/nas\/up</);
+  }
+  // A method for one kind of device knows its port and path itself.
+  const companion = loadWithMocks(methodPath('companion-status.js'), { http: Lib('http') });
+  const Result = await companion.Run({ Address: 'http://buttons', Settings: {} });
+  assert.match(Result.Error, /^http buttons:8000 /);
+});
+
 test('http-json method asserts JSON paths and substring matches', async () => {
   const httpJson = loadHttpMethod('http-json.js');
   assert.equal(httpJson.ID, 'http-json');

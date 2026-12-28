@@ -47,13 +47,17 @@ async function Run(Target: MonitoringTargetLike): Promise<MonitoringResult> {
   const FinalProtocol = Protocol === 'http' ? 'http' : 'https';
   const DefaultPort = FinalProtocol === 'http' ? 80 : 443;
 
-  return PerformHttpRequest(Target, { Protocol: FinalProtocol, DefaultPort });
+  return PerformHttpRequest(Target, {
+    Protocol: FinalProtocol,
+    DefaultPort,
+    AddressUrlDecides: true,
+  });
 }
 
 function Debug(Result: MonitoringResult, Target: MonitoringTargetLike): string {
   const Cfg = (Target && Target.Settings) || {};
   const Protocol = String(Cfg.Protocol || 'https').toLowerCase();
-  return BuildHttpDebug(Result, Target, { Protocol });
+  return BuildHttpDebug(Result, Target, { Protocol, AddressUrlDecides: true });
 }
 
 export const Name = 'HTTP / HTTPS';

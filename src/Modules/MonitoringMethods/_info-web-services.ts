@@ -26,6 +26,7 @@ export const WebServicesInfo = {
     Setup: [
       'Choose HTTP or HTTPS and set the request path.',
       'Leave Port at 0 to use the protocol default (80 for HTTP, 443 for HTTPS).',
+      'A full URL also works as the Address, e.g. http://10.0.0.5:8080/health. Its scheme and port are used, and its path unless Path is set to something else.',
     ],
   },
   'http-json': {
@@ -33,6 +34,7 @@ export const WebServicesInfo = {
       'HTTP or HTTPS request that also asserts the response body: either a JSON path equals a value, or the body contains a substring. The response body is read up to 1 MiB.',
     Setup: [
       'Set a JSON path (e.g. data.status) and an expected value, or leave the path empty for a plain substring match.',
+      'A full URL also works as the Address, e.g. http://10.0.0.5:8080/health. Its scheme and port are used, and its path unless Path is set to something else.',
     ],
   },
   dns: {

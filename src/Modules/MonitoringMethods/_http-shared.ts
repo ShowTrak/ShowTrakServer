@@ -32,7 +32,15 @@ interface PerformHttpOpts {
   DefaultPort?: number;
   CaptureBody?: boolean;
   Scheme?: string;
+  // A URL typed as the address also decides the port (its own, else its
+  // scheme's) and, while Path is still "/", the path. For the generic HTTP
+  // checks; a device method knows its device's port and path better.
+  AddressUrlDecides?: boolean;
 }
+
+const URL_SCHEME = /^https?:\/\//i;
+// The port written in a URL. URL.port hides it when it is the scheme's default.
+const URL_PORT = /^https?:\/\/(?:[^/?#@]*@)?(?:\[[^\]]*\]|[^:/?#]*):(\d+)/i;
 
 function ParseAddress(Address: unknown, DefaultProtocol: string, DefaultPort: number): URL | null {
   const Trimmed = String(Address || '').trim();
@@ -40,7 +48,7 @@ function ParseAddress(Address: unknown, DefaultProtocol: string, DefaultPort: nu
 
   // Allow bare hostnames or fully-qualified URLs. If the user pasted a URL we
   // honor its scheme; otherwise we wrap it with the requested DefaultProtocol.
-  const HasScheme = /^https?:\/\//i.test(Trimmed);
+  const HasScheme = URL_SCHEME.test(Trimmed);
   const Raw = HasScheme ? Trimmed : `${DefaultProtocol}://${Trimmed}`;
 
   let Parsed: URL;
@@ -56,23 +64,40 @@ function ParseAddress(Address: unknown, DefaultProtocol: string, DefaultPort: nu
   return Parsed;
 }
 
+// The URL a check requests: its address, completed by its settings. Null when
+// the address is not usable.
+function BuildRequestUrl(Target: MonitoringTargetLike, Opts: PerformHttpOpts): URL | null {
+  const Cfg = (Target && Target.Settings) || {};
+  const Protocol = Opts && Opts.Protocol === 'https' ? 'https' : 'http';
+  const ConfiguredPort = Number.isFinite(Cfg.Port) ? (Cfg.Port as number) | 0 : 0;
+  const Address = String((Target && Target.Address) || '').trim();
+  const UrlDecides = !!Opts.AddressUrlDecides && URL_SCHEME.test(Address);
+
+  let DefaultPort =
+    ConfiguredPort > 0 ? ConfiguredPort : Opts.DefaultPort || (Protocol === 'https' ? 443 : 80);
+  if (UrlDecides) {
+    const Written = Number(URL_PORT.exec(Address)?.[1]) || 0;
+    DefaultPort = Written || ConfiguredPort || (/^https:/i.test(Address) ? 443 : 80);
+  }
+
+  const Url = ParseAddress(Address, Protocol, DefaultPort);
+  if (!Url) return null;
+
+  const Path = Cfg.Path ? String(Cfg.Path) : '/';
+  if (UrlDecides && Path === '/') return Url;
+  Url.pathname = Path.startsWith('/') ? (Path.split('?')[0] ?? '') : `/${Path.split('?')[0] ?? ''}`;
+  const QueryFromPath = Path.indexOf('?') >= 0 ? Path.slice(Path.indexOf('?')) : '';
+  if (QueryFromPath) Url.search = QueryFromPath;
+  return Url;
+}
+
 function PerformHttpRequest(
   Target: MonitoringTargetLike,
   Opts: PerformHttpOpts
 ): Promise<MonitoringResult> {
   const Cfg = (Target && Target.Settings) || {};
-  const Protocol = Opts && Opts.Protocol === 'https' ? 'https' : 'http';
-  const ConfiguredPort = Number.isFinite(Cfg.Port) ? (Cfg.Port as number) | 0 : 0;
-  const DefaultPort =
-    ConfiguredPort > 0 ? ConfiguredPort : Opts.DefaultPort || (Protocol === 'https' ? 443 : 80);
-
-  const Url = ParseAddress(Target && Target.Address, Protocol, DefaultPort);
+  const Url = BuildRequestUrl(Target, Opts);
   if (!Url) return Promise.resolve({ Success: false, Error: 'Invalid address' });
-
-  const Path = Cfg.Path ? String(Cfg.Path) : '/';
-  Url.pathname = Path.startsWith('/') ? (Path.split('?')[0] ?? '') : `/${Path.split('?')[0] ?? ''}`;
-  const QueryFromPath = Path.indexOf('?') >= 0 ? Path.slice(Path.indexOf('?')) : '';
-  if (QueryFromPath) Url.search = QueryFromPath;
 
   const Method = String(Cfg.Method || 'GET').toUpperCase();
   if (!ALLOWED_METHODS.has(Method)) {
@@ -274,9 +299,16 @@ function BuildHttpDebug(
   const Success = !!(Result && Result.Success);
   const Status = Result && Result.Status;
   const HasStatus = Number.isFinite(Number(Status)) && Number(Status) > 0;
+  const FromUrl =
+    Opts?.AddressUrlDecides && URL_SCHEME.test(Address) ? BuildRequestUrl(Target, Opts) : null;
 
   return Rows([
-    TextRow('Request', `${Method} ${Scheme.toUpperCase()} ${Address || '-'}${Path}`),
+    TextRow(
+      'Request',
+      FromUrl
+        ? `${Method} ${FromUrl.href}`
+        : `${Method} ${Scheme.toUpperCase()} ${Address || '-'}${Path}`
+    ),
     HasStatus
       ? Row('Status', Pill(StatusKind(Status), `HTTP ${Number(Status)}`))
       : Row('Reachable', Pill(Success ? 'success' : 'danger', Success ? 'Yes' : 'No')),

@@ -79,6 +79,7 @@ async function Run(Target: MonitoringTargetLike): Promise<MonitoringResult> {
   const Result = await PerformHttpRequest(Target, {
     Protocol: FinalProtocol,
     DefaultPort,
+    AddressUrlDecides: true,
     CaptureBody: true,
   });
   if (!Result.Success) return Result;
@@ -169,7 +170,7 @@ async function Run(Target: MonitoringTargetLike): Promise<MonitoringResult> {
 function Debug(Result: MonitoringResult, Target: MonitoringTargetLike): string {
   const Cfg = (Target && Target.Settings) || {};
   const Scheme = String(Cfg.Scheme || 'https').toLowerCase() === 'http' ? 'http' : 'https';
-  let Html = BuildHttpDebug(Result, Target, { Scheme });
+  let Html = BuildHttpDebug(Result, Target, { Scheme, AddressUrlDecides: true });
 
   const Mode = Result && Result.Mode;
   const Extra: Array<string | null> = [];
