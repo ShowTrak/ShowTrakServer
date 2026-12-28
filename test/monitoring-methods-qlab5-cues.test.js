@@ -353,6 +353,20 @@ test('qlab5 goes on saying that QLab denies it while the connection is made agai
   });
 });
 
+// A check that QLab has denied goes on saying so when QLab then leaves the question
+// open: the passcode is what the operator has to put right first.
+test('qlab5 goes on saying that QLab denies it when QLab no longer answers the question', async (t) => {
+  const open = [{ ...hamlet('1111'), cues: [CUE_5] }];
+  const settings = { ...cueSettings, Passcode: '9999' };
+  await withCheck(t, { open, settings, clock: true }, async ({ qlab, check }) => {
+    await waitFor(() => cueDetail(check)[0] === DENIED, 'the refusal to be shown');
+    qlab.state.mute = (address) => address.endsWith('/runningOrPausedCues');
+    for (let i = 0; i < 4; i++) await check.heartbeat();
+    t.mock.timers.tick(1);
+    assert.deepEqual(cueDetail(check), [DENIED, true]);
+  });
+});
+
 // QLab says nothing at all for a while (it hangs, or the network is gone): every
 // question is left open, and then the connection is cut. On the next connection the
 // moment before the first answer is no fault, although the old question was open for

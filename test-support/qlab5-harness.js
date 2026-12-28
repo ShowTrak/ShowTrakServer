@@ -16,8 +16,8 @@ const { loadWithMocks } = require('./load-with-mocks');
 const realSetTimeout = setTimeout;
 // What a sub-check says when QLab denies it the workspace, and what the one on
 // running cues says when QLab leaves that question open.
-const DENIED = 'QLab denied access: check the OSC passcode';
-const SILENT = 'QLab has not said which cues are running';
+const DENIED = 'Access denied: check passcode';
+const SILENT = 'No answer about running cues';
 const HEARTBEAT_MS = 10000;
 const RECONNECT_MS = 2000;
 const RECHECK_MS = 1000;

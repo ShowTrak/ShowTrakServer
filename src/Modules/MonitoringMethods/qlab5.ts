@@ -205,7 +205,9 @@ function CueMatches(Cue: QLabCueRef, Wanted: string): boolean {
 
 // What a sub-check says when QLab denies this connection the workspace. The same for
 // each of them, so that the tile says it once.
-const ACCESS_DENIED = 'QLab denied access: check the OSC passcode';
+// Short enough to be read whole on a tile.
+const ACCESS_DENIED = 'Access denied: check passcode';
+const NO_CUE_ANSWER = 'No answer about running cues';
 
 export function EvaluateHealth(Snapshot: QLabSnapshot, Options: HealthOptions): SubCheck[] {
   const Out: SubCheck[] = [];
@@ -265,7 +267,7 @@ export function EvaluateHealth(Snapshot: QLabSnapshot, Options: HealthOptions): 
         Key: 'cues',
         Label: 'Cues running',
         Ok: false,
-        Detail: Snapshot.AccessRefused ? ACCESS_DENIED : 'QLab has not said which cues are running',
+        Detail: Snapshot.AccessRefused ? ACCESS_DENIED : NO_CUE_ANSWER,
       });
     } else if (Snapshot.RunningCuesKnown === false) {
       // The workspace has not said: that is not the same as none of them running,
