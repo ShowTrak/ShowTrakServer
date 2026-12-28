@@ -27,7 +27,7 @@ const Logger = CreateLogger('WebServer');
 // After the setting becomes Required, connected clients that can encrypt are
 // told and given this long to switch before the ones still on plain HTTP are
 // dropped (they reconnect, and are then refused). The same time passes before
-// an encrypted connection that was let in under Off is dropped to be judged.
+// an encrypted connection that is not the client proven is dropped to be judged.
 const REQUIRED_SWITCH_GRACE_MS = 15_000;
 
 /**
@@ -90,7 +90,10 @@ async function ApplyEncryptionChange(Namespace: ClientNamespaceState): Promise<v
     Namespace.RequiredSwitchTimer = null;
     if (Namespace.EncryptionMode !== 'required') return;
     for (const socket of io.sockets.sockets.values()) {
-      if (socket.Adopted && !socket.Encrypted && !socket.Blocked) Bounce(socket);
+      // Still on plain HTTP, or encrypted without being the client proven (let in
+      // under Preferred with no key): refused, or judged, when it comes back.
+      const Plain = socket.Adopted && !socket.Encrypted && !socket.Blocked;
+      if (Plain || IsUnproven(socket)) Bounce(socket);
     }
     BounceUnjudged(Namespace);
   }, REQUIRED_SWITCH_GRACE_MS);
@@ -124,8 +127,9 @@ function IsUnproven(socket: ClientSocket): boolean {
 function JudgeAfterGrace(Namespace: ClientNamespaceState, Sockets: Set<ClientSocket>): void {
   if (Sockets.size === 0) return;
   const Timer = setTimeout(() => {
-    // Back under Off there is nothing to judge them by.
-    if (Namespace.EncryptionMode === 'off') return;
+    // Back under Off there is nothing to judge them by, and Required drops them
+    // itself when its own time is up.
+    if (Namespace.EncryptionMode !== 'preferred') return;
     for (const socket of Namespace.io.sockets.sockets.values()) {
       if (Sockets.has(socket)) Bounce(socket);
     }

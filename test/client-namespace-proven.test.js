@@ -275,6 +275,24 @@ test('switching to Required drops a connection that was let in with a different 
   assert.equal(Unrelated.conn.closed, 0);
 });
 
+test('Required also drops an encrypted connection that showed no key, once clients have had time to switch', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const H = await setup({ known: ['client-1', 'client-2'], keys: { 'client-1': KEY_A } });
+  const Client = await H.connect({ encrypted: true, key: KEY_A });
+  // Let in under Preferred as a plain one would have been. Under Required it
+  // would be refused, and until it comes back it is sent what the client is.
+  const NoKey = await H.connect({ encrypted: true });
+  const Unrelated = await H.connect({ uuid: 'client-2', encrypted: true });
+  assert.deepEqual([NoKey.Proven, NoKey.KeyChanged, !!NoKey.Transport], [false, false, true]);
+
+  await H.changeMode('Required');
+  t.mock.timers.tick(14_000);
+  assert.deepEqual([NoKey.conn.closed, Unrelated.conn.closed], [0, 0]);
+  t.mock.timers.tick(2_000);
+  assert.deepEqual([NoKey.conn.closed, Unrelated.conn.closed], [1, 1]);
+  assert.equal(Client.conn.closed, 0);
+});
+
 test('switching to Off drops one too: its key is no longer held against the client', async () => {
   const H = await setup({ keys: { 'client-1': KEY_A } });
   const Client = await H.connect({ encrypted: true, key: KEY_A });
@@ -333,6 +351,30 @@ test('one that has gone by then is left alone, and so are all of them back under
   await Back.changeMode('Off');
   t.mock.timers.tick(60_000);
   assert.equal(Unjudged.conn.closed, 0);
+});
+
+test('Required coming in or going again before that time is up loses none of them', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  // Off, Preferred and then Required: dropped once, when the time Required gives is up.
+  const H = await setup({ mode: 'Off' });
+  const Later = await H.connect({ encrypted: true, key: KEY_B });
+  await H.changeMode('Preferred');
+  t.mock.timers.tick(10_000);
+  await H.changeMode('Required');
+  t.mock.timers.tick(10_000);
+  assert.equal(Later.conn.closed, 0);
+  t.mock.timers.tick(6_000);
+  assert.equal(Later.conn.closed, 1);
+
+  // Off, Required and back to Preferred: dropped when the first time is up.
+  const Back = await setup({ mode: 'Off' });
+  const Sooner = await Back.connect({ encrypted: true, key: KEY_B });
+  await Back.changeMode('Required');
+  t.mock.timers.tick(10_000);
+  await Back.changeMode('Preferred');
+  assert.equal(Sooner.conn.closed, 0);
+  t.mock.timers.tick(6_000);
+  assert.equal(Sooner.conn.closed, 1);
 });
 
 test('only a connection that was let in under Off, as a client this server knows', async (t) => {
