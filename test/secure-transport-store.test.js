@@ -74,6 +74,11 @@ test('a damaged file, or a certificate without its key, is replaced', (t) => {
   fs.writeFileSync(tlsFile(Dir), '{ not json');
   const AfterGarbage = load(Dir).Manager.GetIdentity();
   assert.notEqual(AfterGarbage.Fingerprint, Original.Fingerprint);
+  // The file that is kept is named after the millisecond, and one run of the server
+  // keeps one. The two runs of this test must not fall into the same millisecond:
+  // the second file would be written over the first.
+  const KeptAt = Date.now();
+  while (Date.now() === KeptAt);
 
   // The certificate of one identity with the key of another cannot serve TLS.
   const Stored = JSON.parse(fs.readFileSync(tlsFile(Dir), 'utf8'));
