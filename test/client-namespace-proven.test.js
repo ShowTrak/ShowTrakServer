@@ -492,7 +492,7 @@ test('the log says which connection is dropped to be judged, and why, and never 
       H.calls.logged.filter((Line) => Line.includes('dropped')),
       [
         'A connection of client client-1 from 10.0.0.9 is dropped to be judged afresh: the key it presented is not the one on record',
-        'A connection of client client-2 from 10.0.0.7 is dropped to be judged afresh: it has not shown the key on record for the client',
+        'A connection of client client-2 from 10.0.0.7 is dropped to be judged afresh: it was let in without its key being checked against the record',
       ],
       mode
     );

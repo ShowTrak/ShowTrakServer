@@ -5,6 +5,7 @@
 // stubbed), so those tests cover the rules as the server actually combines them.
 const { EventEmitter } = require('node:events');
 const path = require('node:path');
+const { inspect } = require('node:util');
 
 const { loadWithMocks } = require('./load-with-mocks');
 
@@ -13,9 +14,12 @@ const KEY_A = 'a'.repeat(64);
 const KEY_B = 'b'.repeat(64);
 const OFFER = { Certificate: 'PEM', Required: false };
 
-// A logger that keeps what is written to it, a line each.
+// A logger that keeps what is written to it, a line each, with everything inside an
+// object or an error spelt out: a test that looks for what must not be logged has to
+// find it there too.
 function recordingLogger(lines) {
-  const said = (...Parts) => void lines.push(Parts.map(String).join(' '));
+  const spelt = (Part) => (typeof Part === 'string' ? Part : inspect(Part, { depth: 8 }));
+  const said = (...Parts) => void lines.push(Parts.map(spelt).join(' '));
   return {
     CreateLogger: () => ({
       log: said,

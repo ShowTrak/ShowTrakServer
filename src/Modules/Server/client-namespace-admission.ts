@@ -128,7 +128,9 @@ function IsUnproven(socket: ClientSocket): boolean {
 // Dropped to come back and be judged, with the reason in the log: all that is
 // seen of it otherwise is a client that disconnected and came back. The address
 // tells it from the client's other connections. The key it presented is not written.
-const NOT_SHOWN = 'it has not shown the key on record for the client';
+// The first reason is all that can be said of every such connection: there may be no
+// key on record yet, or the record could not be read when it was let in.
+const NOT_SHOWN = 'it was let in without its key being checked against the record';
 const ANOTHER_KEY = 'the key it presented is not the one on record';
 function BounceToJudge(socket: ClientSocket, Why: string): void {
   const From = socket.IP ? ` from ${socket.IP}` : '';
