@@ -49,10 +49,15 @@ async function RunInit(Opening: boolean): Promise<void> {
   for (const T of TargetList) T.StopLoop();
 
   // Normalize any persisted checks that use a renamed method ID so existing
-  // probes keep resolving to a registered method after a rename. Not an edit when
-  // a show is opened: it runs on every load, and would leave each show unsaved.
-  // At start-up it still counts, because the save it leads to is what stamps a
-  // show whose upgrade was confirmed; without it the question comes back.
+  // probes keep resolving to a registered method after a rename. When a show is
+  // opened this is an edit only if a check did have a former name: it runs on
+  // every load, and would otherwise leave each show unsaved.
+  // At start-up it always counts, for two reasons. The save it leads to is what
+  // stamps a show whose upgrade was confirmed; without it the question comes
+  // back. And it is what gets the work of a session that ended without a save (a
+  // crash, a forced shutdown, an update) written to the show file: the working
+  // data is then ahead of the file, and nothing else says so. Do not drop it
+  // unless a save leaves a mark that says the file is current.
   for (const [OldMethod, NewMethod] of Object.entries(RENAMED_METHODS)) {
     await ChecksRepo.RenameMethod(NewMethod, OldMethod, !Opening);
   }

@@ -75,17 +75,23 @@ export function CreateMonitoringChecksRepository(DB: DBManager) {
       return DB.Run('DELETE FROM MonitoringChecks WHERE CheckID = ?', [CheckID]);
     },
 
-    // Normalize persisted checks that use a renamed monitoring method ID.
-    RenameMethod(
+    // Normalize persisted checks that use a renamed monitoring method ID. With
+    // `Always` it is an edit to the show whether a check had the former name or not
+    // (the start of the app, see RunInit in MonitoringTargetManager). Otherwise it is
+    // one only when a check did have it.
+    async RenameMethod(
       NewMethod: string,
       OldMethod: string,
-      markDirty: boolean
+      Always: boolean
     ): Promise<DBResult<unknown>> {
-      return DB.Run(
-        'UPDATE MonitoringChecks SET Method = ? WHERE Method = ?',
-        [NewMethod, OldMethod],
-        { markDirty }
+      const Rename = 'UPDATE MonitoringChecks SET Method = ? WHERE Method = ?';
+      if (Always) return DB.Run(Rename, [NewMethod, OldMethod]);
+      const [Err, Stored] = await DB.All(
+        'SELECT CheckID FROM MonitoringChecks WHERE Method = ? LIMIT 1',
+        [OldMethod]
       );
+      if (Err || !Stored || Stored.length === 0) return [Err, null];
+      return DB.Run(Rename, [NewMethod, OldMethod]);
     },
 
     // Persist quietly (no dirty tracking): LastSuccessAt is telemetry-driven
