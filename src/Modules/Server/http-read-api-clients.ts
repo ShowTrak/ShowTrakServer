@@ -109,9 +109,11 @@ async function BuildEntityFilter(Q: Query): Promise<(E: Entity) => boolean> {
   const RawTags = List(Q, 'Tag');
   if (RawTags.length) {
     const AllTags = await LoadTags();
-    const Wanted = RawTags.map(
+    // Each tag once, however often it is named: every one is resolved for every entity.
+    const Named = RawTags.map(
       (Raw) => FindTag(AllTags, Raw) || BadQuery('Tag', `Unknown tag "${Raw}"`)
     );
+    const Wanted = [...new Set(Named)];
     const RequireAll = Choice(Q, 'TagMode', ['Any', 'All'] as const) === 'All';
     Tests.push((E) =>
       RequireAll

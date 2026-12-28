@@ -173,6 +173,11 @@ function Choices<T extends string>(Q: Query, Key: string, Allowed: readonly T[])
 type Row = Record<string, unknown>;
 
 const MAX_LIMIT = 10000;
+// Both lists cost time for every row, and this API asks for no login: a request line
+// holds thousands of names, and sorting by them held up the whole server for seconds.
+const MAX_SORT_FIELDS = 8;
+// The widest row there is (a ShowTrak Client's) has about 90 fields.
+const MAX_FIELDS = 100;
 
 interface ListOptions {
   Sort: { Path: string; Desc: boolean }[];
@@ -181,15 +186,22 @@ interface ListOptions {
   Fields: string[] | null;
 }
 
+/** A list of field names, refused when it is longer than any use of it. */
+function FieldList(Q: Query, Key: string, Max: number): string[] {
+  const Names = List(Q, Key);
+  if (Names.length > Max) return BadQuery(Key, `${Key} takes at most ${Max} fields`);
+  return Names;
+}
+
 function ReadListOptions(Q: Query): ListOptions {
   const Flip = Choice(Q, 'Order', ['asc', 'desc'] as const) === 'desc';
-  const Sort = List(Q, 'Sort').map((Raw) => {
+  const Sort = FieldList(Q, 'Sort', MAX_SORT_FIELDS).map((Raw) => {
     const Desc = Raw.startsWith('-');
     const Path = Desc || Raw.startsWith('+') ? Raw.slice(1) : Raw;
     if (!Path) return BadQuery('Sort');
     return { Path, Desc: Desc !== Flip };
   });
-  const Fields = List(Q, 'Fields');
+  const Fields = FieldList(Q, 'Fields', MAX_FIELDS);
   return {
     Sort,
     Limit: Int(Q, 'Limit', 0, MAX_LIMIT),
@@ -231,13 +243,16 @@ function CompareValues(A: unknown, B: unknown, Desc: boolean): number {
 
 function SortRows<T>(Rows: T[], Sort: ListOptions['Sort']): T[] {
   if (!Sort.length) return Rows;
-  return [...Rows].sort((A, B) => {
-    for (const Key of Sort) {
-      const Result = CompareValues(Pick(A, Key.Path), Pick(B, Key.Path), Key.Desc);
+  // Each row's values are looked up once, not again for every comparison.
+  const Keyed = Rows.map((Item) => ({ Item, Values: Sort.map((Key) => Pick(Item, Key.Path)) }));
+  Keyed.sort((A, B) => {
+    for (const [Index, Key] of Sort.entries()) {
+      const Result = CompareValues(A.Values[Index], B.Values[Index], Key.Desc);
       if (Result !== 0) return Result;
     }
     return 0;
   });
+  return Keyed.map((Entry) => Entry.Item);
 }
 
 // Keep only the named top-level fields (case-insensitive), plus any always kept.

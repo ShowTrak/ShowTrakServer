@@ -18,7 +18,8 @@
 // { Error, Code, Message }). Lists share one set of options (Search, Sort,
 // Order, Limit, Offset, Fields) and answer { Data, Count, Total, Offset, Limit }.
 // Count is the number of rows in Data, as /API/Clients always answered; Total
-// is how many matched before Limit/Offset. Query keys are case-insensitive, and
+// is how many matched before Limit/Offset. Sort takes at most 8 fields and Fields at
+// most 100; a longer list is a 400. Query keys are case-insensitive, and
 // a filter that takes a list accepts commas (Status=ONLINE,DEGRADED) or the key
 // repeated.
 //

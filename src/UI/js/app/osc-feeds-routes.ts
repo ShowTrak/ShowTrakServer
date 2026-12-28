@@ -38,11 +38,11 @@ export interface OscActionGroup {
 // Options every GET list route takes (served by Server/http-read-api.ts).
 const LIST_QUERY_PARAMS: RouteQueryParam[] = [
   { Key: 'Search', Type: 'string', Example: 'stage' },
-  { Key: 'Sort', Type: 'field list', Example: 'Nickname | -LastSeen | Timer.Start' },
+  { Key: 'Sort', Type: 'field list (up to 8)', Example: 'Nickname | -LastSeen | Timer.Start' },
   { Key: 'Order', Type: 'enum', Example: 'asc | desc' },
   { Key: 'Limit', Type: 'number', Example: '50' },
   { Key: 'Offset', Type: 'number', Example: '100' },
-  { Key: 'Fields', Type: 'field list', Example: 'Nickname,Status,IP' },
+  { Key: 'Fields', Type: 'field list (up to 100)', Example: 'Nickname,Status,IP' },
 ];
 
 // Read-only GET routes. Query keys are case-insensitive, and a list filter
