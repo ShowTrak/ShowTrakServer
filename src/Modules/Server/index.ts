@@ -22,6 +22,7 @@ import {
 import { Manager as BroadcastManager } from '../Broadcast';
 import { Manager as ClientManager } from '../ClientManager';
 import { Manager as VariableManager } from '../VariableManager';
+import { Manager as ScriptManager } from '../ScriptManager';
 import { Manager as ScriptWhitelistManager } from '../ScriptWhitelistManager';
 import { Manager as TagManager } from '../TagManager';
 import { Manager as UpdateManager } from '../UpdateManager';
@@ -182,9 +183,9 @@ function CreateHttpApp() {
   // Script files for ShowTrak Clients, served exactly as before: clients verify
   // what they download against its checksum, so nothing here re-encodes them.
   const ScriptDirectory = AppDataManager.GetScriptsDirectory();
-  // Names starting with a dot are served too: the catalog lists them, and one the
-  // client cannot fetch fails the whole deployment.
-  app.use(express.static(ScriptDirectory, { dotfiles: 'allow' }));
+  // Not what has a name starting with a dot in its path (.git, .env, .ssh): no login
+  // is asked for here. The ones that belong to a script are served further down.
+  app.use(express.static(ScriptDirectory));
   // Serve Web UI (PWA) at root. Its text assets go through the compressing
   // handler (./static-assets); images, fonts and audio through express.static.
   // Vendor URLs are versioned (and cached for long) only in a shipped build: a
@@ -199,6 +200,19 @@ function CreateHttpApp() {
   app.get('/', (_req: Request, res: Response) => {
     res.sendFile(path.join(WebUIRoot, 'index.html'));
   });
+  // Names starting with a dot in the folder of a script: the catalog lists those files
+  // too, and one the client cannot fetch fails the whole deployment. Served from that
+  // folder as the root, so that no spelling of the rest of the path leads out of it. A
+  // script's ID has only these characters (ListScriptFolders).
+  app.use(
+    /^\/(?<ScriptID>[A-Za-z0-9_-]+)(?=\/)/,
+    async (req: Request, res: Response, next: NextFunction) => {
+      const Script = await ScriptManager.Get(String(req.params.ScriptID));
+      if (!Script) return next();
+      const Folder = path.join(ScriptDirectory, Script.ID);
+      return express.static(Folder, { dotfiles: 'allow' })(req, res, next);
+    }
+  );
   return app;
 }
 
