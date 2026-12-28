@@ -526,3 +526,23 @@ test('missed checks are only described while the check is holding', () => {
   assert.equal(DescribeMissedChecks(1, 1, true), '');
   assert.equal(DescribeMissedChecks(7, 3, false), '');
 });
+
+// --- Changing a check's type --------------------------------------------------
+
+test('a port left at the old type’s default follows the new type, everything else stays', () => {
+  const Port = (Default) => [{ Key: 'Port', Type: 'number', Default }];
+  State.setMonitoringMethodsCache([
+    { ID: 'pjlink', Settings: Port(4352) },
+    { ID: 'eos', Settings: Port(3037) },
+    { ID: 'ping', Settings: [] },
+  ]);
+  const Kept = { Username: 'admin', Password: 'secret', Timeout: 900 };
+  const { SettingsForNewMethod } = Editor;
+  assert.deepEqual(SettingsForNewMethod('pjlink', 'eos', { ...Kept, Port: 4352 }), {
+    ...Kept,
+    Port: 3037,
+  });
+  const Typed = { ...Kept, Port: 4353 };
+  assert.deepEqual(SettingsForNewMethod('pjlink', 'eos', Typed), Typed);
+  assert.deepEqual(SettingsForNewMethod('ping', 'eos', Kept), Kept);
+});

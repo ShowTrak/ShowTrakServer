@@ -42,6 +42,7 @@ import {
   EnsureMonitoringMethodsLoaded,
   FilterMonitoringListPicks,
   RenderMonitoringCheckDynamicSettings,
+  SettingsForNewMethod,
   RenderMonitoringCheckInfo,
   ValidateMonitoringField,
   ValidateMonitoringRequiredFields,
@@ -558,7 +559,12 @@ function WireMonitoringCheckFields() {
       CloseMonitoringCheckCollapses();
       RenderMonitoringCheckInfo($(this).val());
       ApplyMonitoringMethodCapabilities($(this).val());
-      RenderMonitoringCheckDynamicSettings($(this).val(), CollectMonitoringCheckDynamicSettings());
+      // The working copy still has the type this one replaces.
+      const Edited = MonitoringEditorState!.Checks[MonitoringEditorState!.EditingIndex ?? -1];
+      RenderMonitoringCheckDynamicSettings(
+        $(this).val(),
+        SettingsForNewMethod(Edited?.Method, $(this).val(), CollectMonitoringCheckDynamicSettings())
+      );
       CommitMonitoringCheckView();
     });
   $('#MONITORING_CHECK_DYNAMIC_SETTINGS, #MONITORING_CHECK_ADVANCED_SETTINGS')

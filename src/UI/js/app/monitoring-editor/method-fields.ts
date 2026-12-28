@@ -295,6 +295,21 @@ export function RenderMonitoringCheckDynamicSettings(
   ApplyMonitoringConditionalVisibility();
 }
 
+// The settings to carry over when a check's type is changed from `From` to `To`:
+// all of them, but a port that is still the old type's default becomes the new
+// type's default. A port the operator typed stays.
+export function SettingsForNewMethod(
+  From: unknown,
+  To: unknown,
+  Settings: Record<string, unknown>
+): Record<string, unknown> {
+  const DefaultPort = (MethodID: unknown) =>
+    MonitoringMethodsCache.find((m) => m.ID === MethodID)?.Settings?.find((f) => f.Key === 'Port')
+      ?.Default ?? null;
+  if (!('Port' in Settings) || (Settings.Port ?? null) !== DefaultPort(From)) return Settings;
+  return { ...Settings, Port: DefaultPort(To) ?? undefined };
+}
+
 // Show or hide the static Address and Degraded Threshold fields based on the
 // selected method's declared capabilities (server-defined on each method module).
 // Methods that ignore the target Address (e.g. network-wide NDI discovery) hide
