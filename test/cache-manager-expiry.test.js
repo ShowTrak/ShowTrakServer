@@ -49,3 +49,26 @@ test('a probe still in flight is never swept', async (t) => {
   assert.equal(await Pending, 'first');
   assert.equal(await Joined, 'first');
 });
+
+// A probe result is kept for one second. With its end stored as a time of day, a
+// clock set back by an hour kept every result "fresh" for that hour, and no
+// monitor probed its device.
+test('a kept value does not outlive its lifetime when the clock is set back', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 10_000_000 });
+  const { Manager } = load();
+  const Bucket = Manager.GetBucket('clock-test', { defaultTtlMs: 1000 });
+  let Probes = 0;
+  const Probe = () => Bucket.GetOrCreate('ping', () => ++Probes);
+  assert.equal(await Probe(), 1);
+  assert.equal(await Probe(), 1, 'still served from the cache within its second');
+
+  t.mock.timers.setTime(10_000_000 - 3_600_000);
+  assert.equal(await Probe(), 2);
+  assert.equal(await Probe(), 2, 'and kept for a second again');
+  t.mock.timers.setTime(10_000_000 - 3_600_000 + 30_000);
+  assert.equal(await Probe(), 3);
+
+  Bucket.Set('set', 'old');
+  t.mock.timers.setTime(5_000_000);
+  assert.equal(Bucket.Get('set'), null);
+});

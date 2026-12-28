@@ -12,6 +12,7 @@
 // dgram.createSocket. IP literals never reach the resolver.
 import dns from 'dns';
 import net from 'net';
+import { ElapsedSince } from './_elapsed';
 
 const POSITIVE_TTL_MS = 60_000;
 const NEGATIVE_TTL_MS = 10_000;
@@ -24,13 +25,18 @@ type LookupCallback = (
 ) => void;
 
 interface CacheEntry {
-  Expires: number;
+  At: number;
+  TtlMs: number;
   Error: NodeJS.ErrnoException | null;
   Addresses: dns.LookupAddress[];
 }
 
 const Cache = new Map<string, CacheEntry>();
 const InFlight = new Map<string, Array<(Entry: CacheEntry) => void>>();
+
+function Usable(Entry: CacheEntry): boolean {
+  return ElapsedSince(Entry.At) < Entry.TtlMs;
+}
 
 function Answer(Entry: CacheEntry, All: boolean, Family: number, Callback: LookupCallback): void {
   if (Entry.Error) {
@@ -50,8 +56,7 @@ function Answer(Entry: CacheEntry, All: boolean, Family: number, Callback: Looku
 
 function Remember(Key: string, Entry: CacheEntry): void {
   if (Cache.size >= MAX_ENTRIES) {
-    const Now = Date.now();
-    for (const [K, E] of Cache) if (E.Expires <= Now) Cache.delete(K);
+    for (const [K, E] of Cache) if (!Usable(E)) Cache.delete(K);
     // Still full of live names: drop the oldest.
     while (Cache.size >= MAX_ENTRIES) Cache.delete(Cache.keys().next().value!);
   }
@@ -86,7 +91,7 @@ export function CachedLookup(
 
   const Key = `${Family}|${Options.hints || 0}|${Name.toLowerCase()}`;
   const Hit = Cache.get(Key);
-  if (Hit && Hit.Expires > Date.now()) {
+  if (Hit && Usable(Hit)) {
     process.nextTick(() => Answer(Hit, All, Family, Callback));
     return;
   }
@@ -104,9 +109,10 @@ export function CachedLookup(
     (Err: NodeJS.ErrnoException | null, Addresses: dns.LookupAddress[]) => {
       const Ok = !Err && Array.isArray(Addresses) && Addresses.length > 0;
       const Entry: CacheEntry = Ok
-        ? { Expires: Date.now() + POSITIVE_TTL_MS, Error: null, Addresses }
+        ? { At: Date.now(), TtlMs: POSITIVE_TTL_MS, Error: null, Addresses }
         : {
-            Expires: Date.now() + NEGATIVE_TTL_MS,
+            At: Date.now(),
+            TtlMs: NEGATIVE_TTL_MS,
             Error:
               Err ||
               Object.assign(new Error(`getaddrinfo ENOTFOUND ${Name}`), {

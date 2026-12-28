@@ -14,6 +14,7 @@ interface CacheEntry {
   Value: unknown;
   ExpiresAt: number;
   InFlight: Promise<unknown> | null;
+  // When Value was stored (when the work began, until then).
   CreatedAt: number;
   LastTouchedAt: number;
 }
@@ -107,7 +108,8 @@ class CacheBucket {
       .then(Factory)
       .then((Value) => {
         Entry.Value = Value;
-        Entry.ExpiresAt = ttl > 0 ? Date.now() + ttl : 0;
+        Entry.CreatedAt = Date.now();
+        Entry.ExpiresAt = ttl > 0 ? Entry.CreatedAt + ttl : 0;
         Entry.InFlight = null;
         Entry.LastTouchedAt = Date.now();
         if (ttl <= 0) {
@@ -122,7 +124,8 @@ class CacheBucket {
         Entry.InFlight = null;
         if (keepErrors && ttl > 0) {
           Entry.Value = Err;
-          Entry.ExpiresAt = Date.now() + ttl;
+          Entry.CreatedAt = Date.now();
+          Entry.ExpiresAt = Entry.CreatedAt + ttl;
           this.Map.set(Key, Entry);
           this._enforceSize();
         } else {
@@ -179,7 +182,11 @@ function clampCount(Value: number | undefined, Fallback: number): number {
 }
 
 function isExpired(Entry: CacheEntry | undefined): boolean {
-  return !!Entry && Entry.ExpiresAt > 0 && Date.now() > Entry.ExpiresAt;
+  if (!Entry || Entry.ExpiresAt <= 0) return false;
+  const Now = Date.now();
+  // Stored in the future: the computer's clock was set back since. Without this
+  // the value would stay fresh for as long as the clock was set back.
+  return Now > Entry.ExpiresAt || Now < Entry.CreatedAt;
 }
 
 const Buckets = new Map<string, CacheBucket>();

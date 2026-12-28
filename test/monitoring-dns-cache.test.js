@@ -138,3 +138,15 @@ test('it works as the lookup of a real socket and HTTP request', async () => {
     server.close();
   }
 });
+
+test('a name that did not resolve is asked for again after the clock is set back', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 10_000_000 });
+  let answer = (cb) => cb(Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' }));
+  const { CachedLookup, calls } = load((_n, _o, cb) => answer(cb));
+  assert.equal((await lookup(CachedLookup, 'mixer', {})).err.code, 'ENOTFOUND');
+
+  answer = (cb) => cb(null, ADDRESSES);
+  t.mock.timers.setTime(10_000_000 - 3_600_000);
+  assert.equal((await lookup(CachedLookup, 'mixer', {})).address, '10.0.0.5');
+  assert.equal(calls.length, 2);
+});

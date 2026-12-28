@@ -41,6 +41,7 @@ import {
   OpenReceiverSocket,
   SweepPortListeners,
 } from './_udp-receiver-shared';
+import { ElapsedSince } from './_elapsed';
 
 const Logger = CreateLogger('Millumin');
 
@@ -194,7 +195,8 @@ class MilluminReceiverImpl {
 
   private EnsureBound(Listener: PortListener): void {
     if (Listener.State === 'ready' || Listener.State === 'binding') return;
-    if (Listener.State === 'failed' && Date.now() - Listener.LastFailAt < RETRY_COOLDOWN_MS) return;
+    if (Listener.State === 'failed' && ElapsedSince(Listener.LastFailAt) < RETRY_COOLDOWN_MS)
+      return;
 
     Listener.State = 'binding';
     Listener.LastError = null;

@@ -32,6 +32,7 @@
 // effects.
 import { CreateBonjourErrorHandler } from '@showtrak/protocol/runtime';
 import type { CreateLogger } from '../Logger';
+import { ElapsedSince } from './_elapsed';
 
 type Logger = ReturnType<typeof CreateLogger>;
 
@@ -239,7 +240,7 @@ export class MdnsPresenceBrowser {
   // Start browsing if we aren't already. Cheap to call on every Run().
   Observe(): void {
     if (this.State === 'ready') return;
-    if (this.State === 'failed' && Date.now() - this.LastFailAt < RETRY_COOLDOWN_MS) return;
+    if (this.State === 'failed' && ElapsedSince(this.LastFailAt) < RETRY_COOLDOWN_MS) return;
 
     let Instance: BonjourInstance;
     const Browsers: BonjourBrowser[] = [];

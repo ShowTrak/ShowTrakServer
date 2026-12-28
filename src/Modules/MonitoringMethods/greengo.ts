@@ -40,6 +40,7 @@ import {
   SweepPortListeners,
 } from './_udp-receiver-shared';
 import { ParseChannelList as ParseChannelNumbers } from './_wireless-receiver-shared';
+import { ElapsedSince } from './_elapsed';
 
 const ID = 'greengo';
 
@@ -268,7 +269,7 @@ class GreenGoReceiverImpl {
 
   private EnsureBound(Listener: PortListener): void {
     if (Listener.State === 'ready' || Listener.State === 'binding') return;
-    if (Listener.LastFailAt && Date.now() - Listener.LastFailAt < RETRY_COOLDOWN_MS) return;
+    if (Listener.LastFailAt && ElapsedSince(Listener.LastFailAt) < RETRY_COOLDOWN_MS) return;
     Listener.State = 'binding';
     Listener.LastError = null;
 

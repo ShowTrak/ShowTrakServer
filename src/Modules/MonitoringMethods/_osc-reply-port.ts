@@ -14,6 +14,7 @@ import net from 'net';
 import { ParseOscPacket, type OscMessage } from './_osc-shared';
 import { ErrorMessage } from './_tcp-session';
 import { MONITORING_INTEREST_TTL_MS } from '../Config/constants';
+import { ElapsedSince } from './_elapsed';
 
 const SWEEP_INTERVAL_MS = 30000;
 const RETRY_COOLDOWN_MS = 5000;
@@ -99,7 +100,7 @@ export class OscReplyReceiver {
     this.EnsureSweep();
     const L = Listener;
     if (L.State === 'ready' && L.Socket) return Promise.resolve({ Socket: L.Socket });
-    if (L.State === 'failed' && L.LastFailAt && Date.now() - L.LastFailAt < RETRY_COOLDOWN_MS) {
+    if (L.State === 'failed' && L.LastFailAt && ElapsedSince(L.LastFailAt) < RETRY_COOLDOWN_MS) {
       return Promise.resolve({ Error: L.LastError || 'listen failed' });
     }
     return new Promise((Resolve) => {

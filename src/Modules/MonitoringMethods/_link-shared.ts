@@ -73,6 +73,7 @@ import {
   ReadyWaiterList,
   ReconcileMemberships,
 } from './_udp-receiver-shared';
+import { ElapsedSince } from './_elapsed';
 
 const Logger = CreateLogger('Ableton Link');
 
@@ -328,7 +329,7 @@ class LinkReceiverImpl {
 
   private EnsureStarted(): void {
     if (this.State === 'ready' || this.State === 'binding') return;
-    if (this.State === 'failed' && Date.now() - this.LastFailAt < RETRY_COOLDOWN_MS) return;
+    if (this.State === 'failed' && ElapsedSince(this.LastFailAt) < RETRY_COOLDOWN_MS) return;
 
     this.State = 'binding';
     this.LastError = null;

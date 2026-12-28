@@ -66,6 +66,7 @@ import {
   type ArtPollReply,
   type ArtTimecodePacket,
 } from './_artnet-packets';
+import { ElapsedSince } from './_elapsed';
 
 const Logger = CreateLogger('Art-Net');
 
@@ -261,7 +262,7 @@ class ArtnetReceiverImpl {
     const InFlight = this.InFlightPolls.get(Key);
     if (InFlight) return InFlight;
     const Recent = this.RecentPolls.get(Key);
-    if (Recent && Date.now() - Recent.At < POLL_MIN_GAP_MS) return Promise.resolve(Recent.Outcome);
+    if (Recent && ElapsedSince(Recent.At) < POLL_MIN_GAP_MS) return Promise.resolve(Recent.Outcome);
 
     const Pending = this.DoPoll(Key, TimeoutMs, SettleMs).then((Outcome) => {
       this.InFlightPolls.delete(Key);
@@ -395,7 +396,7 @@ class ArtnetReceiverImpl {
 
   private EnsureStarted(): void {
     if (this.State === 'ready' || this.State === 'binding') return;
-    if (this.State === 'failed' && Date.now() - this.LastFailAt < RETRY_COOLDOWN_MS) return;
+    if (this.State === 'failed' && ElapsedSince(this.LastFailAt) < RETRY_COOLDOWN_MS) return;
 
     this.State = 'binding';
     this.LastError = null;
