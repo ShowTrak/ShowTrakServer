@@ -149,12 +149,12 @@ test("a connected client's answer is shown again when the client list is loaded 
   Manager.SetAvailability(Socket, { Available: true, Reason: null, Mode: 'helper' });
   Views.length = 0;
 
-  Broadcast.emit('ClientListLoaded');
+  Broadcast.emit('ClientConnectionsRestored');
   assert.deepEqual(Views, [['client-1', { Available: true, Reason: null, Mode: 'helper' }]]);
 
   Manager.HandleDisconnect(Socket);
   Views.length = 0;
-  Broadcast.emit('ClientListLoaded');
+  Broadcast.emit('ClientConnectionsRestored');
   assert.deepEqual(Views, []);
 });
 

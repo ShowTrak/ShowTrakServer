@@ -6,7 +6,12 @@
 import type { ClientEncryptionBlock, IntegratedAction } from '@showtrak/protocol';
 import { CreateLogger } from '../Logger';
 import { Manager as BroadcastManager } from '../Broadcast';
-import { LastGoodApplications, LastGoodAudio, ReportSignatures } from './client-working-state';
+import {
+  ApplicationListReceived,
+  LastGoodApplications,
+  LastGoodAudio,
+  ReportSignatures,
+} from './client-working-state';
 import type { Client } from './client';
 
 const Logger = CreateLogger('ClientManager');
@@ -31,6 +36,7 @@ export function ApplyOnline(Target: Client, Online: boolean) {
     Target.HasDisplayTelemetry = false;
     Target._rebuildDisplayView(false);
     Target.HasApplicationTelemetry = false;
+    ApplicationListReceived.delete(Target);
     LastGoodApplications.delete(Target);
     LastGoodAudio.delete(Target);
     Target.HasPowerTelemetry = false;

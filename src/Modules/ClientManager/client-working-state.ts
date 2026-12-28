@@ -33,6 +33,12 @@ export interface ApplicationReading {
 }
 export const LastGoodApplications = new WeakMap<Client, ApplicationReading>();
 
+// The clients whose full list of applications has arrived on this connection, read
+// or failed. Until then there is nothing for a change, or for "nothing changed", to
+// follow on from: opening a show makes new entries for clients that stay connected
+// and go on sending those until their next full list, within a minute.
+export const ApplicationListReceived = new WeakSet<Client>();
+
 // The last good audio reading per audio system on this connection. What changed
 // is worked out from this rather than from the report before, so a device that
 // goes while a sample fails is still announced. Per system because a Linux

@@ -46,9 +46,11 @@ export function ApplyDisplayList(Target: Client, DisplayList: ValidatedDisplay[]
  * as a Removed plus an Added, which merges correctly either way.
  */
 export function MergeDisplayDelta(Target: Client, Delta: ValidatedDisplayDelta): void {
+  // A step away from the full list this connection opened with. An entry made since
+  // (another show was opened) has not had one, and waits for the next.
+  if (!Target.HasDisplayTelemetry) return;
   const current = Array.isArray(Target.ConnectedDisplayList) ? Target.ConnectedDisplayList : [];
   const PreviousView = Target.DisplayList;
-  const BaselineTrusted = Target.HasDisplayTelemetry;
   const byID = new Map<string, ValidatedDisplay>();
   for (const display of current) {
     const ID = normalizeDisplayID(display.DisplayID);
@@ -66,11 +68,8 @@ export function MergeDisplayDelta(Target: Client, Delta: ValidatedDisplayDelta):
 
   Target.ConnectedDisplayList = Array.from(byID.values());
   Target._forgetReport('display');
-  // A delta only ever follows the full list this connection opened with, so
-  // by the time one lands the topology has been reported at least once.
-  Target.HasDisplayTelemetry = true;
   Target._rebuildDisplayView();
-  if (BaselineTrusted) Target._emitDisplayTransitions(current, PreviousView);
+  Target._emitDisplayTransitions(current, PreviousView);
   Logger.debug(
     `Client ${Target.UUID} Display delta applied (${Target.ConnectedDisplayList.length} displays)`
   );

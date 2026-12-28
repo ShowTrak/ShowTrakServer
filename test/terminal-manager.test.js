@@ -44,7 +44,7 @@ test('what connected clients offer is published again when the client list is lo
   H.Manager.SetAvailability(Socket, OFFER);
   H.state.views.length = 0;
 
-  H.broadcast.emit('ClientListLoaded');
+  H.broadcast.emit('ClientConnectionsRestored');
   assert.deepEqual(H.state.views, [
     ['client-1', { Available: true, Reason: null, Shells: SHELLS, Active: false }],
   ]);
@@ -52,7 +52,7 @@ test('what connected clients offer is published again when the client list is lo
   // Nothing is left to say once it has gone.
   H.Manager.HandleDisconnect(Socket);
   H.state.views.length = 0;
-  H.broadcast.emit('ClientListLoaded');
+  H.broadcast.emit('ClientConnectionsRestored');
   assert.deepEqual(H.state.views, []);
 });
 

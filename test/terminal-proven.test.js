@@ -143,7 +143,7 @@ test('what it said is shown only while no proven connection has spoken, and goes
   // Both are shown again when the client list is loaded again.
   H.Manager.SetAvailability(stranger({ uuid: 'client-2' }), OFFER);
   H.state.views.length = 0;
-  H.broadcast.emit('ClientListLoaded');
+  H.broadcast.emit('ClientConnectionsRestored');
   assert.deepEqual(
     H.state.views.map((Entry) => Entry[0]),
     ['client-2']

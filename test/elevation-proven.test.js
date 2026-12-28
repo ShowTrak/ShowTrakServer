@@ -101,7 +101,7 @@ test('what it said is shown again as well when the client list is loaded again',
   Manager.SetAvailability(stranger(), YES);
   Manager.SetAvailability(stranger({ UUID: 'client-2' }), YES);
   Views.length = 0;
-  Broadcast.emit('ClientListLoaded');
+  Broadcast.emit('ClientConnectionsRestored');
   assert.deepEqual(Views, [
     ['client-1', YES],
     ['client-2', NOT_BELIEVED],

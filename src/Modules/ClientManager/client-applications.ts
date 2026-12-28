@@ -15,7 +15,11 @@ import type {
   ObservedRunningApplicationsState,
   RunningApplicationViewEntry,
 } from './client-shapes';
-import { LastGoodApplications, type ApplicationReading } from './client-working-state';
+import {
+  ApplicationListReceived,
+  LastGoodApplications,
+  type ApplicationReading,
+} from './client-working-state';
 import type { Client } from './client';
 
 // The application faults a view shows (see ApplicationFaults).
@@ -277,6 +281,8 @@ export function ApplyApplicationsSnapshot(
   Snapshot: ValidatedRunningApplications
 ): void {
   const S = AsRecord(Snapshot);
+  if (!S.NoChanges) ApplicationListReceived.add(Target);
+  else if (!ApplicationListReceived.has(Target)) return;
   const PreviousForeground = Target.ObservedRunningApplications?.Foreground;
   const RawItems: unknown[] = Array.isArray(S.Items) ? S.Items : [];
   const NextStatus = NormalizeApplicationStatus(AsRecord(S.Status), 'ok', null);
@@ -581,6 +587,7 @@ function EmitApplicationFocus(
  * own diff finds nothing to report.
  */
 export function MergeApplicationDelta(Target: Client, Delta: ValidatedApplicationDelta): void {
+  if (!ApplicationListReceived.has(Target)) return;
   const D = AsRecord(Delta);
   const Resumed = TakeLastGood(Target);
   const PreviousByKey = Target._observedApplicationsByKey();
@@ -649,8 +656,7 @@ export function MergeApplicationDelta(Target: Client, Delta: ValidatedApplicatio
 
   // Same rule as the full snapshot: a delta describes a step away from the
   // stored list, so it only carries meaning when that list came from a
-  // sample we trust. A client always sends a full snapshot before its first
-  // delta, so this only ever suppresses a delta racing a reconnect.
+  // sample we trust.
   const BaselineTrusted = Target.HasApplicationTelemetry || !!Resumed;
   Target.HasApplicationTelemetry = Status.State === 'ok';
 

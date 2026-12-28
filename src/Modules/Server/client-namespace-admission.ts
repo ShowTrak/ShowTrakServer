@@ -4,6 +4,7 @@
 // re-judging connected clients when the setting changes.
 import type { ClientEncryptionBlock } from '@showtrak/protocol';
 import { CreateLogger } from '../Logger';
+import { Manager as BroadcastManager } from '../Broadcast';
 import { Manager as ClientManager } from '../ClientManager';
 import { Manager as SocketValidation } from '../SocketValidation';
 import { Manager as SecureTransport, type ClientKeyVerdict } from '../SecureTransport';
@@ -337,11 +338,14 @@ function ApplyClientEncryption(Connection: ClientConnection): ClientEncryptionBl
 // client said once and will not say again. In the order they connected, so the
 // last one admitted is the one shown, as before.
 function RestoreConnections(Namespace: ClientNamespaceState): void {
-  for (const socket of Namespace.io.sockets.sockets.values()) {
+  const Restoring = Array.from(Namespace.io.sockets.sockets.values(), (socket) =>
     RestoreConnection(Namespace, socket).catch((err) =>
       Logger.error('Failed to restore what a client connection said:', err)
-    );
-  }
+    )
+  );
+  // What the others hold on a connection (the Live Terminal, administrator rights)
+  // waits until the client is online again, for the reason given below.
+  void Promise.all(Restoring).then(() => BroadcastManager.emit('ClientConnectionsRestored'));
   // Another show may know a machine the last one did not.
   BounceUnjudged(Namespace);
 }

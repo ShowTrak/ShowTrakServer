@@ -63,8 +63,9 @@ function PublishView(UUID: string): void {
 }
 
 // The client list was loaded again: its entries have not heard what the clients
-// already connected said.
-BroadcastManager.on('ClientListLoaded', () => {
+// already connected said. Sent once each client is shown as online again, or this would
+// announce it as gone.
+BroadcastManager.on('ClientConnectionsRestored', () => {
   for (const UUID of new Set([...Offers.keys(), ...UnprovenOffers.keys()])) PublishView(UUID);
 });
 
