@@ -181,6 +181,8 @@ async function withCheck(t, { open, settings = {}, clock = false }, body) {
     Settings: { Port: qlab.port, Workspace: 'Hamlet', ...settings },
   };
   const check = {
+    // The check as it is saved: a test may change its settings, as an operator does.
+    target,
     run: () => method.Run(target),
     act: (id) => method.RunAction(target, id, {}),
     waitForError: (pattern) => waitFor(() => pattern.test(method.Run(target).Error || ''), pattern),

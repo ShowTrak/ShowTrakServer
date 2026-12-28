@@ -20,6 +20,7 @@
 //
 // Importing this module has NO side effects: nothing connects until the first
 // Observe().
+import crypto from 'crypto';
 import net from 'net';
 import { CreateLogger } from '../Logger';
 import { EncodeOscTcp, DecodeOscStream, type OscArg, type OscMessage } from './_osc-shared';
@@ -159,8 +160,14 @@ interface ReplyWaiter {
   Timer: NodeJS.Timeout;
 }
 
+// One connection per target and passcode. A passcode that is corrected on the check
+// makes it another connection, so it is used at once: the one made with the old
+// passcode is no longer observed and closes itself. Checks that give different
+// passcodes for one workspace each get what their own passcode allows. (As a hash:
+// a key is a name, and names end up in logs.)
 export function BuildKey(P: ConnectionParams): string {
-  return `${P.Address.toLowerCase()}|${P.Port}|${NormalizeWorkspace(P.Workspace)}`;
+  const Passcode = crypto.createHash('sha256').update(P.Passcode).digest('hex').slice(0, 16);
+  return `${P.Address.toLowerCase()}|${P.Port}|${NormalizeWorkspace(P.Workspace)}|${Passcode}`;
 }
 
 class QLabConnectionManagerImpl {

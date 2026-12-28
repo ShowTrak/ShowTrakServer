@@ -47,6 +47,25 @@ test('qlab5 says so when QLab denies it the running cues it is to watch', async 
   });
 });
 
+// The connection belongs to the target and the passcode: with the passcode left out,
+// the corrected one was not used until the Server or QLab was restarted.
+test('qlab5 uses a passcode that is corrected on the check at once', async (t) => {
+  const open = [{ ...hamlet('1111'), cues: [CUE_5] }];
+  const settings = { ...cueSettings, Passcode: '9999' };
+  await withCheck(t, { open, settings }, async ({ qlab, check }) => {
+    await waitFor(() => cueDetail(check)[0] === DENIED, 'the refusal to be shown');
+    assert.equal((await check.act('go')).Success, false);
+    check.target.Settings.Passcode = '1111';
+    await waitFor(() => cueDetail(check)[0] === '1/1 running', 'the corrected passcode to be used');
+    assert.equal(check.run().Degraded, undefined);
+    assert.equal((await check.act('go')).Success, true);
+    assert.deepEqual(qlab.passcodes(), [
+      ['/connect', '9999'],
+      ['/connect', '1111'],
+    ]);
+  });
+});
+
 test('qlab5 without a check on running cues is as it was when QLab denies them', async (t) => {
   const settings = { Passcode: '9999', CheckMode: true, ExpectedMode: 'show' };
   await withCheck(t, { open: [hamlet('1111')], settings }, async ({ check }) => {
