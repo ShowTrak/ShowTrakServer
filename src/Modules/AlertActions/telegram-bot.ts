@@ -1,6 +1,7 @@
 import { requestJson } from './_http-shared';
 import { TIMEOUT_SETTING_FIELD, NormalizeTimeout } from './_request-timeout';
-import { SeverityTone } from './_webhook-format';
+import { Cut, SeverityTone } from './_webhook-format';
+import { SendToChannel } from './_chat-channel';
 import type {
   ActionLogger,
   AlertActionInput,
@@ -50,6 +51,9 @@ const EMOJI: Record<SeverityTone, string> = {
   neutral: '🔵',
 };
 
+// Telegram takes 4096 characters in a message.
+const MESSAGE_LIMITS = { MaxParts: 20, MaxSize: 4096, SizeOf: (Text: string) => Text.length + 2 };
+
 async function Execute(
   Action: AlertActionInput,
   Context: AlertContext,
@@ -67,30 +71,28 @@ async function Execute(
     `<b>Group:</b> ${escapeHtml(Context.GroupID == null ? 'No Group' : Context.GroupID)}`,
     `<b>UUID:</b> ${escapeHtml(Context.UUID || 'N/A')}`,
     '',
-    escapeHtml(Context.Description || 'No additional details were provided.'),
+    escapeHtml(Cut(String(Context.Description || 'No additional details were provided.'), 3000)),
   ];
 
-  const Response = await requestJson({
-    Url: `https://api.telegram.org/bot${S.BotToken}/sendMessage`,
-    Method: 'POST',
-    Timeout: S.Timeout,
-    Body: {
-      chat_id: S.ChatID,
-      text: Lines.join('\n'),
-      parse_mode: 'HTML',
-      disable_web_page_preview: true,
-    },
-  });
-
-  if (!Response.Success) {
-    return {
-      Success: false,
-      Error: Response.Error || `Telegram request failed (${Response.StatusCode})`,
-    };
-  }
-
-  Logger.info('Telegram bot alert action succeeded');
-  return { Success: true, StatusCode: Response.StatusCode };
+  const Result = await SendToChannel(
+    `Telegram ${S.BotToken} ${S.ChatID}`,
+    Lines.join('\n'),
+    MESSAGE_LIMITS,
+    (Alerts) =>
+      requestJson({
+        Url: `https://api.telegram.org/bot${S.BotToken}/sendMessage`,
+        Method: 'POST',
+        Timeout: S.Timeout,
+        Body: {
+          chat_id: S.ChatID,
+          text: Alerts.join('\n\n'),
+          parse_mode: 'HTML',
+          disable_web_page_preview: true,
+        },
+      })
+  );
+  if (Result.Success) Logger.info('Telegram bot alert action succeeded');
+  return Result;
 }
 
 export const Name = 'Telegram Bot';

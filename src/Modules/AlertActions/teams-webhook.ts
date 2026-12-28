@@ -1,5 +1,6 @@
 import {
   AlertTitle,
+  Cut,
   NormalizeWebhookSettings,
   OneLineSummary,
   PostWebhook,
@@ -29,6 +30,35 @@ const COLOURS: Record<SeverityTone, string> = {
   neutral: 'default',
 };
 
+// Teams takes a message of 28 KB. An alert is the elements it has on the card.
+type CardElement = Record<string, unknown>;
+const CARD_LIMITS = {
+  MaxParts: 40,
+  MaxSize: 24000,
+  SizeOf: (Elements: CardElement[]) => Buffer.byteLength(JSON.stringify(Elements)),
+};
+
+// One card with every alert, each after the first set off by a line.
+function BuildCard(Alerts: CardElement[][]) {
+  return {
+    type: 'message',
+    attachments: [
+      {
+        contentType: 'application/vnd.microsoft.card.adaptive',
+        content: {
+          type: 'AdaptiveCard',
+          $schema: 'http://adaptivecards.io/schemas/adaptive-card.json',
+          version: '1.4',
+          body: Alerts.flatMap(([First, ...Rest], Index) => [
+            Index === 0 ? First : { ...First, separator: true },
+            ...Rest,
+          ]),
+        },
+      },
+    ],
+  };
+}
+
 async function Execute(
   Action: AlertActionInput,
   Context: AlertContext,
@@ -39,13 +69,13 @@ async function Execute(
   // Adaptive Card delivered via a Power Automate "Workflows" incoming webhook.
   // Even "text" mode must be an Adaptive Card here (Teams workflows do not accept
   // a bare text payload), so it collapses to a single-line TextBlock.
-  const Body =
+  const Elements: CardElement[] =
     S.Mode === 'text'
-      ? [{ type: 'TextBlock', text: OneLineSummary(Context), wrap: true }]
+      ? [{ type: 'TextBlock', text: Cut(OneLineSummary(Context), 2000), wrap: true }]
       : [
           {
             type: 'TextBlock',
-            text: AlertTitle(Context),
+            text: Cut(AlertTitle(Context), 2000),
             weight: 'Bolder',
             size: 'Large',
             color: COLOURS[SeverityTone(Context.Severity)],
@@ -67,27 +97,7 @@ async function Execute(
           },
         ];
 
-  const Card = {
-    type: 'AdaptiveCard',
-    $schema: 'http://adaptivecards.io/schemas/adaptive-card.json',
-    version: '1.4',
-    body: Body,
-  };
-
-  return PostWebhook(
-    S,
-    {
-      type: 'message',
-      attachments: [
-        {
-          contentType: 'application/vnd.microsoft.card.adaptive',
-          content: Card,
-        },
-      ],
-    },
-    Logger,
-    'Microsoft Teams'
-  );
+  return PostWebhook(S, Elements, CARD_LIMITS, BuildCard, Logger, 'Microsoft Teams');
 }
 
 export const Name = 'Microsoft Teams Webhook';

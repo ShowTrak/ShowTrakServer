@@ -9,6 +9,11 @@ function actionPath(name) {
   return path.join(__dirname, '..', 'dist', 'Modules', 'AlertActions', name);
 }
 
+// Chat alerts wait for others to combine with; not that long here.
+const Chat = require(actionPath('_chat-channel.js'));
+Chat.Timing.WindowMs = 10;
+const CHAT = { './_chat-channel': Chat };
+
 function loggerStub() {
   const noop = () => {};
   return { info: noop, warn: noop, error: noop, log: noop, debug: noop, success: noop };
@@ -147,7 +152,7 @@ test('http-api action normalizes settings, validates, and posts context', async 
 });
 
 test('discord-webhook action builds an embed and validates the URL', async () => {
-  const action = loadWithMocks(actionPath('discord-webhook.js'), {});
+  const action = loadWithMocks(actionPath('discord-webhook.js'), CHAT);
   assert.equal(action.ID, 'discord-webhook');
 
   assert.throws(() => action.ValidateSettings({}), /WebhookURL is required/);
@@ -191,7 +196,7 @@ test('discord-webhook action builds an embed and validates the URL', async () =>
 });
 
 test('discord-webhook text mode posts a single-line content string', async () => {
-  const action = loadWithMocks(actionPath('discord-webhook.js'), {});
+  const action = loadWithMocks(actionPath('discord-webhook.js'), CHAT);
 
   let captured = null;
   const server = await startServer((req, res) => {
@@ -227,7 +232,7 @@ test('discord-webhook text mode posts a single-line content string', async () =>
 });
 
 test('slack-webhook action builds an attachment and validates the URL', async () => {
-  const action = loadWithMocks(actionPath('slack-webhook.js'), {});
+  const action = loadWithMocks(actionPath('slack-webhook.js'), CHAT);
   assert.equal(action.ID, 'slack-webhook');
 
   assert.throws(() => action.ValidateSettings({}), /WebhookURL is required/);
@@ -265,7 +270,7 @@ test('slack-webhook action builds an attachment and validates the URL', async ()
 });
 
 test('teams-webhook action builds an adaptive card and validates the URL', async () => {
-  const action = loadWithMocks(actionPath('teams-webhook.js'), {});
+  const action = loadWithMocks(actionPath('teams-webhook.js'), CHAT);
   assert.equal(action.ID, 'teams-webhook');
 
   assert.throws(() => action.ValidateSettings({}), /WebhookURL is required/);
@@ -315,7 +320,10 @@ test('telegram-bot action validates token/chat and posts to the Bot API', async 
       return { Success: true, StatusCode: 200, BodyText: '{"ok":true}', Error: null };
     },
   };
-  const action = loadWithMocks(actionPath('telegram-bot.js'), { './_http-shared': httpMock });
+  const action = loadWithMocks(actionPath('telegram-bot.js'), {
+    ...CHAT,
+    './_http-shared': httpMock,
+  });
   assert.equal(action.ID, 'telegram-bot');
 
   assert.throws(() => action.ValidateSettings({ ChatID: '1' }), /BotToken is required/);

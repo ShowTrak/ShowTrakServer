@@ -5,6 +5,8 @@
 // keep the trigger type (and other metadata) de-emphasised. A single-line "text"
 // mode is also offered for maximum information density.
 import { requestJson } from './_http-shared';
+import { SendToChannel } from './_chat-channel';
+import type { MessageLimits } from './_chat-channel';
 import { TIMEOUT_SETTING_FIELD, NormalizeTimeout } from './_request-timeout';
 import type {
   ActionLogger,
@@ -71,33 +73,40 @@ export function ValidateWebhookSettings(SettingsInput: unknown): boolean {
   return true;
 }
 
-// POST a payload to the configured webhook. `Service` names it in the log line
-// ("Discord webhook alert action succeeded").
-export async function PostWebhook(
+// Send one alert to the configured webhook, in one message with the others that come at
+// the same time: `Build` makes the payload of them all. `Service` names it in the log
+// line ("Discord webhook alert action succeeded").
+export async function PostWebhook<Part>(
   S: WebhookSettings,
-  Body: unknown,
+  Alert: Part,
+  Limits: MessageLimits<Part>,
+  Build: (Alerts: Part[]) => unknown,
   Logger: ActionLogger,
   Service: string
 ): Promise<AlertActionResult> {
-  const Response = await requestJson({
-    Url: S.WebhookURL,
-    Method: 'POST',
-    Timeout: S.Timeout,
-    Body,
-  });
-
-  if (!Response.Success) {
-    return {
-      Success: false,
-      Error: Response.Error || `Webhook request failed (${Response.StatusCode})`,
-    };
-  }
-
-  Logger.info(`${Service} webhook alert action succeeded`);
-  return { Success: true, StatusCode: Response.StatusCode };
+  const Result = await SendToChannel(
+    `${Service} ${S.Mode} ${S.WebhookURL}`,
+    Alert,
+    Limits,
+    (Alerts) =>
+      requestJson({
+        Url: S.WebhookURL,
+        Method: 'POST',
+        Timeout: S.Timeout,
+        Body: Build(Alerts),
+      })
+  );
+  if (Result.Success) Logger.info(`${Service} webhook alert action succeeded`);
+  return Result;
 }
 
 // --- Formatting ----------------------------------------------------------------
+
+// A service refuses a whole message over one text that is too long, and with it the
+// other alerts in it.
+export function Cut(Text: string, MaxLength: number): string {
+  return Text.length <= MaxLength ? Text : `${Text.slice(0, MaxLength - 3)}...`;
+}
 
 // How an alert's severity reads, for each action to map onto its own colours
 // (or emoji): critical and error are danger, success and info are good.

@@ -28,6 +28,8 @@ interface RequestJsonResult {
   StatusCode: number;
   BodyText?: string;
   Error?: string | null;
+  /** The Retry-After header, as it came. */
+  RetryAfter?: string;
 }
 
 function requestJson({
@@ -90,6 +92,7 @@ function requestJson({
             Success: StatusCode >= 200 && StatusCode <= 299,
             StatusCode,
             BodyText: Text,
+            RetryAfter: Res.headers['retry-after'],
             Error: StatusCode >= 200 && StatusCode <= 299 ? null : `HTTP ${StatusCode}`,
           });
         });
@@ -134,3 +137,4 @@ function requestJson({
 }
 
 export { requestJson };
+export type { RequestJsonResult };

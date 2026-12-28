@@ -64,6 +64,7 @@ export async function HandleAudioDeviceChange(Client: AlertEntityLike, Change: u
   };
   const Mapping = typeof C.Kind === 'string' ? AUDIO_TRIGGERS_BY_KIND[C.Kind] : undefined;
   if (!Mapping || !C.Endpoint) return;
+  const { UUID } = Client;
   const AudioDevice: Record<string, unknown> = {
     ...C.Endpoint,
     IsCritical: C.IsCritical === true,
@@ -73,19 +74,21 @@ export async function HandleAudioDeviceChange(Client: AlertEntityLike, Change: u
   const Triggers = [Mapping.Base];
   const Variant = C.IsCritical === true ? Mapping.Critical : Mapping.NonCritical;
   if (Variant) Triggers.push(Variant);
-  for (const TriggerType of Triggers) {
-    await evaluateAgainstRules({
-      TriggerType,
-      EntityType: 'client',
-      EntityName: Client.Nickname || Client.Hostname || Client.UUID,
-      UUID: Client.UUID,
-      GroupID: Client.GroupID == null ? null : Client.GroupID,
-      IP: Client.IP || null,
-      Severity: Mapping.Severity,
-      AudioDevice,
-      RawData: Client,
-    });
-  }
+  await Promise.all(
+    Triggers.map((TriggerType) =>
+      evaluateAgainstRules({
+        TriggerType,
+        EntityType: 'client',
+        EntityName: Client.Nickname || Client.Hostname || UUID,
+        UUID,
+        GroupID: Client.GroupID == null ? null : Client.GroupID,
+        IP: Client.IP || null,
+        Severity: Mapping.Severity,
+        AudioDevice,
+        RawData: Client,
+      })
+    )
+  );
 }
 
 // Condition faults (a threshold breach, a hung application) held while the
@@ -131,6 +134,7 @@ export async function HandleClientHealthEvent(Client: AlertEntityLike, Event: un
   }
 
   const Settling = IsSettling(ALERT_BASELINE_SETTLE_MS);
+  const Raising: Array<Promise<void>> = [];
   for (const TriggerType of TriggerTypes) {
     const Context: AlertContext = {
       ...Details,
@@ -147,8 +151,9 @@ export async function HandleClientHealthEvent(Client: AlertEntityLike, Event: un
       noteBaselineFault(conditionFaultKey(UUID, ConditionKey, TriggerType), Context);
       continue;
     }
-    await evaluateAgainstRules(Context);
+    Raising.push(evaluateAgainstRules(Context));
   }
+  await Promise.all(Raising);
 }
 
 // RequestIDs whose failure has already been alerted. Every execution update
@@ -168,6 +173,8 @@ export async function HandleScriptExecutionUpdated(Updated: unknown) {
   for (const ID of AlertedScriptFailures) {
     if (!Present.has(ID)) AlertedScriptFailures.delete(ID);
   }
+  // All at once: a script that failed on many clients is one chat message.
+  const Raising: Array<Promise<void>> = [];
   for (const Exe of Executions) {
     if (!Exe || Exe.Status !== 'Failed') continue;
     // An entry without a RequestID cannot be told apart from the next, so it
@@ -178,18 +185,21 @@ export async function HandleScriptExecutionUpdated(Updated: unknown) {
       AlertedScriptFailures.add(ID);
     }
     const Client: AlertEntityLike = Exe.Client || {};
-    await evaluateAgainstRules({
-      TriggerType: TRIGGERS.SCRIPT_EXECUTION_FAILED,
-      EntityType: 'client',
-      EntityName: Client.Nickname || Client.Hostname || Client.UUID || 'Unknown Client',
-      UUID: Client.UUID || null,
-      GroupID: Client.GroupID == null ? null : Client.GroupID,
-      IP: Client.IP || null,
-      Severity: 'error',
-      ScriptName: Exe.Script && Exe.Script.Name ? Exe.Script.Name : 'Unknown Script',
-      ScriptID: Exe.Script && Exe.Script.ID ? Exe.Script.ID : null,
-      Error: Exe.Error || 'Script execution failed',
-      RawData: Exe,
-    });
+    Raising.push(
+      evaluateAgainstRules({
+        TriggerType: TRIGGERS.SCRIPT_EXECUTION_FAILED,
+        EntityType: 'client',
+        EntityName: Client.Nickname || Client.Hostname || Client.UUID || 'Unknown Client',
+        UUID: Client.UUID || null,
+        GroupID: Client.GroupID == null ? null : Client.GroupID,
+        IP: Client.IP || null,
+        Severity: 'error',
+        ScriptName: Exe.Script && Exe.Script.Name ? Exe.Script.Name : 'Unknown Script',
+        ScriptID: Exe.Script && Exe.Script.ID ? Exe.Script.ID : null,
+        Error: Exe.Error || 'Script execution failed',
+        RawData: Exe,
+      })
+    );
   }
+  await Promise.all(Raising);
 }
