@@ -1,5 +1,6 @@
 // What a connected SDK socket can send (./sdk-namespace): a `command` from any
-// session, mapped onto the ControlService, and from paired devices only, the
+// session (from a paired device within its permissions), mapped onto the
+// ControlService, and from paired devices only, the
 // `rpc` management bridge and a monitor's live levels.
 import type {
   SdkCommandName,
@@ -112,10 +113,70 @@ async function DispatchCommand(name: unknown, rawArgs: unknown): Promise<SdkComm
   }
 }
 
+// The rpc channel that does the same as each command. A paired device may send a
+// command when it may invoke that channel, so what is switched off for ShowTrak
+// Remote is off whichever way the app asks. An integration's API key has no such
+// permissions and keeps every command.
+//
+// `null` is a command without such a channel, which changes nothing about the show
+// or its machines: allowed. Shutting the server down has none either, and is not
+// for a phone.
+const COMMAND_CHANNEL: Record<SdkCommandName, string | null> = {
+  'wol.all': 'WakeOnLan',
+  'wol.client': 'WakeOnLan',
+  'wol.group': 'WakeOnLan',
+  'wol.tag': 'WakeOnLan',
+  'script.all': 'ExecuteScript',
+  'script.client': 'ExecuteScript',
+  'script.group': 'ExecuteScript',
+  'script.tag': 'ExecuteScript',
+  'event.all': 'TriggerIntegratedEvent',
+  'event.client': 'TriggerIntegratedEvent',
+  'event.group': 'TriggerIntegratedEvent',
+  'event.tag': 'TriggerIntegratedEvent',
+  'alerts.set': 'AlertActionsEnabled:Set',
+  'alerts.toggle': 'AlertActionsEnabled:Set',
+  'mode.set': 'Mode:Set',
+  'mode.toggle': 'Mode:Set',
+  'view.set': null,
+  'view.toggle': null,
+  'monitor.action': 'RunMonitoringAction',
+  'freekiosk.terminal': 'FreeKiosk:Command',
+  'freekiosk.group': 'FreeKiosk:Command',
+  'freekiosk.tag': 'FreeKiosk:Command',
+  'freekiosk.all': 'FreeKiosk:Command',
+  'dummy.heartbeat': null,
+  'executions.retryFailed': 'Scripts:RetryExecutions',
+  'executions.clearSettled': 'Scripts:ClearSettledExecutions',
+  'identify.client': 'IdentifyClient',
+  'identify.stop': 'StopIdentifyingClient',
+  'modal.openClient': null,
+  'modal.closeAll': null,
+  'show.save': null,
+  'system.shutdown': 'Shutdown',
+  'system.shutdownForce': 'Shutdown',
+};
+
+// Why a paired device may not send this command, in words for the person holding
+// it. Null when it may, or when the command does not exist (its own answer).
+async function DeviceRefusal(name: unknown): Promise<string | null> {
+  const Channel = Object.hasOwn(COMMAND_CHANNEL, String(name))
+    ? COMMAND_CHANNEL[name as SdkCommandName]
+    : null;
+  if (Channel === null) return null;
+  const Decision = await AuthorizeChannel('REMOTE', Channel);
+  if (Decision.allowed) return null;
+  if (Decision.reason === 'edit_mode_required') return 'Switch ShowTrak Server to Edit mode first.';
+  if (Channel === 'Shutdown') return 'ShowTrak Remote cannot shut ShowTrak Server down.';
+  return 'Not allowed for ShowTrak Remote. This can be changed in ShowTrak Server, in Preferences under ShowTrak Remote.';
+}
+
 function RegisterSdkCommandHandler(socket: SdkSocket): void {
   socket.on('command', (name: unknown, args: unknown, ack: SdkAck<SdkCommandResult>) => {
     void (async () => {
       try {
+        const Refusal = socket.AuthMode === 'device' ? await DeviceRefusal(name) : null;
+        if (Refusal) return ack && ack({ ok: false, detail: Refusal });
         const Result = await RunWithAuditSource(socket.AuditSource || 'SDK', () =>
           DispatchCommand(name, args)
         );

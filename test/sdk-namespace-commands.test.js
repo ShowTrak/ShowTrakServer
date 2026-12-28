@@ -144,21 +144,53 @@ test('a device with no permissions can still read', async () => {
   assert.deepEqual(Ack, { result: [null, { UUID: 'client-1' }] });
 });
 
-test('a device with no permissions still gets ControlService commands', async () => {
-  // ControlService is the show-time surface and is not part of the rpc
-  // capability model. Revoking management must not take the show controls away.
+test('a command from a paired device obeys the permission of the same thing over rpc', async () => {
   state = freshState();
   state.devicesByToken['good-token'] = { DeviceID: 'device-1' };
-  state.settings.REMOTE_ALLOW_CLIENT_MANAGEMENT = 0;
   const { NS } = boot();
-  const Socket = deviceSocket();
-  await handshake(NS, Socket);
-  await NS.connectionHandler(Socket);
+  const Device = deviceSocket();
+  const Integration = fakeSocket({ id: 'sock-2', apiKey: 'a'.repeat(48) });
+  for (const Socket of [Device, Integration]) {
+    await handshake(NS, Socket);
+    await NS.connectionHandler(Socket);
+  }
+  const Send = async (Socket, name) => {
+    state.controlCalls = [];
+    const Ack = await new Promise((resolve) => Socket.handlers.command(name, {}, resolve));
+    assert.equal(state.controlCalls.length, Ack.ok ? 1 : 0, `${name}: ${Ack.detail}`);
+    return Ack;
+  };
 
-  const Ack = await new Promise((resolve) => {
-    Socket.handlers.command('mode.toggle', {}, resolve);
-  });
-  assert.equal(Ack.ok, true);
+  // [command, the setting that allows it, its default]
+  const Gated = [
+    ['script.client', 'REMOTE_ALLOW_REMOTE_SCRIPT_EXECUTION', false],
+    ['event.all', 'REMOTE_ALLOW_REMOTE_SCRIPT_EXECUTION', false],
+    ['executions.retryFailed', 'REMOTE_ALLOW_REMOTE_SCRIPT_EXECUTION', false],
+    ['wol.group', 'REMOTE_ALLOW_WOL', true],
+    ['monitor.action', 'REMOTE_ALLOW_MONITORING_ACTIONS', true],
+    ['identify.client', 'REMOTE_ALLOW_IDENTIFY', true],
+    ['mode.toggle', 'REMOTE_ALLOW_MODE_CHANGE', true],
+    ['alerts.set', 'REMOTE_ALLOW_ALERT_ACTIONS_TOGGLE', true],
+  ];
+  state.settings.SYSTEM_ALLOW_WOL = 1;
+  for (const [Name, Setting, Default] of Gated) {
+    assert.equal((await Send(Device, Name)).ok, Default, `${Name} by default`);
+    state.settings[Setting] = 0;
+    assert.match((await Send(Device, Name)).detail, /Not allowed for ShowTrak Remote/, Name);
+    assert.equal((await Send(Integration, Name)).ok, true, `${Name} with an API key`);
+    state.settings[Setting] = 1;
+    assert.equal((await Send(Device, Name)).ok, true, `${Name} allowed`);
+    delete state.settings[Setting];
+  }
+
+  assert.match((await Send(Device, 'freekiosk.all')).detail, /Edit mode/);
+  state.mode = 'EDIT';
+  assert.equal((await Send(Device, 'freekiosk.all')).ok, true);
+
+  assert.match((await Send(Device, 'system.shutdown')).detail, /cannot shut/);
+  assert.equal((await Send(Integration, 'system.shutdown')).ok, true);
+  assert.equal((await Send(Device, 'show.save')).ok, true);
+  assert.match((await Send(Device, 'toString')).detail, /Unknown command/);
 });
 
 test('a non-string channel is rejected before anything is resolved', async () => {

@@ -478,8 +478,9 @@ export const DefaultSettings: SettingDefinition[] = [
     Type: 'BOOLEAN',
     DefaultValue: false,
   },
-  // ShowTrak Remote. Deliberately the SAME categories and the SAME
-  // defaults as the Web UI above: both are remote surfaces reading one shared
+  // ShowTrak Remote. Deliberately the SAME categories as the Web UI above, and the
+  // same defaults but for the first two after Identify, which the app has always
+  // been able to do: both are remote surfaces reading one shared
   // capability model (Modules/RemoteAccess), and a divergence here would have to
   // be re-explained every time an operator compared the two panes. EDIT mode
   // remains the master gate for every management category regardless.
@@ -488,6 +489,22 @@ export const DefaultSettings: SettingDefinition[] = [
     Key: 'REMOTE_ALLOW_IDENTIFY',
     Title: 'Identify Clients',
     Description: '',
+    Type: 'BOOLEAN',
+    DefaultValue: true,
+  },
+  {
+    Group: 'ShowTrak Remote',
+    Key: 'REMOTE_ALLOW_MODE_CHANGE',
+    Title: 'Switch Show/Edit Mode',
+    Description: 'Edit mode unlocks the management permissions below.',
+    Type: 'BOOLEAN',
+    DefaultValue: true,
+  },
+  {
+    Group: 'ShowTrak Remote',
+    Key: 'REMOTE_ALLOW_ALERT_ACTIONS_TOGGLE',
+    Title: 'Toggle Alert Actions',
+    Description: 'Turn alert actions on and off for the whole server.',
     Type: 'BOOLEAN',
     DefaultValue: true,
   },

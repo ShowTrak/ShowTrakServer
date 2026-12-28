@@ -390,8 +390,8 @@ export interface SurfacePermissions {
  * Defaults match the historical Web UI behaviour: management categories ON
  * (they were "allowed while in Edit mode" long before the toggles existed),
  * script execution, mode changes and the alert-actions switch OFF (the last two
- * were denied outright before they had permissions). Only the Web UI has
- * settings rows for those two, so ShowTrak Remote always reads the default. ShowTrak Remote adopts the same defaults deliberately:
+ * were denied outright before they had permissions). ShowTrak Remote has the same
+ * defaults deliberately, but for those last two, which the app could always do:
  * one rule for both remote surfaces is easier to hold in your head than two, and
  * the controls that actually carry the weight for a lost phone are the PIN at
  * pairing, the EDIT-mode gate and revocation, not a conservative default.
@@ -415,8 +415,11 @@ export async function ReadSurfacePermissions(Prefix: SurfacePrefix): Promise<Sur
   try {
     Permissions = {
       AllowIdentify: await ReadBool(`${Prefix}_ALLOW_IDENTIFY`, true),
-      AllowModeChange: await ReadBool(`${Prefix}_ALLOW_MODE_CHANGE`, false),
-      AllowAlertActionsToggle: await ReadBool(`${Prefix}_ALLOW_ALERT_ACTIONS_TOGGLE`, false),
+      AllowModeChange: await ReadBool(`${Prefix}_ALLOW_MODE_CHANGE`, Prefix === 'REMOTE'),
+      AllowAlertActionsToggle: await ReadBool(
+        `${Prefix}_ALLOW_ALERT_ACTIONS_TOGGLE`,
+        Prefix === 'REMOTE'
+      ),
       AllowRemoteScripts: await ReadBool(`${Prefix}_ALLOW_REMOTE_SCRIPT_EXECUTION`, false),
       AllowWOL: await ReadBool(`${Prefix}_ALLOW_WOL`, true),
       AllowClientManagement: await ReadBool(`${Prefix}_ALLOW_CLIENT_MANAGEMENT`, true),

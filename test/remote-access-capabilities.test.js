@@ -364,16 +364,19 @@ test('unassigned slots need the global feature AND the permission AND edit mode'
 
 // --- Mode and alert-actions switches ----------------------------------------
 
-test('mode changes and the alert-actions switch default OFF', async () => {
-  // Both were denied outright before they had permissions, and switching to
-  // EDIT lifts the master gate for every surface, so unset must mean refused.
+test('mode changes and the alert-actions switch default OFF for a browser only', async () => {
+  // Both were denied outright to a browser before they had permissions, and
+  // switching to EDIT lifts the master gate for every surface, so unset must mean
+  // refused. ShowTrak Remote could always do both.
   const Mod = load({ settings: {}, mode: 'SHOW' });
   for (const Prefix of ['WEBUI', 'REMOTE']) {
     for (const Channel of ['Mode:Set', 'AlertActionsEnabled:Set']) {
       assert.deepEqual(
         await Mod.AuthorizeChannel(Prefix, Channel),
-        { allowed: false, reason: 'forbidden' },
-        `${Prefix} reached "${Channel}" with no permission set`
+        Prefix === 'REMOTE'
+          ? { allowed: true, reason: null }
+          : { allowed: false, reason: 'forbidden' },
+        `${Prefix} and "${Channel}" with no permission set`
       );
     }
   }
