@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 
 const { installHowl } = require('./helpers/renderer-stubs');
@@ -17,6 +18,9 @@ installHowl();
 // A notification is taken away after five seconds; the run need not wait for it.
 const KeepAliveTimeout = global.setTimeout;
 global.setTimeout = (...Args) => KeepAliveTimeout(...Args).unref();
+
+const cssPart = (Name) =>
+  fs.readFileSync(path.join(__dirname, '..', 'src', 'UI', 'css', 'parts', Name), 'utf8');
 
 const APP = path.join(__dirname, '..', 'dist-test', 'UI', 'js', 'app');
 const State = require(path.join(APP, 'state/index.js'));
@@ -258,4 +262,11 @@ test('the question reads like the action it is about', () => {
     ),
     'Mute Output - Channel 3'
   );
+});
+
+test('a very long value scrolls inside the question and leaves its buttons on screen', () => {
+  const Rule = /\.confirm-toast-msg \{([^}]*)\}/.exec(cssPart('04-1-confirm-dialogs.css'))[1];
+  assert.match(Rule, /max-height: 50vh;/);
+  assert.match(Rule, /overflow-y: auto;/);
+  assert.match(Rule, /overflow-wrap: anywhere;/);
 });

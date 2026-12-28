@@ -4281,8 +4281,11 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
   font-size: var(--fs-md);
   line-height: 1.3;
   color: var(--text-strong);
-  /* A long name or value wraps instead of pushing the buttons out. */
+  /* A long name or value wraps, and a very long one scrolls in here, instead of
+     pushing the buttons out. */
   overflow-wrap: anywhere;
+  max-height: 50vh;
+  overflow-y: auto;
 }
 #SHOWTRAK_CONFIRM_TOAST .confirm-toast-actions {
   display: flex;
