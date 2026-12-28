@@ -145,7 +145,7 @@ const Settings: MonitoringSettingField[] = [
     Type: 'string',
     Default: '',
     Advanced: true,
-    Note: 'Sent via /connect when the workspace requires an OSC passcode. Actions need a passcode with control access unless QLab grants that without one.',
+    Note: 'Sent via /connect when the workspace requires an OSC passcode. QLab passcodes are four digits, and nothing is sent until all four are typed. Actions need a passcode with control access unless QLab grants that without one.',
   },
 ];
 
@@ -337,7 +337,12 @@ function ResolveConnectionParams(Target: MonitoringTargetLike): {
   const Cfg = (Target && Target.Settings) || {};
   const Port = Number.isFinite(Cfg.Port) ? (Cfg.Port as number) | 0 : DEFAULT_OSC_PORT;
   const Workspace = Cfg.Workspace == null ? '' : String(Cfg.Workspace).trim();
-  const Passcode = Cfg.Passcode == null ? '' : String(Cfg.Passcode);
+  // QLab's passcodes are four digits. A shorter one is one that is still being typed
+  // (the form saves while it is), and it is not sent: QLab counts every wrong
+  // passcode and makes the client wait longer each time. Until it is whole the check
+  // is the one without a passcode.
+  const Typed = Cfg.Passcode == null ? '' : String(Cfg.Passcode).trim();
+  const Passcode = Typed.length < 4 ? '' : Typed;
   if (!Address) return { Address, Port, Workspace, Passcode, Error: 'No address configured' };
   if (!IsValidPort(Port))
     return { Address, Port, Workspace, Passcode, Error: `Invalid port: ${Port}` };

@@ -66,6 +66,27 @@ test('qlab5 uses a passcode that is corrected on the check at once', async (t) =
   });
 });
 
+// The form saves while a passcode is being typed, so each beginning of it would be a
+// connection of its own that hands QLab a wrong passcode, and QLab counts those.
+// QLab's passcodes are four digits: nothing shorter is sent.
+test('qlab5 sends no passcode that is still being typed', async (t) => {
+  const open = [{ ...hamlet('1111'), cues: [CUE_5] }];
+  const settings = { ...cueSettings, Passcode: '1' };
+  await withCheck(t, { open, settings }, async ({ qlab, check }) => {
+    await waitFor(() => cueDetail(check)[0] === DENIED, 'the refusal to be shown');
+    for (const typed of ['11', '111', ' 111 ']) {
+      check.target.Settings.Passcode = typed;
+      check.run();
+      await settle();
+      assert.deepEqual(cueDetail(check), [DENIED, true], typed);
+    }
+    assert.deepEqual(qlab.passcodes(), []);
+    check.target.Settings.Passcode = ' 1111 ';
+    await waitFor(() => cueDetail(check)[0] === '1/1 running', 'the whole passcode to be used');
+    assert.deepEqual(qlab.passcodes(), [['/connect', '1111']]);
+  });
+});
+
 // Whatever differs in the passcode makes it another connection, and nothing of the
 // passcode can be read from the name a connection is kept under.
 test('qlab5 keeps a connection for each passcode, under a name that does not hold it', () => {
