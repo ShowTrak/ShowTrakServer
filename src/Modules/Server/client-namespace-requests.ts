@@ -11,6 +11,7 @@ import { Manager as SocketValidation } from '../SocketValidation';
 import { Manager as SettingsManager } from '../SettingsManager';
 import { Manager as VariableManager } from '../VariableManager';
 import { BuildSecureOffer } from '../SecureTransport/policy';
+import { IsOwnRequest } from './client-answers';
 import type { AckPayloadOf, ClientConnection } from './client-namespace-context';
 
 const Logger = CreateLogger('WebServer');
@@ -195,7 +196,8 @@ function RegisterIntegratedClientHandlers({ socket, GuardedOn }: ClientConnectio
       SocketValidation.RequestID(RequestID),
       SocketValidation.ExecutionError(Error),
     ],
-    (RequestID: string, Error: string | null) => {
+    async (RequestID: string, Error: string | null) => {
+      if (!(await IsOwnRequest(socket, 'IntegratedEventResponse', RequestID))) return;
       Logger.log(`Received Integrated Event Response for RequestID: ${RequestID}`);
       ScriptExecutionManager.Complete(RequestID, Error).catch((err) =>
         Logger.error('Failed to complete integrated event execution:', err)

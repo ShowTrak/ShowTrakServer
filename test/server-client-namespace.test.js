@@ -150,7 +150,12 @@ test('Server client namespace wires telemetry handlers and disconnect cleanup', 
       },
     },
     '../ScriptManager': { Manager: { GetScriptsForClients: async () => [{ ID: 's1' }] } },
-    '../ScriptExecutionManager': { Manager: { Complete: async () => (calls.complete += 1) } },
+    '../ScriptExecutionManager': {
+      Manager: {
+        GetExecution: async () => ({ Client: { UUID: 'client-1' } }),
+        Complete: async () => (calls.complete += 1),
+      },
+    },
     '../ServerIdentity': { Manager: { GetIdentityToken: () => 'server-token-1' } },
   });
 

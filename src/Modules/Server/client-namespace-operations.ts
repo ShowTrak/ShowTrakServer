@@ -9,6 +9,7 @@ import { Manager as IdentifyManager } from '../IdentifyManager';
 import { Manager as SocketValidation } from '../SocketValidation';
 import { Manager as TerminalManager } from '../TerminalManager';
 import { Manager as ElevationManager } from '../ElevationManager';
+import { IsOwnRequest } from './client-answers';
 import type { ClientConnection } from './client-namespace-context';
 
 const Logger = CreateLogger('WebServer');
@@ -92,7 +93,8 @@ function RegisterExecutionHandlers({ socket, GuardedOn }: ClientConnection): voi
       SocketValidation.RequestID(RequestID),
       SocketValidation.ExecutionError(Error),
     ],
-    (RequestID: string, Error: string | null) => {
+    async (RequestID: string, Error: string | null) => {
+      if (!(await IsOwnRequest(socket, 'ScriptExecutionResponse', RequestID))) return;
       Logger.log(`Received Script Execution Response for RequestID: ${RequestID}`);
       ScriptExecutionManager.Complete(RequestID, Error).catch((err) =>
         Logger.error('Failed to complete script execution:', err)
@@ -142,7 +144,8 @@ function RegisterExecutionHandlers({ socket, GuardedOn }: ClientConnection): voi
       SocketValidation.RequestID(RequestID),
       ...SocketValidation.ExecutionProgress(Progress, StatusText),
     ],
-    (RequestID: string, Progress: number, StatusText: string | null) => {
+    async (RequestID: string, Progress: number, StatusText: string | null) => {
+      if (!(await IsOwnRequest(socket, 'ScriptExecutionProgress', RequestID))) return;
       ScriptExecutionManager.UpdateProgress(RequestID, Progress, StatusText).catch((err) =>
         Logger.error('Failed to update script execution progress:', err)
       );
