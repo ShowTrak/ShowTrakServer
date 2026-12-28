@@ -22,6 +22,7 @@ import { ApplyMonitorInfoEditMode } from './monitor-info-edit';
 import { ApplyMonitoringLock } from './monitoring-lock';
 import { ApplyDummyInfoEditMode } from './dummy-info-edit';
 import { ApplyFreeKioskInfoEditMode } from './freekiosk-info-edit';
+import { ApplyUpdateManagerButtonLocks } from './update-manager';
 import { ParseViewMode, ResolveStoredViewMode } from './lib/list-view';
 
 // --- View mode (Grid | Compact | List) ---------------------------------------
@@ -304,6 +305,7 @@ export function InitMode() {
       ApplyMonitorInfoEditMode();
       ApplyDummyInfoEditMode();
       ApplyMonitoringLock();
+      ApplyUpdateManagerButtonLocks();
       void ApplyFreeKioskInfoEditMode().catch((err) =>
         HandleNonFatalError('Mode:ApplyFreeKioskInfoEditMode', err)
       );

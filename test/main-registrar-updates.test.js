@@ -27,6 +27,7 @@ const state = {
   clients: [null, []],
   hasWindow: true,
   channel: 'Stable',
+  mode: 'EDIT',
 };
 
 const updateMgr = recordingManager({
@@ -79,6 +80,7 @@ const restore = installModuleMocks([
   { match: matchesModule('/Modules/ClientManager'), value: { Manager: clientMgr } },
   { match: matchesModule('/Modules/Server'), value: { Manager: serverMgr } },
   { match: matchesModule('/Modules/SettingsManager'), value: { Manager: settingsMgr } },
+  { match: matchesModule('/Modules/ModeManager'), value: { Manager: { Get: () => state.mode } } },
 ]);
 test.after(() => restore());
 
@@ -101,6 +103,7 @@ test.beforeEach(() => {
   state.clients = [null, []];
   state.hasWindow = true;
   state.channel = 'Stable';
+  state.mode = 'EDIT';
   pushes.length = 0;
   for (const M of [updateMgr, clientMgr, serverMgr]) M.__calls.length = 0;
 });
@@ -203,6 +206,17 @@ test('UpdateManager:DownloadRelease converts a throw into an error tuple', async
 });
 
 // --- UpdateManager:DeployRelease: the guards -------------------------------
+
+test('DeployRelease refuses in Show mode, whatever asks for it', async () => {
+  state.mode = 'SHOW';
+  state.clients = [null, [client('client-uuid-1')]];
+  const [Err, Result] = await GetHandler('UpdateManager:DeployRelease')(null, 'v3.14.0', [
+    'client-uuid-1',
+  ]);
+  assert.match(Err, /Edit mode/);
+  assert.equal(Result, null);
+  assert.equal(serverMgr.__callsTo('ExecuteBulkRequest').length, 0);
+});
 
 test('DeployRelease refuses when no build has been downloaded', async () => {
   const Handler = GetHandler('UpdateManager:DeployRelease');

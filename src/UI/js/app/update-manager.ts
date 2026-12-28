@@ -16,6 +16,7 @@ import {
   PickDefaultReleaseTag,
 } from './lib/update-release-options';
 import {
+  AppMode,
   UpdateManagerClientProgress,
   UpdateManagerDownloadInProgress,
   UpdateManagerReleaseOptions,
@@ -220,7 +221,9 @@ export function ApplyUpdateManagerButtonLocks() {
     selectedTag &&
     String(UpdateManagerReleaseStatus.ReleaseVersion) === selectedTag
   );
+  const ShowMode = AppMode !== 'EDIT';
   const DisableDeploy =
+    ShowMode ||
     UpdateManagerDownloadInProgress ||
     UpdateManagerRunning ||
     !HasReadyBuild ||
@@ -229,6 +232,7 @@ export function ApplyUpdateManagerButtonLocks() {
   const DisableDownload = UpdateManagerDownloadInProgress || UpdateManagerRunning;
 
   $('#UPDATE_MANAGER_DEPLOY_ALL').prop('disabled', DisableDeploy);
+  $('#UPDATE_MANAGER_DEPLOY_HINT').toggleClass('d-none', !ShowMode);
   $('#UPDATE_MANAGER_DOWNLOAD_LATEST').prop('disabled', DisableDownload);
   RenderUpdateManagerReleaseBadge();
 }
@@ -415,8 +419,8 @@ export async function RunUpdateManagerDeployAll() {
     return;
   }
 
-  // A pre-release build needs an explicit confirmation (the server also
-  // refuses one without it, and refuses it outright on the Stable channel).
+  // Always asked first: it restarts every one of them. (A pre-release the server also
+  // refuses without this, and refuses outright on the Stable channel.)
   const options = Array.isArray(UpdateManagerReleaseOptions) ? UpdateManagerReleaseOptions : [];
   const IsPrerelease =
     IsPrereleaseTag(options, selectedTag) ||
@@ -425,21 +429,21 @@ export async function RunUpdateManagerDeployAll() {
       UpdateManagerReleaseStatus.Prerelease &&
       String(UpdateManagerReleaseStatus.ReleaseVersion) === selectedTag
     );
-  if (IsPrerelease) {
-    const Plural = SelectedTargets.length === 1 ? '' : 's';
-    const Confirmed = await CriticalConfirmationDialog({
-      title: 'Deploy a pre-release?',
-      message: `${selectedTag} is a pre-release build of ShowTrak Client. It has not had the testing a full release gets. Deploy it to ${SelectedTargets.length} client${Plural}?`,
-      items: SelectedTargets.map((UUID) => {
-        const Client = (Array.isArray(__LastClients) ? __LastClients : []).find(
-          (Entry: ClientView) => Entry.UUID === UUID
-        );
-        return (Client && (Client.Nickname || Client.Hostname)) || UUID;
-      }),
-      confirmLabel: 'Deploy Pre-release',
-    });
-    if (!Confirmed) return;
-  }
+  const Count = `${SelectedTargets.length} client${SelectedTargets.length === 1 ? '' : 's'}`;
+  const Confirmed = await CriticalConfirmationDialog({
+    title: IsPrerelease ? 'Deploy a pre-release?' : `Update ${Count}?`,
+    message: IsPrerelease
+      ? `${selectedTag} is a pre-release build of ShowTrak Client. It has not had the testing a full release gets. Deploy it to ${Count}?`
+      : `ShowTrak Client ${selectedTag} is installed on ${Count}, and ShowTrak Client restarts on each of them.`,
+    items: SelectedTargets.map((UUID) => {
+      const Client = (Array.isArray(__LastClients) ? __LastClients : []).find(
+        (Entry: ClientView) => Entry.UUID === UUID
+      );
+      return (Client && (Client.Nickname || Client.Hostname)) || UUID;
+    }),
+    confirmLabel: IsPrerelease ? 'Deploy Pre-release' : 'Deploy Release',
+  });
+  if (!Confirmed) return;
 
   setUpdateManagerRunning(true);
   ApplyUpdateManagerButtonLocks();

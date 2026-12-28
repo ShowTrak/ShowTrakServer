@@ -10,6 +10,7 @@ import { getMainWindow, hasMainWindow } from '../app-window';
 import { normalizeVersionToken } from '../local-scripts';
 import { Manager as AppUpdater } from '../app-updater';
 import { Manager as UpdateManager } from '../../Modules/UpdateManager';
+import { Manager as ModeManager } from '../../Modules/ModeManager';
 import { Manager as SettingsManager } from '../../Modules/SettingsManager';
 import { NormalizeUpdateChannel, type UpdateChannel } from '@showtrak/protocol/runtime';
 import {
@@ -125,6 +126,10 @@ function registerClientDeployment(): void {
     'UpdateManager:DeployRelease',
     async (_Event: unknown, Tag: unknown, Targets: unknown, ConfirmPrerelease: unknown) => {
       try {
+        // An update restarts the clients, which is never wanted during a show.
+        if (ModeManager.Get() !== 'EDIT') {
+          return ['Switch to Edit mode to deploy a client update', null];
+        }
         const Status = await UpdateManager.GetStatus();
         if (!Status || !Status.Ready || !Status.ReleaseVersion) {
           return ['Download a release build before deploying', null];
