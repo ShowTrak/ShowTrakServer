@@ -28,6 +28,8 @@ import {
 import { LoadXterm } from './lib/xterm-loader';
 import { OnSettingsChanged, Settings } from './state';
 import { Capabilities } from './state/capabilities';
+import { closeModal } from './lib/modal';
+import { ConfirmationDialog } from './lib/toasts';
 import { HandleNonFatalError, Safe } from './utils';
 import { IsModalResizing, MODAL_RESIZED_EVENT } from './modal-resize';
 
@@ -408,8 +410,46 @@ export function RenderClientInfoTerminal(Client: ClientView): void {
   if (First && IsTabActive()) OnTabShown(true);
 }
 
+// A click beside the dialog, or Escape, while a session is connected: closing the
+// dialog ends the shell and whatever runs in it, so that is asked first. Answers
+// whether the dialog must stay open for now. (The close button is no accident.)
+let Asking = false;
+function AskBeforeClosing(): boolean {
+  if (State !== 'open') return false;
+  if (Asking) return true;
+  Asking = true;
+  ConfirmationDialog(
+    'The Live Terminal is connected. Closing this window ends it, with anything still running in it.',
+    { ConfirmLabel: 'End Terminal' }
+  )
+    .then((Confirmed) => {
+      if (Confirmed) closeModal('SHOWTRAK_CLIENT_INFO');
+      else FocusTerminal();
+    })
+    .catch((Err: unknown) => HandleNonFatalError('Terminal:AskBeforeClosing', Err))
+    .finally(() => {
+      Asking = false;
+    });
+  return true;
+}
+
+// Before the dialog's own handlers, which are added when it first opens.
+function WireAskBeforeClosing(): void {
+  const Modal = document.getElementById('SHOWTRAK_CLIENT_INFO');
+  if (!Modal) return;
+  Modal.addEventListener('click', (Event) => {
+    if (Event.target === Modal && AskBeforeClosing()) Event.stopImmediatePropagation();
+  });
+  Modal.addEventListener('keydown', (Event) => {
+    if (Event.key !== 'Escape' || !AskBeforeClosing()) return;
+    Event.preventDefault();
+    Event.stopImmediatePropagation();
+  });
+}
+
 export function InitClientInfoTerminal(): void {
   if (Capabilities.isWeb) return;
+  WireAskBeforeClosing();
 
   OnClientInfoTabShown((Key) => OnTabShown(Key === 'terminal'));
   OnSettingsChanged(SyncFeature);

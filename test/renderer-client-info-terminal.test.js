@@ -57,8 +57,13 @@ global.ResizeObserver = class {
   disconnect() {}
 };
 global.requestAnimationFrame = (run) => run();
+// The dialog itself remembers what is listened for on it.
+const onDialog = {};
+const dialog = Object.assign(fakeElement(), {
+  addEventListener: (event, run) => (onDialog[event] = run),
+});
 global.document = {
-  getElementById: () => fakeElement(),
+  getElementById: (id) => (id === 'SHOWTRAK_CLIENT_INFO' ? dialog : fakeElement()),
   querySelector: () => null,
   querySelectorAll: () => [],
   createElement: () => fakeElement(),
@@ -134,4 +139,31 @@ test('a session that has ended does not take the keyboard', async () => {
   focused = 0;
   fire('shown');
   assert.equal(focused, 0);
+});
+
+/** Fires an event on the dialog; answers whether it was kept from closing the dialog. */
+function stopped(event, details) {
+  let kept = false;
+  onDialog[event]({
+    ...details,
+    preventDefault() {},
+    stopImmediatePropagation: () => (kept = true),
+  });
+  return kept;
+}
+
+test('a click beside the dialog or Escape does not close it while a session is connected', async () => {
+  // Nothing is connected yet: both close the dialog as ever.
+  assert.equal(stopped('click', { target: dialog }), false);
+  assert.equal(stopped('keydown', { key: 'Escape' }), false);
+
+  await openFromMenu();
+  assert.equal(stopped('click', { target: dialog }), true);
+  assert.equal(stopped('keydown', { key: 'Escape' }), true);
+  // A click inside the dialog and any other key are none of its business.
+  assert.equal(stopped('click', { target: {} }), false);
+  assert.equal(stopped('keydown', { key: 'a' }), false);
+
+  sendExit({ SessionID: `s${sessions}`, ExitCode: 0, Signal: null, Reason: null });
+  assert.equal(stopped('click', { target: dialog }), false);
 });
