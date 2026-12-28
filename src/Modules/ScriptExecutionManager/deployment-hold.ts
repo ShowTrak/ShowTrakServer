@@ -4,6 +4,7 @@
 // deployment that is due has reached it would use the old settings. The queue
 // (./index) asks here before it sends one. main/deployment says what is due; the
 // queue says what was sent and what was answered.
+import { CompareLooseVersions } from '@showtrak/protocol/common';
 
 /** The name a script deployment has in the execution list. */
 export const DEPLOY_TASK_NAME = 'Deploying Scripts';
@@ -30,10 +31,83 @@ const Expected = new Set<Expectation>();
 // The last one sent to each client, until that client answers it. A task that ran
 // into its time limit is still here: the client may well be downloading.
 const Sent = new Map<string, SentDeployment>();
-// The clients whose last deployment failed, and why. They may hold an old version, so
-// nothing runs there until one succeeds. In memory only: a client is deployed to when
-// it connects after a restart, if it needs it.
-const Failed = new Map<string, string>();
+
+interface FailedDeployment {
+  /** What the client answered. */
+  Text: string;
+  /** The scripts it did not bring, each with what was said of it. Null: any of them. */
+  Scripts: Map<string, string> | null;
+}
+// The clients whose last deployment failed, and why. They may hold an old version of
+// the scripts it did not bring, so none of those runs there until one succeeds. In
+// memory only: a client is deployed to when it connects after a restart, if it needs it.
+const Failed = new Map<string, FailedDeployment>();
+
+// A client's answer is cut off at this length on arrival (SocketValidation.ExecutionError).
+// What was cut off may have named more scripts.
+const ANSWER_CUT_AT = 2048;
+// How ShowTrak Client (3.32.1-beta05 and later) begins what it says of each file or
+// script it could not deploy. It goes on to the next file after any of these, joins
+// them with "; " and leaves every script it names none of complete and current.
+const FAILURE_BEGINS = [
+  'Failed to download ',
+  'Failed to deploy ',
+  'Refusing to deploy ',
+  'Not deploying ',
+  'Failed to create folder ',
+  'Invalid command JSON (Script.json) for ',
+];
+// Where those name the script. A script ID is a folder name of letters, digits, "_"
+// and "-" (ScriptManager), and each of these says where it ends, so "Cues" is never
+// read out of "Cues_2".
+const SCRIPT_NAMED = new RegExp(
+  [
+    // "... deploy <ID>/<file>: ...", "Not deploying <ID>/<file>: ..." and "Refusing to
+    // deploy <ID>: script ID escapes the scripts directory"
+    '(?<=deploy(?:ing)? )[\\w-]+(?=/|: script ID escapes)',
+    // "Failed to create folder <folder> for <ID>: ..."
+    '(?<= for )[\\w-]+(?=: )',
+    // "Failed to download <file> from http://<server>/<ID>/<file>: ..."
+    '(?<=://[^/\\s]+/)[\\w-]+(?=/)',
+    // "Invalid command JSON (Script.json) for <ID>", with or without " (<why>)"
+    '(?<=\\(Script\\.json\\) for )[\\w-]+(?=$| \\()',
+  ].join('|'),
+  'g'
+);
+
+/**
+ * The scripts a failed deployment did not bring, read from the client's answer, each
+ * with what the client said of it. Null when the text does not tell: it then counts
+ * for every script. That is so for anything but a list of the failures above (a lost
+ * connection, an error that ended the whole deployment, a text that was cut off, one
+ * a later client words differently), and for a file name with "; " in it.
+ *
+ * A file name may hold anything else, also what reads like another failure, so every
+ * part is searched for every way of naming a script: one script too many is then held
+ * back, never one too few.
+ */
+export function ScriptsNotDeployed(Text: string): Map<string, string> | null {
+  if (Text.length >= ANSWER_CUT_AT) return null;
+  const Scripts = new Map<string, string>();
+  for (const Part of Text.split('; ')) {
+    const Named = new Set(Part.match(SCRIPT_NAMED));
+    if (Named.size === 0 || !FAILURE_BEGINS.some((Start) => Part.startsWith(Start))) return null;
+    for (const ID of Named) Scripts.set(ID, Scripts.has(ID) ? `${Scripts.get(ID)}; ${Part}` : Part);
+  }
+  return Scripts;
+}
+
+// ShowTrak Client before this version cannot fetch a file with "#" or "%" in its name,
+// so one such file fails every deployment to it. Its runs go ahead whatever became
+// of the deployment, as they did with Server 3.37.0. A version that cannot be read
+// counts as older.
+const FAILURES_COUNT_FROM = '3.32.1-beta05';
+
+/** The part of a client that says whether its failed deployments count. */
+interface DeployedClient {
+  UUID: string;
+  Version?: string | null;
+}
 
 let OnNoLongerDue: () => void = () => {};
 let Deploy: (UUID: string) => void = () => {};
@@ -49,14 +123,32 @@ export function SetDeploymentRequester(Requester: (UUID: string) => void): void 
 
 /** Why this client's last deployment failed, or null when it did not. */
 export function GetDeploymentFailure(UUID: string): string | null {
-  return Failed.get(UUID) ?? null;
+  return Failed.get(UUID)?.Text ?? null;
 }
 
-// A run was asked for. After a failed deployment that is reason to try once more,
-// unless one is on its way already. Nothing else tries again by itself, so a client
-// that keeps failing gets no more of them than there are runs.
-export function RetryFailedDeployment(UUID: string): void {
-  if (Failed.has(UUID) && !IsDeploymentDue(UUID)) Deploy(UUID);
+/**
+ * Why a run of this script may not start on this client: its last deployment failed
+ * and did not bring this script. Null when it brought it, or did not fail.
+ */
+export function DescribeFailedDeployment(Client: DeployedClient, ScriptID: string): string | null {
+  const Failure = Failed.get(Client.UUID);
+  if (!Failure) return null;
+  if (CompareLooseVersions(String(Client.Version || ''), FAILURES_COUNT_FROM) < 0) return null;
+  if (!Failure.Scripts)
+    return `the latest version of the scripts could not be deployed to this client (${Failure.Text})`;
+  const Reason = Failure.Scripts.get(ScriptID);
+  return Reason === undefined
+    ? null
+    : `the latest version of this script could not be deployed to this client (${Reason})`;
+}
+
+// A run was asked for. After a failed deployment that did not bring its script, that is
+// reason to try once more, unless one is on its way already. Nothing else tries again
+// by itself, so a client that keeps failing gets no more of them than there are runs.
+export function RetryFailedDeployment(Client: DeployedClient, ScriptID: string): void {
+  if (DescribeFailedDeployment(Client, ScriptID) !== null && !IsDeploymentDue(Client.UUID)) {
+    Deploy(Client.UUID);
+  }
 }
 
 export function ExpectDeployment(UUIDs: string[] | null): ExpectedDeployment {
@@ -91,8 +183,10 @@ export function NoteDeploymentAnswered(RequestID: string, Err: unknown): string 
   for (const [UUID, Deployment] of Sent) {
     if (Deployment.RequestID !== RequestID) continue;
     Sent.delete(UUID);
-    if (Err) Failed.set(UUID, String((Err as Error).message || Err));
-    else Failed.delete(UUID);
+    if (Err) {
+      const Text = String((Err as Error).message || Err);
+      Failed.set(UUID, { Text, Scripts: ScriptsNotDeployed(Text) });
+    } else Failed.delete(UUID);
     return UUID;
   }
   return null;

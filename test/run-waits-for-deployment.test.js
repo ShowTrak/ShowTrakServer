@@ -1,5 +1,7 @@
 // A run asked for while a newer version of the scripts is still on its way to the
 // client waits for it: the client would run the copy it holds, with the old settings.
+// After a deployment that failed, only the scripts whose own files did not arrive are
+// held back.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -133,6 +135,7 @@ test.beforeEach(async (t) => {
     Clients.set(UUID, {
       UUID,
       OperatingSystem: 'Linux',
+      Version: '3.32.1-beta06',
       Online: true,
       ScriptsFingerprint: 'fp',
       Elevation: { Available: true, Mode: 'native' },
@@ -352,10 +355,10 @@ test('a deployment lost with the connection fails the run that waited for it', a
 // --- After a deployment that failed --------------------------------------------
 
 /** a's client answers the deployment of a save with an error. */
-async function failDeployment(t) {
+async function failDeployment(t, Why = 'disk full') {
   save({ Timeout: 5000 });
   await afterDebounce(t);
-  await answer(0, 'disk full');
+  await answer(0, Why);
   await answer(1);
   t.mock.timers.tick(200);
   await flush();
@@ -502,5 +505,120 @@ test('a mended Script.json is deployed, and the script runs once it has arrived'
   await afterDebounce(t);
   assert.deepEqual(Runs, []);
   await answer(2);
+  assert.deepEqual(ranOn(), ['a']);
+});
+
+// --- Only the script whose own files did not arrive ------------------------------
+
+const NOT_FETCHED =
+  'Failed to download locked.dat from https://10.0.0.5:3000/s/locked.dat: 500 Internal Server Error';
+const refusedFor = (What, Why) =>
+  `Not started: the latest version of ${What} could not be deployed to this client (${Why})`;
+const withAnotherScript = () => (Others = [script({ ID: 't', Name: 't' })]);
+
+test('after a deployment that failed on one script, another script runs at once', async (t) => {
+  withAnotherScript();
+  await failDeployment(t, NOT_FETCHED);
+  await SEM.AddToQueue('a', 't');
+  await flush();
+  assert.deepEqual(ranOn(), ['a'], 'held back for a file of another script');
+  assert.equal(deploysTo('a'), 1, 'and it is no reason to deploy again');
+});
+
+test('the script whose file did not arrive deploys again first, and is refused with what failed for it', async (t) => {
+  withAnotherScript();
+  await failDeployment(t, NOT_FETCHED);
+  const ID = await SEM.AddToQueue('a', 's');
+  await flush();
+  assert.equal(deploysTo('a'), 2);
+  assert.deepEqual(Runs, []);
+  await answer(2, NOT_FETCHED);
+  assert.equal((await row(ID)).Error, refusedFor('this script', NOT_FETCHED));
+  // Once the file can be fetched, the next run brings it and starts.
+  await SEM.AddToQueue('a', 's');
+  await flush();
+  assert.equal(deploysTo('a'), 3);
+  await answer(3);
+  assert.deepEqual(ranOn(), ['a']);
+});
+
+test('a run that waited is refused only if its own script did not arrive', async (t) => {
+  withAnotherScript();
+  save();
+  const Fine = await SEM.AddToQueue('a', 't');
+  const Stopped = await SEM.AddToQueue('a', 's');
+  await afterDebounce(t);
+  await answer(
+    0,
+    `Failed to deploy u/x.bin: EACCES: permission denied, open 'x.bin'; ${NOT_FETCHED}`
+  );
+  assert.deepEqual(ranOn(), ['a'], 'the script that did arrive was held back');
+  assert.equal((await row(Fine)).Status, 'Pending');
+  await SEM.Complete(Fine, null);
+  // Of the two failures, the one that is about this script.
+  assert.equal((await row(Stopped)).Error, refusedFor('this script', NOT_FETCHED));
+  assert.deepEqual(ranOn(), ['a']);
+});
+
+const CUT_OFF = Array.from({ length: 60 }, (_, i) => `Failed to deploy x${i}/a.bin: EACCES: denied`)
+  .join('; ')
+  .slice(0, 2048);
+for (const [What, Why] of Object.entries({
+  'the connection was lost': 'the connection to the client was lost',
+  'the client was not online': 'Client is not online',
+  'the client names no file': 'Failed to deploy scripts',
+  'part of the answer is not understood': `${NOT_FETCHED}; something a later client says`,
+  'the answer was cut off': CUT_OFF,
+})) {
+  test(`a failed deployment counts for every script when ${What}`, async (t) => {
+    withAnotherScript();
+    await failDeployment(t, Why);
+    const ID = await SEM.AddToQueue('a', 't');
+    await flush();
+    assert.deepEqual(Runs, [], 'it may be the script whose files did not arrive');
+    assert.equal(deploysTo('a'), 2, 'the run asks for one more deployment first');
+    await answer(2, Why);
+    assert.equal((await row(ID)).Error, refusedFor('the scripts', Why));
+  });
+}
+
+// --- Clients from before 3.32.1-beta05 -----------------------------------------
+// They cannot fetch a file with "#" or "%" in its name, so such a script fails every
+// deployment to them. With Server 3.37.0 their runs went ahead all the same.
+
+const ODD_NAME =
+  'Failed to download cue #1.txt from http://10.0.0.5:3000/s/cue #1.txt: 404 Not Found';
+
+for (const Version of ['3.31.0', '3.32.0-beta.9', '3.32.1-beta04', 'X.X.X', '', undefined]) {
+  test(`a client on version ${JSON.stringify(Version)} runs whatever became of its deployment`, async (t) => {
+    Clients.get('a').Version = Version;
+    await failDeployment(t, ODD_NAME);
+    await SEM.AddToQueue('a', 's');
+    await flush();
+    assert.deepEqual(ranOn(), ['a'], 'refused, or held back for another deployment');
+    assert.equal(deploysTo('a'), 1, 'a run is no reason to deploy to it again');
+  });
+}
+
+for (const Version of ['3.32.1-beta05', '3.32.1-beta06', '3.32.1', '3.33.0-beta01']) {
+  test(`a client on version ${Version} does not run a script that did not arrive`, async (t) => {
+    Clients.get('a').Version = Version;
+    await failDeployment(t, NOT_FETCHED);
+    const ID = await SEM.AddToQueue('a', 's');
+    await flush();
+    assert.equal(deploysTo('a'), 2);
+    await answer(2, NOT_FETCHED);
+    assert.equal((await row(ID)).Error, refusedFor('this script', NOT_FETCHED));
+    assert.deepEqual(Runs, []);
+  });
+}
+
+test('an older client still waits for a deployment under way, and runs when that has ended, failed or not', async (t) => {
+  Clients.get('a').Version = '3.31.0';
+  save();
+  await SEM.AddToQueue('a', 's');
+  await afterDebounce(t);
+  assert.deepEqual(Runs, []);
+  await answer(0, ODD_NAME);
   assert.deepEqual(ranOn(), ['a']);
 });

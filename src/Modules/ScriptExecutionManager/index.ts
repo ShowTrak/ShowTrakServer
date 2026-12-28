@@ -13,7 +13,7 @@ import { Manager as UUIDManager } from '../UUID';
 import { ExecutionLog } from './output-log';
 import {
   DEPLOY_TASK_NAME,
-  GetDeploymentFailure,
+  DescribeFailedDeployment,
   GetSentDeployment,
   IsDeploymentDue,
   NoteDeploymentAnswered,
@@ -300,14 +300,11 @@ function PumpClient(UUID: string | null | undefined): void {
     HoldForDeployment(UUID);
     return;
   }
-  // The deployment failed, and no other is on its way: the client would run the old
-  // version.
-  const Failure = GetDeploymentFailure(UUID);
+  // The last deployment did not bring this script, and no other is on its way: the
+  // client would run the old version.
+  const Failure = DescribeFailedDeployment(Next.Client, Next.Script.ID);
   if (Failure !== null) {
-    FailUnsent(
-      Next,
-      `Not started: the latest version of the scripts could not be deployed to this client (${Failure})`
-    );
+    FailUnsent(Next, `Not started: ${Failure}`);
     PumpClient(UUID);
     return;
   }
@@ -568,7 +565,7 @@ const Manager = {
       return RequestID;
     }
 
-    RetryFailedDeployment(UUID);
+    RetryFailedDeployment(Client, ScriptID);
     BroadcastManager.emit('ScriptExecutionUpdated', ScriptExecutions);
     // Dispatch now if the client is idle; otherwise this entry waits behind the
     // client's in-flight script and is dispatched when that one settles.
