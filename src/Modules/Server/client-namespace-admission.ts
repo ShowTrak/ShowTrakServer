@@ -13,6 +13,7 @@ import {
   BuildSecureOffer,
   GetClientEncryptionMode,
   JudgeClientTransport,
+  type ClientEncryptionMode,
 } from '../SecureTransport/policy';
 import { ProvenRoom } from './client-namespace-context';
 import type {
@@ -71,30 +72,38 @@ async function ApplyEncryptionChange(Namespace: ClientNamespaceState): Promise<v
   const Mode = await LoadEncryptionMode(Namespace);
   if (Mode === Previous) return;
   Logger.log(`Client encryption is now ${Mode}`);
-  if (Namespace.RequiredSwitchTimer) {
-    clearTimeout(Namespace.RequiredSwitchTimer);
-    Namespace.RequiredSwitchTimer = null;
-  }
-  const LetInUnderOff = new Set<ClientSocket>();
+  // Each change starts the time again, also for the connections an earlier change
+  // left waiting to be judged.
+  if (Namespace.RequiredSwitchTimer) clearTimeout(Namespace.RequiredSwitchTimer);
+  if (Namespace.JudgeTimer) clearTimeout(Namespace.JudgeTimer);
+  Namespace.RequiredSwitchTimer = null;
+  Namespace.JudgeTimer = null;
+  const Waiting = Namespace.LetInUnderOff;
+  Namespace.LetInUnderOff = new Set();
   for (const socket of io.sockets.sockets.values()) {
     socket.emit('SecurePolicy', BuildSecureOffer(Mode, socket.Encrypted));
     // A refused client reconnects and is judged under the new setting. So does
     // one that was let in with a different key from the one on record, now that
     // such a key is refused (Required) or no longer held against the client (Off).
     if (socket.Blocked || (Mode !== 'preferred' && socket.KeyChanged)) Bounce(socket);
-    else if (Previous === 'off' && IsUnproven(socket)) LetInUnderOff.add(socket);
+    else if (Waiting.has(socket) || (Previous === 'off' && IsUnproven(socket))) {
+      WaitOrJudge(Namespace, socket, Mode);
+    }
   }
-  JudgeAfterGrace(Namespace, LetInUnderOff);
+  if (Mode === 'preferred') JudgeAfterGrace(Namespace);
   if (Mode !== 'required') return;
   Namespace.RequiredSwitchTimer = setTimeout(() => {
     Namespace.RequiredSwitchTimer = null;
     if (Namespace.EncryptionMode !== 'required') return;
     for (const socket of io.sockets.sockets.values()) {
       // Still on plain HTTP, or encrypted without being the client proven (let in
-      // under Preferred with no key): refused, or judged, when it comes back.
-      const Plain = socket.Adopted && !socket.Encrypted && !socket.Blocked;
-      if (Plain || IsUnproven(socket)) Bounce(socket);
+      // under Off, or under Preferred with no key or with one that could not be
+      // put on record): refused, or judged, when it comes back.
+      if (socket.Adopted && !socket.Encrypted && !socket.Blocked) Bounce(socket);
+      else if (IsUnproven(socket)) BounceToJudge(socket, 'it is not the client proven');
     }
+    // The ones let in under Off were among them.
+    Namespace.LetInUnderOff = new Set();
     BounceUnjudged(Namespace);
   }, REQUIRED_SWITCH_GRACE_MS);
   if (typeof Namespace.RequiredSwitchTimer.unref === 'function') {
@@ -104,7 +113,8 @@ async function ApplyEncryptionChange(Namespace: ClientNamespaceState): Promise<v
 
 // An encrypted connection of a client this server knows that was let in without
 // being the client proven, and without a key that differs from the record: under
-// Off, where a key is neither put on record nor compared, or with no key at all.
+// Off, where a key is neither put on record nor compared, with no key at all, or
+// with a first key that could not be put on record.
 function IsUnproven(socket: ClientSocket): boolean {
   return (
     socket.Encrypted &&
@@ -115,25 +125,51 @@ function IsUnproven(socket: ClientSocket): boolean {
   );
 }
 
+// Dropped to come back and be judged, with the reason in the log: all that is
+// seen of it otherwise is a client that disconnected and came back.
+function BounceToJudge(socket: ClientSocket, Why: string): void {
+  Logger.log(`A connection of client ${socket.UUID} is dropped to be judged: ${Why}`);
+  Bounce(socket);
+}
+
 /**
- * Off was left: the encrypted connections that were let in under it without being
- * the client proven come back to be judged, their keys having been neither recorded
- * nor compared. Not at the switch. A client with no key on record gives its first
+ * Off was left, now or at an earlier change: an encrypted connection that was let
+ * in under it without being the client proven comes back to be judged, its key
+ * having been neither recorded nor compared. Not at the switch, unless a different
+ * key is on record for the client: with none on record the client gives its first
  * one when it has changed to TLS, which it does once no script is running, and
  * anything else connected under its ID would be back within a second of being
  * dropped and give the first key instead. So the clients get the time Required
- * gives them. Until then such a connection is not the client proven, as before.
+ * gives them, counted from the last change of the setting (JudgeAfterGrace under
+ * Preferred, Required's own timer under Required). Under Off there is nothing to
+ * judge it by, and it waits for the next change. Until it has come back it is not
+ * the client proven, as before.
  */
-function JudgeAfterGrace(Namespace: ClientNamespaceState, Sockets: Set<ClientSocket>): void {
-  if (Sockets.size === 0) return;
+function WaitOrJudge(
+  Namespace: ClientNamespaceState,
+  socket: ClientSocket,
+  Mode: ClientEncryptionMode
+): void {
+  if (Mode !== 'off' && PresentedKeyVerdict(socket) === 'mismatch') {
+    BounceToJudge(socket, 'let in while client encryption was off, with a different key');
+  } else {
+    Namespace.LetInUnderOff.add(socket);
+  }
+}
+
+/** Preferred: drop the connections that wait to be judged once the time is up. */
+function JudgeAfterGrace(Namespace: ClientNamespaceState): void {
+  if (Namespace.LetInUnderOff.size === 0) return;
+  // Every change of the setting clears this timer, so it ends under Preferred.
   const Timer = setTimeout(() => {
-    // Back under Off there is nothing to judge them by, and Required drops them
-    // itself when its own time is up.
-    if (Namespace.EncryptionMode !== 'preferred') return;
+    Namespace.JudgeTimer = null;
+    const Waiting = Namespace.LetInUnderOff;
+    Namespace.LetInUnderOff = new Set();
     for (const socket of Namespace.io.sockets.sockets.values()) {
-      if (Sockets.has(socket)) Bounce(socket);
+      if (Waiting.has(socket)) BounceToJudge(socket, 'let in while client encryption was off');
     }
   }, REQUIRED_SWITCH_GRACE_MS);
+  Namespace.JudgeTimer = Timer;
   if (typeof Timer.unref === 'function') Timer.unref();
 }
 

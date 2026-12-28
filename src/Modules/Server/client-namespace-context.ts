@@ -199,6 +199,13 @@ interface ClientNamespaceState {
   /** The setting has been read (until then EncryptionMode is only the default). */
   EncryptionModeKnown: boolean;
   RequiredSwitchTimer: NodeJS.Timeout | null;
+  /**
+   * Encrypted connections that were let in under Off without being the client
+   * proven, and have not come back to be judged since the setting left Off: see
+   * JudgeAfterGrace in ./client-namespace-admission, whose timer JudgeTimer is.
+   */
+  LetInUnderOff: Set<ClientSocket>;
+  JudgeTimer: NodeJS.Timeout | null;
 }
 
 /** One client connection: what each group of its handlers is registered with. */

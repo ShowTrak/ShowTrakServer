@@ -198,6 +198,8 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
     EncryptionMode: 'preferred',
     EncryptionModeKnown: false,
     RequiredSwitchTimer: null,
+    LetInUnderOff: new Set(),
+    JudgeTimer: null,
   };
   const EncryptionModeKnown = LoadEncryptionMode(Namespace).then(
     () => {},

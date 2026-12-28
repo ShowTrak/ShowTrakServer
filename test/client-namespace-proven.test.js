@@ -322,11 +322,13 @@ test('leaving Off, an encrypted connection that is not the client proven comes b
     );
 
     // Not at the switch: dropped then, whatever uses client-2's ID would be back
-    // with the first key before the client itself has changed to TLS.
+    // with the first key before the client itself has changed to TLS. Where a
+    // different key is on record there is no first key to wait for.
     await H.changeMode(mode);
+    assert.deepEqual([Other.conn.closed, First.conn.closed], [1, 0], mode);
+    H.sockets.delete(Other.id);
     t.mock.timers.tick(14_000);
-    assert.deepEqual([Other.conn.closed, First.conn.closed], [0, 0], mode);
-    assert.deepEqual([Other.Proven, First.Proven], [false, false], mode);
+    assert.deepEqual([First.conn.closed, First.Proven], [0, false], mode);
     t.mock.timers.tick(2_000);
     assert.deepEqual([Other.conn.closed, First.conn.closed], [1, 1], mode);
     assert.equal(Client.conn.closed, 0, mode);
@@ -348,12 +350,19 @@ test('one that has gone by then is left alone, and so are all of them back under
   const Back = await setup({ mode: 'Off' });
   const Unjudged = await Back.connect({ encrypted: true, key: KEY_B });
   await Back.changeMode('Preferred');
+  // The client itself has given its first key in the meantime. Under Off that is
+  // not held against the other connection either.
+  Back.store.set('client-1', KEY_A);
   await Back.changeMode('Off');
   t.mock.timers.tick(60_000);
   assert.equal(Unjudged.conn.closed, 0);
+  // It is still to be judged when Off is left again, and with that key on record
+  // there is nothing to wait for.
+  await Back.changeMode('Required');
+  assert.equal(Unjudged.conn.closed, 1);
 });
 
-test('Required coming in or going again before that time is up loses none of them', async (t) => {
+test('each change of the setting starts that time again, and loses none of them', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   // Off, Preferred and then Required: dropped once, when the time Required gives is up.
   const H = await setup({ mode: 'Off' });
@@ -366,15 +375,56 @@ test('Required coming in or going again before that time is up loses none of the
   t.mock.timers.tick(6_000);
   assert.equal(Later.conn.closed, 1);
 
-  // Off, Required and back to Preferred: dropped when the first time is up.
+  // Off, Required and back to Preferred: when the time since the last of them is up.
   const Back = await setup({ mode: 'Off' });
   const Sooner = await Back.connect({ encrypted: true, key: KEY_B });
   await Back.changeMode('Required');
   t.mock.timers.tick(10_000);
   await Back.changeMode('Preferred');
+  t.mock.timers.tick(14_000);
   assert.equal(Sooner.conn.closed, 0);
-  t.mock.timers.tick(6_000);
+  t.mock.timers.tick(2_000);
   assert.equal(Sooner.conn.closed, 1);
+
+  // Off, Preferred, then Required until after the first time would have been up,
+  // and Preferred again before Required's own is: nothing else would judge it.
+  const Hole = await setup({ mode: 'Off' });
+  const Kept = await Hole.connect({ encrypted: true, key: KEY_B });
+  await Hole.changeMode('Preferred');
+  t.mock.timers.tick(10_000);
+  await Hole.changeMode('Required');
+  t.mock.timers.tick(6_000);
+  await Hole.changeMode('Preferred');
+  t.mock.timers.tick(14_000);
+  assert.equal(Kept.conn.closed, 0);
+  t.mock.timers.tick(2_000);
+  assert.equal(Kept.conn.closed, 1);
+
+  // Off again in between: the time runs from when Off was left the second time.
+  const Twice = await setup({ mode: 'Off' });
+  const Early = await Twice.connect({ encrypted: true, key: KEY_B });
+  await Twice.changeMode('Preferred');
+  t.mock.timers.tick(5_000);
+  await Twice.changeMode('Off');
+  t.mock.timers.tick(9_000);
+  await Twice.changeMode('Preferred');
+  t.mock.timers.tick(14_000);
+  assert.equal(Early.conn.closed, 0);
+  t.mock.timers.tick(2_000);
+  assert.equal(Early.conn.closed, 1);
+
+  // The same for a plain connection when Required is set a second time.
+  const Again = await setup();
+  const Plain = await Again.connect({ encrypted: false });
+  await Again.changeMode('Required');
+  t.mock.timers.tick(5_000);
+  await Again.changeMode('Preferred');
+  t.mock.timers.tick(5_000);
+  await Again.changeMode('Required');
+  t.mock.timers.tick(14_000);
+  assert.equal(Plain.conn.closed, 0);
+  t.mock.timers.tick(2_000);
+  assert.equal(Plain.conn.closed, 1);
 });
 
 test('only a connection that was let in under Off, as a client this server knows', async (t) => {
@@ -396,6 +446,25 @@ test('only a connection that was let in under Off, as a client this server knows
   await Other.changeMode('Preferred');
   t.mock.timers.tick(60_000);
   assert.equal(Unrecorded.conn.closed, 0);
+
+  // Let in with no key once the setting was Preferred: judged there as well.
+  const After = await setup({ mode: 'Off' });
+  const Waits = await After.connect({ encrypted: true, key: KEY_B });
+  await After.changeMode('Preferred');
+  const NoKey = await After.connect({ encrypted: true });
+  assert.deepEqual([NoKey.Proven, !!NoKey.Transport], [false, true]);
+  t.mock.timers.tick(16_000);
+  assert.deepEqual([Waits.conn.closed, NoKey.conn.closed], [1, 0]);
+});
+
+test('a connection that Required has refused is not dropped again when that time is up', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const H = await setup({ keys: { 'client-1': KEY_A } });
+  await H.changeMode('Required');
+  const Refused = await H.connect({ encrypted: true, key: KEY_B });
+  assert.deepEqual([Refused.Blocked, Refused.Encrypted], [true, true]);
+  t.mock.timers.tick(16_000);
+  assert.equal(Refused.conn.closed, 0);
 });
 
 test('accepting the key lets the connection that presented it come back as the client proven', async () => {
