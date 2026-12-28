@@ -336,6 +336,23 @@ test('qlab5 gives the passcode again to a workspace that was opened again betwee
   });
 });
 
+// A workspace without a passcode has lost the request for updates all the same.
+test('qlab5 asks such a workspace for its updates again when it needs no passcode', async (t) => {
+  await withCheck(t, { open: [hamlet()] }, async ({ qlab, check }) => {
+    await check.waitForGreen();
+    assert.equal(qlab.count('/workspace/WS/updates'), 1);
+    qlab.reopen('WS');
+    qlab.state.hide = { uniqueID: 'WS', times: 1 };
+    await check.heartbeatAndRecheck();
+    assert.equal(qlab.count('/workspace/WS/updates'), 2, 'subscribed again');
+    assert.deepEqual(qlab.passcodes(), []);
+    assert.equal(check.run().Success, true);
+    // Once: the lists that follow have it, and nothing more is sent for them.
+    await check.heartbeat();
+    assert.equal(qlab.count('/workspace/WS/updates'), 2);
+  });
+});
+
 test('qlab5 with a blank workspace field stays where it is over one such list', async (t) => {
   const other = { uniqueID: 'OTHER', displayName: 'Macbeth.qlab5' };
   const settings = { Workspace: '' };
