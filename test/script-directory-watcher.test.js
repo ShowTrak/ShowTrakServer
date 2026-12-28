@@ -306,6 +306,196 @@ test('a look that a question overtook does not have the catalog read again', asy
   assert.equal(State.Reloads, 1);
 });
 
+// A question the file system cannot answer says nothing about the folder: a share
+// that is lost, a drive that was pulled, a server that is out of file handles. Taken
+// for a folder that somebody deleted, it would empty the catalog.
+function FailingQuestions(t, State) {
+  const Fails = { stat: null, lstat: null };
+  for (const Name of ['stat', 'lstat']) {
+    const Ask = fs.promises[Name];
+    t.mock.method(fs.promises, Name, async (Target, ...Rest) => {
+      if (Fails[Name] && Target === State.Dir) {
+        throw Object.assign(new Error(Fails[Name]), { code: Fails[Name] });
+      }
+      return Ask(Target, ...Rest);
+    });
+  }
+  return Fails;
+}
+
+test('a folder that cannot be asked about is not taken for gone', async (t) => {
+  const State = Rig(t);
+  FakeWatchers(t);
+  const to = Clock(t);
+  const Fails = FailingQuestions(t, State);
+  assert.ok(State.ensure() > 0);
+  let At = 0;
+  const look = async () => {
+    At += 5000;
+    await to(At, At + 350);
+    return State.Reloads;
+  };
+  for (const Code of ['EIO', 'EACCES', 'EMFILE', 'ETIMEDOUT', 'EPERM', 'UNKNOWN']) {
+    Fails.stat = Code;
+    assert.equal(await look(), 0, Code);
+  }
+  // It answers again, and is the folder it was: nothing to read.
+  Fails.stat = null;
+  assert.equal(await look(), 0);
+  // Nor is it gone while the question fails, even when it is.
+  Fails.stat = 'EIO';
+  fs.rmSync(State.Dir, { recursive: true });
+  assert.equal(await look(), 0);
+  // "No such file" from the path, and no answer about what the path itself is.
+  Fails.stat = null;
+  Fails.lstat = 'EIO';
+  assert.equal(await look(), 0);
+  // Asked and answered: there is no folder.
+  Fails.lstat = null;
+  assert.equal(await look(), 1);
+  assert.equal(await look(), 1);
+});
+
+// A link (on Windows a junction) to a folder on a drive or a share: the link is
+// there, what it points at is out of reach.
+test('a link whose folder is out of reach is not taken for gone', async (t) => {
+  const State = Rig(t);
+  FakeWatchers(t);
+  const to = Clock(t);
+  const Elsewhere = path.join(State.Outside, 'Elsewhere');
+  const Unplugged = path.join(State.Outside, 'Unplugged');
+  fs.mkdirSync(path.join(Elsewhere, 'Real'), { recursive: true });
+  fs.rmdirSync(State.Dir);
+  fs.symlinkSync(path.join(Elsewhere, 'Real'), State.Dir, 'junction');
+  assert.ok(State.ensure() > 0);
+  fs.renameSync(Elsewhere, Unplugged);
+  await to(5000, 5350);
+  assert.equal(State.Reloads, 0, 'out of reach');
+  fs.renameSync(Unplugged, Elsewhere);
+  await to(10_000, 10_350);
+  assert.equal(State.Reloads, 0, 'within reach again, and the folder it was');
+  fs.unlinkSync(State.Dir);
+  await to(15_000, 15_350);
+  assert.equal(State.Reloads, 1, 'the link itself is gone');
+});
+
+// A drive that was pulled takes the folder's own folder with it.
+test('a folder whose own folder is not there is not taken for gone', async (t) => {
+  const State = Rig(t);
+  FakeWatchers(t);
+  const to = Clock(t);
+  const Drive = path.join(State.Outside, 'Drive');
+  const Pulled = path.join(State.Outside, 'Pulled');
+  State.Dir = path.join(Drive, 'Scripts');
+  fs.mkdirSync(State.Dir, { recursive: true });
+  assert.ok(State.ensure() > 0);
+  fs.renameSync(Drive, Pulled);
+  await to(5000, 5350);
+  assert.equal(State.Reloads, 0, 'pulled');
+  fs.renameSync(Pulled, Drive);
+  await to(10_000, 10_350);
+  assert.equal(State.Reloads, 0, 'back, and the folder it was');
+  // Where its own folder is, and is no folder, there is no Scripts folder in it.
+  fs.rmSync(Drive, { recursive: true });
+  fs.writeFileSync(Drive, '');
+  await to(15_000, 15_350);
+  assert.equal(State.Reloads, 1);
+});
+
+// A share that is lost takes its watch with it, and cannot be asked. Once it can,
+// it is read: it may have changed while nobody was listening, and it is the reading
+// that has it watched again.
+test('a watch that is lost with its folder is started again once the folder answers', async (t) => {
+  const State = Rig(t);
+  const Fakes = FakeWatchers(t);
+  const to = Clock(t);
+  const Fails = FailingQuestions(t, State);
+  let Reloads = 0;
+  const reload = async () => {
+    Reloads += 1;
+    EnsureScriptDirectoryWatcher(State.Dir, reload);
+  };
+  assert.ok(EnsureScriptDirectoryWatcher(State.Dir, reload) > 0);
+  Fails.stat = 'EIO';
+  Fakes[0].emit('error', new Error('EIO'));
+  assert.equal(Fakes[0].Closed, 1);
+  await settled();
+  await to(350, 5000, 5350);
+  assert.deepEqual([Reloads, Fakes.length], [0, 1], 'not while it cannot be asked about');
+  Fails.stat = null;
+  await to(10_000, 10_349);
+  assert.equal(Reloads, 0);
+  await to(10_350);
+  assert.deepEqual([Reloads, Fakes.length, Fakes[1].Closed], [1, 2, 0]);
+  await to(15_000, 15_350, 20_000, 20_350);
+  assert.equal(Reloads, 1);
+});
+
+// The reload asks for the watcher on its way in, and that it finds another folder
+// then is no news (see above). A question that finds one while the catalog is still
+// being read is: what is being read may be the folder before.
+test('a folder that is replaced while the catalog is being read is read once more', async (t) => {
+  const State = Rig(t);
+  FakeWatchers(t);
+  const to = Clock(t);
+  let Reloads = 0;
+  let Finish = null;
+  const reload = () => {
+    Reloads += 1;
+    EnsureScriptDirectoryWatcher(State.Dir, reload);
+    return new Promise((resolve) => (Finish = resolve));
+  };
+  assert.ok(EnsureScriptDirectoryWatcher(State.Dir, reload) > 0);
+  fs.renameSync(State.Dir, path.join(State.Outside, 'Scripts.1'));
+  await to(5000, 5350);
+  assert.equal(Reloads, 1, 'being read');
+  fs.mkdirSync(State.Dir);
+  assert.ok(EnsureScriptDirectoryWatcher(State.Dir, reload) > 0);
+  Finish();
+  await settled();
+  await to(5700);
+  assert.equal(Reloads, 2);
+  Finish();
+  await settled();
+  await to(10_000, 10_350);
+  assert.equal(Reloads, 2);
+});
+
+// Where every folder has its own watcher, a reload first watches the folders there
+// are now. Whoever has the catalog read: a look is not a watcher's report, and what
+// it has read must not stay unwatched.
+test(
+  'whoever has the catalog read, the folders there are now are watched first (Linux)',
+  { skip: process.platform !== 'linux' },
+  async (t) => {
+    const State = Rig(t);
+    const Fakes = FakeWatchers(t);
+    const to = Clock(t);
+    const Watched = () => Fakes.filter((Fake) => !Fake.Closed).map((Fake) => Fake.Folder);
+    const Replace = (Name, Script) => {
+      fs.renameSync(State.Dir, path.join(State.Outside, Name));
+      fs.mkdirSync(path.join(State.Dir, Script), { recursive: true });
+    };
+    assert.ok(State.ensure() > 0);
+    assert.deepEqual(Watched(), [State.Dir]);
+    // Another folder at the path with a script in it, and no watcher says so.
+    Replace('Scripts.1', 'New');
+    await to(5000);
+    assert.deepEqual(Watched(), [State.Dir]);
+    await to(5350);
+    assert.equal(State.Reloads, 1);
+    assert.deepEqual(Watched(), [State.Dir, path.join(State.Dir, 'New')]);
+    // Not once the watch is given up: nothing is watched then.
+    Fakes[0].emit('error', new Error('EPERM'));
+    await settled();
+    assert.deepEqual(Watched(), []);
+    Replace('Scripts.2', 'Other');
+    await to(10_000, 10_350);
+    assert.equal(State.Reloads, 2);
+    assert.deepEqual(Watched(), []);
+  }
+);
+
 test('a scripts directory that is no longer the one in use is not looked at', async (t) => {
   const State = Rig(t);
   FakeWatchers(t);
