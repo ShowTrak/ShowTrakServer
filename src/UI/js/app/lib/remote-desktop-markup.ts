@@ -1,42 +1,64 @@
-// Remote Desktop: the viewer's markup, and the small menu its quality button
-// opens. The viewer is built here rather than in the page's HTML because two
-// pages show it: a client's view modal, and the wall.
-import { QUALITY_OPTIONS } from './remote-desktop-model';
+// Remote Desktop: the viewer's markup. It is built here rather than in the page's
+// HTML because three pages show it: a client's view modal, the wall, and a client's
+// own window.
+//
+// Its controls are icons of one size, named by their tooltips. Only View and Control
+// are words: that is the one choice nobody may mistake.
+import { REMOTE_DESKTOP_QUALITY_NAMES } from '../../../../common/remote-desktop';
+import { QUALITIES } from './remote-desktop-model';
 
-const QUALITY_ITEMS = QUALITY_OPTIONS.map(
+const QUALITY_ITEMS = QUALITIES.map(
   (
-    Option
-  ) => `<button type="button" class="remote-desktop-menu-item" role="menuitemradio" aria-checked="false" data-quality="${Option.Value}">
-        <span class="remote-desktop-menu-title">${Option.Label}</span>
-        <span class="remote-desktop-menu-detail">${Option.Detail}</span>
+    Quality
+  ) => `<button type="button" class="remote-desktop-menu-item is-choice" role="menuitemradio" aria-checked="false" data-quality="${Quality}">
+        <i class="bi bi-check-lg" aria-hidden="true"></i>
+        <span class="remote-desktop-menu-title">${REMOTE_DESKTOP_QUALITY_NAMES[Quality]}</span>
+        ${Quality === 'auto' ? '<span class="remote-desktop-menu-detail" data-rd="auto-now"></span>' : ''}
       </button>`
 ).join('');
 
+const Icon = (Part: string, Glyph: string, Words: string, More = ''): string =>
+  `<button type="button" class="btn btn-sm btn-light remote-desktop-icon" data-rd="${Part}" title="${Words}" aria-label="${Words}"${More}><i class="bi ${Glyph}" aria-hidden="true"></i></button>`;
+const MENU = ' aria-haspopup="menu" aria-expanded="false"';
+// Which of them is chosen: one shape that slides from one to the next.
+const THUMB = '<span class="remote-desktop-thumb" aria-hidden="true"></span>';
+
 const VIEWER_HTML = `
-  <div class="remote-desktop-top">
+  <div class="remote-desktop-top" data-rd="top">
     <div class="remote-desktop-bar">
-      <select class="form-select form-select-sm remote-desktop-screen" data-rd="screen" aria-label="Screen"></select>
-      <div class="remote-desktop-dropdown remote-desktop-quality">
-        <button type="button" class="form-select form-select-sm" data-rd="quality" aria-haspopup="menu" aria-expanded="false"></button>
-        <div class="remote-desktop-menu d-none" data-rd="quality-menu" role="menu" aria-label="Quality">${QUALITY_ITEMS}</div>
-      </div>
-      <div class="st-segmented-toggle remote-desktop-control" role="group" aria-label="Control">
+      <div class="st-segmented-toggle remote-desktop-slider remote-desktop-control" data-rd="mode" role="group" aria-label="Control">
+        ${THUMB}
         <button type="button" class="st-segmented-toggle-btn" data-rd="view">View</button>
         <button type="button" class="st-segmented-toggle-btn" data-rd="control">Control</button>
       </div>
-      <div class="remote-desktop-dropdown">
-        <button type="button" class="btn btn-sm btn-light" data-rd="keys" aria-haspopup="menu" aria-expanded="false">Send Keys</button>
-        <div class="remote-desktop-menu d-none" data-rd="keys-menu" role="menu" aria-label="Send Keys"></div>
+      <div class="st-segmented-toggle remote-desktop-slider remote-desktop-screens" data-rd="screens" role="radiogroup" aria-label="Screen">
+        ${THUMB}
       </div>
-      <button type="button" class="btn btn-sm btn-light" data-rd="paste" title="Type the clipboard on the client">Paste as Text</button>
-      <button type="button" class="btn btn-sm btn-light" data-rd="identify" title="Show each screen's number on the client"></button>
-      <div class="remote-desktop-end">
-        <button type="button" class="btn btn-sm btn-light" data-rd="enlarge"></button>
-        <button type="button" class="btn btn-sm btn-light" data-rd="fullscreen"></button>
-        <button type="button" class="btn btn-sm btn-light remote-desktop-toggle" data-rd="toggle"></button>
+      <div class="remote-desktop-tools">
+        <div class="remote-desktop-group">
+          <div class="remote-desktop-dropdown">
+            ${Icon('quality', 'bi-badge-hd', 'Quality', MENU)}
+            <div class="remote-desktop-menu d-none" data-rd="quality-menu" role="menu" aria-label="Quality">${QUALITY_ITEMS}</div>
+          </div>
+          <div class="remote-desktop-dropdown">
+            ${Icon('keys', 'bi-keyboard', 'Send Keys', MENU)}
+            <div class="remote-desktop-menu d-none" data-rd="keys-menu" role="menu" aria-label="Send Keys"></div>
+          </div>
+          ${Icon('paste', 'bi-clipboard', 'Paste as Text')}
+          ${Icon('identify', 'bi-broadcast-pin', 'Identify')}
+        </div>
+        <div class="remote-desktop-group remote-desktop-end">
+          ${Icon('popout', 'bi-box-arrow-up-right', 'Pop Out')}
+          ${Icon('enlarge', '', '')}
+          ${Icon('fullscreen', '', '')}
+          ${Icon('disconnect', 'bi-x-circle', 'Disconnect')}
+        </div>
       </div>
     </div>
-    <div class="remote-desktop-handle" data-rd="handle"></div>
+    <div class="remote-desktop-note">
+      <span class="remote-desktop-note-text" data-rd="note"></span>
+      <span class="remote-desktop-figures" data-rd="note-figures"></span>
+    </div>
   </div>
   <div class="remote-desktop-stage" data-rd="stage" role="group" tabindex="-1" aria-label="The client's screen">
     <div class="remote-desktop-pane" data-rd="pane">
@@ -53,24 +75,33 @@ const VIEWER_HTML = `
   <div class="remote-desktop-foot">
     <span class="remote-desktop-status" data-rd="status"></span>
     <span class="remote-desktop-figures" data-rd="figures" title="Frame rate, data rate and delay"></span>
-  </div>`;
+  </div>
+  <div class="remote-desktop-popover d-none" data-rd="popover" role="tooltip"></div>`;
 
 /** The viewer's parts, by what they are for. */
 export interface ViewerParts {
   Root: HTMLElement;
-  Screen: HTMLSelectElement;
-  Quality: HTMLButtonElement;
-  QualityMenu: HTMLElement;
+  Top: HTMLElement;
+  /** View and Control. */
+  Mode: HTMLElement;
   View: HTMLButtonElement;
   Control: HTMLButtonElement;
+  Screens: HTMLElement;
+  Popover: HTMLElement;
+  Quality: HTMLButtonElement;
+  QualityMenu: HTMLElement;
+  /** What Auto is using now, beside its name. */
+  AutoNow: HTMLElement;
   Keys: HTMLButtonElement;
   KeysMenu: HTMLElement;
   Paste: HTMLButtonElement;
   Identify: HTMLButtonElement;
+  PopOut: HTMLButtonElement;
   Enlarge: HTMLButtonElement;
   FullScreen: HTMLButtonElement;
-  Toggle: HTMLButtonElement;
-  Handle: HTMLElement;
+  Disconnect: HTMLButtonElement;
+  Note: HTMLElement;
+  NoteFigures: HTMLElement;
   Stage: HTMLElement;
   Pane: HTMLElement;
   Canvas: HTMLCanvasElement;
@@ -92,19 +123,25 @@ export function CreateViewerParts(): ViewerParts {
     Root.querySelector<T>(`[data-rd="${Name}"]`)!;
   return {
     Root,
-    Screen: Part('screen'),
-    Quality: Part('quality'),
-    QualityMenu: Part('quality-menu'),
+    Top: Part('top'),
+    Mode: Part('mode'),
     View: Part('view'),
     Control: Part('control'),
+    Screens: Part('screens'),
+    Popover: Part('popover'),
+    Quality: Part('quality'),
+    QualityMenu: Part('quality-menu'),
+    AutoNow: Part('auto-now'),
     Keys: Part('keys'),
     KeysMenu: Part('keys-menu'),
     Paste: Part('paste'),
     Identify: Part('identify'),
+    PopOut: Part('popout'),
     Enlarge: Part('enlarge'),
     FullScreen: Part('fullscreen'),
-    Toggle: Part('toggle'),
-    Handle: Part('handle'),
+    Disconnect: Part('disconnect'),
+    Note: Part('note'),
+    NoteFigures: Part('note-figures'),
     Stage: Part('stage'),
     Pane: Part('pane'),
     Canvas: Part('canvas'),

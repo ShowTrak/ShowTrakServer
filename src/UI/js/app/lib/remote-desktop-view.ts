@@ -1,7 +1,8 @@
 // Remote Desktop: one client's screen, live, with its toolbar. Used by the
-// client's view modal (client-info-remote-desktop.ts) and by the wall
-// (remote-desktop-wall.ts), so it knows neither of them, nor the rest of the
-// app: what it needs from its page comes in as hooks.
+// client's view modal (client-info-remote-desktop.ts), by the wall
+// (remote-desktop-wall.ts) and by a client's own window (remote-desktop-popout.ts),
+// so it knows none of them, nor the rest of the app: what it needs from its page
+// comes in as hooks.
 //
 // A session opens showing the screen only. Control is a choice of the
 // operator's, made again for every session, and while it is on nobody can miss
@@ -14,7 +15,7 @@ import type {
   RemoteDesktopExitPush,
   RemoteDesktopFramePush,
   RemoteDesktopPreset,
-  RemoteDesktopQuality,
+  RemoteDesktopSessionView,
   RemoteDesktopStreamState,
 } from '@showtrak/protocol';
 import { HandleNonFatalError } from '@showtrak/protocol/ui/errors';
@@ -24,9 +25,11 @@ import {
 } from '../../../../common/remote-desktop';
 import { CaptureInput, HasKeyboard } from './remote-desktop-capture';
 import type { Box } from './remote-desktop-geometry';
-import { PASTE_LIMIT_CHARS, RemoteDesktopInput } from './remote-desktop-input';
+import { DrawPicture, DrawStatus, PlacePicture } from './remote-desktop-draw';
+import { RemoteDesktopInput } from './remote-desktop-input';
+import { RemoteDesktopIsland } from './remote-desktop-island';
 import { DetectKeyPlatform, LetGoLabel } from './remote-desktop-keys';
-import { CreateViewerParts, SetStatusLine, type ViewerParts } from './remote-desktop-markup';
+import { CreateViewerParts, type ViewerParts } from './remote-desktop-markup';
 import { WireMenu } from './remote-desktop-menu';
 import {
   BuildViewerModel,
@@ -41,11 +44,18 @@ import {
   type RemoteDesktopSessionState,
   type ViewerModel,
 } from './remote-desktop-model';
+import {
+  KeepSystemKeys,
+  ReadPaste,
+  StoredQuality,
+  StoreQuality,
+  ToggleFullScreen,
+} from './remote-desktop-page';
 import { RemoteDesktopPlayer } from './remote-desktop-player';
+import { CreateScreenPicker, type ScreenPicker } from './remote-desktop-screens';
 import { SECURE_ATTENTION, ShortcutsFor } from './remote-desktop-shortcuts';
 import { DrawToolbar, type ToolbarState } from './remote-desktop-toolbar';
 
-const QUALITY_STORAGE_KEY = 'showtrak.ui.remoteDesktopQuality';
 const SAY_MS = 5000;
 const CONTROL_ANSWER_MS = 6000;
 // How long a session goes on in a window nobody can see (minimised, or behind
@@ -57,20 +67,16 @@ export interface RemoteDesktopViewHooks {
   FeatureEnabled(): boolean;
   /** Filling the window, where the viewer does not fill it already. */
   Enlarge?: { Toggle(): void; IsEnlarged(): boolean };
+  /** The page is this client's own window: the viewer has all of it. */
+  IsPopout?: boolean;
+  /** The session goes on in another window. */
+  OnMoved?(): void;
 }
 
 type Early =
   | { Frame: RemoteDesktopFramePush }
   | { Event: RemoteDesktopEventPush }
   | { Exit: RemoteDesktopExitPush };
-
-function StoredQuality(): RemoteDesktopQuality {
-  try {
-    return ParseQuality(localStorage.getItem(QUALITY_STORAGE_KEY));
-  } catch {
-    return 'auto';
-  }
-}
 
 /** The error of a `[error, result]` answer, if it has one. */
 function ErrorOf(Answer: unknown): string | null {
@@ -83,6 +89,8 @@ export class RemoteDesktopView {
   private readonly Unsubscribe: Array<() => void> = [];
   private readonly Observer: ResizeObserver;
   private readonly Platform = DetectKeyPlatform(navigator.userAgent);
+  private readonly Island: RemoteDesktopIsland;
+  private readonly Screens: ScreenPicker;
 
   private Client: RemoteDesktopClient | null = null;
   private State: RemoteDesktopSessionState = 'idle';
@@ -127,7 +135,21 @@ export class RemoteDesktopView {
       this.Layout();
     });
     this.Observer.observe(this.Parts.Pane, { box: 'device-pixel-content-box' });
+    const { signal } = this.Stop;
+    this.Screens = CreateScreenPicker(
+      this.Parts.Screens,
+      this.Parts.Popover,
+      (Number, ByKeyboard) => this.PickScreen(Number, ByKeyboard),
+      signal
+    );
+    this.Island = new RemoteDesktopIsland(
+      this.Parts,
+      () => this.Control !== 'off',
+      () => this.Screens.HidePopover(),
+      signal
+    );
     this.WireToolbar();
+    this.WireStage();
     this.Unsubscribe.push(
       window.API.OnRemoteDesktopFrame((Frame) => this.Arrive({ Frame })),
       window.API.OnRemoteDesktopEvent((Event) => this.Arrive({ Event })),
@@ -187,13 +209,24 @@ export class RemoteDesktopView {
     this.EndedUnseen = false;
     if (this.State !== 'connecting' && !this.SessionID) return;
     this.Token += 1;
-    this.LeaveControl();
     if (this.SessionID) this.Ask(window.API.CloseRemoteDesktop(this.SessionID));
-    this.SessionID = null;
-    this.State = 'idle';
-    this.Figures = null;
-    this.ClearPicture();
-    this.Render();
+    this.Rest('idle', null);
+  }
+
+  /**
+   * Go on with the session the client has open in another window, or open one if it
+   * has none.
+   */
+  TakeOver(ScreenNumber: number | null = this.Screen): void {
+    const Carry = async (): Promise<void> => {
+      const { Client } = this;
+      if (!Client) return;
+      const Carried = await this.Begin(ScreenNumber, () =>
+        window.API.TakeOverRemoteDesktop(Client.UUID)
+      );
+      if (Carried === 'none') await this.Open(ScreenNumber);
+    };
+    Carry().catch((Err: unknown) => HandleNonFatalError('RemoteDesktop:TakeOver', Err));
   }
 
   /** The page moved the viewer or changed around it. */
@@ -227,50 +260,64 @@ export class RemoteDesktopView {
 
   private async Open(ScreenNumber: number | null): Promise<void> {
     const { Client } = this;
-    if (!Client || this.Disposed) return;
-    const Mine = ++this.Token;
-    this.EndedUnseen = false;
-    this.LeaveControl();
+    if (!Client) return;
+    const { Quality } = this;
     // Opening another session ends the one before it, which is also how the
     // screen is changed.
-    this.SessionID = null;
-    this.ClearPicture();
-    this.State = 'connecting';
-    this.Remember(PickScreen(ScreenOptions(Client.DisplayList), ScreenNumber));
-    this.Notice = null;
+    const Opened = await this.Begin(ScreenNumber, () =>
+      window.API.OpenRemoteDesktop(Client.UUID, { ScreenNumber: this.Screen, Quality })
+    );
+    if (Opened === 'none') this.Rest('ended', 'The session did not open.');
+    // Picked while this was on its way.
+    if (Opened === 'open' && this.SessionID && this.Quality !== Quality) {
+      this.Ask(window.API.SetRemoteDesktopQuality(this.SessionID, this.Quality));
+    }
+  }
+
+  /**
+   * Get a session from the server and show it. `none` when the server had none to
+   * give; `over` when it failed, which is said in place of the picture, or when
+   * something else was asked for meanwhile.
+   */
+  private async Begin(
+    ScreenNumber: number | null,
+    Request: () => Promise<
+      [error: string | null, value: (RemoteDesktopSessionView & { InControl?: boolean }) | null]
+    >
+  ): Promise<'open' | 'none' | 'over'> {
+    if (this.Disposed) return 'over';
+    const Mine = ++this.Token;
+    this.EndedUnseen = false;
+    this.Rest('connecting', null);
+    this.Remember(PickScreen(ScreenOptions(this.Client?.DisplayList), ScreenNumber));
     this.Refused = null;
     this.Desktop = null;
-    this.Figures = null;
     this.Preset = null;
     this.EarlyArrivals = [];
-    const { Quality } = this;
     this.Render();
     try {
-      const [Err, Session] = await window.API.OpenRemoteDesktop(Client.UUID, {
-        ScreenNumber: this.Screen,
-        Quality,
-      });
+      const [Err, Session] = await Request();
       if (Mine !== this.Token) {
         // The page moved on while this was opening: do not leave it running.
         if (Session) this.Ask(window.API.CloseRemoteDesktop(Session.SessionID));
-        return;
+        return 'over';
       }
-      if (Err || !Session) throw new Error(Err ? String(Err) : 'The session did not open.');
+      if (Err) throw new Error(String(Err));
+      if (!Session) return 'none';
       this.SessionID = Session.SessionID;
       this.Remember(Session.ScreenNumber);
       this.State = 'waiting';
       this.StartPlayer(Session.SessionID);
-      // Picked while this was on its way.
-      if (this.Quality !== Quality) {
-        this.Ask(window.API.SetRemoteDesktopQuality(Session.SessionID, this.Quality));
-      }
+      // Taken over with control: it is confirmed by an event, as if asked for here.
+      if (Session.InControl) this.AwaitControl();
       this.Render();
       const Held = this.EarlyArrivals;
       this.EarlyArrivals = [];
       for (const Arrival of Held) this.Arrive(Arrival);
+      return 'open';
     } catch (Err) {
-      if (Mine !== this.Token) return;
-      this.End(Err instanceof Error ? Err.message : String(Err));
+      if (Mine === this.Token) this.Rest('ended', Err instanceof Error ? Err.message : String(Err));
+      return 'over';
     }
   }
 
@@ -306,7 +353,7 @@ export class RemoteDesktopView {
       OnFailed: () => {
         if (this.SessionID !== SessionID) return;
         this.Ask(window.API.CloseRemoteDesktop(SessionID));
-        this.End('This computer cannot decode the picture (H.264).');
+        this.Rest('ended', 'This computer cannot decode the picture (H.264).');
       },
       OnError: (Err) => HandleNonFatalError('RemoteDesktop:Decoder', Err),
     });
@@ -330,13 +377,16 @@ export class RemoteDesktopView {
     else if ('Event' in Arrival) this.HandleEvent(Arrival.Event);
     else {
       const { Exit } = Arrival;
-      this.End(Exit.Reason === 'closed' ? null : DescribeRemoteDesktopExit(Exit));
+      const Moved = Exit.Reason === 'moved';
+      const Told = !Moved && Exit.Reason !== 'closed';
+      this.Rest(Moved ? 'idle' : 'ended', Told ? DescribeRemoteDesktopExit(Exit) : null);
+      if (Moved) this.Hooks.OnMoved?.();
     }
   }
 
   private HandleEvent(Event: RemoteDesktopEventPush): void {
     if (Event.Type === 'config') this.Player?.Configure(Event.Config);
-    else if (Event.Type === 'state') this.Desktop = Event.State;
+    else if (Event.Type === 'state') this.DesktopChanged(Event.State);
     else if (Event.Type === 'control') this.ControlAnswered(Event.On, Event.Reason);
     else if (Event.Type === 'preset') {
       // Another choice's answer, when a new one has been made since.
@@ -344,17 +394,26 @@ export class RemoteDesktopView {
     } else if (Event.Type === 'stats') {
       this.Figures = { Fps: Event.Fps, Kbps: Event.Kbps, LatencyMs: Event.LatencyMs };
       // Once a second, and nothing else on the page depends on it.
-      this.Parts.Figures.textContent = FormatFigures(this.Figures);
+      this.RenderFigures();
       return;
     }
     this.Render();
   }
 
-  /** The session is over: why, or null when that is what the operator asked for. */
-  private End(Notice: string | null): void {
+  private DesktopChanged(Desktop: RemoteDesktopStreamState): void {
+    // What is typed goes nowhere from here on, and the island says why.
+    if (Desktop.elevated && !this.Desktop?.elevated && this.Control === 'on') this.Island.Reveal();
+    this.Desktop = Desktop;
+  }
+
+  /**
+   * No session here (any more), or not yet. The notice is why, or null when that is
+   * what the operator asked for.
+   */
+  private Rest(State: 'idle' | 'connecting' | 'ended', Notice: string | null): void {
     this.LeaveControl();
     this.SessionID = null;
-    this.State = 'ended';
+    this.State = State;
     this.Notice = Notice;
     this.Figures = null;
     this.ClearPicture();
@@ -365,13 +424,17 @@ export class RemoteDesktopView {
 
   private TakeControl(): void {
     if (!this.SessionID || this.Control !== 'off' || !this.Model().CanTakeControl) return;
+    this.AwaitControl();
+    this.Ask(window.API.SetRemoteDesktopControl(this.SessionID, true), () => this.LetGo());
+    this.Render();
+  }
+
+  private AwaitControl(): void {
     this.Control = 'asked';
     this.ControlTimer = setTimeout(() => {
       this.LetGo();
       this.Say('The client did not answer.');
     }, CONTROL_ANSWER_MS);
-    this.Ask(window.API.SetRemoteDesktopControl(this.SessionID, true), () => this.LetGo());
-    this.Render();
   }
 
   private ControlAnswered(On: boolean, Reason: RemoteDesktopControlBlock | null): void {
@@ -403,8 +466,10 @@ export class RemoteDesktopView {
       OnLetGo: () => this.LetGo(),
       OnKeyboard: () => this.Render(),
     });
-    this.Parts.Stage.focus({ preventScroll: true });
+    this.GiveKeyboardBack();
     this.KeepSystemKeys();
+    // Which keys let go is said there.
+    this.Island.Reveal();
   }
 
   /** Hand back mouse and keyboard, everything held down let go first. */
@@ -422,23 +487,18 @@ export class RemoteDesktopView {
     this.ControlTimer = null;
   }
 
-  // Escape, the Windows key and Alt+Tab go to the client too, but only while it
-  // has the whole screen: that is the only time a page may ask for them.
   private KeepSystemKeys(): void {
-    const { keyboard: Keyboard } = navigator as Navigator & {
-      keyboard?: { lock(): Promise<void>; unlock(): void };
-    };
-    if (!Keyboard) return;
-    if (this.Control === 'on' && document.fullscreenElement === this.Parts.Root) {
-      Keyboard.lock().catch((Err: unknown) => HandleNonFatalError('RemoteDesktop:KeyLock', Err));
-    } else {
-      Keyboard.unlock();
-    }
+    KeepSystemKeys(this.Control === 'on' && document.fullscreenElement === this.Parts.Root);
+  }
+
+  /** To the picture, which is where the operator is at work. */
+  private GiveKeyboardBack(): void {
+    this.Parts.Stage.focus({ preventScroll: true });
   }
 
   private SendKeys(Codes: string): void {
     if (!this.SessionID || !this.Input) return;
-    this.Parts.Stage.focus({ preventScroll: true });
+    this.GiveKeyboardBack();
     if (Codes === SECURE_ATTENTION) {
       this.Input.LetGo();
       this.Ask(window.API.SendRemoteDesktopSecureAttention(this.SessionID));
@@ -448,21 +508,11 @@ export class RemoteDesktopView {
   private async PasteAsText(): Promise<void> {
     const { Input } = this;
     if (!Input) return;
-    let Text = '';
-    try {
-      Text = await navigator.clipboard.readText();
-    } catch (Err) {
-      HandleNonFatalError('RemoteDesktop:Paste', Err);
-      this.Say('The clipboard could not be read.');
-      return;
-    }
+    const Paste = await ReadPaste();
     if (Input !== this.Input) return;
-    this.Parts.Stage.focus({ preventScroll: true });
-    if (!Text) this.Say('There is no text on the clipboard.');
-    else if (Text.length > PASTE_LIMIT_CHARS) {
-      const Limit = PASTE_LIMIT_CHARS.toLocaleString('en-GB');
-      this.Say(`The clipboard has more than ${Limit} characters.`);
-    } else Input.Text(Text);
+    this.GiveKeyboardBack();
+    if ('Text' in Paste) Input.Text(Paste.Text);
+    else this.Say(Paste.Why);
   }
 
   // --- Toolbar -----------------------------------------------------------------------
@@ -470,18 +520,18 @@ export class RemoteDesktopView {
   private WireToolbar(): void {
     const { Parts } = this;
     const { signal } = this.Stop;
-    const OnClick = (Button: HTMLElement, Run: (Event: MouseEvent) => void) =>
-      Button.addEventListener('click', Run, { signal });
+    // Whatever a button does, the keyboard then goes back to the picture; but not from
+    // somebody who works the toolbar with it.
+    const OnClick = (Button: HTMLElement, Run: () => void) =>
+      Button.addEventListener(
+        'click',
+        (Event) => {
+          Run();
+          if (Event.detail > 0 || this.Control !== 'off') this.GiveKeyboardBack();
+        },
+        { signal }
+      );
 
-    Parts.Screen.addEventListener(
-      'change',
-      () => {
-        const Number_ = Number(Parts.Screen.value) || null;
-        if (this.State === 'idle' || this.State === 'ended') this.Remember(Number_);
-        else this.Connect(Number_);
-      },
-      { signal }
-    );
     WireMenu(
       Parts.Quality,
       Parts.QualityMenu,
@@ -498,25 +548,30 @@ export class RemoteDesktopView {
       const Call = Client.Identifying ? 'StopIdentifyingClient' : 'IdentifyClient';
       this.Ask(window.API[Call](Client.UUID));
     });
+    OnClick(Parts.PopOut, () => void this.PopOut());
     OnClick(Parts.Enlarge, () => {
       this.Hooks.Enlarge?.Toggle();
       this.Refresh();
-      if (this.Control === 'on') Parts.Stage.focus({ preventScroll: true });
     });
-    OnClick(Parts.FullScreen, () => void this.ToggleFullScreen());
+    OnClick(Parts.FullScreen, () => {
+      void ToggleFullScreen(Parts.Root).then((Done) => {
+        if (!Done) this.Say('Full screen is not available.');
+      });
+    });
     OnClick(Parts.Reconnect, () => {
-      this.Connect();
-      // The button goes, and the keyboard would be left nowhere.
-      Parts.Stage.focus({ preventScroll: true });
+      if (this.Model().Overlay?.Button?.Action === 'bring-back') this.TakeOver();
+      else this.Connect();
     });
-    OnClick(Parts.Toggle, (Event) => {
-      // The second click of a double click is no answer to what the first one did.
-      if (Event.detail > 1) return;
+    OnClick(Parts.Disconnect, () => {
       if (this.State === 'connecting') this.Pause();
-      else if (!this.SessionID) this.Connect();
       // The server answers with the session's exit, which is what updates this.
-      else this.Ask(window.API.CloseRemoteDesktop(this.SessionID));
+      else if (this.SessionID) this.Ask(window.API.CloseRemoteDesktop(this.SessionID));
     });
+  }
+
+  private WireStage(): void {
+    const { Parts } = this;
+    const { signal } = this.Stop;
     document.addEventListener('visibilitychange', () => this.VisibilityChanged(), { signal });
     document.addEventListener('fullscreenchange', () => this.FullScreenChanged(), { signal });
     // The client's screen is not a part of this app: no menu of ours on it.
@@ -539,29 +594,42 @@ export class RemoteDesktopView {
     );
   }
 
+  private PickScreen(Number: number, ByKeyboard: boolean): void {
+    if (this.State === 'idle' || this.State === 'ended') {
+      this.Remember(Number);
+      this.Render();
+    } else this.Connect(Number);
+    // The next arrow key is for the slider again.
+    if (!ByKeyboard) this.GiveKeyboardBack();
+  }
+
   private ChooseQuality(Value: string): void {
     this.Quality = ParseQuality(Value);
     this.Preset = null;
-    try {
-      localStorage.setItem(QUALITY_STORAGE_KEY, this.Quality);
-    } catch {
-      /* intentional: it is chosen for now, and not remembered */
-    }
+    StoreQuality(this.Quality);
     if (this.SessionID) {
       this.Ask(window.API.SetRemoteDesktopQuality(this.SessionID, this.Quality));
     }
-    if (this.Control === 'on') this.Parts.Stage.focus({ preventScroll: true });
+    this.GiveKeyboardBack();
     this.Render();
   }
 
-  private async ToggleFullScreen(): Promise<void> {
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await this.Parts.Root.requestFullscreen();
-    } catch (Err) {
-      HandleNonFatalError('RemoteDesktop:FullScreen', Err);
-      this.Say('Full screen is not available.');
-    }
+  /**
+   * Into a window of its own, session and all. It goes on here until that window is
+   * there to take it over, but without mouse and keyboard: a key that went down here
+   * could not be let go of there.
+   */
+  private async PopOut(): Promise<void> {
+    const { Client } = this;
+    if (!Client) return;
+    this.Release?.();
+    this.Release = null;
+    this.Input = null;
+    if (document.fullscreenElement) await document.exitFullscreen();
+    const Err = ErrorOf(await window.API.PopOutRemoteDesktop(Client.UUID, this.Screen));
+    if (!Err) return;
+    this.LetGo();
+    this.Say(Err);
   }
 
   // A window nobody can see is as good as a closed one, after a while: the
@@ -585,7 +653,7 @@ export class RemoteDesktopView {
   private FullScreenChanged(): void {
     this.KeepSystemKeys();
     this.Refresh();
-    if (this.Control === 'on') this.Parts.Stage.focus({ preventScroll: true });
+    this.GiveKeyboardBack();
   }
 
   /** Something the operator should know, over the picture, gone by itself. */
@@ -626,25 +694,12 @@ export class RemoteDesktopView {
       Notice: this.Notice,
       LetGoKeys: LetGoLabel(this.Platform),
       HasKeyboard: this.Control === 'on' && HasKeyboard(this.Parts.Stage),
+      IsPopout: this.Hooks.IsPopout === true,
     });
   }
 
-  /** Put the picture, and the frame round it, where the player says it belongs. */
   private Layout(): void {
-    const { Picture, Parts } = this;
-    if (!Picture) return;
-    const Scale = window.devicePixelRatio || 1;
-    const Pane = Parts.Pane.getBoundingClientRect();
-    // The pane itself can lie between two of the screen's pixels.
-    const Snap = (Edge: number) => Math.round(Edge * Scale) - Edge * Scale;
-    const Style = {
-      left: `${(Picture.X + Snap(Pane.left)) / Scale}px`,
-      top: `${(Picture.Y + Snap(Pane.top)) / Scale}px`,
-      width: `${Picture.Width / Scale}px`,
-      height: `${Picture.Height / Scale}px`,
-    };
-    Object.assign(Parts.Canvas.style, Style);
-    Object.assign(Parts.Frame.style, Style);
+    if (this.Picture) PlacePicture(this.Parts, this.Picture);
   }
 
   private Render(): void {
@@ -660,6 +715,7 @@ export class RemoteDesktopView {
       Shortcuts: ShortcutsFor(this.Client?.OperatingSystem),
       Online: !!this.Client?.Online,
       Identifying: !!this.Client?.Identifying,
+      CanPopOut: !this.Hooks.IsPopout,
       CanEnlarge: !!this.Hooks.Enlarge,
       Enlarged: this.Hooks.Enlarge?.IsEnlarged() ?? false,
       FullScreen,
@@ -670,35 +726,16 @@ export class RemoteDesktopView {
     const Signature = JSON.stringify([Model, Extra]);
     if (Signature === this.Rendered) return;
     this.Rendered = Signature;
-    this.RenderPicture(Model);
-    this.RenderStatus(Model, Extra.Enlarged || FullScreen);
+    this.Island.SetFloating(FullScreen || this.Hooks.IsPopout === true);
+    DrawPicture(this.Parts, Model, this.Picture !== null);
+    DrawStatus(this.Parts, Model, Extra, this.Client?.Nickname || this.Client?.Hostname || '');
     DrawToolbar(this.Parts, Model, Extra);
-    if (!this.Figures) this.Parts.Figures.textContent = '';
+    this.Screens.Draw(Screens, Extra.Shown, Model.Blocked !== null);
+    this.RenderFigures();
   }
 
-  private RenderPicture(Model: ViewerModel): void {
-    const { Parts } = this;
-    Parts.Root.classList.toggle('is-in-control', Model.InControl);
-    Parts.Root.classList.toggle('has-picture', this.Picture !== null && !Model.Overlay);
-
-    const { Overlay } = Model;
-    Parts.Overlay.classList.toggle('d-none', Overlay === null);
-    if (Overlay) {
-      Parts.Spinner.classList.toggle('d-none', Overlay.Kind !== 'busy');
-      Parts.OverlayText.textContent = Overlay.Text;
-      Parts.Reconnect.classList.toggle('d-none', !Overlay.Button);
-      Parts.Reconnect.textContent = Overlay.Button?.Label ?? '';
-      Parts.Reconnect.disabled = Overlay.Button?.Disabled ?? false;
-    }
-  }
-
-  // With the whole window or screen to itself there is nothing else left to say
-  // whose screen this is.
-  private RenderStatus(Model: ViewerModel, Alone: boolean): void {
-    const { Parts, Client } = this;
-    const Name = (Alone && (Client?.Nickname || Client?.Hostname)) || '';
-    SetStatusLine(Parts.Status, Name, Model.Status);
-    SetStatusLine(Parts.Handle, Name, Model.Status);
-    Parts.Status.title = Parts.Status.textContent ?? '';
+  private RenderFigures(): void {
+    this.Parts.Figures.textContent = FormatFigures(this.Figures);
+    this.Parts.NoteFigures.textContent = FormatFigures(this.Figures, true);
   }
 }

@@ -14,15 +14,21 @@ const UUID = '8b1f4d6e-2c3a-4f5b-9d7e-1a2b3c4d5e6f';
 const SESSION = 'r0123456789abcdef0123456789abcdef';
 
 const WallPath = dist('remote-desktop-wall.js');
-const forgetWall = () => delete require.cache[WallPath];
+const PopoutPath = dist('remote-desktop-popout.js');
+const forgetWindows = () => {
+  delete require.cache[WallPath];
+  delete require.cache[PopoutPath];
+};
 
 function load({ enabled = true } = {}) {
-  forgetWall();
+  forgetWindows();
   const handlers = {};
   const listeners = {};
   const calls = [];
   const windows = new Map();
   const wallOpened = [];
+  const poppedOut = [];
+  const popouts = new Map();
   const Record =
     (Name) =>
     (...Args) =>
@@ -46,6 +52,10 @@ function load({ enabled = true } = {}) {
     calls.push(['Open', ...Args]);
     return [null, { SessionID: SESSION }];
   };
+  Manager.TakeOver = (...Args) => {
+    calls.push(['TakeOver', ...Args]);
+    return { SessionID: SESSION, InControl: true };
+  };
   const { register } = loadWithMocks(
     dist('registrars', 'remote-desktop.js'),
     {
@@ -59,10 +69,23 @@ function load({ enabled = true } = {}) {
         },
       },
       '../../Modules/RemoteDesktopManager': { Manager },
+      '../app-window': { getPopoutWindow: (Client) => popouts.get(Client) ?? null },
     },
     { alsoEvict: [dist('ipc', 'desktop-streams.js')] }
   );
   assert.equal(require.cache[WallPath], undefined, 'the wall is not loaded before it is opened');
+  assert.equal(require.cache[PopoutPath], undefined, 'nor is a window for one client');
+  require.cache[PopoutPath] = {
+    id: PopoutPath,
+    filename: PopoutPath,
+    loaded: true,
+    exports: {
+      OpenPopoutWindow: async (...Args) => {
+        poppedOut.push(Args);
+        return [null, true];
+      },
+    },
+  };
   require.cache[WallPath] = {
     id: WallPath,
     filename: WallPath,
@@ -70,10 +93,10 @@ function load({ enabled = true } = {}) {
     exports: { OpenWallWindow: async () => wallOpened.push(true) },
   };
   register();
-  return { handlers, listeners, calls, windows, wallOpened };
+  return { handlers, listeners, calls, windows, wallOpened, poppedOut, popouts };
 }
 
-test.after(forgetWall);
+test.after(forgetWindows);
 
 function makeEvent(id = 7) {
   const Sender = new EventEmitter();
@@ -88,7 +111,7 @@ function makeEvent(id = 7) {
 }
 
 test('a request with no window behind it does nothing at all', async () => {
-  const { handlers, listeners, calls, wallOpened } = load();
+  const { handlers, listeners, calls, wallOpened, poppedOut } = load();
   // The Web UI and ShowTrak Remote bridge passes a null event.
   for (const Event of [null, undefined, {}, { sender: {} }]) {
     for (const [Channel, handle] of Object.entries(handlers)) {
@@ -100,6 +123,7 @@ test('a request with no window behind it does nothing at all', async () => {
   }
   assert.deepEqual(calls, []);
   assert.deepEqual(wallOpened, []);
+  assert.deepEqual(poppedOut, []);
 });
 
 test('a window opens a session in its own name, and the session goes to it alone', async () => {
@@ -198,6 +222,52 @@ test('the wall opens only while the feature is on', async () => {
   const [Err] = await Off.handlers['RemoteDesktop:OpenWall'](makeEvent());
   assert.match(Err, /switched off in ShowTrak Preferences/);
   assert.equal(Off.wallOpened.length, 0);
+});
+
+test('a client is popped out only while the feature is on, and when it is one', async () => {
+  const On = load();
+  const PopOut = On.handlers['RemoteDesktop:PopOut'];
+  assert.deepEqual(await PopOut(makeEvent(), UUID, 2), [null, true]);
+  assert.deepEqual(await PopOut(makeEvent(), UUID, undefined), [null, true]);
+  assert.deepEqual(On.poppedOut, [
+    [UUID, 2],
+    [UUID, null],
+  ]);
+  for (const [Target, Screen] of [
+    ['', 1],
+    [{}, 1],
+    [UUID, -1],
+    [UUID, 'file:///etc'],
+  ]) {
+    assert.equal(typeof (await PopOut(makeEvent(), Target, Screen))[0], 'string');
+  }
+  assert.equal(On.poppedOut.length, 2);
+  const Off = load({ enabled: false });
+  const [Err] = await Off.handlers['RemoteDesktop:PopOut'](makeEvent(), UUID, null);
+  assert.match(Err, /switched off in ShowTrak Preferences/);
+  assert.equal(Off.poppedOut.length, 0);
+});
+
+test('a session taken over belongs to the window that asked, and its old one closes', async () => {
+  const { handlers, calls, popouts } = load();
+  const Popout = { webContents: { id: 8 }, destroyed: 0, destroy: () => (Popout.destroyed += 1) };
+  popouts.set(UUID, Popout);
+  const TakeOver = handlers['RemoteDesktop:TakeOver'];
+  const Itself = makeEvent(8);
+  const Taken = { SessionID: SESSION, InControl: true };
+  assert.deepEqual(await TakeOver(Itself, UUID), [null, Taken]);
+  assert.deepEqual(calls[0].slice(0, 3), ['TakeOver', UUID, 'desktop:8']);
+  calls[0][3].Event({ Type: 'config' });
+  assert.deepEqual(Itself.sender.messages, [['RemoteDesktop:Event', { Type: 'config' }]]);
+  assert.equal(Popout.destroyed, 0, 'not by its own request');
+  const Main = makeEvent(1);
+  assert.deepEqual(await TakeOver(Main, UUID), [null, Taken]);
+  assert.equal(Popout.destroyed, 1, 'brought back');
+  // And ends with the window it is in now.
+  calls.length = 0;
+  Main.sender.emit('did-navigate');
+  assert.deepEqual(calls, [['CloseOwnedBy', 'desktop:1']]);
+  assert.equal(typeof (await TakeOver(makeEvent(), null))[0], 'string');
 });
 
 test('a wall that cannot be seen is said to be so', async () => {

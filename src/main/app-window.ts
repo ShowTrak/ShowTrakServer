@@ -61,7 +61,34 @@ function isWallWindow(event: unknown): boolean {
   return !!Sender && !!Window && Window.webContents === Sender;
 }
 
+// The windows that each show one client (./remote-desktop-popout), by its UUID. Here for
+// the same reason.
+const PopoutWindows = new Map<string, BrowserWindow>();
+
+function getPopoutWindow(UUID: string): BrowserWindow | null {
+  const Window = PopoutWindows.get(UUID);
+  return Window && !Window.isDestroyed() ? Window : null;
+}
+
+function setPopoutWindow(UUID: string, window: BrowserWindow | null): void {
+  if (window) PopoutWindows.set(UUID, window);
+  else PopoutWindows.delete(UUID);
+}
+
+/** The client whose own window an IPC request came from, if it came from one. */
+function clientOfPopout(event: unknown): string | null {
+  const Sender = event ? (event as { sender?: unknown }).sender : undefined;
+  if (!Sender) return null;
+  for (const [UUID, Window] of PopoutWindows) {
+    if (!Window.isDestroyed() && Window.webContents === Sender) return UUID;
+  }
+  return null;
+}
+
 export {
+  getPopoutWindow,
+  setPopoutWindow,
+  clientOfPopout,
   getMainWindow,
   setMainWindow,
   hasMainWindow,

@@ -10,11 +10,19 @@
 // a second the cost is in the bytes and not in the number of messages, and holding
 // one back to send two together would only make the picture later.
 
-import type { RemoteDesktopSessionView, ResultTuple } from '@showtrak/protocol';
+import type {
+  RemoteDesktopSessionView,
+  RemoteDesktopTakenOver,
+  ResultTuple,
+} from '@showtrak/protocol';
 import { BrowserWindow } from 'electron/main';
 import { DescribeRemoteDesktopBlock } from '../../common/remote-desktop';
 import { Manager as IPCValidation } from '../../Modules/IPCValidation';
-import { Manager as RemoteDesktopManager } from '../../Modules/RemoteDesktopManager';
+import {
+  Manager as RemoteDesktopManager,
+  type RemoteDesktopSink,
+} from '../../Modules/RemoteDesktopManager';
+import { getPopoutWindow } from '../app-window';
 import { RPC } from '../rpc';
 import {
   CreateStreamTracker,
@@ -37,6 +45,15 @@ function Message(Err: unknown, Fallback: string): string {
 function Post(Sender: StreamSender, Channel: string, Payload: unknown): void {
   if (Sender.isDestroyed()) throw new Error('Sender destroyed');
   Sender.send(Channel, Payload);
+}
+
+/** Where a session's frames go: the window that asked for it. */
+function SinkTo(Sender: StreamSender): RemoteDesktopSink {
+  return {
+    Frame: (Frame) => Post(Sender, 'RemoteDesktop:Frame', Frame),
+    Event: (Event) => Post(Sender, 'RemoteDesktop:Event', Event),
+    Exit: (Exit) => Post(Sender, 'RemoteDesktop:Exit', Exit),
+  };
 }
 
 // Windows whose being hidden or minimised is already followed.
@@ -80,11 +97,7 @@ function registerSession(): void {
         return [Message(Err, 'A client is required.'), null];
       }
       Windows.Track(Sender);
-      return RemoteDesktopManager.Open(Target, Wanted, StreamKeyOf(Sender), {
-        Frame: (Frame) => Post(Sender, 'RemoteDesktop:Frame', Frame),
-        Event: (Event) => Post(Sender, 'RemoteDesktop:Event', Event),
-        Exit: (Exit) => Post(Sender, 'RemoteDesktop:Exit', Exit),
-      });
+      return RemoteDesktopManager.Open(Target, Wanted, StreamKeyOf(Sender), SinkTo(Sender));
     }
   );
 
@@ -141,6 +154,50 @@ function registerSession(): void {
   });
 }
 
+// A client in a window of its own (../remote-desktop-popout).
+function registerPopout(): void {
+  RPC.handle(
+    'RemoteDesktop:PopOut',
+    async (event: unknown, UUID: unknown, ScreenNumber: unknown): Promise<ResultTuple<boolean>> => {
+      if (!StreamSenderOf(event)) return [DESKTOP_ONLY, null];
+      if (!(await RemoteDesktopManager.IsEnabled())) {
+        return [DescribeRemoteDesktopBlock('feature-disabled'), null];
+      }
+      let Target: string;
+      let Screen: number | null;
+      try {
+        Target = IPCValidation.UUID(UUID);
+        Screen = IPCValidation.RemoteDesktopOpenOptions({ ScreenNumber }).ScreenNumber;
+      } catch (Err) {
+        return [Message(Err, 'A client is required.'), null];
+      }
+      const Popout =
+        require('../remote-desktop-popout') as typeof import('../remote-desktop-popout');
+      return Popout.OpenPopoutWindow(Target, Screen);
+    }
+  );
+
+  RPC.handle(
+    'RemoteDesktop:TakeOver',
+    async (event: unknown, UUID: unknown): Promise<ResultTuple<RemoteDesktopTakenOver>> => {
+      const Sender = StreamSenderOf(event);
+      if (!Sender) return [DESKTOP_ONLY, null];
+      let Target: string;
+      try {
+        Target = IPCValidation.UUID(UUID);
+      } catch (Err) {
+        return [Message(Err, 'A client is required.'), null];
+      }
+      Windows.Track(Sender);
+      const Session = RemoteDesktopManager.TakeOver(Target, StreamKeyOf(Sender), SinkTo(Sender));
+      // Brought back out of its own window, which has nothing left to show.
+      const Popout = getPopoutWindow(Target);
+      if (Popout && Popout.webContents.id !== Sender.id) Popout.destroy();
+      return [null, Session];
+    }
+  );
+}
+
 function registerWall(): void {
   RPC.handle('RemoteDesktop:OpenWall', async (event: unknown): Promise<ResultTuple<boolean>> => {
     if (!StreamSenderOf(event)) return [DESKTOP_ONLY, null];
@@ -177,6 +234,7 @@ function registerWall(): void {
 
 function register(): void {
   registerSession();
+  registerPopout();
   registerWall();
 }
 

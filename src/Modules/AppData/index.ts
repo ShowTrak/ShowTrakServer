@@ -68,6 +68,11 @@ export const Manager = {
     return path.join(appDataPath, 'state.json');
   },
 
+  // Where the windows beside the main one were last, on this computer's screens.
+  GetWindowPlacesFilePath(): string {
+    return path.join(appDataPath, 'window-places.json');
+  },
+
   OpenFolder(FolderPath: string): boolean {
     if (!fs.existsSync(FolderPath)) {
       return false;

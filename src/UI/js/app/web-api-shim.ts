@@ -628,6 +628,8 @@ function liveFeedMethods(socket: WebUiSocket, rpc: Rpc, sub: Sub) {
     OnRemoteDesktopFrame: noSub,
     OnRemoteDesktopEvent: noSub,
     OnRemoteDesktopExit: noSub,
+    PopOutRemoteDesktop: async (UUID, Screen) => rpc('RemoteDesktop:PopOut', UUID, Screen),
+    TakeOverRemoteDesktop: async (UUID) => rpc('RemoteDesktop:TakeOver', UUID),
     OpenRemoteDesktopWall: async () => rpc('RemoteDesktop:OpenWall'),
     SetRemoteDesktopWall: async (Request) => rpc('RemoteDesktop:SetWall', Request),
     OnRemoteDesktopStill: noSub,

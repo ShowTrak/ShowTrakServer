@@ -360,6 +360,11 @@ function RemoteDesktopOption(Client: ClientView): ContextMenuOption {
     ...(Reason ? { Disabled: DescribeRemoteDesktopBlock(Reason) } : {}),
     Action: async function () {
       if (Reason) return false;
+      if (Client.RemoteDesktop?.Popout) {
+        const { ShowRemoteDesktopWindow } = await import('./client-info-remote-desktop');
+        ShowRemoteDesktopWindow(Client.UUID);
+        return;
+      }
       const { OpenClientInfo } = await import('./client-info-modal');
       await OpenClientInfo(Client.UUID, { Tab: 'remote-desktop' });
     },

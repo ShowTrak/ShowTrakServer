@@ -5,7 +5,9 @@
 //
 // Opening the tab connects, as the Terminal does. Leaving it ends the session:
 // unlike a shell, a screen nobody is looking at is nothing but work for the
-// client. Coming back connects again.
+// client. Coming back connects again. A client that was popped out is shown by its
+// own window, whatever becomes of the dialog: the tab brings that to the front, and
+// can bring the session back.
 //
 // The menu item that opens the wall of client screens is wired here too: it
 // comes and goes with the same setting.
@@ -88,6 +90,15 @@ function Teardown(): void {
   document.body.classList.remove(PAGE_CLASS);
 }
 
+/** Bring the client's own Remote Desktop window to the front, or give it one. */
+export function ShowRemoteDesktopWindow(UUID: string): void {
+  window.API.PopOutRemoteDesktop(UUID)
+    .then(([Err]) => {
+      if (Err) Notify(String(Err), 'error');
+    })
+    .catch((Err: unknown) => HandleNonFatalError('RemoteDesktop:PopOut', Err));
+}
+
 function OnTabShown(Active: boolean): void {
   Modal()?.classList.toggle(TAB_CLASS, Active);
   document.body.classList.toggle(PAGE_CLASS, Active);
@@ -100,6 +111,10 @@ function OnTabShown(Active: boolean): void {
   const Viewer = EnsureView();
   if (!Viewer) return;
   Viewer.SetClient(Shown);
+  if (Shown.RemoteDesktop?.Popout) {
+    ShowRemoteDesktopWindow(Shown.UUID);
+    return;
+  }
   // Opening the tab is asking for the picture. A session that has ended waits
   // to be asked again, so a refused or closed one is not retried on its own.
   if (!Viewer.IsBlocked && !Viewer.HasStarted) Viewer.Connect();

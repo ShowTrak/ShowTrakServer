@@ -4,6 +4,8 @@
 //   src/UI/js/app/main.ts      -> dist/UI/js/app/bundle.js   (Electron renderer)
 //   src/UI/js/app/remote-desktop-wall.ts -> dist/UI/js/app/remote-desktop-wall.js
 //                                                              (the wall of client screens)
+//   src/UI/js/app/remote-desktop-popout.ts -> dist/UI/js/app/remote-desktop-popout.js
+//                                                              (one client's screen)
 //   src/UI/js/app/web-main.ts  -> dist/WebUI/main.js          (served Web UI)
 //   src/UI/preloader.ts        -> dist/UI/preloader.js        (splash window)
 //   src/WebUI/sw.ts            -> dist/WebUI/sw.js            (Web UI service worker)
@@ -33,6 +35,11 @@ const BUNDLES = [
     name: 'Client Screens',
     entry: path.join(ROOT, 'src', 'UI', 'js', 'app', 'remote-desktop-wall.ts'),
     outfile: path.join(ROOT, 'dist', 'UI', 'js', 'app', 'remote-desktop-wall.js'),
+  },
+  {
+    name: 'Remote Desktop',
+    entry: path.join(ROOT, 'src', 'UI', 'js', 'app', 'remote-desktop-popout.ts'),
+    outfile: path.join(ROOT, 'dist', 'UI', 'js', 'app', 'remote-desktop-popout.js'),
   },
   {
     name: 'Web UI',

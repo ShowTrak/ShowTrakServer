@@ -77,6 +77,8 @@ function load() {
       Manager: recordingManager({ GetAll: () => [{ Key: 'A' }], GetGroups: () => ['G'] }),
     },
     '../Modules/TagManager': { Manager: recordingManager({ GetAllViews: () => [{ ID: 't' }] }) },
+    '../Modules/RemoteDesktopManager': { Manager: { IsControlling: () => false } },
+    './ipc/desktop-streams': { StreamKeyOf: () => 'desktop:2' },
     '../Modules/RemoteDesktopManager/audit': {
       RecordWallOpened: async () => (state.recorded += 1),
     },

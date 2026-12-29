@@ -39,6 +39,18 @@ export interface RemoteDesktopReport {
 /** The setting that switches the feature on or off for this server. */
 export const REMOTE_DESKTOP_SETTING_KEY = 'SYSTEM_ALLOW_REMOTE_DESKTOP';
 
+/**
+ * What each quality is called, wherever one is named (the protocol's
+ * `RemoteDesktopQuality`).
+ */
+export const REMOTE_DESKTOP_QUALITY_NAMES = {
+  auto: 'Auto',
+  sharp: 'High',
+  balanced: 'Medium',
+  low: 'Low',
+  minimal: 'Very Low',
+} as const;
+
 /** The first ShowTrak Client that has the feature. */
 export const REMOTE_DESKTOP_CLIENT_VERSION = '3.32.1';
 
@@ -131,6 +143,7 @@ export function DescribeRemoteDesktopSecureDesktop(
 const EXIT_MESSAGES: Record<string, string> = {
   closed: 'Disconnected.',
   replaced: 'Opened in another window.',
+  moved: 'Moved to another window.',
   disabled: 'Switched off on the client.',
   'ended-on-client': 'Ended on the client.',
   'client-disconnected': 'The client went offline.',

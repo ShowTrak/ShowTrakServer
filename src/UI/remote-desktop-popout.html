@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- One client's screen in a window of its own (js/app/remote-desktop-popout.ts).
+     Not a part of index.html, and not served to browsers. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- As index.html: see there for why each part is what it is. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'"
+    />
+    <link rel="stylesheet" href="./vendors/bootstrap/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="./vendors/bootstrap-icons/font/bootstrap-icons.min.css" />
+    <link rel="stylesheet" href="./css/main.css" />
+    <title>Remote Desktop</title>
+  </head>
+  <body class="popout">
+    <div class="side-title" id="POPOUT_TITLE"></div>
+    <main class="popout-view" id="POPOUT_VIEW"></main>
+    <script src="./js/app/remote-desktop-popout.js" defer></script>
+  </body>
+</html>

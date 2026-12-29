@@ -6,7 +6,7 @@ import { CreateLogger } from '../../Modules/Logger';
 import { RPC } from '../rpc';
 import { validationErrorTuple } from '../ipc/create-handler';
 import { PushInitialDesktopState } from '../initial-state';
-import { isWallWindow } from '../app-window';
+import { clientOfPopout, isWallWindow } from '../app-window';
 import { markInitialStateDelivered } from '@showtrak/protocol/electron-main';
 import { app } from 'electron/main';
 import { shell } from 'electron';
@@ -108,6 +108,13 @@ function registerAppState(): void {
     if (isWallWindow(event)) {
       const Wall = require('../remote-desktop-wall') as typeof import('../remote-desktop-wall');
       return Wall.PushInitialWallState();
+    }
+    // So is the one a client was popped out to.
+    const PoppedOut = clientOfPopout(event);
+    if (PoppedOut) {
+      const Popout =
+        require('../remote-desktop-popout') as typeof import('../remote-desktop-popout');
+      return Popout.PushInitialPopoutState(PoppedOut);
     }
     Logger.log('Application Page Hot Reloaded');
     try {

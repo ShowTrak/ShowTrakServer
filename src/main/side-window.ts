@@ -1,0 +1,92 @@
+// A window beside the main one: the wall of client screens (./remote-desktop-wall), and
+// a client that was popped out (./remote-desktop-popout). Made in one place so that none
+// is ever less well guarded than the main window, hears more than its share, or keeps
+// the app running once the main window has closed.
+import path from 'path';
+import type { BrowserWindow as ElectronBrowserWindow } from 'electron';
+import { app, BrowserWindow } from 'electron/main';
+import {
+  applyWindowSecurityGuards,
+  applyWindowZoomShortcuts,
+} from '@showtrak/protocol/electron-main';
+import { DIST_ROOT } from '../Modules/Config/dist-root';
+import { CreateLogger } from '../Modules/Logger';
+import { Manager as RemoteDesktopManager } from '../Modules/RemoteDesktopManager';
+import { getMainWindow } from './app-window';
+import { StreamKeyOf } from './ipc/desktop-streams';
+import { RegisterRendererSink } from './renderer-bus';
+import { BASE_WEB_PREFERENCES, WINDOW_CHROME_OPTIONS, getWindowIconPath } from './window-options';
+
+const Logger = CreateLogger('Main');
+
+export interface SideWindowOptions {
+  /** Until its page has one of its own. */
+  Title: string;
+  /** In dist/UI. */
+  Page: string;
+  Query?: Record<string, string>;
+  Place: { x?: number; y?: number; width: number; height: number };
+  /** What it is told of a push to the main window: its arguments, or null for nothing. */
+  Hear(Channel: string, ...Args: unknown[]): unknown[] | null;
+  OnClosed(): void;
+}
+
+export function CreateSideWindow(Options: SideWindowOptions): ElectronBrowserWindow {
+  const Window: ElectronBrowserWindow = new BrowserWindow({
+    show: false,
+    backgroundColor: '#161618',
+    title: Options.Title,
+    ...Options.Place,
+    minWidth: 480,
+    minHeight: 320,
+    webPreferences: {
+      ...BASE_WEB_PREFERENCES,
+      preload: path.join(DIST_ROOT, 'bridge_main.js'),
+      devTools: !app.isPackaged,
+    },
+    icon: getWindowIconPath(),
+    ...WINDOW_CHROME_OPTIONS,
+    // The main window is closed from its own menu. This one has none, so it gets the
+    // system's buttons where macOS does not draw them already.
+    ...(process.platform === 'darwin'
+      ? {}
+      : { titleBarOverlay: { color: '#161618', symbolColor: '#ffffff', height: 32 } }),
+  });
+  applyWindowSecurityGuards(Window);
+  applyWindowZoomShortcuts(Window, {
+    // While a client is controlled from this window, its keys go to the client.
+    isPaused: () => RemoteDesktopManager.IsControlling(StreamKeyOf(Window.webContents)),
+  });
+
+  const Unregister = RegisterRendererSink((channel: string, ...args: unknown[]) => {
+    const Heard = Window.isDestroyed() ? null : Options.Hear(channel, ...args);
+    if (Heard) Window.webContents.send(channel, ...Heard);
+  });
+  // It goes with the main window: the app quits when its last window has closed, and
+  // that must not be left waiting on this one.
+  const Main = getMainWindow();
+  const CloseWithMain = () => {
+    if (!Window.isDestroyed()) Window.destroy();
+  };
+  Main?.once('closed', CloseWithMain);
+
+  Window.once('ready-to-show', () => Window.show());
+  Window.once('closed', () => {
+    Unregister();
+    if (Main && !Main.isDestroyed()) Main.removeListener('closed', CloseWithMain);
+    Options.OnClosed();
+  });
+  Window.loadFile(path.join(DIST_ROOT, 'UI', Options.Page), { query: Options.Query }).catch(
+    (Err: unknown) => {
+      // Closed again before it was there.
+      if (!Window.isDestroyed()) Logger.error(`Failed to load ${Options.Page}:`, Err);
+    }
+  );
+  return Window;
+}
+
+export function BringToFront(Window: ElectronBrowserWindow): void {
+  if (Window.isMinimized()) Window.restore();
+  Window.show();
+  Window.focus();
+}

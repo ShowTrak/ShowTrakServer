@@ -1,6 +1,7 @@
 // The wall of client screens (remote-desktop-wall.html): a small picture of every
 // client that can show its screen, a few seconds old at most, in a window of its
-// own. A click on one opens it live, in the same window.
+// own. A click on one opens it live, in the same window, or in one of its own with
+// the button beside its name.
 //
 // This is a page by itself, with none of the main window's modules: it hears of
 // clients, groups and settings, and nothing else. Pictures are only asked for
@@ -67,6 +68,7 @@ interface TileParts {
   Name: HTMLElement;
   Group: HTMLElement;
   Screen: HTMLSelectElement;
+  PopOut: HTMLButtonElement;
   Time: HTMLElement;
   /** The tile as last drawn, so that nothing is redrawn for nothing. */
   Drawn: string;
@@ -105,6 +107,7 @@ function CreateTile(UUID: string): TileParts {
         </div>
       </div>
       <select class="form-select form-select-sm screen-tile-screen" aria-label="Screen"></select>
+      <button type="button" class="btn btn-sm btn-light screen-tile-popout"></button>
     </div>`;
   const Part = <T extends HTMLElement>(Name: string) =>
     Root.querySelector<T>(`.screen-tile-${Name}`)!;
@@ -116,11 +119,14 @@ function CreateTile(UUID: string): TileParts {
     Name: Part('name'),
     Group: Part('group'),
     Screen: Part('screen'),
+    PopOut: Part('popout'),
     Time: Part('time'),
     Drawn: '',
     Still: 0,
   };
   Tile.Open.addEventListener('click', () => OpenLive(UUID));
+  SetIconButton(Tile.PopOut, 'bi-box-arrow-up-right', 'Pop Out');
+  Tile.PopOut.addEventListener('click', () => PopOut(UUID));
   Tile.Screen.addEventListener('change', () => {
     Remember({ Screens: { ...Settings.Screens, [UUID]: Number(Tile.Screen.value) } });
     Render();
@@ -319,13 +325,26 @@ function RenderLive(Client: ClientView): void {
   View?.SetClient(Client);
 }
 
+/** In a window of its own, or that brought to the front. */
+function PopOut(UUID: string): void {
+  const Screen = Tiles.find((Tile) => Tile.UUID === UUID)?.Screen ?? null;
+  window.API.PopOutRemoteDesktop(UUID, Screen)
+    .then(([Err]) => {
+      if (Err) HandleNonFatalError('ClientScreens:PopOut', Err);
+    })
+    .catch((Err: unknown) => HandleNonFatalError('ClientScreens:PopOut', Err));
+}
+
 function OpenLive(UUID: string): void {
   const Client = Clients.get(UUID);
   if (!Client || View) return;
+  if (Client.RemoteDesktop?.Popout) return PopOut(UUID);
   Viewed = UUID;
   document.body.classList.add('is-live');
   View = new RemoteDesktopView(Element('WALL_LIVE_VIEW'), {
     FeatureEnabled: () => FeatureEnabled,
+    // Into a window of its own: this one has the others to show again.
+    OnMoved: CloseLive,
   });
   RenderLive(Client);
   View.Connect(Tiles.find((Tile) => Tile.UUID === UUID)?.Screen ?? null);

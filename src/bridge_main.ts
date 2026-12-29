@@ -19,13 +19,11 @@ import type { InvokeChannel, SendChannel, SubscribeChannel } from './Modules/IPC
 type AssertAllChannelsListed<T extends never> = T;
 
 // NOTE: This file is a SANDBOXED preload script. Its `require` can only resolve
-// Electron built-ins, NOT local files, so the channel allowlists must be
-// inlined here (they cannot be imported from src/Modules/IPCRegistry/channels
-// at runtime). The registry remains the single source of truth and drift is a
-// COMPILE error: the type-only imports below are erased from the emitted JS,
-// `satisfies` rejects any entry not present in the registry, and the
-// `_Missing*Channels` aliases reject a registry channel missing from these
-// lists. test/ipc-channel-registry.test.js re-checks the same at runtime.
+// Electron built-ins, NOT local files, so the channel allowlists are inlined here.
+// src/Modules/IPCRegistry/channels remains the single source of truth and drift is a
+// COMPILE error: `satisfies` rejects an entry that is not in the registry, and the
+// `_Missing*Channels` aliases a registry channel that is missing from these lists.
+// test/ipc-channel-registry.test.js re-checks the same at runtime.
 const INVOKE_CHANNEL_LIST = [
   'OpenDiscordInviteLinkInBrowser',
   'OpenShowTrakWebsiteInBrowser',
@@ -242,6 +240,8 @@ const INVOKE_CHANNEL_LIST = [
   'RemoteDesktop:SetControl',
   'RemoteDesktop:SetQuality',
   'RemoteDesktop:SecureAttention',
+  'RemoteDesktop:PopOut',
+  'RemoteDesktop:TakeOver',
   'RemoteDesktop:OpenWall',
   'RemoteDesktop:SetWall',
   'MonitorLiveLevels:Open',
@@ -727,6 +727,8 @@ const API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI = {
   OnRemoteDesktopFrame: (Callback) => subscribe('RemoteDesktop:Frame', Callback),
   OnRemoteDesktopEvent: (Callback) => subscribe('RemoteDesktop:Event', Callback),
   OnRemoteDesktopExit: (Callback) => subscribe('RemoteDesktop:Exit', Callback),
+  PopOutRemoteDesktop: async (UUID, Screen) => invoke('RemoteDesktop:PopOut', UUID, Screen),
+  TakeOverRemoteDesktop: async (UUID) => invoke('RemoteDesktop:TakeOver', UUID),
   OpenRemoteDesktopWall: async () => invoke('RemoteDesktop:OpenWall'),
   SetRemoteDesktopWall: async (Request) => invoke('RemoteDesktop:SetWall', Request),
   OnRemoteDesktopStill: (Callback) => subscribe('RemoteDesktop:Still', Callback),
@@ -746,5 +748,3 @@ const API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI = {
 };
 
 contextBridge.exposeInMainWorld('API', API);
-
-export {};

@@ -16,6 +16,7 @@ import {
   DescribeRemoteDesktopSecureDesktop,
   GetRemoteDesktopBlockReason,
   REMOTE_DESKTOP_CLIENT_VERSION,
+  REMOTE_DESKTOP_QUALITY_NAMES,
   type RemoteDesktopBlockReason,
   type RemoteDesktopSubject,
 } from '../../../../common/remote-desktop';
@@ -52,6 +53,10 @@ export interface ScreenOption {
   /** "Screen 1 (1920x1080)" */
   Label: string;
   Title: string;
+  /** What the monitor calls itself, if it says. */
+  Name: string;
+  /** "1920x1080", or nothing. */
+  Size: string;
   Primary: boolean;
 }
 
@@ -65,14 +70,16 @@ export function ScreenOptions(
     const Scale = Number(Display.ScaleFactor) > 0 ? Number(Display.ScaleFactor) : 1;
     const Width = Math.round(Number(Display.Width) * Scale);
     const Height = Math.round(Number(Display.Height) * Scale);
-    const Size = Width > 0 && Height > 0 ? ` (${Width}x${Height})` : '';
-    const Label = `Screen ${Display.ScreenNumber}${Size}`;
+    const Size = Width > 0 && Height > 0 ? `${Width}x${Height}` : '';
+    const Label = `Screen ${Display.ScreenNumber}${Size && ` (${Size})`}`;
     const Name = typeof Display.Label === 'string' ? Display.Label.trim() : '';
     Options.set(Display.ScreenNumber, {
       Number: Display.ScreenNumber,
       ID: Display.SessionID || null,
       Label,
       Title: Name ? `${Label} - ${Name}` : Label,
+      Name,
+      Size,
       Primary: Display.Primary === true,
     });
   }
@@ -106,33 +113,27 @@ export function FollowScreen(
 
 // --- Quality -------------------------------------------------------------------
 
-export interface QualityOption {
-  Value: RemoteDesktopQuality;
-  Label: string;
-  Detail: string;
-}
-
-export const QUALITY_OPTIONS: readonly QualityOption[] = [
-  { Value: 'auto', Label: 'Auto', Detail: 'Follows the connection' },
-  { Value: 'sharp', Label: 'Sharp', Detail: 'Up to 1440p, 30 fps' },
-  { Value: 'balanced', Label: 'Balanced', Detail: 'Up to 1080p, 20 fps' },
-  { Value: 'low', Label: 'Low', Detail: 'Up to 720p, 10 fps' },
-  { Value: 'minimal', Label: 'Minimal', Detail: 'Up to 540p, 4 fps' },
+/** The choices, best first after the one that chooses by itself. */
+export const QUALITIES: readonly RemoteDesktopQuality[] = [
+  'auto',
+  'sharp',
+  'balanced',
+  'low',
+  'minimal',
 ];
 
 /** A remembered quality, checked: `auto` for anything that is not one. */
 export function ParseQuality(Value: unknown): RemoteDesktopQuality {
-  return QUALITY_OPTIONS.find((Option) => Option.Value === Value)?.Value ?? 'auto';
+  return QUALITIES.find((Quality) => Quality === Value) ?? 'auto';
 }
 
-/** "Balanced", or "Auto (Low)" once the server has said what it settled on. */
+/** "Medium", or "Auto (Low)" once the server has said what it settled on. */
 export function QualityLabel(
   Quality: RemoteDesktopQuality,
   Preset: RemoteDesktopPreset | null
 ): string {
-  const Name = (Value: RemoteDesktopQuality) =>
-    QUALITY_OPTIONS.find((Option) => Option.Value === Value)?.Label ?? 'Auto';
-  return Quality === 'auto' && Preset ? `Auto (${Name(Preset)})` : Name(Quality);
+  const Name = REMOTE_DESKTOP_QUALITY_NAMES[Quality];
+  return Quality === 'auto' && Preset ? `${Name} (${REMOTE_DESKTOP_QUALITY_NAMES[Preset]})` : Name;
 }
 
 // --- Figures -------------------------------------------------------------------
@@ -143,13 +144,11 @@ export interface RemoteDesktopFigures {
   LatencyMs: number | null;
 }
 
-/** "28 fps · 1,240 kbit/s · 45 ms" */
-export function FormatFigures(Figures: RemoteDesktopFigures | null): string {
+/** "28 fps · 1,240 kbit/s · 45 ms", or without the middle one where there is little room. */
+export function FormatFigures(Figures: RemoteDesktopFigures | null, Short = false): string {
   if (!Figures) return '';
-  const Parts = [
-    `${Math.round(Figures.Fps)} fps`,
-    `${Math.round(Figures.Kbps).toLocaleString('en-GB')} kbit/s`,
-  ];
+  const Parts = [`${Math.round(Figures.Fps)} fps`];
+  if (!Short) Parts.push(`${Math.round(Figures.Kbps).toLocaleString('en-GB')} kbit/s`);
   if (Figures.LatencyMs !== null) Parts.push(`${Math.round(Figures.LatencyMs)} ms`);
   return Parts.join(' · ');
 }
@@ -171,13 +170,15 @@ export interface ViewerInput {
   LetGoKeys: string;
   /** Whether what is typed goes to the client right now. */
   HasKeyboard: boolean;
+  /** This viewer is the client's own window, rather than what stays behind it. */
+  IsPopout: boolean;
 }
 
 export interface ViewerOverlay {
-  Kind: 'busy' | 'ended' | 'hidden-desktop';
+  Kind: 'busy' | 'ended' | 'hidden-desktop' | 'elsewhere';
   Text: string;
-  /** The button under it, if it has one: it opens a new session. */
-  Button: { Label: string; Disabled: boolean } | null;
+  /** The button under it, if it has one: a new session, or the one elsewhere. */
+  Button: { Label: string; Action: 'connect' | 'bring-back'; Disabled: boolean } | null;
 }
 
 export interface ViewerModel {
@@ -185,9 +186,13 @@ export interface ViewerModel {
   Blocked: string | null;
   /** The line under the picture. Empty without a session: the overlay says it all. */
   Status: string;
+  /** The same for the floating controls: only what somebody there has to know. */
+  Note: string;
   /** In place of the picture. */
   Overlay: ViewerOverlay | null;
-  Button: { Label: string; Action: 'connect' | 'disconnect'; Disabled: boolean };
+  /** The client is shown in a window of its own: nothing to work with here. */
+  Elsewhere: boolean;
+  CanDisconnect: boolean;
   Live: boolean;
   InControl: boolean;
   CanTakeControl: boolean;
@@ -206,10 +211,19 @@ function ControlBlock(Input: ViewerInput): string | null {
   return null;
 }
 
+function IsElsewhere(Input: ViewerInput): boolean {
+  if (Input.State !== 'idle' && Input.State !== 'ended') return false;
+  return !Input.IsPopout && Input.Client?.RemoteDesktop?.Popout === true;
+}
+
 // Connecting, ended and hidden look like one thing: a line, and a button if there is
 // something to press.
 function OverlayOf(Input: ViewerInput, Blocked: string | null): ViewerOverlay | null {
   const { State } = Input;
+  if (IsElsewhere(Input)) {
+    const Button = { Label: 'Bring Back', Action: 'bring-back' as const, Disabled: false };
+    return { Kind: 'elsewhere', Text: 'In its own window', Button };
+  }
   if (State === 'connecting' || State === 'waiting') {
     return { Kind: 'busy', Text: 'Connecting...', Button: null };
   }
@@ -219,13 +233,15 @@ function OverlayOf(Input: ViewerInput, Blocked: string | null): ViewerOverlay | 
     return {
       Kind: 'ended',
       Text: Input.Notice || Blocked || 'Disconnected',
-      Button: Pointless ? null : { Label: 'Connect', Disabled: Blocked !== null },
+      Button: Pointless
+        ? null
+        : { Label: 'Connect', Action: 'connect', Disabled: Blocked !== null },
     };
   }
   if (Input.Desktop?.desktop !== 'secure' || Input.Desktop.visible) return null;
   const Secure = Input.Client?.RemoteDesktop?.SecureDesktop ?? null;
   if (Secure === 'available') {
-    const Button = { Label: 'Reconnect', Disabled: false };
+    const Button = { Label: 'Reconnect', Action: 'connect' as const, Disabled: false };
     return {
       Kind: 'hidden-desktop',
       Text: 'UAC prompt or lock screen. Reconnect to see it.',
@@ -252,6 +268,12 @@ function StatusOf(Input: ViewerInput, Block: string | null): string {
   return Block ? `View only. ${Block}` : 'View only';
 }
 
+function NoteOf(Input: ViewerInput): string {
+  if (Input.State !== 'open' || Input.Control === 'off') return '';
+  if (Input.Control === 'asked' || Input.Desktop?.elevated) return StatusOf(Input, null);
+  return Input.HasKeyboard ? `${Input.LetGoKeys} lets go` : 'Click the picture to type';
+}
+
 export function BuildViewerModel(Input: ViewerInput): ViewerModel {
   const Reason = GetRemoteDesktopBlockReason(Input.Client, Input.FeatureEnabled);
   const Running = Input.State === 'waiting' || Input.State === 'open';
@@ -267,10 +289,10 @@ export function BuildViewerModel(Input: ViewerInput): ViewerModel {
   return {
     Blocked: Why,
     Status: Input.State === 'open' ? StatusOf(Input, Block) : '',
+    Note: NoteOf(Input),
     Overlay: OverlayOf(Input, Why),
-    Button: Live
-      ? { Label: 'Disconnect', Action: 'disconnect', Disabled: false }
-      : { Label: 'Connect', Action: 'connect', Disabled: !!Blocked },
+    Elsewhere: IsElsewhere(Input),
+    CanDisconnect: Live,
     Live: Running,
     InControl,
     CanTakeControl: Input.State === 'open' && !Block,

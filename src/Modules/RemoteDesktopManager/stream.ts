@@ -72,6 +72,8 @@ export interface RemoteDesktopStream {
   Ack(Seq: number): void;
   SetQuality(Quality: RemoteDesktopQuality): void;
   RequestKeyframe(): void;
+  /** Another window draws it from here on, which has seen nothing of it yet. */
+  StartOver(): void;
   Control(On: boolean): void;
   Input(Events: RemoteDesktopInputEvent[]): void;
   SecureAttention(): void;
@@ -167,6 +169,11 @@ class StreamRelay implements RemoteDesktopStream {
 
   RequestKeyframe(): void {
     if (!this.Over) this.Send({ type: 'keyframe' });
+  }
+
+  StartOver(): void {
+    this.Ack(this.LastSeq);
+    this.RequestKeyframe();
   }
 
   Control(On: boolean): void {

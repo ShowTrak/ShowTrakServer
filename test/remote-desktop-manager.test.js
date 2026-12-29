@@ -275,6 +275,102 @@ test('nobody but the window that opened a session can do anything with it', asyn
   assert.equal(M._sessionCount(), 1);
 });
 
+// --- Into another window ---------------------------------------------------------------------
+
+test('a session goes on in another window, and the client hears of no new one', async (t) => {
+  const H = await opened(t);
+  H.Manager.SetControl(H.ID, true, 'desktop:1');
+  H.Connection.say({ type: 'control', on: true });
+  H.Connection.say({ type: 'state', desktop: 'secure', visible: false });
+  H.Connection.show(2);
+  await settle();
+  const Before = { audit: H.state.audit.length, opens: H.Socket.opens.length };
+  const Sink = makeSink();
+  const Taken = H.Manager.TakeOver('client-1', 'desktop:2', Sink);
+  assert.deepEqual([Taken.SessionID, Taken.InControl], [H.ID, true]);
+  assert.deepEqual(H.Sink.exits, [{ SessionID: H.ID, Reason: 'moved', Error: null }]);
+  assert.equal(Sink.events.length, 0, 'not before the window knows the session');
+  await settle();
+
+  // All it missed, and the control it goes on with.
+  assert.equal(Sink.of('config')[0].Config.codec, CONFIG.codec);
+  assert.equal(Sink.of('state')[0].State.desktop, 'secure');
+  assert.equal(Sink.of('preset').length, 1);
+  assert.deepEqual(
+    Sink.of('control').map((Event) => Event.On),
+    [true]
+  );
+  assert.equal(H.Socket.opens.length, Before.opens);
+  assert.equal(H.state.audit.length, Before.audit);
+  // The client only hears that the frames in flight are done with, and that a new
+  // picture must be one that can be drawn by itself.
+  assert.deepEqual(H.Connection.sent.slice(1), [{ type: 'ack', seq: 2 }, { type: 'keyframe' }]);
+  H.Connection.show(3);
+  assert.equal(Sink.frames.length, 0, 'one that builds on what this window never saw');
+  assert.deepEqual(H.Connection.sent.at(-1), { type: 'ack', seq: 3 }, 'but the client goes on');
+  H.Connection.show(4, { Key: true });
+  H.Connection.show(5);
+  assert.deepEqual(
+    Sink.frames.map((Frame) => Frame.Seq),
+    [4, 5]
+  );
+  assert.equal(H.Sink.frames.length, 2, 'none to the window that had it');
+
+  // It belongs to that window alone.
+  H.Manager.Close(H.ID, 'desktop:1');
+  H.Manager.CloseOwnedBy('desktop:1');
+  H.Manager.Input(H.ID, [{ t: 'k', c: 'KeyA', d: true }], 'desktop:1');
+  assert.equal(H.Manager._sessionCount(), 1);
+  assert.deepEqual(H.Connection.of('input'), []);
+  assert.equal(H.Manager.IsControlling('desktop:1'), false);
+  assert.equal(H.Manager.IsControlling('desktop:2'), true);
+  H.Manager.CloseOwnedBy('desktop:2');
+  assert.equal(H.Manager._sessionCount(), 0);
+});
+
+test('control let go of just before the move stays let go of', async (t) => {
+  const H = await opened(t);
+  const Sink = makeSink();
+  const Taken = H.Manager.TakeOver('client-1', 'desktop:2', Sink);
+  assert.equal(Taken.InControl, false);
+  await settle();
+  assert.deepEqual(Sink.of('control'), []);
+});
+
+test('a window that has gone meanwhile is not in the way of the next', async (t) => {
+  const H = await opened(t);
+  H.Sink.Exit = () => {
+    throw new Error('Sender destroyed');
+  };
+  const [First, Second] = [makeSink(), makeSink()];
+  assert.ok(H.Manager.TakeOver('client-1', 'desktop:2', First));
+  assert.ok(H.Manager.TakeOver('client-1', 'desktop:3', Second));
+  await settle();
+  assert.deepEqual([First.events.length, Second.of('config').length], [0, 1]);
+});
+
+test('there is nothing to take over without a picture on its way', async (t) => {
+  const H = load();
+  t.after(() => H.Manager.CloseAll());
+  assert.equal(H.Manager.TakeOver('client-1', 'desktop:2', makeSink()), null);
+  const Socket = makeSocket();
+  H.Manager.SetAvailability(Socket, OFFER);
+  await H.Manager.Open('client-1', WANTED, 'desktop:1', makeSink());
+  assert.equal(H.Manager.TakeOver('client-1', 'desktop:2', makeSink()), null);
+});
+
+test('every window can see that a client has one of its own', async () => {
+  const H = load();
+  H.Manager.SetAvailability(makeSocket(), OFFER);
+  H.Manager.SetPoppedOut('client-1', true);
+  assert.equal(H.lastView().Popout, true);
+  const Told = H.state.views.length;
+  H.Manager.SetPoppedOut('client-1', true);
+  assert.equal(H.state.views.length, Told);
+  H.Manager.SetPoppedOut('client-1', false);
+  assert.deepEqual(H.lastView(), { ...OFFER, Active: false });
+});
+
 // --- Control ---------------------------------------------------------------------------------
 
 test('nothing is sent to the mouse and keyboard before the client says it has control', async (t) => {

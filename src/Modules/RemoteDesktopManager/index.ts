@@ -32,18 +32,13 @@ import type {
   ClientRemoteDesktopView,
   RemoteDesktopAvailability,
   RemoteDesktopControlBlock,
-  RemoteDesktopDisplay,
-  RemoteDesktopEventPush,
   RemoteDesktopExitPush,
-  RemoteDesktopFramePush,
   RemoteDesktopInputEvent,
-  RemoteDesktopOpenRequest,
   RemoteDesktopOpenResult,
-  RemoteDesktopPreset,
   RemoteDesktopQuality,
   RemoteDesktopSessionView,
-  RemoteDesktopStillRequest,
   RemoteDesktopStillResult,
+  RemoteDesktopTakenOver,
   Result,
 } from '@showtrak/protocol';
 import {
@@ -60,15 +55,10 @@ import { CreateLogger } from '../Logger';
 import { Manager as SettingsManager } from '../SettingsManager';
 import { Manager as SocketValidation } from '../SocketValidation';
 import { Fail, Ok } from '../Utils';
-import {
-  FormatDuration,
-  RecordClosed,
-  RecordControl,
-  RecordOpened,
-  type SessionRecord,
-} from './audit';
+import { FormatDuration, RecordClosed, RecordControl, RecordOpened } from './audit';
 import type { StreamEndpoint } from './endpoint';
-import type { RemoteDesktopStream } from './stream';
+import { AskClient, ResolveDisplay } from './request';
+import type { Offer, RemoteDesktopSink, RemoteDesktopSocket, Session } from './session';
 import { CreateTokenStore, TOKEN_LIFETIME_MS } from './tokens';
 import { CreateWallScheduler, type WallRequest, type WallSink } from './wall';
 
@@ -85,63 +75,7 @@ const LOST_STREAM_GRACE_MS = 2000;
 const STILL_TIMEOUT_MS = 10_000;
 const DEFAULT_QUALITY: RemoteDesktopQuality = 'balanced';
 
-/** The part of a client's socket this module uses. */
-export interface RemoteDesktopSocket {
-  id: string;
-  UUID: string;
-  connected: boolean;
-  /** Encrypted, with the key on record for this client (see Server/client-namespace-context). */
-  Proven: boolean;
-  Blocked: boolean;
-  emit(event: 'RemoteDesktopClose', SessionID: string): unknown;
-  timeout(ms: number): {
-    emit(
-      event: 'RemoteDesktopOpen',
-      Request: RemoteDesktopOpenRequest,
-      Callback: (Err: Error | null, Result: RemoteDesktopOpenResult) => void
-    ): unknown;
-    emit(
-      event: 'RemoteDesktopStill',
-      Request: RemoteDesktopStillRequest,
-      Callback: (Err: Error | null, Result: RemoteDesktopStillResult) => void
-    ): unknown;
-  };
-}
-
-/** Where a session's frames, events and end are delivered: one desktop window. */
-export interface RemoteDesktopSink {
-  Frame(Frame: RemoteDesktopFramePush): void;
-  Event(Event: RemoteDesktopEventPush): void;
-  Exit(Exit: RemoteDesktopExitPush): void;
-}
-
-interface Session extends SessionRecord {
-  ID: string;
-  Socket: RemoteDesktopSocket;
-  /** Whoever opened it (one desktop window), so its sessions can be closed with it. */
-  Owner: string;
-  Sink: RemoteDesktopSink;
-  Quality: RemoteDesktopQuality;
-  /** What the client was asked to start with. */
-  StartPreset: RemoteDesktopPreset;
-  /** The picture source's connection, held until the window knows of the session. */
-  Connection: WebSocket | null;
-  Stream: RemoteDesktopStream | null;
-  /** The window has been told of the session: what comes now, it understands. */
-  Ready: boolean;
-  /** The operator asked for control and has not let go of it. */
-  WantsControl: boolean;
-  /** The client said it is replaying input. Nothing is sent before it does. */
-  InControl: boolean;
-  /** Taking control was recorded for the operator's last request for it. */
-  ControlRecorded: boolean;
-  Deadline: NodeJS.Timeout | null;
-}
-
-interface Offer {
-  Socket: RemoteDesktopSocket;
-  Availability: RemoteDesktopAvailability;
-}
+export type { RemoteDesktopSink, RemoteDesktopSocket } from './session';
 
 // What each client's live connection last said it offers: a proven one, which is
 // the offer in force and the only connection anything is ever asked on.
@@ -152,6 +86,8 @@ const UnprovenOffers = new Map<string, Offer>();
 const Sessions = new Map<string, Session>();
 // One session per client.
 const SessionByClient = new Map<string, string>();
+// Clients that are shown in a window of their own (main/remote-desktop-popout).
+const PoppedOut = new Set<string>();
 // What each client's link carried in its last session: where `auto` starts the next.
 const LinkKbps = new Map<string, number>();
 const Tokens = CreateTokenStore();
@@ -178,6 +114,7 @@ function ToView(UUID: string): ClientRemoteDesktopView | null {
     ControlReason: Available ? (Availability.ControlReason ?? null) : null,
     SecureDesktop: Available ? (Availability.SecureDesktop ?? null) : null,
     Active: SessionByClient.has(UUID),
+    ...(PoppedOut.has(UUID) ? { Popout: true } : {}),
   };
 }
 
@@ -205,25 +142,6 @@ async function Reach(UUID: string): Promise<Result<{ Client: Client; Offer: Offe
   const Offer = Offers.get(UUID);
   if (!Offer || !Offer.Socket.connected) return Fail(DescribeRemoteDesktopBlock('offline'));
   return Ok({ Client, Offer });
-}
-
-/** The monitor asked for, or the primary one. */
-function ResolveDisplay(Client: Client, ScreenNumber: number | null): Result<RemoteDesktopDisplay> {
-  const Connected = (Array.isArray(Client.DisplayList) ? Client.DisplayList : [])
-    .filter((Display) => !Display.Missing && typeof Display.ScreenNumber === 'number')
-    .map((Display) => ({
-      ScreenNumber: Display.ScreenNumber as number,
-      SessionID: typeof Display.SessionID === 'string' ? Display.SessionID : null,
-      Primary: Display.Primary === true,
-    }));
-  // A client that has not reported its monitors (yet) still has one.
-  if (!Connected.length) return Ok({ ScreenNumber: ScreenNumber ?? 1, SessionID: null });
-  const Found =
-    ScreenNumber === null
-      ? Connected.find((Display) => Display.Primary) || Connected[0]
-      : Connected.find((Display) => Display.ScreenNumber === ScreenNumber);
-  if (!Found) return Fail(`Screen ${ScreenNumber} is not connected to this client.`);
-  return Ok({ ScreenNumber: Found.ScreenNumber, SessionID: Found.SessionID });
 }
 
 function SetDeadline(Entry: Session, Ms: number, Why: string): void {
@@ -301,6 +219,21 @@ function Deliver(Entry: Session, Push: (Sink: RemoteDesktopSink) => void): void 
   }
 }
 
+function ToSessionView(
+  Entry: Session,
+  Offered: RemoteDesktopAvailability
+): RemoteDesktopSessionView {
+  return {
+    SessionID: Entry.ID,
+    UUID: Entry.UUID,
+    ScreenNumber: Entry.ScreenNumber,
+    Quality: Entry.Quality,
+    Control: Offered.Control,
+    ControlReason: Offered.ControlReason ?? null,
+    SecureDesktop: Offered.SecureDesktop ?? null,
+  };
+}
+
 function TellControl(Entry: Session, On: boolean, Reason: RemoteDesktopControlBlock | null): void {
   Deliver(Entry, (Sink) => Sink.Event({ SessionID: Entry.ID, Type: 'control', On, Reason }));
 }
@@ -348,6 +281,8 @@ function StartStream(Entry: Session): void {
       Frame(Frame) {
         // A picture starts with a key frame: before one there is nothing to see.
         if (Entry.Deadline && Frame.Key) ClearDeadline(Entry);
+        if (Entry.NeedsKeyFrame && !Frame.Key) return void Entry.Stream?.Ack(Frame.Seq);
+        Entry.NeedsKeyFrame = false;
         Deliver(Entry, (Sink) =>
           Sink.Frame({
             SessionID: Entry.ID,
@@ -358,7 +293,10 @@ function StartStream(Entry: Session): void {
           })
         );
       },
-      Event: (Event) => Deliver(Entry, (Sink) => Sink.Event({ SessionID: Entry.ID, ...Event })),
+      Event(Event) {
+        Entry.Said.set(Event.Type, Event);
+        Deliver(Entry, (Sink) => Sink.Event({ SessionID: Entry.ID, ...Event }));
+      },
       Control: (On, Reason) => OnControl(Entry, On, Reason),
       End(Info) {
         if (Info) void End(Entry, Info, { TellClient: true });
@@ -390,17 +328,6 @@ function AttachStream(SessionID: string, Connection: WebSocket): void {
   Entry.Connection = Connection;
   Connection.pause();
   StartStream(Entry);
-}
-
-/** Ask a client something with an answer. Resolves to `Late` when none came in time. */
-function AskClient<T>(Send: (Callback: (Err: Error | null, Reply: T) => void) => unknown, Late: T) {
-  return new Promise<T>((Resolve) => {
-    try {
-      Send((Err, Reply) => Resolve(Err ? Late : Reply));
-    } catch {
-      Resolve(Late);
-    }
-  });
 }
 
 const Wall = CreateWallScheduler({
@@ -553,6 +480,8 @@ export const Manager = {
       StartPreset,
       Connection: null,
       Stream: null,
+      Said: new Map(),
+      NeedsKeyFrame: false,
       Ready: false,
       WantsControl: false,
       InControl: false,
@@ -615,15 +544,45 @@ export const Manager = {
       Entry.Ready = true;
       StartStream(Entry);
     });
-    return Ok({
-      SessionID,
-      UUID,
-      ScreenNumber: Entry.ScreenNumber,
-      Quality: Entry.Quality,
-      Control: Availability.Control,
-      ControlReason: Availability.ControlReason ?? null,
-      SecureDesktop: Availability.SecureDesktop ?? null,
+    return Ok(ToSessionView(Entry, Availability));
+  },
+
+  /**
+   * Go on with a client's open session in another window. The client notices nothing:
+   * to it, the frames on their way are dealt with and a key frame is wanted. Null when
+   * there is no session with a stream to go on with.
+   */
+  TakeOver(UUID: string, Owner: string, Sink: RemoteDesktopSink): RemoteDesktopTakenOver | null {
+    const Entry = Sessions.get(SessionByClient.get(UUID) || '');
+    const Offer = Offers.get(UUID);
+    if (!Entry?.Stream || !Offer) return null;
+    const Before = Entry.Sink;
+    Entry.Owner = Owner;
+    Entry.Sink = Sink;
+    Entry.NeedsKeyFrame = true;
+    try {
+      Before.Exit({ SessionID: Entry.ID, Reason: 'moved', Error: null });
+    } catch {
+      // That window has gone; there is nobody to tell.
+    }
+    // After this answer has gone to the window, as in Open.
+    setImmediate(() => {
+      if (Entry.Owner !== Owner) return;
+      for (const Event of Entry.Said.values()) {
+        Deliver(Entry, (Window) => Window.Event({ SessionID: Entry.ID, ...Event }));
+      }
+      if (Entry.InControl) TellControl(Entry, true, null);
+      Entry.Stream?.StartOver();
     });
+    return { ...ToSessionView(Entry, Offer.Availability), InControl: Entry.WantsControl };
+  },
+
+  /** A client got a window of its own, or that has closed. */
+  SetPoppedOut(UUID: string, Is: boolean): void {
+    if (PoppedOut.has(UUID) === Is) return;
+    if (Is) PoppedOut.add(UUID);
+    else PoppedOut.delete(UUID);
+    PublishView(UUID);
   },
 
   /** Whether a window is controlling a client now: its keys belong there. */
@@ -710,6 +669,7 @@ export const Manager = {
     UnprovenOffers.clear();
     Sessions.clear();
     SessionByClient.clear();
+    PoppedOut.clear();
     Tokens.Clear();
     Wall.Clear();
   },

@@ -148,6 +148,27 @@ test('the wall of client screens is sent its own share, and not taken for the ma
   }
 });
 
+test('the window of one client is told of that client, and nothing of the rest', async () => {
+  const PopoutPath = path.join(__dirname, '..', 'dist', 'main', 'remote-desktop-popout.js');
+  const Pushed = [];
+  require.cache[PopoutPath] = {
+    id: PopoutPath,
+    filename: PopoutPath,
+    loaded: true,
+    exports: { PushInitialPopoutState: async (UUID) => void Pushed.push(UUID) },
+  };
+  const { setPopoutWindow } = require('../dist/main/app-window.js');
+  const webContents = {};
+  setPopoutWindow('c1', { isDestroyed: () => false, webContents });
+  try {
+    await GetHandler('Loaded')({ sender: webContents });
+    assert.deepEqual([Pushed, initialStatePushes.length], [['c1'], 0]);
+  } finally {
+    setPopoutWindow('c1', null);
+    delete require.cache[PopoutPath];
+  }
+});
+
 // --- OpenExternalUrl: the security boundary --------------------------------
 
 test('OpenExternalUrl opens http and https URLs', async () => {

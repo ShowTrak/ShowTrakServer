@@ -15,9 +15,10 @@ const {
   FollowScreen,
   PickScreen,
   QualityLabel,
-  QUALITY_OPTIONS,
+  QUALITIES,
   ScreenOptions,
 } = require('../dist-test/UI/js/app/lib/remote-desktop-model');
+const { REMOTE_DESKTOP_QUALITY_NAMES } = require('../dist-test/common/remote-desktop');
 const {
   BuildWallModel,
   BuildWallRequest,
@@ -60,6 +61,7 @@ const View = (Extra = {}) =>
     Notice: null,
     LetGoKeys: 'Ctrl+Alt+Shift+X',
     HasKeyboard: true,
+    IsPopout: false,
     ...Extra,
   });
 
@@ -78,6 +80,7 @@ test('screens carry the numbers Identify shows, and their size in real pixels', 
     ]
   );
   assert.equal(Options[1].Title, 'Screen 2 (1920x1080) - DELL U2720Q');
+  assert.deepEqual([Options[1].Name, Options[1].Size], ['DELL U2720Q', '1920x1080']);
   assert.deepEqual(ScreenOptions(null), []);
 });
 
@@ -103,18 +106,23 @@ test('the monitor being shown is followed when the numbers move up', () => {
   assert.equal(FollowScreen(ScreenOptions([]), { Number: null, ID: null }), null);
 });
 
-test('quality has a line about every choice, and says what Auto settled on', () => {
+test('every quality has a plain name, and Auto says what it settled on', () => {
   assert.deepEqual(
-    QUALITY_OPTIONS.map((Option) => Option.Value),
-    ['auto', 'sharp', 'balanced', 'low', 'minimal']
+    QUALITIES.map((Quality) => [Quality, REMOTE_DESKTOP_QUALITY_NAMES[Quality]]),
+    [
+      ['auto', 'Auto'],
+      ['sharp', 'High'],
+      ['balanced', 'Medium'],
+      ['low', 'Low'],
+      ['minimal', 'Very Low'],
+    ]
   );
-  assert.ok(QUALITY_OPTIONS.every((Option) => Option.Detail));
   assert.equal(ParseQuality('low'), 'low');
   assert.equal(ParseQuality('ultra'), 'auto');
   assert.equal(ParseQuality(null), 'auto');
-  assert.equal(QualityLabel('auto', 'balanced'), 'Auto (Balanced)');
+  assert.equal(QualityLabel('auto', 'balanced'), 'Auto (Medium)');
   assert.equal(QualityLabel('auto', null), 'Auto');
-  assert.equal(QualityLabel('sharp', 'low'), 'Sharp');
+  assert.equal(QualityLabel('sharp', 'low'), 'High');
 });
 
 test('the figures leave out a delay that is not known', () => {
@@ -124,6 +132,7 @@ test('the figures leave out a delay that is not known', () => {
   );
   assert.equal(FormatFigures({ Fps: 0, Kbps: 0, LatencyMs: null }), '0 fps \u00b7 0 kbit/s');
   assert.equal(FormatFigures(null), '');
+  assert.equal(FormatFigures({ Fps: 30, Kbps: 1240, LatencyMs: 45 }, true), '30 fps \u00b7 45 ms');
 });
 
 test('a session only shows the screen until the client grants control', () => {
@@ -135,6 +144,10 @@ test('a session only shows the screen until the client grants control', () => {
   assert.equal(Holding.InControl, true);
   assert.equal(Holding.Status, 'In control. Ctrl+Alt+Shift+X lets go.');
   assert.match(View({ Control: 'on', HasKeyboard: false }).Status, /Click the picture to type/);
+  // The floating controls say only what somebody there has to know.
+  assert.equal(Viewing.Note, '');
+  assert.equal(Holding.Note, 'Ctrl+Alt+Shift+X lets go');
+  assert.equal(View({ Control: 'on', HasKeyboard: false }).Note, 'Click the picture to type');
   // Control needs a picture to work on.
   assert.equal(View({ State: 'waiting' }).CanTakeControl, false);
   assert.equal(View({ State: 'ended', Control: 'on' }).InControl, false);
@@ -194,19 +207,19 @@ test('a UAC prompt that cannot be seen is said in place of the picture, with wha
 
 test('without a picture there is one line, and a button if there is something to press', () => {
   const Shown = (Input) => {
-    const { Overlay, Status, Button } = View(Input);
-    return [Overlay.Kind, Overlay.Text, Overlay.Button?.Label ?? null, Button.Label, Status];
+    const { Overlay, Status, CanDisconnect } = View(Input);
+    return [Overlay.Kind, Overlay.Text, Overlay.Button?.Label ?? null, CanDisconnect, Status];
   };
-  const Busy = ['busy', 'Connecting...', null, 'Disconnect', ''];
+  // It can be called off.
+  const Busy = ['busy', 'Connecting...', null, true, ''];
   assert.deepEqual(Shown({ State: 'connecting' }), Busy);
   assert.deepEqual(Shown({ State: 'waiting' }), Busy);
-  assert.equal(View({ State: 'connecting' }).Button.Disabled, false, 'it can be called off');
   // What the operator did themselves needs no explaining.
-  const Over = ['ended', 'Disconnected', 'Connect', 'Connect', ''];
+  const Over = ['ended', 'Disconnected', 'Connect', false, ''];
   assert.deepEqual(Shown({ State: 'idle' }), Over);
   assert.deepEqual(Shown({ State: 'ended' }), Over);
   const Notice = 'The client went offline.';
-  assert.deepEqual(Shown({ State: 'ended', Notice }), ['ended', Notice, 'Connect', 'Connect', '']);
+  assert.deepEqual(Shown({ State: 'ended', Notice }), ['ended', Notice, 'Connect', false, '']);
   assert.equal(View().Overlay, null);
 });
 
@@ -216,11 +229,27 @@ test('a client that cannot be shown says why, but an open session is left alone'
   const Ended = View({ Client: Offline, State: 'ended', Notice });
   assert.equal(Ended.Blocked, 'This client is offline.');
   assert.deepEqual([Ended.Overlay.Text, Ended.Status], [Notice, '']);
-  assert.deepEqual([Ended.Overlay.Button.Disabled, Ended.Button.Disabled], [true, true]);
+  assert.equal(Ended.Overlay.Button.Disabled, true);
   const Never = View({ Client: Offline, State: 'idle' });
   assert.deepEqual([Never.Overlay.Text, Never.Overlay.Button], ['This client is offline.', null]);
   assert.equal(View({ Client: Offline }).Blocked, null);
   assert.match(View({ State: 'idle', FeatureEnabled: false }).Overlay.Text, /switched off/);
+});
+
+test('a client in a window of its own is brought back from everywhere else', () => {
+  const PoppedOut = Client({ RemoteDesktop: Report({ Popout: true }) });
+  for (const State of ['idle', 'ended']) {
+    const Model = View({ Client: PoppedOut, State });
+    assert.equal(Model.Elsewhere, true);
+    assert.deepEqual(Model.Overlay, {
+      Kind: 'elsewhere',
+      Text: 'In its own window',
+      Button: { Label: 'Bring Back', Action: 'bring-back', Disabled: false },
+    });
+  }
+  // Not in that window itself, nor while the session is still on its way there.
+  assert.equal(View({ Client: PoppedOut, State: 'ended', IsPopout: true }).Elsewhere, false);
+  assert.equal(View({ Client: PoppedOut, State: 'open' }).Overlay, null);
 });
 
 test('the Info tab says in a few words what Remote Desktop can do', () => {
@@ -341,6 +370,7 @@ test('the toggle says View and Control, whichever of them is on', (t) => {
       Attributes,
       options: [],
       classList: { toggle: () => undefined },
+      style: { setProperty: () => undefined },
       dataset: {},
       append: () => undefined,
       querySelector: () => null,

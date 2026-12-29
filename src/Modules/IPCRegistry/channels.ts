@@ -47,6 +47,8 @@ const INVOKE_CHANNELS = [
   'RemoteDesktop:SetControl',
   'RemoteDesktop:SetQuality',
   'RemoteDesktop:SecureAttention',
+  'RemoteDesktop:PopOut',
+  'RemoteDesktop:TakeOver',
   'RemoteDesktop:OpenWall',
   'RemoteDesktop:SetWall',
   'MonitorLiveLevels:Open',
