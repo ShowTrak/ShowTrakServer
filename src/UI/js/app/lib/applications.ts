@@ -197,9 +197,11 @@ export function ApplicationControlProblem(
   Result: ApplicationControlResult
 ): Omit<ControlFailure<ApplicationAction>, 'Action'> {
   if (!Result.StillRunning) return { Reason: Result.Error || 'The client did not say why' };
-  const What = Action === 'restart' ? 'stop, so it was not restarted' : 'stop';
+  // The client says what it saw: that it may be asking something, or hangs.
+  const Told = (Result.Error || `${Name} did not stop`).replace(/\.$/, '');
+  const Restart = Action === 'restart' ? ' It was not restarted.' : '';
   return {
-    Reason: `${Name} did not ${What}. It may be asking about unsaved work. Force Stop closes it anyway.`,
+    Reason: `${Told}.${Restart} Force Stop closes it anyway.`,
     StillRunning: true,
   };
 }

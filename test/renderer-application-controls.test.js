@@ -155,7 +155,8 @@ function open(Client = client()) {
 }
 
 const settle = () => new Promise((Resolve) => setImmediate(Resolve));
-const STILL = [null, { Success: false, Error: 'Still open', StillRunning: true }];
+const ASKS = 'QLab did not stop. It may be asking about unsaved work.';
+const STILL = [null, { Success: false, Error: ASKS, StillRunning: true }];
 
 /** Press Stop and have the client answer that it is still open. */
 async function failToStop(H, Action = 'stop') {
@@ -230,7 +231,10 @@ test('the next action and another client let go of what failed', async () => {
 test('a restart that did not close it stays a restart, one that did not start is a start', async () => {
   const H = open(client([app({ IsCritical: true })]));
   await failToStop(H, 'restart');
-  assert.match(H.reason('restart'), /^QLab did not stop, so it was not restarted\./);
+  assert.match(
+    H.reason('restart'),
+    /unsaved work\. It was not restarted\. Force Stop closes it anyway\.$/
+  );
   // It closes later: nothing about a start has failed.
   const Down = client([app({ IsRunning: false, IsCritical: true, Count: 0 })]);
   H.render(Down);
@@ -250,7 +254,7 @@ test('a failure nobody can see on the button is a toast', async () => {
   const H = open();
   H.InSight = false;
   await failToStop(H);
-  assert.match(H.Said[0][1], /^QLab on FOH: QLab did not stop\./);
+  assert.match(H.Said[0][1], /^FOH: QLab did not stop\./);
   // Never sent; and one that left the list, so there is no button.
   const Done = H.press('restart');
   await settle();

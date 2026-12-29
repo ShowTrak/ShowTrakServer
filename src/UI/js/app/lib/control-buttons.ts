@@ -96,9 +96,11 @@ export function ControlOutcome(
   Action: keyof typeof CONTROL_WORDS,
   Err: string | null
 ): string {
-  const Where = `on ${ControlledClientName(Client)}`;
-  // The reason speaks for itself: it can also be that it is still under way.
-  return Err ? `${Name} ${Where}: ${Err}` : `${Name} ${CONTROL_WORDS[Action].Done} ${Where}.`;
+  const Where = ControlledClientName(Client);
+  if (!Err) return `${Name} ${CONTROL_WORDS[Action].Done} on ${Where}.`;
+  // The reason speaks for itself: it can also be that it is still under way. Many
+  // of them begin with the name already.
+  return Err.startsWith(Name) ? `${Where}: ${Err}` : `${Name} on ${Where}: ${Err}`;
 }
 
 /**
