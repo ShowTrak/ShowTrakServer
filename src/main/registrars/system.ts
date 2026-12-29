@@ -197,7 +197,9 @@ function registerBundledFiles(): void {
         dependencies?: Record<string, string>;
       };
 
+      // ShowTrak's own shared code is not somebody else's work to credit.
       const Dependencies = Object.entries(PackageJson.dependencies || {})
+        .filter(([name]) => name !== '@showtrak/protocol')
         .map(([name, version]) => ({ name, version }))
         .sort((a, b) => a.name.localeCompare(b.name));
 
