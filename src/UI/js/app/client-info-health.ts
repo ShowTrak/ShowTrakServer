@@ -220,7 +220,7 @@ function HistoryFor(Client: ClientView) {
 export function RenderClientInfoSystem(Client: ClientView): void {
   Last = Client;
   // Never rebuild under the operator's typing; catch up when they leave the field.
-  if ($(ALL_LISTS).find(`${EDITABLE}`).filter(':focus').length) {
+  if ($(ALL_LISTS).find(`${EDITABLE}`).filter(':focus:not([data-mode-locked])').length) {
     Pending = true;
     return;
   }
@@ -366,7 +366,7 @@ export function BindClientInfoSystemHandlers(
       // `change` that fires first has had its chance to save.
       setTimeout(() => {
         if (!Pending || !Last) return;
-        if ($(ALL_LISTS).find(EDITABLE).filter(':focus').length) return;
+        if ($(ALL_LISTS).find(EDITABLE).filter(':focus:not([data-mode-locked])').length) return;
         RenderClientInfoSystem(Last);
       }, 0);
     });

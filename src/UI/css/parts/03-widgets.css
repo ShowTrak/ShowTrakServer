@@ -263,19 +263,33 @@ button.btn:focus {
   background-color: rgb(var(--condition-failing-rgb) / 0.28);
 }
 
-/* Show mode: what is monitored is not changed. One that is missing or failing
-   stays as bright as ever. */
 .SHOWTRAK_TOGGLE_CRITICAL_USB:disabled {
   cursor: not-allowed;
   opacity: 0.5;
 }
-.SHOWTRAK_TOGGLE_CRITICAL_USB:disabled:is(
+
+/* Show mode: what is monitored is not changed, and a popover says so
+   (monitoring-lock.ts). One that is missing or failing stays as bright as ever. */
+.SHOWTRAK_TOGGLE_CRITICAL_USB[data-mode-locked] {
+  cursor: default;
+  opacity: 0.5;
+}
+.SHOWTRAK_TOGGLE_CRITICAL_USB[data-mode-locked]:is(
     .is-disconnected-critical,
     .is-mismatch-critical,
     .st-condition-failing
   ) {
-  cursor: not-allowed;
+  cursor: default;
   opacity: 1;
+}
+.SHOWTRAK_AUDIO_CONDITIONS :is(input, select)[data-mode-locked] {
+  cursor: default;
+}
+.SHOWTRAK_AUDIO_CONDITIONS :is(.form-check-input, select)[data-mode-locked] {
+  opacity: 0.45;
+}
+.SHOWTRAK_AUDIO_CONDITIONS :is(input:not(.form-check-input), select)[data-mode-locked]:not(:focus) {
+  background-color: var(--field-bg-disabled);
 }
 
 .SHOWTRAK_TOGGLE_CRITICAL_USB.is-unavailable,
