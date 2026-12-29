@@ -61,6 +61,11 @@ interface DegradedLike {
   DegradedWarnings?: readonly string[] | null;
 }
 
+interface ClientLike extends DegradedLike {
+  /** A service's warning names the service, so its tab is told by the service itself. */
+  ServiceStatus?: { Monitored?: readonly { Issues?: readonly string[] }[] } | null;
+}
+
 interface CheckLike {
   Online?: boolean;
   Degraded?: boolean;
@@ -77,13 +82,16 @@ interface FreeKioskMetricLike {
 }
 
 /** A ShowTrak or SDK client: Status, plus the tab of each warning. */
-export function ClientAlarmTabs(Client: DegradedLike | null | undefined): ClientInfoTabKey[] {
+export function ClientAlarmTabs(Client: ClientLike | null | undefined): ClientInfoTabKey[] {
   if (!Client || !Client.Degraded) return [];
   const Warnings = Array.isArray(Client.DegradedWarnings) ? Client.DegradedWarnings : [];
   const Tabs = new Set<ClientInfoTabKey>(['status']);
   for (const Warning of Warnings) {
     const Tab = CLIENT_WARNING_TABS[String(Warning)];
     if (Tab) Tabs.add(Tab);
+  }
+  if (ArrayOrEmpty(Client.ServiceStatus?.Monitored).some((Service) => Service?.Issues?.length)) {
+    Tabs.add('services');
   }
   return [...Tabs];
 }

@@ -107,7 +107,7 @@ export const HttpApiRoutes: RouteDefinition[] = [
         Key: 'Kind',
         Type: 'enum',
         Example:
-          'Status | Vitals | Applications | USB | Displays | Audio | Network | Storage | SystemChecks | Metrics',
+          'Status | Vitals | Applications | USB | Displays | Audio | Network | Storage | Services | SystemChecks | Metrics',
       },
       { Key: 'Window', Type: 'duration', Example: '15m | 6h | 1d | 3600000' },
       { Key: 'Check', Type: 'list (monitors)', Example: '12 | Ping' },

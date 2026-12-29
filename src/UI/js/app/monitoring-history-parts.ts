@@ -19,6 +19,7 @@ import { DisplayKey, DisplayTimelineLiveState } from './lib/displays';
 import { USBTimelineLiveState } from './lib/usb-devices';
 import { NetworkTimelineLiveState } from './lib/network-interfaces';
 import { StorageTimelineLiveState, StorageVolumeTitle } from './lib/storage-volumes';
+import { MonitoredServicesOf, ServiceTimelineLiveState, ServiceTitle } from './lib/services';
 import { SYSTEM_CHECK_ORDER, SystemCheckCardFor, SystemCheckLiveState } from './lib/system-health';
 import { UsageChartHtml } from './client-info-health';
 import {
@@ -173,6 +174,7 @@ function BuildClientHistoryParts(Viewed: ClientView | null): TimelineParts {
   );
   PushSystemCheckSections(Parts, Client);
   PushApplicationSections(Parts, Client);
+  PushServiceSections(Parts, Client);
   PushUSBSections(Parts, Client);
   PushDisplaySections(Parts, Client);
   PushAudioSections(Parts, Client);
@@ -215,7 +217,8 @@ type ItemSeriesKey =
   | 'displayID'
   | 'audioEndpointID'
   | 'networkInterfaceName'
-  | 'storageMountPoint';
+  | 'storageMountPoint'
+  | 'serviceKey';
 
 /** The loaded series of one kind of critical item, by the key it is filed under. */
 function SamplesByKey(Field: ItemSeriesKey): Map<string, HistorySample[]> {
@@ -324,6 +327,22 @@ function PushApplicationSections(Parts: string[], Client: Partial<ClientView>): 
           statusText: StatusLabel,
         },
         Blocks
+      )
+    );
+  }
+}
+
+// Per-monitored-service timelines, likewise driven by the client's CURRENT
+// monitored services.
+function PushServiceSections(Parts: string[], Client: Partial<ClientView>): void {
+  const SamplesByServiceKey = SamplesByKey('serviceKey');
+  for (const Service of MonitoredServicesOf(Client)) {
+    Parts.push(
+      LiveSection(
+        ServiceTimelineLiveState(Service, !!Client.Online),
+        ServiceTitle(Service),
+        'Monitored Service',
+        BuildStatusBlocksFromSamples(SamplesByServiceKey.get(Service.Key) || [])
       )
     );
   }

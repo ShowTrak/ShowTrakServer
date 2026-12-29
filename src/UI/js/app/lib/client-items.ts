@@ -2,8 +2,9 @@
 // the list view, each with its live verdict and the key its history is filed
 // under:
 //
-//   - a client: the system checks, applications, USB devices, displays, audio
-//     endpoints, network interfaces and volumes an operator has marked Monitored;
+//   - a client: the system checks, applications, services, USB devices, displays,
+//     audio endpoints, network interfaces and volumes an operator has marked
+//     Monitored;
 //   - a terminal: every reading with a check armed, in a monitored section, that
 //     means anything in the terminal's display mode.
 //
@@ -32,6 +33,12 @@ import { ApplicationIssues } from './applications';
 import { AudioTimelineLiveState } from './audio-devices';
 import { DisplayKey, DisplayTimelineLiveState } from './displays';
 import { NetworkTimelineLiveState, PrimaryAddress, FormatAddress } from './network-interfaces';
+import {
+  MonitoredServicesOf,
+  ServiceSystemName,
+  ServiceTimelineLiveState,
+  ServiceTitle,
+} from './services';
 import { StorageTimelineLiveState, StorageVolumeTitle } from './storage-volumes';
 import { SYSTEM_CHECK_ORDER, SystemCheckCardFor, SystemCheckLiveState } from './system-health';
 import { USBTimelineLiveState } from './usb-devices';
@@ -91,8 +98,8 @@ function USBName(Device: USBDeviceView): string {
 
 /**
  * Every monitored item of a client, in the Status tab's order: system checks,
- * applications, USB devices (by serial, then name-guarded groups), displays,
- * audio endpoints, network interfaces, volumes.
+ * applications, services, USB devices (by serial, then name-guarded groups),
+ * displays, audio endpoints, network interfaces, volumes.
  */
 export function ClientMonitoredItems(Client: ClientView | null | undefined): ClientItem[] {
   if (!Client) return [];
@@ -100,6 +107,7 @@ export function ClientMonitoredItems(Client: ClientView | null | undefined): Cli
   const Items: ClientItem[] = [];
   PushSystemCheckItems(Client, Items);
   PushApplicationItems(Client, Online, Items);
+  PushServiceItems(Client, Online, Items);
   PushUSBItems(Client, Online, Items);
   PushDisplayItems(Client, Online, Items);
   PushAudioItems(Client, Online, Items);
@@ -158,6 +166,20 @@ function PushApplicationItems(Client: ClientView, Online: boolean, Items: Client
       Address: '',
       State,
       Label,
+    });
+  }
+}
+
+function PushServiceItems(Client: ClientView, Online: boolean, Items: ClientItem[]): void {
+  for (const Service of MonitoredServicesOf(Client)) {
+    const Live = ServiceTimelineLiveState(Service, Online);
+    Items.push({
+      Key: `service:${Service.Key}`,
+      Name: ServiceTitle(Service),
+      Kind: 'Service',
+      Address: ServiceSystemName(Service),
+      State: Live.State,
+      Label: Live.Label,
     });
   }
 }
