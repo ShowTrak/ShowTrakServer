@@ -13,6 +13,7 @@ import {
   getClientAudioHistorySamples,
   getClientNetworkHistorySamples,
   getClientStorageHistorySamples,
+  getClientServiceHistorySamples,
   getClientSystemCheckHistorySamples,
 } from '../monitoring-history';
 import { getClientVitalsHistory } from '../client-vitals-history';
@@ -264,6 +265,11 @@ function registerStatusHistory(): void {
   RPC.handle(
     'GetClientStorageHistory',
     ClientSeriesReader((UUID) => getClientStorageHistorySamples(UUID))
+  );
+
+  RPC.handle(
+    'GetClientServiceHistory',
+    ClientSeriesReader((UUID) => getClientServiceHistorySamples(UUID))
   );
 
   RPC.handle(

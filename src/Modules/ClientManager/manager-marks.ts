@@ -19,6 +19,12 @@ import { AUDIO_KIND, normalizeEndpointID, resolveCriticalAudioEntry } from './au
 import { USB_NAME_KIND, USB_SERIAL_KIND, resolveUSBConditions } from './usb';
 import { DISPLAY_KIND, IsWeakDisplayID, resolveCriticalDisplayEntry } from './display';
 import { NETWORK_KIND, normalizeInterfaceName, resolveCriticalNetworkEntry } from './network';
+import { ReportedService } from './client-services';
+import {
+  SERVICE_KIND,
+  normalizeCriticalServiceEntry,
+  resolveCriticalServiceEntry,
+} from './services';
 import { STORAGE_KIND, normalizeMountPoint, resolveCriticalStorageEntry } from './storage';
 import type {
   ClientSystemCheckKey,
@@ -29,6 +35,7 @@ import type {
   CriticalDisplayPayload,
   CriticalAudioDevicePayload,
   CriticalNetworkInterfacePayload,
+  CriticalServicePayload,
   CriticalStorageVolumePayload,
   ClientSystemCheckPayload,
 } from '@showtrak/protocol';
@@ -43,6 +50,7 @@ import {
   CriticalAudio,
   CriticalDisplays,
   CriticalNetwork,
+  CriticalServices,
   CriticalStorage,
   CriticalSystemChecks,
   CriticalUSB,
@@ -581,6 +589,47 @@ export function RemoveStorageVolumeCritical(
   MountPoint: unknown
 ): Promise<Result<boolean>> {
   return RemoveCritical(CriticalStorage, UUID, MountPoint);
+}
+
+export async function MarkServiceCritical(
+  UUID: string,
+  Service: CriticalServicePayload
+): Promise<Result<boolean>> {
+  const [Err, Target] = await Manager.Get(UUID);
+  if (Err) return Fail(Err);
+  if (!Target) return Fail('Client Not Found');
+  const Requested = normalizeCriticalServiceEntry(Service);
+  if (!Requested) return Fail(SERVICE_KIND.Messages.KeyRequired);
+
+  const Existing = CriticalServices.getForClient(UUID, false)?.get(Requested.Key) || null;
+  const [ResolveErr, Entry] = resolveCriticalServiceEntry(
+    { Name: Requested.Name, Scope: Requested.Scope, Expected: Service.Expected },
+    ReportedService(Target, Requested.Key),
+    Existing,
+    Date.now()
+  );
+  if (ResolveErr || !Entry) return Fail(ResolveErr || 'Failed to resolve monitored service');
+
+  return CommitCriticalMark(
+    CriticalServices,
+    UUID,
+    Target,
+    Entry,
+    {
+      UUID,
+      ServiceKey: Entry.Key,
+      Name: Entry.Name,
+      Scope: Entry.Scope,
+      DisplayName: Entry.DisplayName,
+      Expected: Entry.Expected,
+      Timestamp: Entry.Timestamp ?? Date.now(),
+    },
+    !Existing
+  );
+}
+
+export function RemoveServiceCritical(UUID: string, Key: unknown): Promise<Result<boolean>> {
+  return RemoveCritical(CriticalServices, UUID, Key);
 }
 
 export async function MarkSystemCheck(

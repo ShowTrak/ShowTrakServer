@@ -28,12 +28,14 @@ import type {
   CriticalAudioDevice,
   CriticalDisplay,
   CriticalNetworkInterface,
+  CriticalService,
   CriticalStorageVolume,
   CriticalUSBDevice,
   CriticalUSBName,
   USBCapabilities,
   NetworkInterfaceView,
   NetworkStatusView,
+  ServiceStatusView,
   StorageStatusView,
   StorageVolumeView,
   ClientResourceAlarm,
@@ -159,14 +161,10 @@ class Client {
   // start, with the whole rig connecting at once, that arrived as a wave of
   // alerts for faults that never existed.
   //
-  // These flags record whether each domain has actually been observed on THIS
-  // connection, so an unreported domain is skipped rather than assumed faulty.
-  // They are deliberately not a timer: the moment real data lands, a genuine
-  // fault is evaluated and alerted on, so a device that was already missing
-  // when the client connected is still caught a second later.
-  //
-  // They reset on disconnect, so a reconnecting client re-proves each domain
-  // rather than being judged on the previous session's data.
+  // These flags record whether each domain was observed on THIS connection (they
+  // reset on disconnect), so an unreported one is skipped rather than assumed
+  // faulty. Deliberately not a timer: a device that was already missing when the
+  // client connected is caught the moment real data lands.
   HasUSBTelemetry: boolean = false;
   HasDisplayTelemetry: boolean = false;
   // Applications additionally carry their own sampler status, so this tracks
@@ -260,6 +258,13 @@ class Client {
   MissingCriticalStorageVolumes: StorageVolumeView[] = [];
   StorageWarnings: string[] = [];
 
+  // Services: the monitored ones, judged. The whole list, and everything done
+  // with it, is in ./client-services.
+  HasServiceTelemetry: boolean = false;
+  ServiceStatus: ServiceStatusView | null = null;
+  CriticalServices: CriticalService[] = [];
+  ServiceWarnings: string[] = [];
+
   // Running applications: critical guards, the raw observed snapshot, and the
   // augmented view (observed ∪ missing-critical) with its change signatures.
   CriticalApplications: CriticalApplicationEntry[] = [];
@@ -327,7 +332,6 @@ class Client {
   SetLastSeen(LastSeen: number) {
     if (this.LastSeen === LastSeen) return;
     this.LastSeen = LastSeen;
-    return;
   }
   SetTransport(Transport: { Encrypted?: boolean | null; Block?: ClientEncryptionBlock | null }) {
     ClientConnection.ApplyTransport(this, Transport);
@@ -589,9 +593,6 @@ class Client {
   }
   SetCriticalStorageVolumes(Volumes: unknown) {
     ClientCritical.ReplaceList(this, ClientCritical.STORAGE_VOLUMES, Volumes);
-  }
-  IsStorageVolumeCritical(MountPoint: unknown) {
-    return ClientCritical.HasEntry(this, ClientCritical.STORAGE_VOLUMES, MountPoint);
   }
   /** Add or replace one monitored volume. Returns whether it was new. */
   MarkCriticalStorageVolume(Entry: unknown) {

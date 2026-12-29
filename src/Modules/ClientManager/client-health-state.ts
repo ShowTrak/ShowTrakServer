@@ -6,6 +6,7 @@ import { CLIENT_STARTUP_GRACE_MS } from '../Config/constants';
 import { APPLICATION_NOT_FOREGROUND_WARNING, APPLICATION_NOT_RESPONDING_WARNING } from './health';
 import { SYSTEM_CHECK_WARNINGS } from './system-checks';
 import { StartupGraceTimers } from './client-working-state';
+import { AnnounceServiceFaults } from './client-services';
 import type { Client } from './client';
 
 function SameStrings(A: readonly string[], B: readonly string[]): boolean {
@@ -63,6 +64,7 @@ export function RefreshClientHealthState(Target: Client): void {
   if (Target.HasStorageTelemetry && Array.isArray(Target.StorageWarnings)) {
     Warnings.push(...Target.StorageWarnings);
   }
+  if (Target.HasServiceTelemetry) Warnings.push(...Target.ServiceWarnings);
 
   // Everything above is INFERRED: the client reported what it has, and we
   // concluded something expected is absent. That conclusion is sound but
@@ -85,6 +87,7 @@ export function RefreshClientHealthState(Target: Client): void {
   // Arm (or stand down) the timer that publishes whatever is still missing
   // when the window closes.
   Target._syncStartupGraceTimer();
+  if (!HoldingStartupWarnings) AnnounceServiceFaults(Target);
 }
 
 // Whether this connection is still inside its start-up allowance.

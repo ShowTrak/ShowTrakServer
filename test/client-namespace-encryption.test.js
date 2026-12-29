@@ -18,6 +18,7 @@ test('Preferred: a plain client is offered the certificate, and is otherwise unt
     ExecutionOutput: true,
     Terminal: true,
     Elevation: true,
+    Services: true,
     Secure: OFFER,
   });
   assert.equal(socket.Blocked, false);
@@ -37,6 +38,7 @@ test('Off: the capability reply is exactly what it was before encryption existed
     ExecutionOutput: true,
     Terminal: true,
     Elevation: true,
+    Services: true,
   });
 });
 

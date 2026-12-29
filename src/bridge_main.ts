@@ -54,6 +54,8 @@ const INVOKE_CHANNEL_LIST = [
   'GetClientAudioHistory',
   'GetClientNetworkHistory',
   'GetClientStorageHistory',
+  'GetClientServiceHistory',
+  'GetClientServices',
   'GetClientVitalsHistory',
   'GetClientSystemCheckHistory',
   'GetAllGroups',
@@ -108,6 +110,8 @@ const INVOKE_CHANNEL_LIST = [
   'RemoveClientNetworkInterfaceCritical',
   'MarkClientStorageVolumeCritical',
   'RemoveClientStorageVolumeCritical',
+  'MarkClientServiceCritical',
+  'RemoveClientServiceCritical',
   'MarkClientSystemCheck',
   'RemoveClientSystemCheck',
   'SetClientAudioLevel',
@@ -381,6 +385,9 @@ const API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI = {
     invoke('GetClientNetworkHistory', UUID, WindowMs),
   GetClientStorageHistory: async (UUID, WindowMs?: number) =>
     invoke('GetClientStorageHistory', UUID, WindowMs),
+  GetClientServiceHistory: async (UUID, WindowMs?: number) =>
+    invoke('GetClientServiceHistory', UUID, WindowMs),
+  GetClientServices: async (UUID) => invoke('GetClientServices', UUID),
   GetClientVitalsHistory: async (UUID) => invoke('GetClientVitalsHistory', UUID),
   GetClientSystemCheckHistory: async (UUID, WindowMs?: number) =>
     invoke('GetClientSystemCheckHistory', UUID, WindowMs),
@@ -523,6 +530,10 @@ const API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI = {
     invoke('MarkClientStorageVolumeCritical', UUID, Volume),
   RemoveClientStorageVolumeCritical: async (UUID, MountPoint) =>
     invoke('RemoveClientStorageVolumeCritical', UUID, MountPoint),
+  MarkClientServiceCritical: async (UUID, Service) =>
+    invoke('MarkClientServiceCritical', UUID, Service),
+  RemoveClientServiceCritical: async (UUID, Key) =>
+    invoke('RemoveClientServiceCritical', UUID, Key),
   MarkClientSystemCheck: async (UUID, Check) => invoke('MarkClientSystemCheck', UUID, Check),
   RemoveClientSystemCheck: async (UUID, Key) => invoke('RemoveClientSystemCheck', UUID, Key),
   SetClientAudioLevel: async (UUID, Request) => invoke('SetClientAudioLevel', UUID, Request),

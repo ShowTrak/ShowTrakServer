@@ -1,5 +1,5 @@
 // Telemetry a connected client reports (USB devices, displays, applications,
-// audio, network interfaces, storage, power, temperatures and its system
+// audio, network interfaces, storage, services, power, temperatures and its system
 // info), handed to the cached Client it describes.
 import type {
   ValidatedApplicationDelta,
@@ -17,7 +17,9 @@ import type {
 } from '../SocketValidation';
 import { NormalizeMacAddress } from '../MacAddress';
 import { Ok, Fail } from '../Utils';
-import type { USBDevice, Result } from '@showtrak/protocol';
+import type { ClientServiceView, USBDevice, Result } from '@showtrak/protocol';
+import { ApplyServices, ListServices } from './client-services';
+import type { ReportedServices } from './services';
 import { Manager } from './manager-cache';
 import { CollectReportedMacAddresses, IngestReportedMacAddresses } from './manager-mac-addresses';
 
@@ -171,6 +173,28 @@ export async function SetStorageVolumes(
   if (!Target) return Fail('Client Not Found');
   Target.SetStorageVolumes(Snapshot);
   return Ok('Storage volumes updated successfully');
+}
+
+// The services one connection has reported, changes merged in (by its socket, see
+// Server/client-namespace-telemetry): what is known of a list belongs to the
+// connection it came over.
+export async function SetServices(
+  UUID: string,
+  Reported: ReportedServices
+): Promise<Result<string>> {
+  const [Err, Target] = await Manager.Get(UUID);
+  if (Err) return Fail(Err);
+  if (!Target) return Fail('Client Not Found');
+  ApplyServices(Target, Reported);
+  return Ok('Services updated successfully');
+}
+
+// Every service of a client, for a list that is open. Null when none were reported.
+export async function GetServices(UUID: string): Promise<Result<ClientServiceView[] | null>> {
+  const [Err, Target] = await Manager.Get(UUID);
+  if (Err) return Fail(Err);
+  if (!Target) return Fail('Client Not Found');
+  return Ok(ListServices(Target));
 }
 
 // One-shot richer payload: hostname + NICs. Every reported interface is stored

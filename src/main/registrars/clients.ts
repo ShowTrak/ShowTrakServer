@@ -57,6 +57,18 @@ function registerClientRecords(): void {
     return Client;
   });
 
+  // The whole list, asked for while it is being looked at.
+  RPC.handle('GetClientServices', async (_Event: unknown, UUID: unknown) => {
+    let ValidUUID: string;
+    try {
+      ValidUUID = IPCValidation.UUID(UUID);
+    } catch {
+      return null;
+    }
+    const [Err, Services] = await ClientManager.GetServices(ValidUUID);
+    return Err ? null : Services;
+  });
+
   RPC.handle(
     'UpdateClient',
     createTupleHandler<[string, Record<string, unknown>], unknown>(
@@ -181,6 +193,22 @@ function registerCriticalEntities(): void {
     ClientArgHandler(
       (MountPoint) => IPCValidation.StorageMountPoint(MountPoint),
       (UUID, MountPoint) => ClientManager.RemoveStorageVolumeCritical(UUID, MountPoint)
+    )
+  );
+
+  RPC.handle(
+    'MarkClientServiceCritical',
+    ClientArgHandler(
+      (Service) => IPCValidation.CriticalServicePayload(Service),
+      (UUID, Service) => ClientManager.MarkServiceCritical(UUID, Service)
+    )
+  );
+
+  RPC.handle(
+    'RemoveClientServiceCritical',
+    ClientArgHandler(
+      (Key) => IPCValidation.ServiceKey(Key),
+      (UUID, Key) => ClientManager.RemoveServiceCritical(UUID, Key)
     )
   );
 

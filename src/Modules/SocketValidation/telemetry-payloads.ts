@@ -18,7 +18,7 @@ const MAX_STORAGE_VOLUMES = 128;
 
 const MAX_TEMPERATURE_SENSORS = 64;
 
-function CollectorStatus(value: unknown, fieldName: string) {
+export function CollectorStatus(value: unknown, fieldName: string) {
   if (!isPlainObject(value)) return null;
   return {
     State: normalizeOptionalString(value.State, `${fieldName}.State`, { maxLength: 32 }),

@@ -31,6 +31,8 @@ import type {
   CriticalDisplayPayload,
   CriticalAudioDevicePayload,
   CriticalNetworkInterfacePayload,
+  ClientServiceView,
+  CriticalServicePayload,
   CriticalStorageVolumePayload,
   ClientSystemCheckPayload,
 } from '@showtrak/protocol';
@@ -39,6 +41,7 @@ import type {
   CriticalUSBNamePayloadResult,
   CriticalApplicationPayloadResult,
 } from '../IPCValidation';
+import type { ReportedServices } from './services';
 import * as ManagerCache from './manager-cache';
 import * as ManagerConnection from './manager-connection';
 import * as ManagerTelemetry from './manager-telemetry';
@@ -154,6 +157,13 @@ export interface ClientManagerType {
     Volume: CriticalStorageVolumePayload
   ): Promise<Result<boolean>>;
   RemoveStorageVolumeCritical(UUID: string, MountPoint: unknown): Promise<Result<boolean>>;
+  // What one connection knows of the machine's services (clients from 3.32.1).
+  SetServices(UUID: string, Reported: ReportedServices): Promise<Result<string>>;
+  // Every service, monitored or not; Ok(null) when the client never reported any.
+  GetServices(UUID: string): Promise<Result<ClientServiceView[] | null>>;
+  // Monitor a service or change what it should be doing; Ok(true) when newly monitored.
+  MarkServiceCritical(UUID: string, Service: CriticalServicePayload): Promise<Result<boolean>>;
+  RemoveServiceCritical(UUID: string, Key: unknown): Promise<Result<boolean>>;
   MarkSystemCheck(UUID: string, Check: ClientSystemCheckPayload): Promise<Result<boolean>>;
   RemoveSystemCheck(UUID: string, Key: ClientSystemCheckKey): Promise<Result<boolean>>;
   // Per-client MAC addresses (the Wake-on-LAN target set). Add resolves to
@@ -249,6 +259,10 @@ Manager.RemoveNetworkInterfaceCritical = ManagerMarks.RemoveNetworkInterfaceCrit
 Manager.SetStorageVolumes = ManagerTelemetry.SetStorageVolumes;
 Manager.MarkStorageVolumeCritical = ManagerMarks.MarkStorageVolumeCritical;
 Manager.RemoveStorageVolumeCritical = ManagerMarks.RemoveStorageVolumeCritical;
+Manager.SetServices = ManagerTelemetry.SetServices;
+Manager.GetServices = ManagerTelemetry.GetServices;
+Manager.MarkServiceCritical = ManagerMarks.MarkServiceCritical;
+Manager.RemoveServiceCritical = ManagerMarks.RemoveServiceCritical;
 Manager.MarkSystemCheck = ManagerMarks.MarkSystemCheck;
 Manager.RemoveSystemCheck = ManagerMarks.RemoveSystemCheck;
 Manager.AddMacAddress = ManagerMacAddresses.AddMacAddress;

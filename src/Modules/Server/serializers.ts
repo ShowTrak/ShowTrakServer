@@ -5,6 +5,7 @@ import type {
   ClientEncryptionBlock,
   ClientView,
   NetworkStatusView,
+  ServiceStatusView,
   StorageStatusView,
   USBCapabilities,
   GroupView,
@@ -86,6 +87,8 @@ interface PublicClientSource {
   CriticalNetworkInterfaces?: unknown;
   StorageStatus?: unknown;
   CriticalStorageVolumes?: unknown;
+  ServiceStatus?: unknown;
+  CriticalServices?: unknown;
 }
 
 function IsIntegratedClient(c: PublicClientSource): boolean {
@@ -211,6 +214,8 @@ const ToPublicClient = (c: PublicClientSource): PublicClient => ({
       ? (c.StorageStatus as StorageStatusView)
       : EMPTY_STORAGE_VIEW,
   CriticalStorageVolumes: Array.isArray(c.CriticalStorageVolumes) ? c.CriticalStorageVolumes : NONE,
+  ServiceStatus: (c.ServiceStatus ?? null) as ServiceStatusView | null,
+  CriticalServices: Array.isArray(c.CriticalServices) ? c.CriticalServices : NONE,
 });
 
 // The group as the desktop renderer receives it (the group entity's own
