@@ -86,7 +86,6 @@ test("Forge's loader resolves every maker, plugin and hook", async () => {
       ['@electron-forge/maker-rpm', ['linux']],
     ]
   );
-  assert.equal(config.makers[0].config.setupIcon, './src/images/icon.ico');
   assert.equal(config.makers[3].config.options.bin, 'showtrak-server');
 
   assert.deepEqual(
@@ -101,7 +100,6 @@ test("Forge's loader resolves every maker, plugin and hook", async () => {
   assert.ok(packager.asar);
   assert.equal(packager.derefSymlinks, true);
   assert.equal(packager.executableName, 'showtrak-server');
-  assert.equal(packager.icon, './src/images/icon');
   assert.match(packager.extendInfo.NSLocalNetworkUsageDescription, /local network access/);
   assert.equal(packager.osxSign, undefined, 'unsigned without APPLE_SIGN_IDENTITY');
   assert.equal(packager.osxNotarize, undefined);

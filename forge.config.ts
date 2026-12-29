@@ -17,6 +17,17 @@ interface TrimPackagedModulesModule {
   trimPackagedModules(buildPath: string): { removed: string[]; bytes: number };
 }
 
+// shared/scripts/lib/beta-art.js: the icon this build is packaged with, which is
+// another one for a beta.
+interface BetaArtModule {
+  appIcon(
+    root: string,
+    repository: string
+  ): { base: string; ico: string; png: string; url: string };
+}
+const { appIcon } = require('./shared/scripts/lib/beta-art') as BetaArtModule;
+const AppIcon = appIcon(import.meta.dirname, 'ShowTrak/ShowTrakServer');
+
 const appleSignIdentity = process.env.APPLE_SIGN_IDENTITY;
 const appleSigningKeychain = process.env.APPLE_KEYCHAIN_PATH;
 const appleApiKeyPath = process.env.APPLE_API_KEY_PATH;
@@ -119,7 +130,7 @@ const config: ForgeConfig = {
     executableName: 'showtrak-server',
     // Use extensionless base path so Electron Packager can resolve
     // platform-specific icon formats (.icns on macOS, .ico on Windows).
-    icon: './src/images/icon',
+    icon: AppIcon.base,
     // macOS Local Network privacy: Bonjour discovery is raw multicast on UDP
     // 5353, which macOS blocks for an app that has not been granted Local
     // Network access. This string is what the permission prompt shows.
@@ -194,9 +205,9 @@ const config: ForgeConfig = {
       platforms: ['win32'],
       config: {
         // An URL to an ICO file to use as the application icon (displayed in Control Panel > Programs and Features).
-        iconUrl: 'https://tkw.bz/img/ShowTrak.ico',
+        iconUrl: AppIcon.url,
         // The ICO file to use as the icon for the generated Setup.exe
-        setupIcon: './src/images/icon.ico',
+        setupIcon: AppIcon.ico,
       },
     },
     {
@@ -215,6 +226,7 @@ const config: ForgeConfig = {
       config: {
         options: {
           bin: 'showtrak-server',
+          icon: AppIcon.png,
         },
       },
     },
@@ -224,6 +236,7 @@ const config: ForgeConfig = {
       config: {
         options: {
           bin: 'showtrak-server',
+          icon: AppIcon.png,
         },
       },
     },
