@@ -4090,14 +4090,15 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
   color: var(--text-secondary);
 }
 
+/* The value ends next to its tick, whatever kind it is. */
 .SHOWTRAK_AUDIO_CONDITIONS td {
+  text-align: right;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 .SHOWTRAK_AUDIO_CONDITIONS .SHOWTRAK_AUDIO_COND_CHECK {
   width: 1%;
-  text-align: right;
 }
 
 .SHOWTRAK_AUDIO_CONDITIONS .form-check-input {
@@ -5770,7 +5771,6 @@ body.st-static-bars .SHOWTRAK_PC .progress-bar[data-type='RAM'] {
 
 .SHOWTRAK_SERVICE_CARD .SHOWTRAK_AUDIO_CONDITIONS td {
   padding-right: 0;
-  text-align: right;
 }
 
 /* On a phone the name takes the whole row and the buttons go below it. */
@@ -9069,6 +9069,7 @@ body:not(.compact-mode):not(.list-mode)
 }
 
 .FREEKIOSK_CONDITIONS .fk-cond-reading {
+  text-align: left;
   overflow-wrap: anywhere;
 }
 
@@ -9076,10 +9077,6 @@ body:not(.compact-mode):not(.list-mode)
    row rather than leaving a gap where the conditions would be. */
 .FREEKIOSK_CONDITIONS.is-readings-only th {
   width: 45%;
-}
-
-.FREEKIOSK_CONDITIONS .fk-cond-rule-cell {
-  text-align: right;
 }
 
 .fk-cond-rule {
@@ -9157,6 +9154,7 @@ body:not(.compact-mode):not(.list-mode)
 
 /* An armed reading's history sits directly under its row, as one unit. */
 .FREEKIOSK_CONDITIONS tr.fk-cond-chart > td {
+  text-align: left;
   border-top: 0;
   padding-top: 0;
 }

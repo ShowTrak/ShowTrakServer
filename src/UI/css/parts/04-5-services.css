@@ -58,7 +58,6 @@
 
 .SHOWTRAK_SERVICE_CARD .SHOWTRAK_AUDIO_CONDITIONS td {
   padding-right: 0;
-  text-align: right;
 }
 
 /* On a phone the name takes the whole row and the buttons go below it. */

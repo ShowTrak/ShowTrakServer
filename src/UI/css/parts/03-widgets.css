@@ -509,14 +509,15 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
   color: var(--text-secondary);
 }
 
+/* The value ends next to its tick, whatever kind it is. */
 .SHOWTRAK_AUDIO_CONDITIONS td {
+  text-align: right;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 .SHOWTRAK_AUDIO_CONDITIONS .SHOWTRAK_AUDIO_COND_CHECK {
   width: 1%;
-  text-align: right;
 }
 
 .SHOWTRAK_AUDIO_CONDITIONS .form-check-input {
