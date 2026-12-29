@@ -85,6 +85,10 @@ export const AUDIO_LEVEL_TIMEOUT_MS = 10000;
 // waiting for its system after a minute and says so, which has to get here first.
 export const SERVICE_CONTROL_TIMEOUT_MS = 75000;
 
+// And for an application, which the client gives 10 seconds to close: it answers
+// within 25 seconds, also when it has to start its administrator helper first.
+export const APPLICATION_CONTROL_TIMEOUT_MS = 35000;
+
 // Window within which repeat requests to play the SAME alert sound (built-in
 // tone or custom asset) collapse to a single audible playback. Overridable at
 // runtime by the ALERT_SOUND_DEDUPE_WINDOW_MS setting; 0 disables the collapse.

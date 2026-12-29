@@ -12,6 +12,7 @@ import {
   LastGoodAudio,
   ReportSignatures,
 } from './client-working-state';
+import { RetireApplicationControl } from './client-applications';
 import { RetireServices } from './client-services';
 import type { Client } from './client';
 
@@ -39,6 +40,7 @@ export function ApplyOnline(Target: Client, Online: boolean) {
     Target.HasApplicationTelemetry = false;
     ApplicationListReceived.delete(Target);
     LastGoodApplications.delete(Target);
+    RetireApplicationControl(Target);
     LastGoodAudio.delete(Target);
     Target.HasPowerTelemetry = false;
     Target.HasTemperatureTelemetry = false;

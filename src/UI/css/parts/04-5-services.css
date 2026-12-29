@@ -1,13 +1,17 @@
-/* --- Services (client info modal) --------------------------------------- */
-/* Hundreds of cards: those out of sight are not laid out until scrolled to. */
+/* --- Services and applications (client info modal) ----------------------- */
+/* Hundreds of services: those out of sight are not laid out until scrolled to. */
 .SHOWTRAK_SERVICE_CARD {
   content-visibility: auto;
   contain-intrinsic-size: auto 3.4rem;
+}
+
+.SHOWTRAK_SERVICE_CARD,
+.SHOWTRAK_APP_CARD {
   container-type: inline-size;
 }
 
-/* Start, stop and restart: quiet until pointed at, as there are hundreds. */
-.SHOWTRAK_SERVICE_CONTROLS {
+/* Start, stop, force stop and restart: quiet until pointed at, as there are many. */
+.SHOWTRAK_CARD_CONTROLS {
   flex: 0 0 auto;
   display: flex;
   justify-content: flex-end;
@@ -16,7 +20,11 @@
   min-width: calc(60px + 0.15rem);
 }
 
-.SHOWTRAK_SERVICE_CONTROL {
+.SHOWTRAK_APP_CARD .SHOWTRAK_CARD_CONTROLS {
+  min-width: calc(90px + 0.3rem);
+}
+
+.SHOWTRAK_CARD_CONTROL {
   display: grid;
   place-items: center;
   width: 30px;
@@ -33,21 +41,27 @@
     background-color 120ms ease;
 }
 
-.SHOWTRAK_SERVICE_CONTROL:hover,
-.SHOWTRAK_SERVICE_CONTROL:focus-visible {
+.SHOWTRAK_CARD_CONTROL:hover,
+.SHOWTRAK_CARD_CONTROL:focus-visible {
   background: rgba(255, 255, 255, 0.1);
   color: var(--text-strong);
 }
 
 /* It says why in a popover (monitoring-lock.ts), or is on its way. */
-.SHOWTRAK_SERVICE_CONTROL[aria-disabled='true'] {
+.SHOWTRAK_CARD_CONTROL[aria-disabled='true'] {
   background: transparent;
   color: rgba(220, 220, 220, 0.6);
   cursor: default;
 }
 
-.SHOWTRAK_SERVICE_CONTROL[data-blocked-reason] {
+.SHOWTRAK_CARD_CONTROL[data-blocked-reason] {
   opacity: 0.5;
+}
+
+/* It was pressed and did not work: it says why in the same popover. */
+.SHOWTRAK_CARD_CONTROL[data-failed-reason],
+.SHOWTRAK_CARD_CONTROL[data-failed-reason]:hover {
+  color: var(--danger-text);
 }
 
 /* The one condition ends below the Monitored button. It is never ticked, so the
@@ -62,22 +76,24 @@
 
 /* On a phone the name takes the whole row and the buttons go below it. */
 @container (max-width: 22rem) {
-  .SHOWTRAK_SERVICE_CARD > .SHOWTRAK_AUDIO_CARD_HEADER {
+  :is(.SHOWTRAK_SERVICE_CARD, .SHOWTRAK_APP_CARD) > .SHOWTRAK_AUDIO_CARD_HEADER {
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: 0.25rem;
   }
 
-  .SHOWTRAK_SERVICE_CARD > .SHOWTRAK_AUDIO_CARD_HEADER > .SHOWTRAK_AUDIO_TITLE {
+  :is(.SHOWTRAK_SERVICE_CARD, .SHOWTRAK_APP_CARD)
+    > .SHOWTRAK_AUDIO_CARD_HEADER
+    > .SHOWTRAK_AUDIO_TITLE {
     flex-basis: 100%;
   }
 
-  .SHOWTRAK_SERVICE_CARD .SHOWTRAK_TOGGLE_CRITICAL_SERVICE {
+  .SHOWTRAK_AUDIO_CARD :is(.SHOWTRAK_TOGGLE_CRITICAL_SERVICE, .SHOWTRAK_TOGGLE_CRITICAL_APP) {
     min-width: 0;
     padding: 0 0.5rem;
   }
 
-  .SHOWTRAK_SERVICE_CARD .SHOWTRAK_TOGGLE_CRITICAL_SERVICE .bi {
+  .SHOWTRAK_AUDIO_CARD :is(.SHOWTRAK_TOGGLE_CRITICAL_SERVICE, .SHOWTRAK_TOGGLE_CRITICAL_APP) .bi {
     display: none;
   }
 }

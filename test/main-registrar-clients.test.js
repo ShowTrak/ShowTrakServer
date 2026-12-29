@@ -62,6 +62,7 @@ test('every client channel is registered', () => {
     'RemoveClientAudioDeviceCritical',
     'SetClientAudioLevel',
     'ControlClientService',
+    'ControlClientApplication',
     'AddClientMacAddress',
     'RemoveClientMacAddress',
     'IdentifyClient',
@@ -124,6 +125,7 @@ test('a malformed UUID is refused by every per-client handler', async () => {
     ['RemoveClientAudioDeviceCritical', 'wasapi:{x}'],
     ['SetClientAudioLevel', { EndpointID: 'wasapi:{x}', Volume: 10 }],
     ['ControlClientService', { Name: 'Spooler', Scope: 'system', Action: 'stop' }],
+    ['ControlClientApplication', { Name: 'QLab', Action: 'force-stop' }],
     ['AddClientMacAddress', 'AA:BB:CC:DD:EE:FF'],
     ['RemoveClientMacAddress', 'AA:BB:CC:DD:EE:FF'],
     ['IdentifyClient'],
@@ -438,6 +440,17 @@ test('ControlClientService forwards only a validated request to the Server', asy
   assert.deepEqual(serverMgr.__callsTo('ControlClientService')[0].args, [UUID_A, Request]);
   const [Err] = await call('ControlClientService', UUID_A, { ...Request, Action: 'delete' });
   assert.match(Err, /Action must be/);
+  assert.equal(serverMgr.__calls.length, 1);
+});
+
+test('ControlClientApplication forwards only a validated request to the Server', async () => {
+  serverMgr.__calls.length = 0;
+  const Request = { Name: 'QLab', Action: 'restart' };
+  const [Err, Result] = await call('ControlClientApplication', UUID_A, { ...Request, Path: '/x' });
+  assert.deepEqual([Err, Result.Success], [null, true]);
+  assert.deepEqual(serverMgr.__callsTo('ControlClientApplication')[0].args, [UUID_A, Request]);
+  const [Bad] = await call('ControlClientApplication', UUID_A, { ...Request, Action: 'kill' });
+  assert.match(Bad, /Action must be/);
   assert.equal(serverMgr.__calls.length, 1);
 });
 

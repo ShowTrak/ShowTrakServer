@@ -71,6 +71,7 @@ const serverMgr = recordingManager({
   SendMessageByGroup: async () => {},
   SetClientAudioLevel: async () => [null, true],
   ControlClientService: async () => [null, true],
+  ControlClientApplication: async () => [null, { Success: true, Error: null }],
 });
 const alertsMgr = recordingManager({ Reload: async () => {} });
 const identifyMgr = recordingManager({ Identify: () => [null, true], Stop: () => [null, true] });

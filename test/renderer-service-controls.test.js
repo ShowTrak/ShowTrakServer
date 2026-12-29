@@ -10,6 +10,7 @@ const Page = installMiniDom('SHOWTRAK_CLIENT_INFO_SERVICES_MONITORED');
 const Lib = require('../dist-test/UI/js/app/lib/services.js');
 const Toasts = require('../dist-test/UI/js/app/lib/toasts.js');
 const { Capabilities } = require('../dist-test/UI/js/app/state/capabilities.js');
+const Lock = require('../dist-test/UI/js/app/monitoring-lock.js');
 const Section = require('../dist-test/UI/js/app/client-info-services.js');
 
 function service(Overrides = {}) {
@@ -49,8 +50,8 @@ function client(Service = service(), Overrides = {}) {
   };
 }
 
-const offered = (Service, Overrides, Pending) =>
-  Lib.ServiceControls(client(Service, Overrides), service(Service), Pending).map(
+const offered = (Service, Overrides) =>
+  Lib.ServiceControls(client(Service, Overrides), service(Service)).map(
     (Control) => Control.Action
   );
 
@@ -93,12 +94,22 @@ test('one that cannot be carried out stays, and says why', () => {
   assert.deepEqual([Own.Action, Own.Blocked], ['start', null]);
 });
 
-test('one under way stays alone and busy, whatever the service does meanwhile', () => {
+test('while one is under way all stay in their place, whatever the service does meanwhile', () => {
   for (const State of ['running', 'stopping', 'stopped']) {
-    const [Only, ...Rest] = Lib.ServiceControls(client(), service({ State }), 'stop');
-    assert.deepEqual([Only.Action, Only.Busy, Rest.length], ['stop', true, 0], State);
-    assert.equal(Only.Label, 'Stopping Print Spooler');
+    const [Restart, Stop, ...Rest] = Lib.ServiceControls(client(), service({ State }), {
+      Pending: 'stop',
+      Failed: null,
+    });
+    assert.deepEqual([Restart.Action, Stop.Action, Rest.length], ['restart', 'stop', 0], State);
+    assert.deepEqual([Stop.Busy, Stop.Label], [true, 'Stopping Print Spooler']);
+    assert.deepEqual([Restart.Busy, !!Restart.Blocked], [false, true]);
   }
+});
+
+test('a failure stays on its button while the service is between two states', () => {
+  const State = { Pending: null, Failed: { Action: 'stop', Reason: 'It is taking longer.' } };
+  const [Only, ...Rest] = Lib.ServiceControls(client(), service({ State: 'stopping' }), State);
+  assert.deepEqual([Only.Action, Only.Failed, Rest.length], ['stop', 'It is taking longer.', 0]);
 });
 
 test('stop and restart ask first, and stop says when it will raise an alert', () => {
@@ -124,8 +135,8 @@ test('a button names its service, and a blocked one is out of the Show mode lock
   assert.match(Blocked, /aria-disabled="true" data-blocked-reason="The administrator helper/);
   assert.doesNotMatch(Blocked, /<img/);
   // monitoring-lock.ts goes by this class.
-  assert.doesNotMatch(Blocked, /SHOWTRAK_SERVICE_CONTROL[^>]*SHOWTRAK_TOGGLE_CRITICAL_USB/);
-  assert.doesNotMatch(Section.ServiceCardHtml(service()), /SHOWTRAK_SERVICE_CONTROL/);
+  assert.doesNotMatch(Blocked, /SHOWTRAK_CARD_CONTROL[^>]*SHOWTRAK_TOGGLE_CRITICAL_USB/);
+  assert.doesNotMatch(Section.ServiceCardHtml(service()), /SHOWTRAK_CARD_CONTROL/);
 });
 
 // --- Pressing one -------------------------------------------------------------------------
@@ -136,7 +147,7 @@ function open(Client = client()) {
   const Real = global.$;
   const Asked = [];
   const Said = [];
-  const H = { Asked, Said, Questions: [], Confirm: true, Client };
+  const H = { Asked, Said, Questions: [], Opened: [], InSight: true, Confirm: true, Client };
   const Bound = {
     off: () => Bound,
     on(Name, Selector, Handler) {
@@ -147,10 +158,15 @@ function open(Client = client()) {
   const Wrapped = (El) => ({ attr: (Name) => El.getAttribute(Name) ?? undefined });
   const None = { val: () => '', is: () => false, prop() {}, html() {}, toggleClass() {} };
   global.$ = (What) => {
-    if (What === '#CLIENT_INFO_SERVICES_SECTION') return Bound;
+    if (What === '#CLIENT_INFO_SERVICES_SECTION') return Object.assign(Bound, { 0: Page.Host });
     if (What === '#SHOWTRAK_CLIENT_INFO_SERVICES_MONITORED') return { 0: Page.Host };
     if (typeof What === 'string') return { ...None, addClass() {} };
     return Wrapped(What);
+  };
+  // Whether the button can be seen, so that the popover opens on it.
+  Lock.ShowReason = (Button) => {
+    H.Opened.push([Button.getAttribute('data-control'), Button.getAttribute('data-failed-reason')]);
+    return H.InSight;
   };
   Toasts.ConfirmationDialog = async (Message) => {
     H.Questions.push(Message);
@@ -160,11 +176,11 @@ function open(Client = client()) {
     ControlClientService: (...Args) =>
       new Promise((Answer, Fail) => Asked.push({ Args, Answer, Fail })),
   };
-  H.buttons = () => Page.Host.querySelectorAll('.SHOWTRAK_SERVICE_CONTROL');
+  H.buttons = () => Page.Host.querySelectorAll('.SHOWTRAK_CARD_CONTROL');
   H.actions = () => H.buttons().map((El) => El.getAttribute('data-control'));
   H.press = (Action) => {
     const Button = H.buttons().find((El) => El.getAttribute('data-control') === Action);
-    return Handlers['.SHOWTRAK_SERVICE_CONTROL'].call(Button);
+    return Handlers['.SHOWTRAK_CARD_CONTROL'].call(Button);
   };
   H.render = (Next = H.Client) => Section.RenderClientInfoServices((H.Client = Next));
   H.close = () => {
@@ -188,16 +204,16 @@ test('a confirmed stop is asked for once, shows busy through a redraw, then says
   await settle();
   assert.equal(H.Questions.length, 1);
   assert.deepEqual(H.Asked[0].Args, ['c1', { Name: 'Spooler', Scope: 'system', Action: 'stop' }]);
-  assert.deepEqual(H.actions(), ['stop']);
-  assert.equal(H.buttons()[0].getAttribute('aria-busy'), 'true');
+  assert.deepEqual(H.actions(), ['restart', 'stop']);
+  assert.equal(H.buttons()[1].getAttribute('aria-busy'), 'true');
 
   H.render(client(service({ State: 'stopping' })));
-  assert.equal(H.buttons()[0].getAttribute('aria-busy'), 'true');
+  assert.equal(H.buttons()[1].getAttribute('aria-busy'), 'true');
   H.press('stop');
   // Closed and opened again: it is still under way.
   Section.ClearClientInfoServices();
   H.render();
-  assert.deepEqual(H.actions(), ['stop']);
+  assert.equal(H.buttons()[1].getAttribute('aria-busy'), 'true');
   assert.equal(H.Asked.length, 1);
 
   H.Client = client(service({ State: 'stopped' }));
@@ -217,20 +233,42 @@ test('cancelling asks nothing of the client', async () => {
   H.close();
 });
 
-test('a start is not asked about, and a failure says why and gives the button back', async () => {
+test('a start is not asked about, and a failure is told on the button, which works again', async () => {
   const H = open(client(service({ State: 'stopped' })));
   let Done = H.press('start');
   H.Asked[0].Answer(['It is not a valid program', null]);
   await Done;
+  assert.deepEqual(H.Opened, [['start', 'It is not a valid program']]);
+  assert.deepEqual(H.Said, [], 'the popover says it, so no toast does');
+  const [Start] = H.buttons();
+  assert.equal(Start.getAttribute('aria-disabled'), null);
+  assert.ok(Start.querySelector('.bi-exclamation-triangle-fill'));
+
+  // Pressed again, and out of sight by the time it fails.
+  H.InSight = false;
   Done = H.press('start');
+  assert.equal(H.buttons()[0].getAttribute('data-failed-reason'), null);
   H.Asked[1].Fail(new Error('bridge gone'));
   await Done;
   assert.equal(H.Questions.length, 0);
-  assert.deepEqual(H.Said, [
-    ['error', 'Print Spooler on FOH: It is not a valid program'],
-    ['error', 'Print Spooler on FOH: No answer from the server'],
-  ]);
-  assert.equal(H.buttons()[0].getAttribute('aria-busy'), null);
+  assert.deepEqual(H.Said, [['error', 'Print Spooler on FOH: No answer from the server']]);
+  assert.equal(H.buttons()[0].getAttribute('data-failed-reason'), 'No answer from the server');
+
+  // It runs after all.
+  H.render(client(service()));
+  H.render(client(service({ State: 'stopped' })));
+  assert.equal(H.buttons()[0].getAttribute('data-failed-reason'), null);
+  H.close();
+});
+
+test('a restart that only stopped it is a start that failed', async () => {
+  const H = open();
+  const Done = H.press('restart');
+  await settle();
+  H.Client = client(service({ State: 'stopped' }));
+  H.Asked[0].Answer(['It ended with exit code 1', null]);
+  await Done;
+  assert.deepEqual(H.Opened, [['start', 'It ended with exit code 1']]);
   H.close();
 });
 

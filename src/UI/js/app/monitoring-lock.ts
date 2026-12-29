@@ -13,8 +13,10 @@
 //
 // A button that cannot be pressed for a reason of its own (starting a service that
 // takes administrator rights the client does not have) is explained in the same way,
-// in either mode: its tab draws it with aria-disabled and data-blocked-reason.
-import { AppMode } from './state';
+// in either mode: its tab draws it with aria-disabled and data-blocked-reason. One
+// that was pressed and did not work says why there as well (data-failed-reason), and
+// can be pressed again.
+import { AppMode, ConfirmDialogActive } from './state';
 import { Safe } from './utils';
 
 const MODAL_ID = 'SHOWTRAK_CLIENT_INFO';
@@ -24,7 +26,8 @@ const CONTROLS = [
   '.SHOWTRAK_AUDIO_CONDITIONS select',
 ].join(', ');
 const BLOCKED = 'data-blocked-reason';
-const EXPLAINED = `${CONTROLS}, button[${BLOCKED}]`;
+const FAILED = 'data-failed-reason';
+const EXPLAINED = `${CONTROLS}, button[${BLOCKED}], button[${FAILED}]`;
 // Marks the ones locked here, and keeps the tooltip each had. One that is disabled
 // for a reason of its own is never marked, so it keeps its look and its tooltip.
 const LOCKED = 'data-mode-locked';
@@ -36,7 +39,8 @@ const POPOVER_GAP = 9;
 const SCREEN_MARGIN = 6;
 
 type Control = HTMLButtonElement | HTMLInputElement | HTMLSelectElement;
-type OpenedBy = 'hover' | 'tap' | 'focus';
+// 'itself': nobody pointed at it, it has just failed.
+type OpenedBy = 'hover' | 'tap' | 'focus' | 'itself';
 
 let Popover: HTMLElement | null = null;
 // The control the popover is open for, what opened it, and where its middle is.
@@ -84,21 +88,31 @@ export function ApplyMonitoringLock(): void {
   }
 }
 
-/** The monitoring control or blocked button `Target` is, or is part of. */
+/** The monitoring control or explained button `Target` is, or is part of. */
 function ControlOf(Target: EventTarget | null): Control | null {
   const Item = (Target as Element | null)?.closest?.<Control>(EXPLAINED);
   return Item && !Item.disabled && Item.closest(`#${MODAL_ID}`) ? Item : null;
 }
 
-// Why one of these cannot be used now, or null when it can. Goes by the mode, not by
-// the mark, so there is no moment a control is open.
+// What the popover says of one of these, or null when there is nothing to say. Goes by
+// the mode, not by the mark, so there is no moment a control is open.
 function ReasonFor(Item: Control): string | null {
-  return Item.getAttribute(BLOCKED) || (AppMode === 'EDIT' ? null : LOCK_TEXT);
+  return (
+    Item.getAttribute(BLOCKED) ||
+    Item.getAttribute(FAILED) ||
+    (AppMode === 'EDIT' ? null : LOCK_TEXT)
+  );
 }
 
-function LockedControlOf(Target: EventTarget | null): Control | null {
+function ExplainedControlOf(Target: EventTarget | null): Control | null {
   const Item = ControlOf(Target);
   return Item && ReasonFor(Item) ? Item : null;
+}
+
+// One that cannot be used now.
+function LockedControlOf(Target: EventTarget | null): Control | null {
+  const Item = ExplainedControlOf(Target);
+  return Item?.hasAttribute(FAILED) ? null : Item;
 }
 
 // ---- The popover ----------------------------------------------------------------
@@ -162,7 +176,30 @@ function Close(): void {
 }
 
 function AtMiddle(): Control | null {
-  return LockedControlOf(document.elementFromPoint(Middle.X, Middle.Y));
+  return ExplainedControlOf(document.elementFromPoint(Middle.X, Middle.Y));
+}
+
+// The button that says what `Item` said, wherever its card is by now.
+function FailedLike(Item: Control): Control | null {
+  const Key = Item.getAttribute('data-key');
+  const Buttons = document.getElementById(MODAL_ID)?.querySelectorAll<Control>(`button[${FAILED}]`);
+  return (
+    Array.from(Buttons ?? []).find((Button) => Button.getAttribute('data-key') === Key) ?? null
+  );
+}
+
+/**
+ * Open the popover on a button that has just failed. Not when it is out of sight or
+ * something else is open by now: then false.
+ */
+export function ShowReason(Item: Control): boolean {
+  // What it was open for can be gone with the redraw that drew this one.
+  Follow();
+  if (Anchor === Item) return true;
+  if (Anchor || ConfirmDialogActive) return false;
+  Open(Item, 'itself');
+  if (Anchor && AtMiddle() !== Item) Close();
+  return !!Anchor;
 }
 
 // The page moved or was redrawn under an open popover: keep up with the control, or
@@ -175,7 +212,7 @@ function Follow(): void {
     if (AtMiddle() !== Anchor) Close();
     return;
   }
-  const Next = AtMiddle();
+  const Next = By === 'itself' ? FailedLike(Anchor) : AtMiddle();
   if (!Next) Close();
   else if (By !== 'focus') Open(Next, By);
   else if (document.activeElement === document.body) Next.focus({ preventScroll: true });
@@ -189,6 +226,10 @@ function Stop(Event: Event): void {
   Event.stopImmediatePropagation();
 }
 
+// A failed button whose reason a finger's tap has just opened. That tap was to read it:
+// the next one presses the button.
+let Told: Control | null = null;
+
 // Everything that could change a locked control, stopped before it gets there.
 function GuardControls(Modal: HTMLElement): void {
   // Every way of pressing a button or a tick ends in a click: mouse, tap, space,
@@ -196,6 +237,10 @@ function GuardControls(Modal: HTMLElement): void {
   Modal.addEventListener(
     'click',
     (Event) => {
+      if (Told && Told === ExplainedControlOf(Event.target)) {
+        Told = null;
+        return Stop(Event);
+      }
       const Item = LockedControlOf(Event.target);
       if (!Item) return;
       Stop(Event);
@@ -255,20 +300,21 @@ function WatchControls(Modal: HTMLElement): void {
       Name,
       (Event) => {
         if (Event.pointerType !== 'mouse') return;
-        const Item = LockedControlOf(Event.target);
-        if (Item && Item !== Anchor) Open(Item, 'hover');
-        else if (!Item && Anchor && By !== 'focus') Close();
+        const Item = ExplainedControlOf(Event.target);
+        if (Item && (Item !== Anchor || By === 'itself')) Open(Item, 'hover');
+        else if (!Item && Anchor && (By === 'hover' || By === 'tap')) Close();
       },
       true
     );
   }
   document.documentElement.addEventListener('pointerleave', (Event) => {
-    if (Event.pointerType === 'mouse' && By !== 'focus') Close();
+    if (Event.pointerType === 'mouse' && (By === 'hover' || By === 'tap')) Close();
   });
   document.addEventListener(
     'pointerdown',
     (Event) => {
-      if (Anchor && LockedControlOf(Event.target) !== Anchor) Close();
+      Told = null;
+      if (Anchor && ExplainedControlOf(Event.target) !== Anchor) Close();
     },
     true
   );
@@ -278,8 +324,10 @@ function WatchControls(Modal: HTMLElement): void {
     'pointerup',
     (Event) => {
       if (Event.pointerType === 'mouse') return;
-      const Item = LockedControlOf(Event.target);
-      if (Item) Open(Item, 'tap');
+      const Item = ExplainedControlOf(Event.target);
+      if (!Item) return;
+      if (Item !== Anchor && Item.hasAttribute(FAILED)) Told = Item;
+      Open(Item, 'tap');
     },
     true
   );
@@ -293,7 +341,8 @@ function WatchControls(Modal: HTMLElement): void {
     if (By !== 'focus' || Event.target !== Anchor) return;
     // A redraw that takes the control away lands here first: let Follow move on.
     setTimeout(() => {
-      if (By === 'focus' && Event.target === Anchor) Close();
+      // Not when it has the focus again: its card was only moved.
+      if (By === 'focus' && Event.target === Anchor && document.activeElement !== Anchor) Close();
     }, 0);
   });
   Modal.addEventListener('hide.bs.modal', Close);

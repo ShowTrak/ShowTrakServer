@@ -37,7 +37,7 @@ export function SyncKeyedCards(Container: Element, Cards: readonly KeyedCard[]):
     if (El) After.set(Card.Key, { Html: Card.Html, El });
   });
 
-  const Focused = document.activeElement;
+  const Focused = document.activeElement as HTMLElement | null;
   let Refocus: HTMLElement | null = null;
   for (const [Key, Card] of Before) {
     const Next = After.get(Key);
@@ -63,6 +63,8 @@ export function SyncKeyedCards(Container: Element, Cards: readonly KeyedCard[]):
     else Container.append(El);
   }
   Drawn.set(Container, After);
+  // A card that only changed places had to leave the page for a moment as well.
+  if (Focused !== document.activeElement && Container.contains(Focused)) Refocus = Focused;
   Refocus?.focus({ preventScroll: true });
 }
 

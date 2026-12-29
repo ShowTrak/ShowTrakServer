@@ -53,7 +53,10 @@ Each ShowTrak Client reports, and the server judges:
   mute) and network interfaces (addresses, router).
 - **Applications:** what is running, which instances are hung ("Not
   Responding", Windows only), and which application holds the foreground
-  (Windows, macOS, and Linux with `xdotool` on X11).
+  (Windows, macOS, and Linux with `xdotool` on X11). They can be started, stopped,
+  force stopped and restarted from here (`src/Modules/Server/application-control.ts`)
+  on the same terms as services, below. Only the application's name is sent, and an
+  application that has not closed 10 seconds after a stop is left open.
 - **Services:** Windows services, systemd units and launchd jobs, with their state
   and start type. The full list stays on the server and is asked for when it is
   looked at; the client's view carries only the monitored ones.

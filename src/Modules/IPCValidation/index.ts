@@ -7,6 +7,7 @@
 // normalized value. The Manager type below is the composition of every domain's
 // validator surface; each domain file imports it to type its register function.
 import type {
+  ApplicationControlRequest,
   AudioLevelRequest,
   ClientSystemCheckKey,
   ClientSystemCheckPayload,
@@ -77,6 +78,7 @@ export interface IPCValidationManager {
   CriticalUSBDevicePayload(value: unknown): CriticalUSBDevicePayloadResult;
   CriticalUSBNamePayload(value: unknown): CriticalUSBNamePayloadResult;
   CriticalApplicationPayload(value: unknown): CriticalApplicationPayloadResult;
+  ApplicationControlRequest(value: unknown): ApplicationControlRequest;
   DisplayID(value: unknown, fieldName?: string): string;
   // A MAC address, normalized to upper-case colon-separated form. Enforces only
   // syntactic validity: unlike the reported-address ingest path, an operator

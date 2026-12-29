@@ -1,5 +1,5 @@
 // Running something as administrator on a client (a script, or starting and
-// stopping a service): what both processes need to agree on. The server decides
+// stopping a service or an application): what both processes need to agree on. The server decides
 // whether it may be sent; the renderer asks the same question to say, before
 // anybody presses anything, why it would not be. Compiled into both programs: no
 // Node and no DOM here.
@@ -53,11 +53,12 @@ export function GetElevationBlockReason(
 }
 
 /** What is asked of a client: it is named in the sentence. */
-export type ElevatedTask = 'script' | 'service';
+export type ElevatedTask = 'script' | 'service' | 'application';
 
 const TASKS: Record<ElevatedTask, { Doing: string; ToDo: string }> = {
   script: { Doing: 'Running a script as administrator', ToDo: 'run a script as administrator' },
   service: { Doing: 'Controlling this service', ToDo: 'control this service' },
+  application: { Doing: 'Controlling this application', ToDo: 'control this application' },
 };
 
 const BLOCK_MESSAGES: Record<ElevationBlockReason, (Task: (typeof TASKS)[ElevatedTask]) => string> =

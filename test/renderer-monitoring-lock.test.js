@@ -112,6 +112,7 @@ const State = require('../dist-test/UI/js/app/state');
 const {
   ApplyMonitoringLock,
   InitMonitoringLock,
+  ShowReason,
 } = require('../dist-test/UI/js/app/monitoring-lock.js');
 InitMonitoringLock();
 
@@ -369,4 +370,89 @@ test('a button blocked for a reason of its own says that reason, in either mode'
   Blocked.isConnected = false;
   Page.redraw([], Free);
   assert.equal(popoverOpen(), false);
+});
+
+// --- A button that was pressed and did not work --------------------------------------------
+
+const REASON = 'QLab did not stop.';
+/** One on the page, under the point the popover hangs on. */
+function failed(Key = 'QLab') {
+  const Button = element('BUTTON');
+  Button.setAttribute('data-failed-reason', REASON);
+  Button.setAttribute('data-key', Key);
+  Page.redraw([], Button);
+  return Button;
+}
+/** A finger's tap: it ends in a click, as a browser sends it. */
+function tap(Target) {
+  Page.fire('pointerdown', Target, { pointerType: 'touch' });
+  Page.fire('pointerup', Target, { pointerType: 'touch' });
+  return Page.fire('click', Target);
+}
+
+test('a failed button says why when pointed at, and can be pressed, in either mode', () => {
+  page();
+  for (const Mode of ['EDIT', 'SHOW']) {
+    mode(Mode);
+    const Button = failed();
+    Page.fire('pointerover', Button);
+    assert.equal(popoverOpen(), true, Mode);
+    assert.match(Page.Popovers[0].innerHTML, /QLab did not stop\./);
+    assert.equal(Page.fire('mousedown', Button).prevented, false);
+    assert.equal(Page.fire('click', Button).stopped, false);
+    Page.fire('pointerover', elsewhere);
+    assert.equal(popoverOpen(), false);
+  }
+});
+
+test('the first tap on a failed button tells why, the second presses it', () => {
+  page();
+  const Button = failed();
+  assert.equal(tap(Button).stopped, true);
+  assert.equal(popoverOpen(), true);
+  assert.equal(tap(Button).stopped, false);
+  tap(elsewhere);
+  assert.equal(popoverOpen(), false);
+  assert.equal(tap(Button).stopped, true);
+  tap(elsewhere);
+});
+
+test('it opens by itself, stays while the mouse is elsewhere, and is told once that way', () => {
+  page();
+  const Button = failed();
+  assert.equal(ShowReason(Button), true);
+  Page.fire('pointermove', elsewhere);
+  assert.equal(popoverOpen(), true);
+  // The list was redrawn, and its card is somewhere else.
+  const Redrawn = element('BUTTON');
+  Redrawn.setAttribute('data-failed-reason', REASON);
+  Redrawn.setAttribute('data-key', 'QLab');
+  Button.isConnected = false;
+  Page.redraw([Redrawn], elsewhere);
+  assert.equal(popoverOpen(), true);
+  // Pointed at and left again: read.
+  Page.fire('pointermove', Redrawn);
+  Page.fire('pointermove', elsewhere);
+  assert.equal(popoverOpen(), false);
+});
+
+test('it does not open by itself out of sight, or over something else that is open', () => {
+  const { Switch } = page();
+  const Button = failed();
+  Page.AtPoint = elsewhere;
+  assert.equal(ShowReason(Button), false);
+  assert.equal(popoverOpen(), false);
+
+  Page.AtPoint = Switch;
+  Page.fire('pointerover', Switch);
+  assert.equal(ShowReason(Button), false);
+  assert.match(Page.Popovers[0].innerHTML, /Edit mode/);
+  Page.fire('pointerover', elsewhere);
+
+  Page.AtPoint = Button;
+  State.setConfirmDialogActive(true);
+  assert.equal(ShowReason(Button), false);
+  State.setConfirmDialogActive(false);
+  assert.equal(ShowReason(Button), true);
+  Page.fire('hide.bs.modal', Page.Modal);
 });

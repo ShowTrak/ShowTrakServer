@@ -274,6 +274,8 @@ function clientAndGroupMethods(rpc: Rpc) {
     RemoveClientSystemCheck: async (UUID, Key) => rpc('RemoveClientSystemCheck', UUID, Key),
     SetClientAudioLevel: async (UUID, Request) => rpc('SetClientAudioLevel', UUID, Request),
     ControlClientService: async (UUID, Request) => rpc('ControlClientService', UUID, Request),
+    ControlClientApplication: async (UUID, Request) =>
+      rpc('ControlClientApplication', UUID, Request),
     AddClientMacAddress: async (UUID, MacAddress) => rpc('AddClientMacAddress', UUID, MacAddress),
     RemoveClientMacAddress: async (UUID, MacAddress) =>
       rpc('RemoveClientMacAddress', UUID, MacAddress),

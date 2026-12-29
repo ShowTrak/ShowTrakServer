@@ -13,13 +13,10 @@ import type {
 } from '@showtrak/protocol';
 import type { ElevationSubject } from '../../common/elevation';
 import { GetServiceControlBlock, ServiceNeedsAdministrator } from '../../common/service-control';
-import { RecordAction } from '../AuditLog/edits';
-import { Entity, Line, Value } from '../AuditLog/message';
-import { ClientDisplayName } from '../AuditLog/status';
 import { ServiceLabel } from '../ClientManager/services';
 import { SERVICE_CONTROL_TIMEOUT_MS } from '../Config/constants';
-import { AuditStep } from '../Shared/audit-names';
 import { Fail, Ok } from '../Utils';
+import { AskClient, RecordControl, type ControlIO } from './client-control';
 
 /** The parts of a Client this needs. */
 export interface ServiceControlClient extends ElevationSubject {
@@ -29,18 +26,11 @@ export interface ServiceControlClient extends ElevationSubject {
   ServiceStatus: ServiceStatusView | null;
 }
 
-/** The room broadcast with an acknowledgement timeout: see AudioControlIO. */
-export interface ServiceControlIO {
-  to(room: string): {
-    timeout(ms: number): {
-      emit(
-        event: 'ControlService',
-        request: ServiceControlRequest,
-        callback: (error: unknown, responses: ServiceControlResult[]) => void
-      ): unknown;
-    };
-  };
-}
+export type ServiceControlIO = ControlIO<
+  'ControlService',
+  ServiceControlRequest,
+  ServiceControlResult
+>;
 
 export interface ServiceControlDeps {
   io: ServiceControlIO;
@@ -75,31 +65,16 @@ async function Ask(
   const Room = ServiceNeedsAdministrator(Platform, Service)
     ? Deps.ProvenRoom(Client.UUID)
     : Client.UUID;
-  const Replies = await new Promise<ServiceControlResult[]>((resolve) => {
-    try {
-      Deps.io
-        .to(Room)
-        .timeout(Deps.TimeoutMs ?? SERVICE_CONTROL_TIMEOUT_MS)
-        .emit(
-          'ControlService',
-          // The name as the client spells it, whatever was asked with.
-          { Name: Service.Name, Scope: Service.Scope, Action: Request.Action },
-          // One machine can briefly hold two sockets across a reconnect: what
-          // the one that is there answered counts, although the other ran out.
-          (_Error, Answers) => resolve(Array.isArray(Answers) ? Answers : [])
-        );
-    } catch {
-      resolve([]);
-    }
+  const Reply = await AskClient({
+    io: Deps.io,
+    Room,
+    Event: 'ControlService',
+    // The name as the client spells it, whatever was asked with.
+    Request: { Name: Service.Name, Scope: Service.Scope, Action: Request.Action },
+    TimeoutMs: Deps.TimeoutMs ?? SERVICE_CONTROL_TIMEOUT_MS,
   });
-  if (Replies.some((Reply) => Reply && Reply.Success === true)) return null;
-  if (!Replies.length) return 'The client did not answer in time';
-  const Told = Replies.find((Reply) => Reply && typeof Reply.Error === 'string' && Reply.Error);
-  return Told?.Error || 'The client did not say why';
+  return Reply.Error;
 }
-
-// "Tried to" for the rest: the client may only have stopped waiting for it.
-const DONE = { start: 'Started ', stop: 'Stopped ', restart: 'Restarted ' } as const;
 
 /** Start, stop or restart a service, and record who asked for it and how it ended. */
 export async function SendServiceControl(
@@ -111,21 +86,11 @@ export async function SendServiceControl(
   if (Err || !Client) return Fail(Err ? String(Err) : 'Client not found');
   const Service = Deps.GetService(Client, Request);
   const Failure = await Ask(Deps, Client, Request, Service);
-  await AuditStep(() => {
-    const Name = ClientDisplayName(Client);
-    RecordAction({
-      EntityType: 'client',
-      EntityID: UUID,
-      EntityName: Name,
-      Summary: Line(
-        Failure ? `Tried to ${Request.Action} ` : DONE[Request.Action],
-        Value(Service ? ServiceLabel(Service) : Request.Name),
-        ' on ',
-        Entity(Name)
-      ),
-      Severity: Failure ? 'error' : 'info',
-      Details: Failure ? [Failure] : [],
-    });
-  });
+  await RecordControl(
+    Client,
+    Request.Action,
+    Service ? ServiceLabel(Service) : Request.Name,
+    Failure
+  );
   return Failure ? Fail(Failure) : Ok(true);
 }

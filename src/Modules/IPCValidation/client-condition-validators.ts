@@ -130,6 +130,21 @@ export function registerDeviceConditionValidators(Manager: IPCValidationManager)
     };
   };
 
+  Manager.ApplicationControlRequest = (value: unknown) => {
+    if (!isPlainObject(value)) fail('Application request must be an object');
+    const { Action } = value;
+    if (
+      Action !== 'start' &&
+      Action !== 'stop' &&
+      Action !== 'force-stop' &&
+      Action !== 'restart'
+    ) {
+      fail('Action must be "start", "stop", "force-stop" or "restart"');
+    }
+    const Name = normalizeNonEmptyString(value.Name, 'Name', { minLength: 1, maxLength: 256 });
+    return { Name, Action };
+  };
+
   Manager.DisplayID = (value: unknown, fieldName = 'DisplayID') => {
     return normalizeNonEmptyString(value, fieldName, {
       minLength: 1,

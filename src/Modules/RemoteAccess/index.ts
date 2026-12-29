@@ -227,10 +227,11 @@ const EDIT_CHANNELS = new Set([
 // it changes what a live machine is doing in the room, exactly like running a
 // script on it, and it must work in SHOW mode, which the management categories
 // deliberately do not. It inherits the script permission's off-by-default stance.
-// Starting, stopping and restarting its services is the same kind of thing.
+// Starting and stopping its services and applications is the same kind of thing.
 const SCRIPT_CHANNELS = new Set([
   'SetClientAudioLevel',
   'ControlClientService',
+  'ControlClientApplication',
   'ExecuteScript',
   'TriggerIntegratedEvent',
   'Scripts:ClearSettledExecutions',

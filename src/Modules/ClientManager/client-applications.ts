@@ -40,14 +40,18 @@ function sortRunningApplications(Items: RunningApplicationItem[]): RunningApplic
 }
 
 // Responsiveness is part of the signature so a hang (or recovery) is stored and
-// judged even when the set of applications is unchanged.
+// judged even when the set of applications is unchanged, and so is whether one
+// takes administrator rights to close.
 function runningApplicationsSignature(
   TotalCount: number,
   Truncated: boolean,
   Items: RunningApplicationItem[]
 ): string {
   return `${TotalCount}|${Truncated ? '1' : '0'}|${Items.map(
-    (Entry) => `${Entry.Name}:${Entry.Count}${Entry.Responding === false ? ':hung' : ''}`
+    (Entry) =>
+      `${Entry.Name}:${Entry.Count}${Entry.Responding === false ? ':hung' : ''}${
+        Entry.Administrator ? ':admin' : ''
+      }`
   ).join('|')}`;
 }
 
@@ -73,7 +77,11 @@ function normalizeResponding(Value: unknown): boolean | null | undefined {
 function normalizeApplicationCapabilities(Value: unknown): RunningApplicationsCapabilities | null {
   if (!Value || typeof Value !== 'object') return null;
   const C = Value as Record<string, unknown>;
-  return { Responding: C.Responding === true, Foreground: C.Foreground === true };
+  return {
+    Responding: C.Responding === true,
+    Foreground: C.Foreground === true,
+    ...(C.Control === true ? { Control: true } : {}),
+  };
 }
 
 // The instance count stored for a reported application: at least one.
@@ -81,13 +89,20 @@ function ApplicationCount(Value: unknown): number {
   return Math.max(1, parseInt(String(Value), 10) || 1);
 }
 
-// One stored application. Responding stays absent when the client cannot tell.
+// One stored application. Responding stays absent when the client cannot tell,
+// and Administrator when it takes no such rights.
 function ApplicationItem(
   Name: string,
   Count: number,
-  Responding: boolean | null | undefined
+  Responding: boolean | null | undefined,
+  Administrator: boolean
 ): RunningApplicationItem {
-  return { Name, Count, ...(Responding !== undefined ? { Responding } : {}) };
+  return {
+    Name,
+    Count,
+    ...(Responding !== undefined ? { Responding } : {}),
+    ...(Administrator ? { Administrator } : {}),
+  };
 }
 
 // The collector status a report carries. A snapshot falls back to 'ok' and no
@@ -184,6 +199,7 @@ export function RebuildRunningApplicationsView(Target: Client): void {
       IsCritical: !!CriticalEntry,
       Missing: false,
       ...(Entry.Responding !== undefined ? { Responding: Entry.Responding } : {}),
+      ...(Entry.Administrator ? { Administrator: true } : {}),
       IsForeground: !!Key && Key === ForegroundKey,
       RequireForeground: !!(CriticalEntry && CriticalEntry.RequireForeground),
       RequireResponding: !!(CriticalEntry && CriticalEntry.RequireResponding),
@@ -232,9 +248,33 @@ export function RebuildRunningApplicationsView(Target: Client): void {
         Entry.Responding === false ? 'h' : ''
       }:${Entry.IsForeground ? 'f' : ''}:${
         Entry.RequireResponding ? 'h' : ''
-      }${Entry.RequireForeground ? 'g' : ''}`
+      }${Entry.RequireForeground ? 'g' : ''}:${Entry.Administrator ? 'a' : ''}`
   ).join('|')}`;
   Target._refreshClientHealthState();
+}
+
+/** One application of the client's view, by its name in any spelling, or null. */
+export function ViewedApplication(
+  Target: Client,
+  Name: string
+): RunningApplicationViewEntry | null {
+  const Key = normalizeApplicationKey(normalizeApplicationName(Name));
+  return (Key && Target.RunningApplications.Items.find((Entry) => Entry.Key === Key)) || null;
+}
+
+// The connection ended. The list stays to look at, but whether the client can be
+// asked to start and stop what is on it is for its next connection to say: that
+// can be an older version.
+export function RetireApplicationControl(Target: Client): void {
+  const { Capabilities } = Target.ObservedRunningApplications;
+  if (!Capabilities?.Control) return;
+  const { Control: _Ended, ...Kept } = Capabilities;
+  void _Ended;
+  Target.ObservedRunningApplications = {
+    ...Target.ObservedRunningApplications,
+    Capabilities: Kept,
+  };
+  Target.RunningApplications = { ...Target.RunningApplications, Capabilities: Kept };
 }
 
 // The reported applications, one per case-insensitive name (instances summed,
@@ -249,15 +289,17 @@ function DedupeApplications(RawItems: unknown[]): RunningApplicationItem[] {
     if (!Name || !Key) continue;
     const Count = ApplicationCount(Entry.Count);
     const Responding = normalizeResponding(Entry.Responding);
+    const Administrator = Entry.Administrator === true;
     const Existing = Deduped.get(Key);
     if (Existing) {
       Existing.Count += Count;
+      if (Administrator) Existing.Administrator = true;
       const Merged = mergeResponding(Existing.Responding, Responding);
       if (Merged === undefined) delete Existing.Responding;
       else Existing.Responding = Merged;
       continue;
     }
-    Deduped.set(Key, ApplicationItem(Name, Count, Responding));
+    Deduped.set(Key, ApplicationItem(Name, Count, Responding, Administrator));
   }
 
   return sortRunningApplications(Array.from(Deduped.values()));
@@ -423,7 +465,10 @@ export function ObservedApplicationsByKey(Target: Client): Map<string, RunningAp
     const Key = normalizeApplicationKey(Name);
     if (!Name || !Key) continue;
     const Responding = normalizeResponding(Entry.Responding);
-    ByKey.set(Key, ApplicationItem(Name, ApplicationCount(Entry.Count), Responding));
+    ByKey.set(
+      Key,
+      ApplicationItem(Name, ApplicationCount(Entry.Count), Responding, !!Entry.Administrator)
+    );
   }
   return ByKey;
 }
@@ -618,7 +663,7 @@ export function MergeApplicationDelta(Target: Client, Delta: ValidatedApplicatio
       // Only a genuinely new key is a start. A "Changed" entry for something
       // we had not seen still counts as one, which keeps the alert correct
       // when a delta arrives against a stale baseline.
-      byKey.set(AppKey, ApplicationItem(Name, Count, Responding));
+      byKey.set(AppKey, ApplicationItem(Name, Count, Responding, Entry.Administrator === true));
     }
   }
 

@@ -16,6 +16,14 @@ import type {
 import { ArrayOrEmpty } from '@showtrak/protocol/common';
 import { GetServiceControlBlock } from '../../../../common/service-control';
 import { IsVersionAtLeast } from './audio-devices';
+import {
+  CONTROL_WORDS,
+  ControlledClientName,
+  ControlOutcome,
+  LayOutControls,
+  type ControlButton,
+  type ControlState,
+} from './control-buttons';
 
 /** The first ShowTrak Client release that reports its services. */
 export const MINIMUM_SERVICE_MONITORING_VERSION = [3, 32, 1] as const;
@@ -252,62 +260,36 @@ export function ServiceBadge(Service: ClientServiceView): {
 
 // --- Start, stop and restart ----------------------------------------------------
 
-/** One button on a service's card. */
-export interface ServiceControl {
-  Action: ServiceAction;
-  Icon: string;
-  /** Names the service: there is one on every card. */
-  Label: string;
-  /** Why it cannot be pressed, for the popover. */
-  Blocked: string | null;
-  /** Asked for, and not answered yet. */
-  Busy: boolean;
-}
+const IDLE: ControlState<ServiceAction> = { Pending: null, Failed: null };
 
-const CONTROLS: Record<ServiceAction, { Icon: string; Verb: string; Doing: string; Done: string }> =
-  {
-    start: { Icon: 'bi-play-fill', Verb: 'Start', Doing: 'Starting', Done: 'started' },
-    restart: {
-      Icon: 'bi-arrow-clockwise',
-      Verb: 'Restart',
-      Doing: 'Restarting',
-      Done: 'restarted',
-    },
-    stop: { Icon: 'bi-stop-fill', Verb: 'Stop', Doing: 'Stopping', Done: 'stopped' },
-  };
-
-function ActionsFor(Service: ClientServiceView): ServiceAction[] {
+/**
+ * What can be asked of a service as it is now. Null while it is on its way from
+ * one state to the other, or cannot be read: then there is nothing to go by.
+ */
+export function ServiceActions(Service: ClientServiceView): ServiceAction[] | null {
   if (Service.Missing || Service.BuiltIn) return [];
   if (Service.State === 'stopped' || Service.State === 'failed') return ['start'];
   if (Service.State === 'running' || Service.State === 'paused') return ['restart', 'stop'];
-  return [];
+  return null;
 }
 
 /**
- * The buttons a service's card offers. One that is asked for (`Pending`) stays,
- * alone, until its answer is in, whatever the service is reported to do
- * meanwhile. One that cannot be carried out stays too, and says why.
+ * The buttons a service's card offers. The ones there when it was asked for stay
+ * until its answer is in, whatever the service is reported to do meanwhile. One
+ * that cannot be carried out stays too, and says why.
  */
 export function ServiceControls(
   Client: ClientView,
   Service: ClientServiceView,
-  Pending: ServiceAction | null = null
-): ServiceControl[] {
+  State: ControlState<ServiceAction> = IDLE
+): ControlButton<ServiceAction>[] {
   const Status = Client.ServiceStatus;
   if (!Client.Online || !Status || Status.SampledAt == null) return [];
-  return (Pending ? [Pending] : ActionsFor(Service)).map((Action) => ({
-    Action,
-    Icon: CONTROLS[Action].Icon,
-    Label: `${Pending ? CONTROLS[Action].Doing : CONTROLS[Action].Verb} ${ServiceTitle(Service)}`,
-    Blocked: Pending
-      ? null
-      : GetServiceControlBlock(Client, Status.Status.Platform, Service, Action),
-    Busy: !!Pending,
-  }));
-}
-
-function ClientName(Client: ClientView): string {
-  return Client.Nickname || Client.Hostname || Client.UUID;
+  let Actions = ServiceActions(Service) ?? (State.Failed ? [State.Failed.Action] : []);
+  if (State.Pending) Actions = State.Pending === 'start' ? ['start'] : ['restart', 'stop'];
+  return LayOutControls(Actions, State, ServiceTitle(Service), (Action) =>
+    GetServiceControlBlock(Client, Status.Status.Platform, Service, Action)
+  );
 }
 
 /** What is asked before it is done, or null for what needs no question. */
@@ -317,13 +299,13 @@ export function ServiceControlQuestion(
   Action: ServiceAction
 ): { Message: string; ConfirmLabel: string } | null {
   if (Action === 'start') return null;
-  const { Verb } = CONTROLS[Action];
+  const { Verb } = CONTROL_WORDS[Action];
   const Alert =
     Action === 'stop' && Service.IsCritical && Service.Expected !== 'stopped'
       ? ' It is monitored, so stopping it raises an alert.'
       : '';
   return {
-    Message: `${Verb} "${ServiceTitle(Service)}" on "${ClientName(Client)}"?${Alert}`,
+    Message: `${Verb} "${ServiceTitle(Service)}" on "${ControlledClientName(Client)}"?${Alert}`,
     ConfirmLabel: `${Verb} Service`,
   };
 }
@@ -335,10 +317,7 @@ export function ServiceControlOutcome(
   Action: ServiceAction,
   Err: string | null
 ): string {
-  const Name = ServiceTitle(Service);
-  const Where = `on ${ClientName(Client)}`;
-  // The reason speaks for itself: it can also be that it is still under way.
-  return Err ? `${Name} ${Where}: ${Err}` : `${Name} ${CONTROLS[Action].Done} ${Where}.`;
+  return ControlOutcome(Client, ServiceTitle(Service), Action, Err);
 }
 
 export type ServiceExpected = NonNullable<CriticalServicePayload['Expected']>;

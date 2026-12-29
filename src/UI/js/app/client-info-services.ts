@@ -10,9 +10,11 @@ import type {
   ServiceAction,
 } from '@showtrak/protocol';
 import { GetElevationBlockReason } from '../../../common/elevation';
+import { ControlsHtml, PressControl, type Notifier } from './client-info-controls';
 import { OnClientInfoTabShown } from './client-info-nav';
 import { ConditionsTableHtml, MessageCard } from './client-info-sections';
 import { CreateConditionSaveQueue } from './lib/condition-save-queue';
+import { CreateControlBoard, type ControlButton } from './lib/control-buttons';
 import { ForgetKeyedCard, SyncKeyedCards } from './lib/keyed-cards';
 import { ClearRenderKeys, RenderKeyIs, SetRenderKey } from './lib/render-key';
 import {
@@ -22,6 +24,7 @@ import {
   MonitoredServicesOf,
   OtherServices,
   SERVICE_EXPECTED_OPTIONS,
+  ServiceActions,
   ServiceAdministratorNotice,
   ServiceAdministratorNote,
   ServiceBadge,
@@ -33,11 +36,9 @@ import {
   ServiceSummary,
   ServiceTitle,
   type ServiceConditionRow,
-  type ServiceControl,
   type ServiceExpected,
   type ServiceSectionState,
 } from './lib/services';
-import { ConfirmationDialog } from './lib/toasts';
 import { Capabilities } from './state/capabilities';
 import { HandleNonFatalError, Safe } from './utils';
 
@@ -79,23 +80,10 @@ function ExpectedSelect(Row: ServiceConditionRow): string {
     </span>`;
 }
 
-// A button that cannot be pressed is not `disabled`: it could take no focus and
-// not explain itself. The popover of monitoring-lock.ts reads the reason, and
-// stops the press.
-function ControlButton(Control: ServiceControl, Key: string): string {
-  const Blocked = Control.Blocked ? Safe(Control.Blocked) : '';
-  const Label = Safe(Control.Label);
-  const State = Blocked
-    ? `aria-disabled="true" data-blocked-reason="${Blocked}" aria-label="${Label}. ${Blocked}"`
-    : `title="${Label}" aria-label="${Label}"${Control.Busy ? ' aria-disabled="true" aria-busy="true"' : ''}`;
-  return `<button type="button" class="SHOWTRAK_SERVICE_CONTROL" data-key="${Key}"
-          data-control="${Control.Action}" ${State}><i class="${Control.Busy ? 'exec-spinner' : `bi ${Control.Icon}`}"></i></button>`;
-}
-
 /** One service's card. Pure: a function of the service and its buttons alone. */
 export function ServiceCardHtml(
   Service: ClientServiceView,
-  Controls: readonly ServiceControl[] = []
+  Controls: readonly ControlButton<ServiceAction>[] = []
 ): string {
   const Key = Safe(Service.Key);
   const Badge = ServiceBadge(Service);
@@ -117,11 +105,7 @@ export function ServiceCardHtml(
           <h6 class="mb-0">${Safe(ServiceTitle(Service))}</h6>
           <small class="text-light d-block mb-0 text-start">${Safe(ServiceSummary(Service))}</small>
         </div>
-        ${
-          Controls.length
-            ? `<div class="SHOWTRAK_SERVICE_CONTROLS">${Controls.map((Control) => ControlButton(Control, Key)).join('')}</div>`
-            : ''
-        }
+        ${ControlsHtml(Controls, Service.Key)}
         <button type="button" class="${Classes}" data-key="${Key}" data-control="monitor"
           title="${Safe(Badge.Title)}" aria-label="${Safe(Badge.Title)}">
           <i class="bi ${Badge.Icon}"></i>
@@ -176,19 +160,22 @@ function SetHtml(Selector: string, Html: string): void {
   $Target.html(Html);
 }
 
-// What was asked of a service and not answered yet, by client and service: it
-// outlives a redraw, and the window being closed and opened again.
-const Pending = new Map<string, ServiceAction>();
-const PendingKey = (UUID: string, Key: string) => `${UUID} ${Key}`;
+// What was asked of a service and not answered yet, and what did not work.
+const Board = CreateControlBoard<ServiceAction>();
 
 // Like running a script, this takes the script permission on the Web UI.
-function ControlsOf(Client: ClientView, Service: ClientServiceView): ServiceControl[] {
+function ControlsOf(
+  Client: ClientView,
+  Service: ClientServiceView
+): ControlButton<ServiceAction>[] {
   if (!Capabilities.allowRemoteScripts) return [];
-  return ServiceControls(
-    Client,
-    Service,
-    Pending.get(PendingKey(Client.UUID, Service.Key)) ?? null
-  );
+  return ServiceControls(Client, Service, Board.Get(Client.UUID, Service.Key));
+}
+
+// What a service can be asked now, or null when that cannot be told.
+function OfferedOn(Key: string): ServiceAction[] | null {
+  const Service = Current?.Online ? FindService(Key) : null;
+  return Service && ServiceActions(Service);
 }
 
 function SyncCards(Selector: string, Services: readonly ClientServiceView[]): void {
@@ -215,6 +202,8 @@ function RenderList(): void {
   const Wanted = !!Status && HasServiceList(Current, State);
   if (Wanted) Loader.Want(Current.UUID, Status.Revision);
   const List = Wanted ? Loader.List() : null;
+  // The list can say something newer than what the failures were settled by.
+  Board.Settle(OfferedOn);
   const Monitored = MonitoredServicesOf(Current);
   const Search = String($(SEARCH).val() ?? '');
   const ShowBuiltIn = $(BUILT_IN_SWITCH).is(':checked');
@@ -226,7 +215,7 @@ function RenderList(): void {
     ShowBuiltIn,
     // What the buttons go by.
     GetElevationBlockReason(Current),
-    [...Pending],
+    Board.Signature(),
     Monitored.map((Service) => [Service.Key, Service.Name, Service.DisplayName]),
   ]);
   if (DrawnFrom && DrawnFrom.List === List && DrawnFrom.Key === Key) return;
@@ -259,6 +248,8 @@ function Reset(): void {
 export function RenderClientInfoServices(Client: ClientView): void {
   if (Current && Current.UUID !== Client.UUID) ClearClientInfoServices();
   Current = Client;
+  Board.Show(Client.UUID);
+  Board.Settle(OfferedOn);
   SetHtml(NOTICES, ServiceNoticesHtml(Client, GetServiceSectionState(Client)));
   SyncCards(MONITORED, MonitoredServicesOf(Client));
   RenderList();
@@ -278,11 +269,10 @@ export function ClearClientInfoServices(): void {
 
 function RedrawCards(): void {
   if (!Current) return;
+  Board.Settle(OfferedOn);
   SyncCards(MONITORED, MonitoredServicesOf(Current));
   RenderList();
 }
-
-type Notifier = (Message: string, Type?: string, Duration?: number) => unknown;
 
 /** Start, stop or restart a service, and say how it went. */
 async function ControlService(
@@ -294,32 +284,26 @@ async function ControlService(
   const Client = Current;
   const Service = FindService(Key);
   if (!Client || !Service) return;
-  const Asked = PendingKey(Client.UUID, Key);
-  if (Pending.has(Asked)) return;
-  const Question = ServiceControlQuestion(Client, Service, Action);
-  if (Question && !(await ConfirmationDialog(Question.Message, Question))) return;
-  if (Pending.has(Asked)) return;
-  Pending.set(Asked, Action);
-  RedrawCards();
-  let Err: string | null;
-  try {
-    [Err] = await window.API.ControlClientService(Client.UUID, {
-      Name: Service.Name,
-      Scope: Service.Scope,
-      Action,
-    });
-  } catch (Caught) {
-    HandleNonFatalError('ClientInfo:ControlService', Caught);
-    Err = 'No answer from the server';
-  } finally {
-    Pending.delete(Asked);
-  }
-  // With what the service does now, or the button for what was just done shows once more.
-  if (Current?.UUID === Client.UUID) {
-    await Refresh().catch((Caught) => HandleNonFatalError('ClientInfo:ControlService', Caught));
-  }
-  RedrawCards();
-  Notify(ServiceControlOutcome(Client, Service, Action, Err), Err ? 'error' : 'success');
+  const { Name, Scope } = Service;
+  await PressControl({
+    Board,
+    Section: $(SECTION)[0],
+    UUID: Client.UUID,
+    Key,
+    Action,
+    Question: ServiceControlQuestion(Client, Service, Action),
+    Send: async () => {
+      const [Err] = await window.API.ControlClientService(Client.UUID, { Name, Scope, Action });
+      return Err ? { Reason: String(Err) } : null;
+    },
+    Refresh: async () => {
+      if (Current?.UUID === Client.UUID) await Refresh();
+    },
+    Redraw: RedrawCards,
+    Done: ServiceControlOutcome(Client, Service, Action, null),
+    Problem: (Reason) => ServiceControlOutcome(Client, Service, Action, Reason),
+    Notify,
+  });
 }
 
 function FindService(Key: string): ClientServiceView | null {
@@ -363,7 +347,7 @@ export function BindClientInfoServiceHandlers(
         HandleNonFatalError('ClientInfo:ToggleCriticalService', err);
       }
     })
-    .on('click.client-services', '.SHOWTRAK_SERVICE_CONTROL', function () {
+    .on('click.client-services', '.SHOWTRAK_CARD_CONTROL', function () {
       if ($(this).attr('aria-disabled') === 'true') return;
       const Key = String($(this).attr('data-key') || '');
       const Action = String($(this).attr('data-control')) as ServiceAction;
