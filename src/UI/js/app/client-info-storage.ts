@@ -126,7 +126,7 @@ export function BuildStorageSectionHtml(Client: ClientView, State: StorageSectio
 /** Render the section, rebuilt only when what it shows changes. */
 export function RenderClientInfoStorage(Client: ClientView): void {
   // Never rebuild under the operator's typing; catch up when they leave the field.
-  if ($(LIST).find('input[type="number"]:focus').length) {
+  if ($(LIST).find('input[type="number"]:focus:not([data-mode-locked])').length) {
     Pending = Client;
     return;
   }
@@ -248,7 +248,8 @@ export function BindClientInfoStorageHandlers(
         // Apply a rebuild that was held back while this field had focus, after
         // the `change` that fires first has had its chance to save.
         setTimeout(() => {
-          if (!Pending || $(LIST).find('input[type="number"]:focus').length) return;
+          if (!Pending || $(LIST).find('input[type="number"]:focus:not([data-mode-locked])').length)
+            return;
           RenderClientInfoStorage(Pending);
         }, 0);
       }
