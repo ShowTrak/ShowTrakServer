@@ -1,5 +1,5 @@
 // Markup every section of the client info modal (audio, displays, USB,
-// network, storage, applications, system checks) renders the same way, which the
+// network, storage, applications, services, system checks) renders the same way, which the
 // sections' change handlers and the stylesheet key on, so it is built here once:
 // the message shown in place of a section's list, and the conditions table of a
 // monitored item (one row per condition with its label, its value and the tick

@@ -40,6 +40,7 @@ import { InitFog } from './fog';
 import { InitOfflineIndicators } from './offline-indicators';
 import { InitLogConsole } from './log-console';
 import { InitClientInfoTerminal } from './client-info-terminal';
+import { InitClientInfoServices } from './client-info-services';
 import { InitRainbowMode } from './rainbow-mode';
 import { InitAuditLog } from './audit-log';
 import { InitNumberSteppers } from './number-steppers';
@@ -79,6 +80,7 @@ InitFog();
 InitOfflineIndicators();
 InitLogConsole();
 InitClientInfoTerminal();
+InitClientInfoServices();
 InitRainbowMode();
 InitAuditLog();
 // The metric registry and command map are static for the session and every

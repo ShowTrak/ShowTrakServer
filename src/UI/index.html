@@ -3587,6 +3587,50 @@ Loading licence...</pre>
                     </div>
                     <div id="SHOWTRAK_CLIENT_INFO_RUNNING_APPLICATIONS" class="d-grid gap-2"></div>
                   </div>
+
+                  <!-- Background services: the monitored ones, then the rest under
+                       a search box that a redraw leaves alone (see
+                       client-info-services.ts). Hidden for SDK clients. -->
+                  <div
+                    id="CLIENT_INFO_SERVICES_SECTION"
+                    class="d-grid gap-2"
+                    data-client-info-tab="services"
+                  >
+                    <div class="rounded-3 p-2 bg-ghost-light">
+                      <h6 class="mb-0">Services</h6>
+                    </div>
+                    <div id="SHOWTRAK_CLIENT_INFO_SERVICES_NOTICES" class="d-grid gap-2"></div>
+                    <div id="SHOWTRAK_CLIENT_INFO_SERVICES_MONITORED" class="d-grid gap-2"></div>
+                    <div
+                      id="SHOWTRAK_CLIENT_INFO_SERVICES_TOOLBAR"
+                      class="SHOWTRAK_SERVICES_TOOLBAR d-none"
+                    >
+                      <input
+                        type="search"
+                        class="form-control form-control-sm"
+                        id="SHOWTRAK_CLIENT_INFO_SERVICES_SEARCH"
+                        placeholder="Search services..."
+                        aria-label="Search services"
+                      />
+                      <div
+                        class="form-check form-switch d-none"
+                        id="SHOWTRAK_CLIENT_INFO_SERVICES_BUILT_IN"
+                      >
+                        <input
+                          class="form-check-input"
+                          type="checkbox"
+                          id="SHOWTRAK_CLIENT_INFO_SERVICES_BUILT_IN_SWITCH"
+                        />
+                        <label
+                          class="form-check-label"
+                          for="SHOWTRAK_CLIENT_INFO_SERVICES_BUILT_IN_SWITCH"
+                          >Show built-in services</label
+                        >
+                      </div>
+                    </div>
+                    <div id="SHOWTRAK_CLIENT_INFO_SERVICES_EMPTY"></div>
+                    <div id="SHOWTRAK_CLIENT_INFO_SERVICES" class="d-grid gap-2"></div>
+                  </div>
                 </div>
 
                 <!-- A FreeKiosk terminal's Settings: the terminal form, moved in from

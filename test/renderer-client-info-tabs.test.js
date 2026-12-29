@@ -32,6 +32,7 @@ test('a ShowTrak Client install gets every tab, Status first and Logs last', () 
     'audio',
     'network',
     'apps',
+    'services',
     'usage',
     'power',
     'actions',

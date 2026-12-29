@@ -17,6 +17,7 @@ import type {
   ClientAudioHistorySeries,
   ClientNetworkHistorySeries,
   ClientStorageHistorySeries,
+  ClientServiceHistorySeries,
   ClientDisplayHistorySeries,
   ClientUSBHistorySeries,
   ClientView,
@@ -116,7 +117,7 @@ let HistoryLoadAgain = false;
 
 // Live pushes (a client heartbeat every second, every monitor update) reload
 // the open modal's history at most this often. Each reload is a round of IPC
-// reads (nine for a client), and every one of them used to run on every push.
+// reads (ten for a client), and every one of them used to run on every push.
 // Between reloads the status cards still update on every push, as they read
 // the live entity; only the timelines wait, and a change of state does not:
 // a render that draws a different set of states than the last load saw forces
@@ -145,6 +146,7 @@ interface WindowedHistoryApi {
   GetClientAudioHistory(UUID: string, WindowMs?: number): Promise<ClientAudioHistorySeries[]>;
   GetClientNetworkHistory(UUID: string, WindowMs?: number): Promise<ClientNetworkHistorySeries[]>;
   GetClientStorageHistory(UUID: string, WindowMs?: number): Promise<ClientStorageHistorySeries[]>;
+  GetClientServiceHistory(UUID: string, WindowMs?: number): Promise<ClientServiceHistorySeries[]>;
   GetClientSystemCheckHistory(
     UUID: string,
     WindowMs?: number
@@ -395,6 +397,18 @@ const CLIENT_ITEM_SERIES: ClientItemSeriesKind[] = [
       return {
         storageMountPoint: String(Volume.MountPoint),
         samples: Array.isArray(Volume.samples) ? Volume.samples : [],
+      };
+    },
+  },
+  // Per-monitored-service series (as it should be / not / no longer installed).
+  {
+    Read: (Api, UUID, WindowMs) => Api.GetClientServiceHistory(UUID, WindowMs),
+    Entry: (Item) => {
+      const Service = Item as ClientServiceHistorySeries | null;
+      if (!Service || !Service.Key) return null;
+      return {
+        serviceKey: String(Service.Key),
+        samples: Array.isArray(Service.samples) ? Service.samples : [],
       };
     },
   },

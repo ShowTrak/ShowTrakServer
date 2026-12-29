@@ -80,6 +80,11 @@ import {
   ClearClientInfoApplications,
   RenderClientInfoApplications,
 } from './client-info-applications';
+import {
+  BindClientInfoServiceHandlers,
+  ClearClientInfoServices,
+  RenderClientInfoServices,
+} from './client-info-services';
 
 /** Open a client's view modal, optionally on a given tab (the tile cog opens Info). */
 export async function OpenClientInfo(UUID: string, Options: { Tab?: ClientInfoTabKey } = {}) {
@@ -141,6 +146,7 @@ export async function OpenClientInfo(UUID: string, Options: { Tab?: ClientInfoTa
   BindClientInfoSystemHandlers(() => ClientInfoOpenUUID, RefreshOpenClient, Notify);
 
   BindClientInfoApplicationHandlers(() => ClientInfoOpenUUID, RefreshOpenClient, Notify);
+  BindClientInfoServiceHandlers(() => ClientInfoOpenUUID, RefreshOpenClient, Notify);
 
   $('#CLIENT_INFO_RESET_KEY')
     .off('click.clientinfo')
@@ -245,22 +251,27 @@ function RenderNewKeyNotice(Client: ClientView): void {
   );
 }
 
+// What an SDK client has none of: it reports no hardware and no operating system.
+const CLIENT_ONLY_SECTIONS = [
+  '#CLIENT_INFO_USB_SECTION',
+  '#CLIENT_INFO_DISPLAYS_SECTION',
+  '#CLIENT_INFO_AUDIO_INPUTS_SECTION',
+  '#CLIENT_INFO_AUDIO_OUTPUTS_SECTION',
+  '#CLIENT_INFO_NETWORK_V4_SECTION',
+  '#CLIENT_INFO_NETWORK_V6_SECTION',
+  '#CLIENT_INFO_STORAGE_SECTION',
+  '#CLIENT_INFO_RUNNING_APPS_SECTION',
+  '#CLIENT_INFO_SERVICES_SECTION',
+  '#CLIENT_INFO_POWER_SECTION',
+  '#CLIENT_INFO_TEMPERATURE_SECTION',
+  '#CLIENT_INFO_SYSTEM_SECTION',
+].join(', ');
+
 export function RenderClientInfoDetails(Client: ClientView) {
   const IsIntegrated = IsIntegratedClientEntity(Client);
 
   try {
-    $('#CLIENT_INFO_USB_SECTION').toggleClass('d-none', IsIntegrated);
-    $('#CLIENT_INFO_DISPLAYS_SECTION').toggleClass('d-none', IsIntegrated);
-    $('#CLIENT_INFO_AUDIO_INPUTS_SECTION').toggleClass('d-none', IsIntegrated);
-    $('#CLIENT_INFO_AUDIO_OUTPUTS_SECTION').toggleClass('d-none', IsIntegrated);
-    $('#CLIENT_INFO_NETWORK_V4_SECTION').toggleClass('d-none', IsIntegrated);
-    $('#CLIENT_INFO_NETWORK_V6_SECTION').toggleClass('d-none', IsIntegrated);
-    $('#CLIENT_INFO_STORAGE_SECTION').toggleClass('d-none', IsIntegrated);
-    $('#CLIENT_INFO_RUNNING_APPS_SECTION').toggleClass('d-none', IsIntegrated);
-    $('#CLIENT_INFO_POWER_SECTION').toggleClass('d-none', IsIntegrated);
-    $('#CLIENT_INFO_TEMPERATURE_SECTION').toggleClass('d-none', IsIntegrated);
-    // An SDK client reports no operating system: no usage, uptime or power.
-    $('#CLIENT_INFO_SYSTEM_SECTION').toggleClass('d-none', IsIntegrated);
+    $(CLIENT_ONLY_SECTIONS).toggleClass('d-none', IsIntegrated);
     SetClientInfoKind(IsIntegrated ? 'integrated' : 'client');
     SetClientInfoAlarmTabs(ClientAlarmTabs(Client));
   } catch (err) {
@@ -330,6 +341,7 @@ export function RenderClientInfoDetails(Client: ClientView) {
       ClearClientInfoDisplays();
       ClearClientInfoAudio();
       ClearClientInfoApplications();
+      ClearClientInfoServices();
       ClearClientInfoNetwork();
       ClearClientInfoStorage();
     } catch (err) {
@@ -374,6 +386,13 @@ export function RenderClientInfoDetails(Client: ClientView) {
     RenderClientInfoApplications(Client);
   } catch (err) {
     HandleNonFatalError('ClientInfo:RenderApplications', err);
+  }
+
+  // Background services
+  try {
+    RenderClientInfoServices(Client);
+  } catch (err) {
+    HandleNonFatalError('ClientInfo:RenderServices', err);
   }
 
   // Network Interfaces

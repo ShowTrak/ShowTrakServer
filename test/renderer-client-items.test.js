@@ -30,6 +30,20 @@ function Client(Overrides = {}) {
         { IsCritical: false, Key: 'finder', Name: 'Finder', IsRunning: true },
       ],
     },
+    ServiceStatus: {
+      Monitored: [
+        {
+          Key: 'system:spooler',
+          Name: 'Spooler',
+          Scope: 'system',
+          DisplayName: 'Print Spooler',
+          State: 'stopped',
+          IsCritical: true,
+          Expected: 'running',
+          Issues: ['Print Spooler is stopped'],
+        },
+      ],
+    },
     USBDeviceList: [
       {
         IsCritical: true,
@@ -103,6 +117,7 @@ test("only monitored items get rows, in the Status tab's order, keyed as the ser
     [
       'system:cpu',
       'app:qlab',
+      'service:system:spooler',
       'usb:SN1',
       'usb:usbname:gamepad',
       'net:en0',
@@ -117,6 +132,14 @@ test('each row says what it is, where it is and how it is', () => {
     [ByKey.get('app:qlab').State, ByKey.get('app:qlab').Label],
     ['OFFLINE', 'Not Running']
   );
+  assert.deepEqual(ByKey.get('service:system:spooler'), {
+    Key: 'service:system:spooler',
+    Name: 'Print Spooler',
+    Kind: 'Service',
+    Address: 'Spooler',
+    State: 'OFFLINE',
+    Label: 'Stopped',
+  });
   assert.equal(ByKey.get('usb:SN1').Name, 'Elgato Stream Deck');
   assert.equal(ByKey.get('usb:SN1').Address, 'SN1');
   assert.equal(ByKey.get('usb:SN1').State, 'ONLINE');
