@@ -202,7 +202,6 @@ body.mode-edit .CLIENT_TILE_COG:focus-visible {
   height: 1.35rem;
   padding: 0 0.45rem;
   border-radius: var(--radius-pill);
-  border: 1px solid rgba(255, 255, 255, 0.25);
   background: rgba(255, 255, 255, 0.08);
   color: var(--text-strong);
   font-size: var(--fs-xs);
@@ -329,7 +328,6 @@ body.mode-edit .CLIENT_TILE_COG:focus-visible {
   font-size: 1.05rem;
   color: var(--script-accent, var(--text-secondary));
   background: color-mix(in srgb, var(--script-accent, #7f8c8d) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--script-accent, #7f8c8d) 32%, transparent);
 }
 .script-manager-os-list {
   display: flex;
@@ -345,7 +343,6 @@ body.mode-edit .CLIENT_TILE_COG:focus-visible {
   padding: 3px 8px;
   border-radius: var(--radius-sm);
   background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--border-default);
   color: var(--text-muted);
 }
 .script-manager-os-chip i {
@@ -353,17 +350,14 @@ body.mode-edit .CLIENT_TILE_COG:focus-visible {
 }
 .script-manager-os-chip.compatible {
   background: rgb(var(--success-text-rgb) / 0.16);
-  border-color: rgb(var(--success-text-rgb) / 0.4);
   color: var(--success-text-soft);
 }
 .script-manager-os-chip.broken {
   background: rgb(var(--warning-rgb) / 0.14);
-  border-color: rgb(var(--warning-rgb) / 0.4);
   color: var(--warning-text);
 }
 .script-manager-os-chip.missing {
   background: rgb(var(--danger-rgb) / 0.14);
-  border-color: rgb(var(--danger-rgb) / 0.4);
   color: var(--danger-text-soft);
 }
 .script-manager-os-empty {
@@ -463,12 +457,10 @@ body.mode-edit .CLIENT_TILE_COG:focus-visible {
 }
 .script-manager-issues.info {
   background: rgb(var(--info-rgb) / 0.12);
-  border: 1px solid rgb(var(--info-rgb) / 0.35);
   color: var(--info-text);
 }
 .script-manager-issues.error {
   background: rgb(var(--danger-rgb) / 0.14);
-  border: 1px solid rgb(var(--danger-rgb) / 0.4);
   color: var(--danger-text-soft);
 }
 .script-manager-issues ul {

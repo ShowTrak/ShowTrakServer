@@ -163,17 +163,14 @@ body.is-web:not(.mode-edit) #ADD_MONITORING_TARGET_DROPDOWN {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.35);
-  background: transparent;
+  background: rgba(255, 255, 255, 0.2);
   transition:
     transform 0.12s ease,
-    background-color 0.12s ease,
-    border-color 0.12s ease;
+    background-color 0.12s ease;
 }
 
 .web-pin-dot.is-filled {
   background: #f2f4f7;
-  border-color: #f2f4f7;
   transform: scale(1.05);
 }
 
@@ -192,7 +189,7 @@ body.is-web:not(.mode-edit) #ADD_MONITORING_TARGET_DROPDOWN {
 
 .web-pin-key {
   appearance: none;
-  border: 1px solid var(--border-subtle);
+  border: 0;
   border-radius: var(--radius-lg);
   background: rgba(255, 255, 255, 0.05);
   color: #f2f4f7;
@@ -210,13 +207,11 @@ body.is-web:not(.mode-edit) #ADD_MONITORING_TARGET_DROPDOWN {
   touch-action: manipulation;
   transition:
     background-color 0.12s ease,
-    transform 0.06s ease,
-    border-color 0.12s ease;
+    transform 0.06s ease;
 }
 
 .web-pin-key:hover {
   background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.16);
 }
 
 .web-pin-key:active {
@@ -238,12 +233,10 @@ body.is-web:not(.mode-edit) #ADD_MONITORING_TARGET_DROPDOWN {
 .web-pin-key-enter {
   color: #ffffff;
   background: linear-gradient(180deg, #6d5bd0, #5942b8);
-  border-color: var(--border-default);
 }
 
 .web-pin-key-enter:hover {
   background: linear-gradient(180deg, #7a68dd, #6650c8);
-  border-color: rgba(255, 255, 255, 0.22);
 }
 
 .web-pin-key-enter:active {

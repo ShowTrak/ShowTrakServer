@@ -20,7 +20,7 @@
   justify-content: center;
   width: 28px;
   padding: 0;
-  border: 1px solid var(--border-subtle);
+  border: 0;
   border-radius: var(--ctl-r);
   color: var(--text-muted);
   background: rgba(255, 255, 255, 0.04);
@@ -171,7 +171,7 @@ button.monitor-action-label:focus-visible {
   align-items: center;
   justify-content: center;
   padding: 0.1rem 0.3rem;
-  border: 1px solid var(--border-default);
+  border: 0;
   border-radius: var(--radius-sm);
   font-size: var(--fs-sm);
   color: var(--text-strong);
@@ -301,7 +301,6 @@ button.monitor-action-label:focus-visible {
   padding: 0.45rem 0.55rem;
   border-radius: var(--radius-sm);
   background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .live-levels-strip-head {
@@ -410,7 +409,7 @@ button.monitor-action-label:focus-visible {
   padding: 0.05rem 0.4rem;
   line-height: 1;
   color: var(--text-muted);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 0;
 }
 
 .live-levels-mute.is-muted {

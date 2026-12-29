@@ -50,9 +50,6 @@ export async function ShowQRModal(url: string | undefined) {
                 <div id="SHOWTRAK_QR_HEADER"></div>
                 <div id="SHOWTRAK_QR_CANVAS" class="d-flex justify-content-center my-2"></div>
                 <div class="small text-muted" id="SHOWTRAK_QR_URL"></div>
-                <div class="d-grid mt-2">
-                  <button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>
-                </div>
               </div>
             </div>
           </div>

@@ -818,7 +818,7 @@ Loading licence...</pre>
           <div class="modal-body text-start">
             <div id="APP_UPDATE_HEADER" class="mb-2"></div>
 
-            <div class="SHOWTRAK_APP_UPDATE_HERO d-flex align-items-center gap-3 rounded p-3 mb-3">
+            <div class="SHOWTRAK_APP_UPDATE_HERO d-flex align-items-center gap-3 rounded p-3 mb-2">
               <div id="APP_UPDATE_ICON_WRAP" class="SHOWTRAK_APP_UPDATE_ICON_WRAP">
                 <svg class="SHOWTRAK_APP_UPDATE_RING" viewBox="0 0 48 48" aria-hidden="true">
                   <circle class="SHOWTRAK_APP_UPDATE_RING_TRACK" cx="24" cy="24" r="22"></circle>
@@ -850,7 +850,7 @@ Loading licence...</pre>
               </div>
             </div>
 
-            <div id="APP_UPDATE_NOTES_WRAPPER" class="d-none">
+            <div id="APP_UPDATE_NOTES_WRAPPER" class="d-none mb-2">
               <div class="d-flex align-items-center justify-content-between mb-2">
                 <strong class="SHOWTRAK_APP_UPDATE_NOTES_TITLE">What's New</strong>
                 <span id="APP_UPDATE_NOTES_VERSION" class="text-muted small"></span>
@@ -861,12 +861,11 @@ Loading licence...</pre>
               ></div>
             </div>
 
-            <div class="d-flex gap-2 mt-3">
+            <div class="d-flex gap-2">
               <button type="button" class="btn btn-light" id="APP_UPDATE_CHECK_BTN">
                 <i class="bi bi-arrow-clockwise me-1"></i> Check Again
               </button>
               <div class="flex-grow-1"></div>
-              <button type="button" class="btn btn-light" id="APP_UPDATE_LATER_BTN">Close</button>
               <button type="button" class="btn btn-success d-none" id="APP_UPDATE_INSTALL_BTN">
                 Install &amp; Restart
               </button>
@@ -2956,12 +2955,6 @@ Loading licence...</pre>
                 Start Scan
               </button>
             </div>
-
-            <div class="row g-2 mt-0">
-              <div class="col-12 d-grid">
-                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>
-              </div>
-            </div>
           </div>
         </div>
       </div>
@@ -2982,7 +2975,7 @@ Loading licence...</pre>
 
             <!-- Every entity gets a left-hand tab rail (one pane visible at a
                  time); which tabs it offers depends on its kind (see
-                 lib/client-info-tabs.ts). The header and Close stay pinned. -->
+                 lib/client-info-tabs.ts). The header and Save stay pinned. -->
             <div id="CLIENT_INFO_LAYOUT" class="client-info-layout">
               <nav
                 id="CLIENT_INFO_NAV"
@@ -3854,19 +3847,14 @@ Loading licence...</pre>
                  tags and the FOG link apply as they change), or a dummy's
                  Settings. Shown only for those (monitors autosave), in Edit mode,
                  and enabled once something has changed. -->
-            <div class="d-flex gap-2 mt-2">
-              <button
-                type="button"
-                class="btn btn-success flex-fill ci-edit-only d-none"
-                id="CLIENT_INFO_SAVE"
-                disabled
-              >
-                Save
-              </button>
-              <button type="button" class="btn btn-light flex-fill" data-bs-dismiss="modal">
-                Close
-              </button>
-            </div>
+            <button
+              type="button"
+              class="btn btn-success mt-2 ci-edit-only d-none"
+              id="CLIENT_INFO_SAVE"
+              disabled
+            >
+              Save
+            </button>
 
             <div
               id="MONITOR_HISTORY_TOOLTIP"

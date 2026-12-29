@@ -371,7 +371,6 @@ body.show-file-read-only.macos-native-fullscreen #APPLICATION {
   right: 0;
   height: var(--bottom-bar-height);
   background: var(--surface-2); /* solid, not transparent */
-  border-top: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
   z-index: var(--z-bottom-bar);
@@ -387,13 +386,10 @@ body.show-file-read-only.macos-native-fullscreen #APPLICATION {
   background:
     radial-gradient(circle at 20% -70%, rgb(var(--status-pending-rgb) / 0.28), transparent 70%),
     linear-gradient(160deg, rgba(20, 51, 88, 0.98), rgba(14, 35, 64, 0.98));
-  border: 1px solid rgb(var(--status-pending-rgb) / 0.45);
   /* Like the toasts: its button (--item-r) sits about 10px in. */
   --ctl-r: var(--item-r);
   border-radius: calc(var(--item-r) + 10px);
-  box-shadow:
-    0 14px 30px rgba(4, 24, 48, 0.5),
-    inset 0 1px 0 rgba(187, 228, 255, 0.12);
+  box-shadow: 0 14px 30px rgba(4, 24, 48, 0.5);
   color: #fff;
 }
 
@@ -508,9 +504,9 @@ body.show-file-read-only.macos-native-fullscreen #APPLICATION {
    lights green while alert actions are armed and red while they are suppressed. */
 #ALERT_ACTIONS_TOGGLE_BTN.alert-actions-toggle-btn {
   appearance: none;
-  /* The track's original border, kept here: the other segmented toggles went
-     borderless, but this one is a <button> and must not fall back to the UA's. */
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  /* The other segmented toggles are not buttons; this one is, and must not fall
+     back to the UA's border. */
+  border: 0;
   height: var(--bottom-bar-toggle-height);
   align-items: stretch;
   cursor: pointer;
@@ -526,13 +522,11 @@ body.show-file-read-only.macos-native-fullscreen #APPLICATION {
 #ALERT_ACTIONS_TOGGLE_BTN.alerts-enabled .alert-actions-toggle-segment {
   background: var(--status-online);
   color: #fff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 #ALERT_ACTIONS_TOGGLE_BTN.alerts-disabled .alert-actions-toggle-segment {
   background: rgb(var(--danger-rgb) / 0.92);
   color: #fff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 #ALERT_ACTIONS_TOGGLE_BTN:not(:disabled):hover.alerts-enabled .alert-actions-toggle-segment {
@@ -1079,20 +1073,17 @@ body.mode-edit #ADD_MONITORING_TARGET_DROPDOWN {
    it does not touch anything running in FOG. */
 #FOG_TRAY .fog-clear {
   appearance: none;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 0;
   background: rgba(255, 255, 255, 0.08);
   color: var(--text-soft);
   font-size: var(--fs-xs);
   padding: 2px 10px;
   border-radius: var(--radius-pill);
   cursor: pointer;
-  transition:
-    background 0.15s ease,
-    border-color 0.15s ease;
+  transition: background 0.15s ease;
 }
 #FOG_TRAY .fog-clear:hover {
   background: rgba(255, 255, 255, 0.16);
-  border-color: rgba(255, 255, 255, 0.32);
 }
 #FOG_TRAY .fog-clear:disabled {
   opacity: 0.5;
@@ -1181,20 +1172,17 @@ body.mode-edit #ADD_MONITORING_TARGET_DROPDOWN {
 }
 .fog-task-item .fog-task-cancel {
   appearance: none;
-  border: 1px solid rgb(var(--danger-text-rgb) / 0.35);
+  border: 0;
   background: rgb(var(--danger-text-rgb) / 0.12);
   color: var(--danger-text-soft);
   font-size: var(--fs-xs);
   padding: 2px 10px;
   border-radius: var(--radius-pill);
   cursor: pointer;
-  transition:
-    background 0.15s ease,
-    border-color 0.15s ease;
+  transition: background 0.15s ease;
 }
 .fog-task-item .fog-task-cancel:hover {
   background: rgb(var(--danger-text-rgb) / 0.22);
-  border-color: rgb(var(--danger-text-rgb) / 0.55);
 }
 .fog-task-item .fog-task-cancel:disabled {
   opacity: 0.5;
@@ -1253,15 +1241,11 @@ body.mode-edit #ADD_MONITORING_TARGET_DROPDOWN {
   background:
     linear-gradient(165deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.03)),
     rgb(var(--surface-0-rgb) / 0.68);
-  border: 1px solid var(--border-default);
   border-radius: var(--inner-r);
   padding: var(--inner-pad);
-  box-shadow:
-    0 7px 18px rgba(0, 0, 0, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: 0 7px 18px rgba(0, 0, 0, 0.28);
   transition:
     transform 140ms ease,
-    border-color 140ms ease,
     background-color 140ms ease,
     box-shadow 140ms ease;
 }
@@ -1278,21 +1262,16 @@ body.mode-edit #ADD_MONITORING_TARGET_DROPDOWN {
 }
 .alert-item:hover {
   transform: translateY(-1px);
-  border-color: rgba(255, 255, 255, 0.2);
-  box-shadow:
-    0 10px 24px rgba(0, 0, 0, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.34);
 }
 .alert-item .alert-icon {
   width: 26px;
   height: 26px;
   display: grid;
   place-items: center;
-  /* The item's padding plus its 1px border sit between this and the item's
-     corner. */
-  border-radius: calc(var(--inner-r) - var(--inner-pad) - 1px);
+  /* The item's padding sits between this and the item's corner. */
+  border-radius: calc(var(--inner-r) - var(--inner-pad));
   background: color-mix(in srgb, var(--alert-accent) 24%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--alert-accent) 32%, transparent);
 }
 .alert-item .alert-icon i {
   font-size: var(--fs-xl);
@@ -1420,13 +1399,12 @@ body.mode-edit #ADD_MONITORING_TARGET_DROPDOWN {
   height: 30px;
   padding: 0.35rem 0.55rem;
   background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.13);
+  border: 0;
   color: #fff;
 }
 
 .audio-asset-row .audio-asset-label-inline:focus {
-  background: rgba(255, 255, 255, 0.09);
-  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.14);
   box-shadow: none;
 }
 
@@ -2137,7 +2115,6 @@ input[type='number']::-webkit-inner-spin-button {
 .st-segmented-toggle-btn.is-active {
   background: rgba(255, 255, 255, 0.12);
   color: #fff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .st-segmented-toggle-btn:disabled {
@@ -2255,7 +2232,7 @@ input[type='number']::-webkit-inner-spin-button {
   display: none !important;
 }
 
-/* Client Info modal: the header (device name + close) and the Close button stay
+/* Client Info modal: the header (device name + close) and the Save button stay
    pinned while the pane between them scrolls. Every entity gets the
    settings-style tab rail on the left (one pane shown at a time) and a fixed
    height so switching tabs does not resize the dialog. */
@@ -3119,7 +3096,6 @@ body.st-static-bars .modal-backdrop {
 
 .SHOWTRAK_APP_UPDATE_HERO {
   background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--border-subtle);
 }
 
 /* Icon area: a tinted circle with a determinate progress ring sitting on its
@@ -3289,7 +3265,6 @@ body.st-static-bars .modal-backdrop {
   max-height: 320px;
   overflow: auto;
   background: rgba(0, 0, 0, 0.22);
-  border: 1px solid rgba(255, 255, 255, 0.06);
   font-size: var(--fs-lg);
   line-height: 1.55;
   color: var(--text-soft);
@@ -3313,8 +3288,6 @@ body.st-static-bars .modal-backdrop {
   font-weight: 700;
   color: #fff;
   margin: 1rem 0 0.4rem;
-  padding-bottom: 0.3rem;
-  border-bottom: 1px solid var(--border-subtle);
 }
 
 .SHOWTRAK_APP_UPDATE_CHANGELOG p {
@@ -3565,20 +3538,17 @@ body.st-static-bars .modal-backdrop {
   font-weight: 700;
   letter-spacing: 0.03em;
   text-transform: uppercase;
-  border: 1px solid rgba(255, 255, 255, 0.15);
   color: var(--text-soft);
   background: rgba(255, 255, 255, 0.08);
 }
 
 .UPDATE_MANAGER_RELEASE_BADGE.DOWNLOADED {
   color: #d7ffe8;
-  border-color: rgb(var(--success-text-rgb) / 0.55);
   background: rgb(var(--success-text-rgb) / 0.2);
 }
 
 .UPDATE_MANAGER_RELEASE_BADGE.NOT_DOWNLOADED {
   color: #ffe5e5;
-  border-color: rgb(var(--danger-rgb) / 0.55);
   background: rgb(var(--danger-rgb) / 0.2);
 }
 
@@ -3718,13 +3688,8 @@ kbd {
   font-size: 0.85em;
   line-height: 1.1;
   color: #fff;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02));
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.1);
   border-radius: var(--radius-sm);
-  box-shadow:
-    inset 0 -1px 0 rgba(0, 0, 0, 0.35),
-    0 1px 0 rgba(255, 255, 255, 0.05),
-    0 2px 6px rgba(0, 0, 0, 0.3);
 }
 .key-plus,
 .key-sep {
@@ -4215,7 +4180,6 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
 .SHOWTRAK_NET_INTERNAL_BADGE {
   flex: 0 0 auto;
   border-radius: var(--radius-pill);
-  border: 1px solid rgb(var(--warning-rgb) / 0.35);
   background: rgb(var(--warning-rgb) / 0.15);
   color: var(--warning-text);
   font-size: var(--fs-xs);
@@ -4272,14 +4236,12 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
 /* Dark-themed hint popovers (monitoring field notes) */
 .SHOWTRAK_MON_POPOVER {
   --bs-popover-bg: var(--surface-0);
-  --bs-popover-border-color: rgba(255, 255, 255, 0.14);
   --bs-popover-header-bg: transparent;
-  --bs-popover-header-border-color: rgba(255, 255, 255, 0.14);
   --bs-popover-body-padding-y: 0.35rem;
   --bs-popover-body-padding-x: 0.55rem;
   --bs-popover-max-width: 240px;
   background-color: var(--surface-0) !important;
-  border: 1px solid var(--border-default) !important;
+  border: 0 !important;
   border-radius: var(--menu-item-r);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
@@ -4296,13 +4258,7 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
   padding: 0.35rem 0.55rem;
 }
 
-.SHOWTRAK_MON_POPOVER .popover-arrow::before {
-  border-left-color: var(--border-default);
-  border-right-color: var(--border-default);
-  border-top-color: var(--border-default);
-  border-bottom-color: var(--border-default);
-}
-
+.SHOWTRAK_MON_POPOVER .popover-arrow::before,
 .SHOWTRAK_MON_POPOVER .popover-arrow::after {
   border-left-color: var(--surface-0);
   border-right-color: var(--surface-0);
@@ -4523,7 +4479,7 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
   padding: 2px 12px;
   color: #fff;
   background: rgb(var(--danger-rgb) / 0.25);
-  border: 1px solid rgb(var(--danger-rgb) / 0.5);
+  border: 0;
 }
 #EXECUTION_TOAST .exec-retry-all:hover {
   background: rgb(var(--danger-rgb) / 0.4);
@@ -4539,7 +4495,6 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
 
 .exec-deploy-summary {
   background: rgb(var(--success-rgb) / 0.12);
-  border: 1px solid rgb(var(--success-rgb) / 0.35);
   border-radius: var(--inner-r);
   padding: 8px;
   display: grid;
@@ -4562,10 +4517,6 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
   justify-content: space-between;
   gap: 8px;
   color: var(--text-strong);
-}
-.exec-deploy-failures {
-  border-top: 1px solid var(--border-default);
-  padding-top: 8px;
 }
 .exec-deploy-failures-title {
   font-size: var(--fs-xs);
@@ -4620,7 +4571,7 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
   flex: 0 0 auto;
   color: var(--text-strong);
   background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--border-subtle);
+  border: 0;
 }
 .exec-console-back:hover {
   background: rgba(255, 255, 255, 0.12);
@@ -4661,7 +4612,6 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
   overflow: auto;
   padding: 10px 12px;
   background: rgba(0, 0, 0, 0.45);
-  border: 1px solid var(--border-subtle);
   border-radius: var(--inner-r);
   font-family:
     ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
@@ -4709,7 +4659,6 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
    Expanding it lists the completed rows, in the order they finished. */
 .exec-completed {
   background: rgb(var(--success-rgb) / 0.1);
-  border: 1px solid rgb(var(--success-rgb) / 0.3);
   border-radius: var(--inner-r);
 }
 .exec-completed-toggle {
@@ -4762,7 +4711,6 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
   position: relative;
   overflow: hidden;
   background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: var(--inner-r);
 }
 /* Completed rows sit 6px inside the Completed card. */
@@ -5122,7 +5070,6 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
   overflow: auto;
   padding: 0.9rem;
   border-radius: var(--inner-r);
-  border: 1px solid rgba(148, 211, 255, 0.16);
   background:
     linear-gradient(180deg, rgba(6, 10, 17, 0.98), rgba(11, 18, 29, 0.98)),
     repeating-linear-gradient(
@@ -5132,9 +5079,7 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
       transparent 1px,
       transparent 28px
     );
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.04),
-    0 12px 30px rgba(0, 0, 0, 0.32);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.32);
   font-family: 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', monospace;
 }
 
@@ -5339,20 +5284,14 @@ body.st-rainbow-leaving .SHOWTRAK_PC.ONLINE:not(.DEGRADED, .IDLE, .IDENTIFYING):
   }
 }
 
-.osc-action-card {
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
-}
-
 .osc-route-section-header {
   margin-top: 0.5rem;
-  padding: 0.1rem 0.15rem 0.35rem;
+  padding: 0.1rem 0.15rem 0;
   font-size: var(--fs-sm);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--text-muted);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
 }
 
 .osc-route-section-header:first-child {
@@ -5385,7 +5324,6 @@ body.st-rainbow-leaving .SHOWTRAK_PC.ONLINE:not(.DEGRADED, .IDLE, .IDENTIFYING):
   padding: 0.55rem;
   border-radius: var(--item-r);
   background: rgb(var(--danger-text-rgb) / 0.07);
-  border: 1px dashed rgb(var(--danger-text-rgb) / 0.25);
 }
 
 .osc-route-path {
@@ -5404,7 +5342,6 @@ body.st-rainbow-leaving .SHOWTRAK_PC.ONLINE:not(.DEGRADED, .IDLE, .IDENTIFYING):
   padding: 0.55rem;
   border-radius: var(--item-r);
   background: var(--surface-ghost);
-  border: 1px solid var(--border-subtle);
 }
 
 .osc-route-query-grid {
@@ -6898,7 +6835,6 @@ body.mode-edit .CLIENT_TILE_COG:focus-visible {
   height: 1.35rem;
   padding: 0 0.45rem;
   border-radius: var(--radius-pill);
-  border: 1px solid rgba(255, 255, 255, 0.25);
   background: rgba(255, 255, 255, 0.08);
   color: var(--text-strong);
   font-size: var(--fs-xs);
@@ -7025,7 +6961,6 @@ body.mode-edit .CLIENT_TILE_COG:focus-visible {
   font-size: 1.05rem;
   color: var(--script-accent, var(--text-secondary));
   background: color-mix(in srgb, var(--script-accent, #7f8c8d) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--script-accent, #7f8c8d) 32%, transparent);
 }
 .script-manager-os-list {
   display: flex;
@@ -7041,7 +6976,6 @@ body.mode-edit .CLIENT_TILE_COG:focus-visible {
   padding: 3px 8px;
   border-radius: var(--radius-sm);
   background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--border-default);
   color: var(--text-muted);
 }
 .script-manager-os-chip i {
@@ -7049,17 +6983,14 @@ body.mode-edit .CLIENT_TILE_COG:focus-visible {
 }
 .script-manager-os-chip.compatible {
   background: rgb(var(--success-text-rgb) / 0.16);
-  border-color: rgb(var(--success-text-rgb) / 0.4);
   color: var(--success-text-soft);
 }
 .script-manager-os-chip.broken {
   background: rgb(var(--warning-rgb) / 0.14);
-  border-color: rgb(var(--warning-rgb) / 0.4);
   color: var(--warning-text);
 }
 .script-manager-os-chip.missing {
   background: rgb(var(--danger-rgb) / 0.14);
-  border-color: rgb(var(--danger-rgb) / 0.4);
   color: var(--danger-text-soft);
 }
 .script-manager-os-empty {
@@ -7159,12 +7090,10 @@ body.mode-edit .CLIENT_TILE_COG:focus-visible {
 }
 .script-manager-issues.info {
   background: rgb(var(--info-rgb) / 0.12);
-  border: 1px solid rgb(var(--info-rgb) / 0.35);
   color: var(--info-text);
 }
 .script-manager-issues.error {
   background: rgb(var(--danger-rgb) / 0.14);
-  border: 1px solid rgb(var(--danger-rgb) / 0.4);
   color: var(--danger-text-soft);
 }
 .script-manager-issues ul {
@@ -7809,17 +7738,14 @@ body.is-web:not(.mode-edit) #ADD_MONITORING_TARGET_DROPDOWN {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.35);
-  background: transparent;
+  background: rgba(255, 255, 255, 0.2);
   transition:
     transform 0.12s ease,
-    background-color 0.12s ease,
-    border-color 0.12s ease;
+    background-color 0.12s ease;
 }
 
 .web-pin-dot.is-filled {
   background: #f2f4f7;
-  border-color: #f2f4f7;
   transform: scale(1.05);
 }
 
@@ -7838,7 +7764,7 @@ body.is-web:not(.mode-edit) #ADD_MONITORING_TARGET_DROPDOWN {
 
 .web-pin-key {
   appearance: none;
-  border: 1px solid var(--border-subtle);
+  border: 0;
   border-radius: var(--radius-lg);
   background: rgba(255, 255, 255, 0.05);
   color: #f2f4f7;
@@ -7856,13 +7782,11 @@ body.is-web:not(.mode-edit) #ADD_MONITORING_TARGET_DROPDOWN {
   touch-action: manipulation;
   transition:
     background-color 0.12s ease,
-    transform 0.06s ease,
-    border-color 0.12s ease;
+    transform 0.06s ease;
 }
 
 .web-pin-key:hover {
   background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.16);
 }
 
 .web-pin-key:active {
@@ -7884,12 +7808,10 @@ body.is-web:not(.mode-edit) #ADD_MONITORING_TARGET_DROPDOWN {
 .web-pin-key-enter {
   color: #ffffff;
   background: linear-gradient(180deg, #6d5bd0, #5942b8);
-  border-color: var(--border-default);
 }
 
 .web-pin-key-enter:hover {
   background: linear-gradient(180deg, #7a68dd, #6650c8);
-  border-color: rgba(255, 255, 255, 0.22);
 }
 
 .web-pin-key-enter:active {
@@ -8200,7 +8122,7 @@ body.is-web:not(.mode-edit) #ADD_MONITORING_TARGET_DROPDOWN {
   justify-content: center;
   width: 28px;
   padding: 0;
-  border: 1px solid var(--border-subtle);
+  border: 0;
   border-radius: var(--ctl-r);
   color: var(--text-muted);
   background: rgba(255, 255, 255, 0.04);
@@ -8351,7 +8273,7 @@ button.monitor-action-label:focus-visible {
   align-items: center;
   justify-content: center;
   padding: 0.1rem 0.3rem;
-  border: 1px solid var(--border-default);
+  border: 0;
   border-radius: var(--radius-sm);
   font-size: var(--fs-sm);
   color: var(--text-strong);
@@ -8481,7 +8403,6 @@ button.monitor-action-label:focus-visible {
   padding: 0.45rem 0.55rem;
   border-radius: var(--radius-sm);
   background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .live-levels-strip-head {
@@ -8590,7 +8511,7 @@ button.monitor-action-label:focus-visible {
   padding: 0.05rem 0.4rem;
   line-height: 1;
   color: var(--text-muted);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 0;
 }
 
 .live-levels-mute.is-muted {
@@ -9269,11 +9190,10 @@ body:not(.compact-mode):not(.list-mode)
 
 /* Configuration, not monitoring: it decides what the terminal shows and what
    Start Kiosk Mode sends. It shares the alarms panel's shape so the editor reads
-   as one column, and takes an accent edge so it is not mistaken for a second
+   as one column, and takes an accent tint so it is not mistaken for a second
    block of checks. */
 .freekiosk-setup {
-  border-left: 2px solid var(--bs-primary, #0d6efd);
-  background: rgba(13, 110, 253, 0.06);
+  background: rgba(13, 110, 253, 0.08);
 }
 
 .freekiosk-alarms-head {
@@ -10060,9 +9980,8 @@ body.list-mode .LIST_HISTORY .status-timeline-block {
   height: 36px;
   padding: 0 6px 0 12px;
   background: rgb(var(--surface-2-rgb) / 0.97);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  /* The clear button sits 6px in (5px of height plus the border, and the
-     right padding), so the bar's corners are its corners plus 6px. */
+  /* The clear button sits 6px in (of its height, and the right
+     padding), so the bar's corners are its corners plus 6px. */
   border-radius: calc(var(--item-r) + 6px);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
   color: var(--text-strong);
@@ -10076,10 +9995,6 @@ body.macos-native-fullscreen #LIST_SEARCH {
 body.list-mode #LIST_SEARCH {
   top: calc(var(--list-sticky-top) + 0.5rem + 30px + 0.5rem);
   right: calc(var(--list-gutter) + 12px);
-}
-
-#LIST_SEARCH:focus-within {
-  border-color: rgba(255, 255, 255, 0.45);
 }
 
 #LIST_SEARCH > .bi-search {
@@ -10277,7 +10192,8 @@ body.list-mode #LIST_SEARCH {
   overflow: hidden;
   text-overflow: ellipsis;
   padding: 0 0.45rem;
-  border: 1px solid var(--border-default);
+  /* Some are buttons, which must not fall back to the UA's border. */
+  border: 0;
   border-radius: var(--radius-pill);
   background: var(--surface-ghost);
   color: var(--text-strong);

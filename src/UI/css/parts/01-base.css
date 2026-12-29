@@ -371,7 +371,6 @@ body.show-file-read-only.macos-native-fullscreen #APPLICATION {
   right: 0;
   height: var(--bottom-bar-height);
   background: var(--surface-2); /* solid, not transparent */
-  border-top: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
   z-index: var(--z-bottom-bar);
@@ -387,13 +386,10 @@ body.show-file-read-only.macos-native-fullscreen #APPLICATION {
   background:
     radial-gradient(circle at 20% -70%, rgb(var(--status-pending-rgb) / 0.28), transparent 70%),
     linear-gradient(160deg, rgba(20, 51, 88, 0.98), rgba(14, 35, 64, 0.98));
-  border: 1px solid rgb(var(--status-pending-rgb) / 0.45);
   /* Like the toasts: its button (--item-r) sits about 10px in. */
   --ctl-r: var(--item-r);
   border-radius: calc(var(--item-r) + 10px);
-  box-shadow:
-    0 14px 30px rgba(4, 24, 48, 0.5),
-    inset 0 1px 0 rgba(187, 228, 255, 0.12);
+  box-shadow: 0 14px 30px rgba(4, 24, 48, 0.5);
   color: #fff;
 }
 
@@ -508,9 +504,9 @@ body.show-file-read-only.macos-native-fullscreen #APPLICATION {
    lights green while alert actions are armed and red while they are suppressed. */
 #ALERT_ACTIONS_TOGGLE_BTN.alert-actions-toggle-btn {
   appearance: none;
-  /* The track's original border, kept here: the other segmented toggles went
-     borderless, but this one is a <button> and must not fall back to the UA's. */
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  /* The other segmented toggles are not buttons; this one is, and must not fall
+     back to the UA's border. */
+  border: 0;
   height: var(--bottom-bar-toggle-height);
   align-items: stretch;
   cursor: pointer;
@@ -526,13 +522,11 @@ body.show-file-read-only.macos-native-fullscreen #APPLICATION {
 #ALERT_ACTIONS_TOGGLE_BTN.alerts-enabled .alert-actions-toggle-segment {
   background: var(--status-online);
   color: #fff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 #ALERT_ACTIONS_TOGGLE_BTN.alerts-disabled .alert-actions-toggle-segment {
   background: rgb(var(--danger-rgb) / 0.92);
   color: #fff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 #ALERT_ACTIONS_TOGGLE_BTN:not(:disabled):hover.alerts-enabled .alert-actions-toggle-segment {

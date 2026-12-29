@@ -321,20 +321,17 @@ body.mode-edit #ADD_MONITORING_TARGET_DROPDOWN {
    it does not touch anything running in FOG. */
 #FOG_TRAY .fog-clear {
   appearance: none;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 0;
   background: rgba(255, 255, 255, 0.08);
   color: var(--text-soft);
   font-size: var(--fs-xs);
   padding: 2px 10px;
   border-radius: var(--radius-pill);
   cursor: pointer;
-  transition:
-    background 0.15s ease,
-    border-color 0.15s ease;
+  transition: background 0.15s ease;
 }
 #FOG_TRAY .fog-clear:hover {
   background: rgba(255, 255, 255, 0.16);
-  border-color: rgba(255, 255, 255, 0.32);
 }
 #FOG_TRAY .fog-clear:disabled {
   opacity: 0.5;
@@ -423,20 +420,17 @@ body.mode-edit #ADD_MONITORING_TARGET_DROPDOWN {
 }
 .fog-task-item .fog-task-cancel {
   appearance: none;
-  border: 1px solid rgb(var(--danger-text-rgb) / 0.35);
+  border: 0;
   background: rgb(var(--danger-text-rgb) / 0.12);
   color: var(--danger-text-soft);
   font-size: var(--fs-xs);
   padding: 2px 10px;
   border-radius: var(--radius-pill);
   cursor: pointer;
-  transition:
-    background 0.15s ease,
-    border-color 0.15s ease;
+  transition: background 0.15s ease;
 }
 .fog-task-item .fog-task-cancel:hover {
   background: rgb(var(--danger-text-rgb) / 0.22);
-  border-color: rgb(var(--danger-text-rgb) / 0.55);
 }
 .fog-task-item .fog-task-cancel:disabled {
   opacity: 0.5;

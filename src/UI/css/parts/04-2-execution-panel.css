@@ -40,7 +40,7 @@
   padding: 2px 12px;
   color: #fff;
   background: rgb(var(--danger-rgb) / 0.25);
-  border: 1px solid rgb(var(--danger-rgb) / 0.5);
+  border: 0;
 }
 #EXECUTION_TOAST .exec-retry-all:hover {
   background: rgb(var(--danger-rgb) / 0.4);
@@ -56,7 +56,6 @@
 
 .exec-deploy-summary {
   background: rgb(var(--success-rgb) / 0.12);
-  border: 1px solid rgb(var(--success-rgb) / 0.35);
   border-radius: var(--inner-r);
   padding: 8px;
   display: grid;
@@ -79,10 +78,6 @@
   justify-content: space-between;
   gap: 8px;
   color: var(--text-strong);
-}
-.exec-deploy-failures {
-  border-top: 1px solid var(--border-default);
-  padding-top: 8px;
 }
 .exec-deploy-failures-title {
   font-size: var(--fs-xs);
@@ -137,7 +132,7 @@
   flex: 0 0 auto;
   color: var(--text-strong);
   background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--border-subtle);
+  border: 0;
 }
 .exec-console-back:hover {
   background: rgba(255, 255, 255, 0.12);
@@ -178,7 +173,6 @@
   overflow: auto;
   padding: 10px 12px;
   background: rgba(0, 0, 0, 0.45);
-  border: 1px solid var(--border-subtle);
   border-radius: var(--inner-r);
   font-family:
     ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
@@ -226,7 +220,6 @@
    Expanding it lists the completed rows, in the order they finished. */
 .exec-completed {
   background: rgb(var(--success-rgb) / 0.1);
-  border: 1px solid rgb(var(--success-rgb) / 0.3);
   border-radius: var(--inner-r);
 }
 .exec-completed-toggle {
@@ -279,7 +272,6 @@
   position: relative;
   overflow: hidden;
   background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: var(--inner-r);
 }
 /* Completed rows sit 6px inside the Completed card. */

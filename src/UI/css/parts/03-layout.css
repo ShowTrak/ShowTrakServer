@@ -153,7 +153,6 @@ body.st-static-bars .modal-backdrop {
 
 .SHOWTRAK_APP_UPDATE_HERO {
   background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--border-subtle);
 }
 
 /* Icon area: a tinted circle with a determinate progress ring sitting on its
@@ -323,7 +322,6 @@ body.st-static-bars .modal-backdrop {
   max-height: 320px;
   overflow: auto;
   background: rgba(0, 0, 0, 0.22);
-  border: 1px solid rgba(255, 255, 255, 0.06);
   font-size: var(--fs-lg);
   line-height: 1.55;
   color: var(--text-soft);
@@ -347,8 +345,6 @@ body.st-static-bars .modal-backdrop {
   font-weight: 700;
   color: #fff;
   margin: 1rem 0 0.4rem;
-  padding-bottom: 0.3rem;
-  border-bottom: 1px solid var(--border-subtle);
 }
 
 .SHOWTRAK_APP_UPDATE_CHANGELOG p {
@@ -599,20 +595,17 @@ body.st-static-bars .modal-backdrop {
   font-weight: 700;
   letter-spacing: 0.03em;
   text-transform: uppercase;
-  border: 1px solid rgba(255, 255, 255, 0.15);
   color: var(--text-soft);
   background: rgba(255, 255, 255, 0.08);
 }
 
 .UPDATE_MANAGER_RELEASE_BADGE.DOWNLOADED {
   color: #d7ffe8;
-  border-color: rgb(var(--success-text-rgb) / 0.55);
   background: rgb(var(--success-text-rgb) / 0.2);
 }
 
 .UPDATE_MANAGER_RELEASE_BADGE.NOT_DOWNLOADED {
   color: #ffe5e5;
-  border-color: rgb(var(--danger-rgb) / 0.55);
   background: rgb(var(--danger-rgb) / 0.2);
 }
 

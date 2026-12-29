@@ -141,7 +141,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   padding: 0 0.45rem;
-  border: 1px solid var(--border-default);
+  /* Some are buttons, which must not fall back to the UA's border. */
+  border: 0;
   border-radius: var(--radius-pill);
   background: var(--surface-ghost);
   color: var(--text-strong);

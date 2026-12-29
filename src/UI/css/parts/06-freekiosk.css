@@ -453,11 +453,10 @@
 
 /* Configuration, not monitoring: it decides what the terminal shows and what
    Start Kiosk Mode sends. It shares the alarms panel's shape so the editor reads
-   as one column, and takes an accent edge so it is not mistaken for a second
+   as one column, and takes an accent tint so it is not mistaken for a second
    block of checks. */
 .freekiosk-setup {
-  border-left: 2px solid var(--bs-primary, #0d6efd);
-  background: rgba(13, 110, 253, 0.06);
+  background: rgba(13, 110, 253, 0.08);
 }
 
 .freekiosk-alarms-head {

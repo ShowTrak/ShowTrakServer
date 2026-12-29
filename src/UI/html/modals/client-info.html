@@ -13,7 +13,7 @@
 
         <!-- Every entity gets a left-hand tab rail (one pane visible at a
              time); which tabs it offers depends on its kind (see
-             lib/client-info-tabs.ts). The header and Close stay pinned. -->
+             lib/client-info-tabs.ts). The header and Save stay pinned. -->
         <div id="CLIENT_INFO_LAYOUT" class="client-info-layout">
           <nav
             id="CLIENT_INFO_NAV"
@@ -76,19 +76,14 @@
              tags and the FOG link apply as they change), or a dummy's
              Settings. Shown only for those (monitors autosave), in Edit mode,
              and enabled once something has changed. -->
-        <div class="d-flex gap-2 mt-2">
-          <button
-            type="button"
-            class="btn btn-success flex-fill ci-edit-only d-none"
-            id="CLIENT_INFO_SAVE"
-            disabled
-          >
-            Save
-          </button>
-          <button type="button" class="btn btn-light flex-fill" data-bs-dismiss="modal">
-            Close
-          </button>
-        </div>
+        <button
+          type="button"
+          class="btn btn-success mt-2 ci-edit-only d-none"
+          id="CLIENT_INFO_SAVE"
+          disabled
+        >
+          Save
+        </button>
 
         <div
           id="MONITOR_HISTORY_TOOLTIP"
