@@ -166,6 +166,10 @@ test('a card says what the service is doing, how it starts and what the system c
     'Failed (exit code 1067) · Automatic (delayed) · Spooler'
   );
   assert.equal(
+    Lib.ServiceSummary(spooler({ State: 'failed', ExitCode: -11 })),
+    'Failed (signal 11) · Automatic · Spooler'
+  );
+  assert.equal(
     Lib.ServiceSummary(spooler({ Missing: true, State: 'unknown' })),
     'Not installed · Spooler'
   );

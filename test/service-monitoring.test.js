@@ -154,6 +154,11 @@ test('a service that should be running faults when it is not, in words', () => {
     judge(service({ State: 'failed', ExitCode: 1 })).Issue,
     'Print Spooler has failed (exit code 1)'
   );
+  // macOS says which signal ended it.
+  assert.equal(
+    judge(service({ State: 'failed', ExitCode: -11 })).Issue,
+    'Print Spooler has failed (signal 11)'
+  );
   assert.equal(judge(null).Issue, 'Print Spooler is no longer installed');
   assert.equal(
     judge(service({ State: 'stopped', DisplayName: null })).Issue,

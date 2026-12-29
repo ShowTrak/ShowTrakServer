@@ -176,7 +176,10 @@ const STARTUP_LABELS: Record<NonNullable<ClientServiceView['Startup']>, string> 
 export function ServiceStateLabel(Service: ClientServiceView): string {
   if (Service.Missing) return 'Not installed';
   if (Service.State === 'failed' && Service.ExitCode) {
-    return `${STATE_LABELS.failed} (exit code ${Service.ExitCode})`;
+    // macOS counts the signal that ended a service below zero.
+    const Ending =
+      Service.ExitCode < 0 ? `signal ${-Service.ExitCode}` : `exit code ${Service.ExitCode}`;
+    return `${STATE_LABELS.failed} (${Ending})`;
   }
   return STATE_LABELS[Service.State] ?? STATE_LABELS.unknown;
 }

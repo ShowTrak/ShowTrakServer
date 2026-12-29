@@ -133,6 +133,10 @@ test('the audit log names starts, stops and what should not be running', async (
   assert.deepEqual(lines(), []);
   await H.link.change([service()]);
   assert.deepEqual(lines(), [['Print Spooler Service Started'], ['FOH Recovered']]);
+  await H.link.change([service({ State: 'failed', ExitCode: -11 })]);
+  assert.deepEqual(lines()[0], ['Print Spooler Service Stopped', 'Failed (signal 11)']);
+  await H.link.change([service()]);
+  assert.deepEqual(lines(), [['Print Spooler Service Started'], ['FOH Recovered']]);
   await H.link.change([service({ Name: 'wu', DisplayName: 'Windows Update' })]);
   assert.equal(lines()[0][0], 'Windows Update: Running and should be stopped');
   // A different expectation is an edit, not a start or a stop.

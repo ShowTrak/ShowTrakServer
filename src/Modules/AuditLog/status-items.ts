@@ -5,6 +5,7 @@
 import type { AuditRecordInput } from './index';
 import { Device, Line, Value } from './message';
 import type { SummaryPart } from './message';
+import { ServiceEnding } from '../ClientManager/services';
 import { DescribeUSBLocation } from '../ClientManager/usb';
 import { IsArray, IsObject } from '@showtrak/protocol/common';
 
@@ -351,7 +352,9 @@ function ServiceNote(Entry: Row): string | null {
   if (Entry.State === 'paused') return 'Paused';
   if (Entry.State === 'starting' || Entry.State === 'stopping') return `Still ${Entry.State}`;
   if (Entry.State !== 'failed') return null;
-  return Entry.ExitCode ? `Failed (exit code ${Text(Entry.ExitCode)})` : 'Failed';
+  return typeof Entry.ExitCode === 'number' && Entry.ExitCode
+    ? `Failed (${ServiceEnding(Entry.ExitCode)})`
+    : 'Failed';
 }
 
 // A service that should be running counts as connected while nothing is wrong

@@ -25,6 +25,11 @@ import { AsRecord } from './normalizers';
 import { CollectorStatusOf } from './health';
 import type { CriticalKind } from './critical-kind';
 
+/** How a failed service ended: "exit code 1", or "signal 11" (macOS counts signals below zero). */
+export function ServiceEnding(ExitCode: number): string {
+  return ExitCode < 0 ? `signal ${-ExitCode}` : `exit code ${ExitCode}`;
+}
+
 /** As many as one report may carry; changes cannot grow the list beyond it either. */
 const MAX_SERVICES = 4096;
 const MAX_NAME = 512;
@@ -275,7 +280,7 @@ export function JudgeService(
   const Fault = RUNNING_FAULTS[Service.State];
   return Settled(
     Service.State === 'failed' && Service.ExitCode
-      ? `${Fault} (exit code ${Service.ExitCode})`
+      ? `${Fault} (${ServiceEnding(Service.ExitCode)})`
       : Fault
   );
 }
