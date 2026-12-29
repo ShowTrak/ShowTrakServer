@@ -9,10 +9,7 @@
 // The bulk of the previous 2,600-line file (the ~90 IPC handlers, the ~23
 // broadcast subscribers, and the deployment orchestration) now lives under
 // src/main/ (registrars/, broadcast-bridge.ts, deployment.ts, initial-state.ts).
-import type {
-  BrowserWindow as ElectronBrowserWindow,
-  BrowserWindowConstructorOptions,
-} from 'electron';
+import type { BrowserWindow as ElectronBrowserWindow } from 'electron';
 // Process set-up that has to come before any module loads (the libuv thread
 // pool size, V8's compile cache) is done by the entry point, ./boot.ts, which
 // then loads this file as part of the main-process bundle; Squirrel's install
@@ -161,11 +158,18 @@ import { RPC } from './main/rpc';
 import { RegisterRendererSink, PushToRenderers } from './main/renderer-bus';
 import { getMainWindow, setMainWindow, hasMainWindow } from './main/app-window';
 import {
+  BASE_WEB_PREFERENCES,
+  WINDOW_CHROME_OPTIONS,
+  getWindowIconPath,
+} from './main/window-options';
+import {
   StartDevReload,
   applyWindowSecurityGuards,
   applyWindowZoomShortcuts,
 } from '@showtrak/protocol/electron-main';
 import { DIST_ROOT } from './Modules/Config/dist-root';
+import { Manager as RemoteDesktopManager } from './Modules/RemoteDesktopManager';
+import { StreamKeyOf } from './main/ipc/desktop-streams';
 import { configureApplicationMenu } from './main/app-menu';
 import { ShowErrorMessage } from './main/message-box';
 import { scheduleAutosave } from './main/autosave';
@@ -204,38 +208,6 @@ NetworkInterfaces.OnChange((Change: { Current: unknown }) => {
   }
 });
 
-const BASE_WEB_PREFERENCES = Object.freeze({
-  contextIsolation: true,
-  sandbox: true,
-  nodeIntegration: false,
-  webSecurity: true,
-});
-const WINDOW_DRAGBAR_HEIGHT_PX = 32;
-const MAC_TRAFFIC_LIGHT_DIAMETER_PX = 12;
-const MAC_TRAFFIC_LIGHT_LEFT_PADDING_PX = 12;
-const MAC_TRAFFIC_LIGHT_TOP_PADDING_PX = Math.max(
-  0,
-  Math.round((WINDOW_DRAGBAR_HEIGHT_PX - MAC_TRAFFIC_LIGHT_DIAMETER_PX) / 2)
-);
-
-const WINDOW_CHROME_OPTIONS: Pick<
-  BrowserWindowConstructorOptions,
-  'frame' | 'titleBarStyle' | 'trafficLightPosition'
-> =
-  process.platform === 'darwin'
-    ? {
-        frame: true,
-        titleBarStyle: 'hidden',
-        trafficLightPosition: {
-          x: MAC_TRAFFIC_LIGHT_LEFT_PADDING_PX,
-          y: MAC_TRAFFIC_LIGHT_TOP_PADDING_PX,
-        },
-      }
-    : {
-        frame: true,
-        titleBarStyle: 'hidden',
-      };
-
 function sendMainWindowFullscreenChanged(isFullscreen: boolean) {
   try {
     if (hasMainWindow()) {
@@ -244,11 +216,6 @@ function sendMainWindowFullscreenChanged(isFullscreen: boolean) {
   } catch {
     // Non-critical UI sync; ignore transient teardown errors.
   }
-}
-
-function getWindowIconPath() {
-  const iconName = process.platform === 'win32' ? 'icon.ico' : 'icon.png';
-  return path.join(__dirname, 'images', iconName);
 }
 
 // Main UI window is owned by ./main/app-window (get/set via accessors). The
@@ -428,7 +395,10 @@ async function OnMainWindowLoaded(MainWindow: ElectronBrowserWindow): Promise<vo
 // ending go through ./main/shutdown-coordinator.
 function WireMainWindow(MainWindow: ElectronBrowserWindow): void {
   applyWindowSecurityGuards(MainWindow);
-  applyWindowZoomShortcuts(MainWindow);
+  applyWindowZoomShortcuts(MainWindow, {
+    // While a client is controlled from this window, its keys go to the client.
+    isPaused: () => RemoteDesktopManager.IsControlling(StreamKeyOf(MainWindow.webContents)),
+  });
   MainWindow.on('close', (event) => handleMainWindowClose(MainWindow, event));
   // Windows: a shutdown, restart or log-off. powerMonitor's 'shutdown' is macOS
   // and Linux only, so on Windows the show was never saved on the way out. Held

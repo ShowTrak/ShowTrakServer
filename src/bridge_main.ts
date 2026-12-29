@@ -12,7 +12,7 @@ import type {
 } from '@showtrak/protocol';
 import type { ShowOpenedAPI } from './common/show-opened';
 import type { NewKeyAPI } from './common/key-change';
-import type { InvokeChannel, SubscribeChannel } from './Modules/IPCRegistry/channels';
+import type { InvokeChannel, SendChannel, SubscribeChannel } from './Modules/IPCRegistry/channels';
 
 // Compile-time exhaustiveness helper: instantiating it with a non-never type
 // (a registry channel missing from an inline list) fails the build.
@@ -237,6 +237,13 @@ const INVOKE_CHANNEL_LIST = [
   'Terminal:Resize',
   'Terminal:Ack',
   'Terminal:Close',
+  'RemoteDesktop:Open',
+  'RemoteDesktop:Close',
+  'RemoteDesktop:SetControl',
+  'RemoteDesktop:SetQuality',
+  'RemoteDesktop:SecureAttention',
+  'RemoteDesktop:OpenWall',
+  'RemoteDesktop:SetWall',
   'MonitorLiveLevels:Open',
   'MonitorLiveLevels:Close',
   'MonitorLiveLevels:Set',
@@ -299,6 +306,10 @@ const SUBSCRIBE_CHANNEL_LIST = [
   'LogConsole:Entries',
   'Terminal:Output',
   'Terminal:Exit',
+  'RemoteDesktop:Frame',
+  'RemoteDesktop:Event',
+  'RemoteDesktop:Exit',
+  'RemoteDesktop:Still',
   'MonitorLiveLevels:Frames',
   'MonitorTileLevels:Frames',
   'RainbowModeUpdated',
@@ -308,6 +319,10 @@ type _MissingSubscribeChannels = AssertAllChannelsListed<
   Exclude<SubscribeChannel, (typeof SUBSCRIBE_CHANNEL_LIST)[number]>
 >;
 const SUBSCRIBE_CHANNELS = new Set<string>(SUBSCRIBE_CHANNEL_LIST);
+
+// One-way, with no answer. Only ever named by the literals below, which `send`
+// takes from the registry's type.
+const send = (channel: SendChannel, ...args: unknown[]) => ipcRenderer.send(channel, ...args);
 
 function invoke<T = unknown>(channel: InvokeChannel, ...args: unknown[]): Promise<T> {
   if (!INVOKE_CHANNELS.has(channel)) {
@@ -698,6 +713,23 @@ const API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI = {
   CloseTerminal: async (SessionID) => invoke('Terminal:Close', SessionID),
   OnTerminalOutput: (Callback) => subscribe('Terminal:Output', Callback),
   OnTerminalExit: (Callback) => subscribe('Terminal:Exit', Callback),
+  OpenRemoteDesktop: async (UUID, Options) => invoke('RemoteDesktop:Open', UUID, Options),
+  CloseRemoteDesktop: async (SessionID) => invoke('RemoteDesktop:Close', SessionID),
+  SetRemoteDesktopControl: async (SessionID, On) =>
+    invoke('RemoteDesktop:SetControl', SessionID, On),
+  SetRemoteDesktopQuality: async (SessionID, Quality) =>
+    invoke('RemoteDesktop:SetQuality', SessionID, Quality),
+  SendRemoteDesktopInput: (SessionID, Events) => send('RemoteDesktop:Input', SessionID, Events),
+  SendRemoteDesktopSecureAttention: async (SessionID) =>
+    invoke('RemoteDesktop:SecureAttention', SessionID),
+  AckRemoteDesktopFrame: (SessionID, Seq) => send('RemoteDesktop:Ack', SessionID, Seq),
+  RequestRemoteDesktopKeyframe: (SessionID) => send('RemoteDesktop:Keyframe', SessionID),
+  OnRemoteDesktopFrame: (Callback) => subscribe('RemoteDesktop:Frame', Callback),
+  OnRemoteDesktopEvent: (Callback) => subscribe('RemoteDesktop:Event', Callback),
+  OnRemoteDesktopExit: (Callback) => subscribe('RemoteDesktop:Exit', Callback),
+  OpenRemoteDesktopWall: async () => invoke('RemoteDesktop:OpenWall'),
+  SetRemoteDesktopWall: async (Request) => invoke('RemoteDesktop:SetWall', Request),
+  OnRemoteDesktopStill: (Callback) => subscribe('RemoteDesktop:Still', Callback),
   OpenMonitorLiveLevels: async (TargetID) => invoke('MonitorLiveLevels:Open', TargetID),
   CloseMonitorLiveLevels: async () => invoke('MonitorLiveLevels:Close'),
   SetMonitorLiveLevel: async (TargetID, CheckID, ChannelID, Change, Final) =>

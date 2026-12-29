@@ -3042,8 +3042,11 @@ body.compact-mode .group-column-grid {
 }
 /* Large rigs (see ANIMATED_BAR_TILE_LIMIT in js/app/client-list.ts): the blur
    would re-run over every tile updating underneath it each frame, so the
-   backdrop is a plain, slightly darker tint there. */
-body.st-static-bars .modal-backdrop {
+   backdrop is a plain, slightly darker tint there. So it is behind a client's
+   screen, which is drawn anew up to 30 times a second (see
+   js/app/client-info-remote-desktop.ts). */
+body.st-static-bars .modal-backdrop,
+body.is-showing-remote-desktop .modal-backdrop {
   background-color: rgb(var(--surface-0-rgb) / 0.7);
   backdrop-filter: none;
 }
@@ -10426,4 +10429,709 @@ button.audit-entity:hover {
    text. The pane is already the terminal's own colour. */
 .client-terminal-screen .xterm .xterm-viewport {
   background-color: transparent;
+}
+/* Remote Desktop: the viewer (lib/remote-desktop-view.ts), and the tab of a
+   client's view modal that it lives in (client-info-remote-desktop.ts). The wall
+   of client screens is in 11-remote-desktop-wall.css. */
+
+/* --- The tab ---------------------------------------------------------------- */
+
+/* A screen wants all the room there is: 1080p in a dialog is small. */
+#SHOWTRAK_CLIENT_INFO.is-remote-desktop-tab .modal-dialog {
+  max-width: min(1600px, calc(100vw - 2rem));
+}
+
+#SHOWTRAK_CLIENT_INFO.is-remote-desktop-tab .modal-body.is-tabbed {
+  height: calc(100vh - 6.5rem);
+  max-height: 64rem;
+}
+
+#SHOWTRAK_CLIENT_INFO.is-remote-desktop-tab .client-info-content {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-right: 0;
+}
+
+#SHOWTRAK_CLIENT_INFO.is-remote-desktop-tab #CLIENT_INFO_DETAILS_SECTION {
+  display: flex !important;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.client-remote-desktop {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Filling the window: the dialog takes all of it below the title bar, and
+   everything that is not the screen steps aside. */
+#SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged {
+  padding: 0 !important;
+  overflow: hidden;
+}
+
+#SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .modal-dialog {
+  max-width: none;
+  min-height: 0;
+  height: 100%;
+  margin: 0;
+  align-items: stretch;
+}
+
+/* No title bar there to stay clear of. */
+body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .modal-dialog {
+  padding-top: 0 !important;
+}
+
+#SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .modal-content {
+  height: 100%;
+  border-radius: 0 !important;
+}
+
+#SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .modal-body.is-tabbed {
+  height: 100%;
+  max-height: none;
+  padding: 0.5rem;
+}
+
+#SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged #CLIENT_INFO_HEADER,
+#SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged #CLIENT_INFO_NAV,
+#SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged #CLIENT_INFO_SAVE {
+  display: none !important;
+}
+
+/* --- The viewer --------------------------------------------------------------- */
+
+.remote-desktop {
+  /* In control: the frame, the toggle and the line under the picture. */
+  --rd-control: #ffb020;
+  --rd-frame: 3px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  text-align: left;
+  font-size: var(--fs-md);
+}
+
+.remote-desktop-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.remote-desktop-bar .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.remote-desktop-screen {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: 14rem;
+}
+
+/* What the picture is shown in, and the way out: one group at the far end, also
+   when the bar is too narrow and it goes onto a row of its own. */
+.remote-desktop-end {
+  display: flex;
+  flex: 0 0 auto;
+  gap: inherit;
+  margin-left: auto;
+}
+
+/* The segments are only as tall as their words; the buttons beside them are
+   taller. */
+.remote-desktop-control {
+  flex: 0 0 auto;
+  align-self: stretch;
+}
+
+.remote-desktop-control .st-segmented-toggle-btn {
+  white-space: nowrap;
+}
+
+.remote-desktop.is-in-control .remote-desktop-control [data-rd='control'] {
+  background: var(--rd-control);
+  color: #1f1400;
+}
+
+/* Quality: a select with a line about each choice, which a real one has no
+   room for. */
+.remote-desktop-dropdown {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.remote-desktop-quality > .form-select {
+  width: auto;
+  min-width: 9rem;
+  text-align: left;
+}
+
+.remote-desktop-menu {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  left: 0;
+  z-index: var(--z-dropdown);
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  max-width: min(20rem, 90vw);
+  overflow: hidden auto;
+  padding: var(--menu-pad);
+  border-radius: var(--menu-r);
+  background: var(--menu-bg);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+}
+
+.remote-desktop-menu-item {
+  display: flex;
+  flex-direction: column;
+  padding: 0.35rem 0.6rem;
+  border: 0;
+  border-radius: var(--menu-item-r);
+  background: transparent;
+  color: var(--text-strong);
+  text-align: left;
+  white-space: nowrap;
+}
+
+/* The keys, and what they do on the same line. */
+.remote-desktop-menu-item.is-shortcut {
+  flex: 0 0 auto;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1.5rem;
+}
+
+.remote-desktop-menu-item[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.remote-desktop-menu-item:hover,
+.remote-desktop-menu-item:focus-visible {
+  outline: none;
+  background: rgb(var(--accent-rgb) / 0.35);
+}
+
+.remote-desktop-menu-item[aria-checked='true'] {
+  background: var(--surface-ghost-active);
+}
+
+.remote-desktop-menu-title {
+  font-weight: 600;
+}
+
+.remote-desktop-menu-detail {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+/* --- The picture ---------------------------------------------------------------- */
+
+.remote-desktop-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 6rem;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  background: #0c0e11;
+  outline: none;
+}
+
+.remote-desktop.is-in-control .remote-desktop-stage {
+  touch-action: none;
+}
+
+/* What the picture is fitted into. The room round it is for the frame, which
+   must not cover any of the picture. */
+.remote-desktop-pane {
+  position: absolute;
+  inset: calc(var(--rd-frame) + 1px);
+}
+
+.remote-desktop-canvas,
+.remote-desktop-frame {
+  position: absolute;
+}
+
+.remote-desktop:not(.has-picture) :is(.remote-desktop-canvas, .remote-desktop-frame) {
+  visibility: hidden;
+}
+
+.remote-desktop-frame {
+  pointer-events: none;
+}
+
+/* The client's own pointer is part of the picture, a moment behind the mouse here.
+   Two arrows would leave it to the operator to guess which one clicks, so in
+   control the one of this machine is a dot. */
+.remote-desktop.is-in-control .remote-desktop-canvas {
+  cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11'%3E%3Ccircle cx='5.5' cy='5.5' r='4' fill='%23fff' stroke='%23000' stroke-width='1.5'/%3E%3C/svg%3E")
+      5 5,
+    crosshair;
+}
+
+/* In control, and nobody can miss it. */
+.remote-desktop.is-in-control .remote-desktop-frame {
+  box-shadow: 0 0 0 var(--rd-frame) var(--rd-control);
+}
+
+/* Without a picture: what is going on, in the same place and
+   style whether it is connecting, over, or not to be seen. */
+.remote-desktop-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 0.75rem;
+  overflow: auto;
+  padding: 1rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.remote-desktop-overlay .spinner-border {
+  flex: 0 0 auto;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-width: 0.15em;
+}
+
+.remote-desktop-line {
+  max-width: 30rem;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+/* A line about what just happened, over the picture. */
+.remote-desktop-say {
+  position: absolute;
+  bottom: 1rem;
+  left: 50%;
+  z-index: var(--z-float);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 2rem);
+  padding: 0.5rem 1rem;
+  border-radius: var(--inner-r);
+  background: var(--surface-3);
+  color: var(--text-strong);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.5);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+/* --- Under it --------------------------------------------------------------------- */
+
+.remote-desktop-foot {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-width: 0;
+  min-height: 1.25rem;
+  color: var(--text-secondary);
+}
+
+/* Cut off rather than let push the figures out. */
+.remote-desktop-status {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.remote-desktop-whose,
+.remote-desktop-words {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.remote-desktop-whose {
+  max-width: 40%;
+}
+
+.remote-desktop.is-in-control .remote-desktop-status {
+  color: var(--rd-control);
+  font-weight: 600;
+}
+
+.remote-desktop-figures {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* --- Full screen -------------------------------------------------------------------- */
+
+/* The client's screen and nothing else, but for a small tab at the top that
+   says whose it is and how to let go. The toolbar comes out from behind it. */
+.remote-desktop-handle {
+  display: none;
+}
+
+.remote-desktop:fullscreen {
+  gap: 0;
+  background: #000;
+}
+
+.remote-desktop:fullscreen .remote-desktop-stage {
+  min-height: 0;
+  border-radius: 0;
+  background: #000;
+}
+
+.remote-desktop:fullscreen .remote-desktop-pane {
+  inset: 0;
+}
+
+/* There is no room round the picture here: the frame lies over its edge. */
+.remote-desktop:fullscreen.is-in-control .remote-desktop-frame {
+  box-shadow: inset 0 0 0 var(--rd-frame) var(--rd-control);
+}
+
+.remote-desktop:fullscreen .remote-desktop-foot {
+  display: none;
+}
+
+.remote-desktop:fullscreen .remote-desktop-top {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: var(--z-dropdown);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+}
+
+.remote-desktop:fullscreen .remote-desktop-bar {
+  display: none;
+  padding: 0.5rem;
+  border-radius: 0 0 var(--inner-r) var(--inner-r);
+  background: var(--surface-2);
+}
+
+.remote-desktop:fullscreen .remote-desktop-handle {
+  display: flex;
+  max-width: min(60rem, 100%);
+  padding: 0.1rem 0.9rem 0.2rem;
+  border-radius: 0 0 var(--item-r) var(--item-r);
+  background: rgb(var(--surface-2-rgb) / 0.85);
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+}
+
+.remote-desktop:fullscreen.is-in-control .remote-desktop-handle {
+  background: var(--rd-control);
+  color: #1f1400;
+  font-weight: 600;
+}
+
+.remote-desktop:fullscreen .remote-desktop-top:hover .remote-desktop-bar,
+.remote-desktop:fullscreen .remote-desktop-top:has(:focus-visible) .remote-desktop-bar,
+.remote-desktop:fullscreen .remote-desktop-top:has([aria-expanded='true']) .remote-desktop-bar {
+  display: flex;
+}
+/* The wall of client screens: a window of its own (remote-desktop-wall.html).
+   Everything is under body.wall, or named wall- and screen-tile-: the main
+   window loads this file too and has none of it. */
+body.wall {
+  --wall-title-height: 2rem;
+  --wall-tile-width: 20rem;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  margin: 0;
+  overflow: hidden;
+  background: var(--app-bg-gradient);
+  color: var(--text-strong);
+  font-size: var(--fs-md);
+}
+
+body.wall[data-tile-size='small'] {
+  --wall-tile-width: 13rem;
+}
+
+body.wall[data-tile-size='large'] {
+  --wall-tile-width: 32rem;
+}
+
+/* The window is dragged by this. The system draws its buttons over one end or
+   the other, and says how much is left between them. */
+.wall-title {
+  flex: 0 0 var(--wall-title-height);
+  padding: 0 calc(100vw - env(titlebar-area-width, 100vw) + 0.5rem);
+  background: var(--surface-2);
+  font-weight: 700;
+  line-height: var(--wall-title-height);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  -webkit-app-region: drag;
+}
+
+/* --- All of them ------------------------------------------------------------------ */
+
+.wall-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0 0.75rem 0.75rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.wall-bar {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 -0.75rem;
+  padding: 0.6rem 0.75rem;
+  background: rgb(var(--surface-0-rgb) / 0.92);
+}
+
+.wall-count {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.wall-interval {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+.wall-empty {
+  padding: 3rem 1rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.wall-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--wall-tile-width)), 1fr));
+  gap: 0.75rem;
+}
+
+.screen-tile {
+  --tile-pad: 0.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: var(--tile-pad);
+  border-radius: calc(var(--item-r) + var(--tile-pad));
+  background: var(--surface-ghost-hover);
+}
+
+.screen-tile-open {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--item-r);
+  background: #0c0e11;
+  cursor: pointer;
+}
+
+.screen-tile-open:hover,
+.screen-tile-open:focus-visible {
+  outline: 2px solid rgb(var(--accent-rgb));
+  outline-offset: 1px;
+}
+
+.screen-tile-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.screen-tile.is-stale .screen-tile-canvas {
+  opacity: 0.25;
+}
+
+.screen-tile-message {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.75rem;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.screen-tile-foot {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0 0.25rem;
+}
+
+.screen-tile-words {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.screen-tile-name,
+.screen-tile-group {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.screen-tile-name {
+  font-weight: 600;
+}
+
+.screen-tile-detail {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.screen-tile-group {
+  min-width: 0;
+}
+
+.screen-tile-time {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.screen-tile-screen {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+/* --- The ones that cannot ------------------------------------------------------------ */
+
+.wall-unavailable {
+  margin-top: 1rem;
+}
+
+.wall-unavailable > summary {
+  width: max-content;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.wall-unavailable-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wall-unavailable-row {
+  display: grid;
+  grid-template-columns: minmax(0, 14rem) minmax(0, 10rem) minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: var(--item-r);
+  background: var(--surface-ghost);
+}
+
+.wall-unavailable-name,
+.wall-unavailable-group {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wall-unavailable-group,
+.wall-unavailable-reason {
+  color: var(--text-muted);
+}
+
+.wall-unavailable-reason {
+  overflow-wrap: anywhere;
+}
+
+/* --- One of them, live ------------------------------------------------------------------ */
+
+.wall-live {
+  display: none;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 0;
+  padding: 0.5rem 0.75rem;
+}
+
+body.wall.is-live .wall-page {
+  display: none;
+}
+
+body.wall.is-live .wall-live {
+  display: flex;
+}
+
+.wall-live-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.wall-live-bar .btn {
+  flex: 0 0 auto;
+}
+
+.wall-live-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wall-live-view {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
 }

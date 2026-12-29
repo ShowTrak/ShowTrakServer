@@ -34,6 +34,11 @@ import {
 } from './context-menu-target-options';
 import { IsArray } from '@showtrak/protocol/common';
 import { TERMINAL_SETTING_KEY } from '../../../common/terminal';
+import {
+  DescribeRemoteDesktopBlock,
+  GetRemoteDesktopBlockReason,
+  REMOTE_DESKTOP_SETTING_KEY,
+} from '../../../common/remote-desktop';
 
 export // One row in the right-click / mobile context menu. `Type` selects how the row
 // renders (informational label, section header, divider, or actionable item);
@@ -80,7 +85,7 @@ const IsIntegratedClient = (Client: ClientView) =>
  *
  * A client's Actions tab passes just that client and leaves out the rows that
  * manage the selection itself (Clear Selection, Select All), which mean nothing
- * there, and Live Terminal, which is the tab next to it.
+ * there, and Live Terminal and Remote Desktop, which are tabs next to it.
  */
 export async function BuildContextMenuOptions(
   Selection: readonly string[] = Selected,
@@ -152,6 +157,17 @@ export async function BuildContextMenuOptions(
       (await GetSettingValue(TERMINAL_SETTING_KEY)) !== false
     ) {
       ClientOptions.push(LiveTerminalOption(TerminalClient.UUID));
+    }
+
+    // Remote Desktop: likewise, but greyed out with the reason when the client
+    // cannot show its screen right now.
+    if (
+      IncludeTerminalRow &&
+      TerminalClient &&
+      !Capabilities.isWeb &&
+      (await GetSettingValue(REMOTE_DESKTOP_SETTING_KEY)) !== false
+    ) {
+      ClientOptions.push(RemoteDesktopOption(TerminalClient));
     }
 
     PushIdentifyOptions(ClientOptions, Selection);
@@ -329,6 +345,23 @@ function LiveTerminalOption(TerminalUUID: string): ContextMenuOption {
       // Imported lazily: the view modal imports this module for its Actions.
       const { OpenClientInfo } = await import('./client-info-modal');
       await OpenClientInfo(TerminalUUID, { Tab: 'terminal' });
+    },
+  };
+}
+
+function RemoteDesktopOption(Client: ClientView): ContextMenuOption {
+  const Reason = GetRemoteDesktopBlockReason(Client, true);
+  return {
+    Type: 'Action',
+    Title: 'Remote Desktop',
+    Class: 'text-light',
+    Icon: 'bi-display',
+    IconColour: '#9aa4b2',
+    ...(Reason ? { Disabled: DescribeRemoteDesktopBlock(Reason) } : {}),
+    Action: async function () {
+      if (Reason) return false;
+      const { OpenClientInfo } = await import('./client-info-modal');
+      await OpenClientInfo(Client.UUID, { Tab: 'remote-desktop' });
     },
   };
 }

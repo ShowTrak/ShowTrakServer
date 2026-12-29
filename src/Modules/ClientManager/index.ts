@@ -20,6 +20,7 @@ import type {
 import type {
   ClientElevationView,
   ClientEncryptionBlock,
+  ClientRemoteDesktopView,
   ClientTerminalView,
 } from '@showtrak/protocol';
 import type { ClientKeyChangeView } from '../../common/key-change';
@@ -87,6 +88,10 @@ export interface ClientManagerType {
   // That connection closed.
   ForgetHeartbeatSource(UUID: string, ConnectionID: string): void;
   SetTerminal(UUID: string, Terminal: ClientTerminalView | null): Promise<Result<boolean>>;
+  SetRemoteDesktop(
+    UUID: string,
+    RemoteDesktop: ClientRemoteDesktopView | null
+  ): Promise<Result<boolean>>;
   SetElevation(UUID: string, Elevation: ClientElevationView | null): Promise<Result<boolean>>;
   Heartbeat(UUID: string, Data: ValidatedHeartbeat, IP: string): Promise<Result<string>>;
   SystemInfo(UUID: string, Data: ValidatedSystemInfo, IP: string): Promise<Result<string>>;
@@ -212,6 +217,7 @@ Manager.ResetEncryptionKey = ManagerConnection.ResetEncryptionKey;
 Manager.NoteNewEncryptionKey = ManagerConnection.NoteNewEncryptionKey;
 Manager.DismissNewEncryptionKey = ManagerConnection.DismissNewEncryptionKey;
 Manager.SetTerminal = ManagerConnection.SetTerminal;
+Manager.SetRemoteDesktop = ManagerConnection.SetRemoteDesktop;
 Manager.SetElevation = ManagerConnection.SetElevation;
 Manager.Disconnected = ManagerConnection.Disconnected;
 Manager.Heartbeat = ManagerConnection.Heartbeat;

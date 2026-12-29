@@ -17,7 +17,7 @@ import { DescribeTerminalExit, TERMINAL_SETTING_KEY } from '../../../common/term
 import {
   GetActiveClientInfoTab,
   OnClientInfoTabShown,
-  SetClientInfoHiddenTabs,
+  SetClientInfoTabHidden,
 } from './client-info-nav';
 import {
   ACK_BATCH_CHARS,
@@ -71,7 +71,7 @@ function FeatureEnabled(): boolean {
 // With Live Terminal switched off in Settings the tab is not there at all,
 // like the menu item. (The server ends any open session itself.)
 function SyncFeature(): void {
-  SetClientInfoHiddenTabs(FeatureEnabled() ? [] : ['terminal']);
+  SetClientInfoTabHidden('terminal', !FeatureEnabled());
   if (Shown) Render();
 }
 

@@ -4,6 +4,7 @@ import type {
   ClientDuplicateIdentityView,
   ClientElevationView,
   ClientEncryptionBlock,
+  ClientRemoteDesktopView,
   ClientTerminalView,
 } from '@showtrak/protocol';
 import type {
@@ -197,11 +198,11 @@ class Client {
   // one on record (see common/key-change). Runtime only.
   EncryptionKeyChange: ClientKeyChangeView | null = null;
   NewEncryptionKey: ClientNewKeyView | null = null; // see SecureTransport/new-client-keys
-  // What the client's current connection said about the Live Terminal (null
-  // until it does; older clients never do). Runtime only.
+  // What the client's current connection said about the Live Terminal, Remote
+  // Desktop and running things as administrator (null until it does; older
+  // clients never do). Runtime only.
   Terminal: ClientTerminalView | null = null;
-  // What the client's current connection said about running things as
-  // administrator (null until it does; older clients never do). Runtime only.
+  RemoteDesktop: ClientRemoteDesktopView | null = null;
   Elevation: ClientElevationView | null = null;
   ScriptsFingerprint: string | null = null;
   NetworkInterfaces: ClientShapes.NormalizedNetworkInterface[] = [];

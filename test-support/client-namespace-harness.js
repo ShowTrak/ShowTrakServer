@@ -125,6 +125,7 @@ async function setup({
   known = ['client-1'],
   keys = {},
   terminal,
+  remoteDesktop,
   elevation,
   executions,
   loaded = Promise.resolve(),
@@ -159,6 +160,13 @@ async function setup({
         Manager: terminal || {
           SetAvailability: () => {},
           HandleOutput: () => {},
+          HandleExit: () => {},
+          HandleDisconnect: () => {},
+        },
+      },
+      '../RemoteDesktopManager': {
+        Manager: remoteDesktop || {
+          SetAvailability: () => {},
           HandleExit: () => {},
           HandleDisconnect: () => {},
         },

@@ -42,4 +42,31 @@ function sendShowFileUpdated(filePath: string | null): void {
   }
 }
 
-export { getMainWindow, setMainWindow, hasMainWindow, sendShowFileUpdated };
+// The window with the wall of client screens (./remote-desktop-wall), while there is
+// one. Kept here so that asking about it does not load what makes it.
+let WallWindow: BrowserWindow | null = null;
+
+function getWallWindow(): BrowserWindow | null {
+  return WallWindow && !WallWindow.isDestroyed() ? WallWindow : null;
+}
+
+function setWallWindow(window: BrowserWindow | null): void {
+  WallWindow = window;
+}
+
+/** Whether an IPC request came from the wall. */
+function isWallWindow(event: unknown): boolean {
+  const Sender = event ? (event as { sender?: unknown }).sender : undefined;
+  const Window = getWallWindow();
+  return !!Sender && !!Window && Window.webContents === Sender;
+}
+
+export {
+  getMainWindow,
+  setMainWindow,
+  hasMainWindow,
+  sendShowFileUpdated,
+  getWallWindow,
+  setWallWindow,
+  isWallWindow,
+};

@@ -1,0 +1,60 @@
+<!doctype html>
+<!-- The wall of client screens: a window of its own (js/app/remote-desktop-wall.ts).
+     Not a part of index.html, and not served to browsers. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- As index.html: see there for why each part is what it is. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'"
+    />
+    <link rel="stylesheet" href="./vendors/bootstrap/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="./vendors/bootstrap-icons/font/bootstrap-icons.min.css" />
+    <link rel="stylesheet" href="./css/main.css" />
+    <title>Client Screens - ShowTrak Server</title>
+  </head>
+  <body class="wall">
+    <div class="wall-title">Client Screens</div>
+
+    <main class="wall-page" id="WALL_PAGE">
+      <div class="wall-bar">
+        <span class="wall-count" id="WALL_COUNT"></span>
+        <select
+          class="form-select form-select-sm wall-interval"
+          id="WALL_INTERVAL"
+          aria-label="How often the pictures are renewed"
+          title="How often the pictures are renewed"
+        ></select>
+        <div class="st-segmented-toggle" role="group" aria-label="Size">
+          <button type="button" class="st-segmented-toggle-btn" data-tile-size="small">
+            Small
+          </button>
+          <button type="button" class="st-segmented-toggle-btn" data-tile-size="medium">
+            Medium
+          </button>
+          <button type="button" class="st-segmented-toggle-btn" data-tile-size="large">
+            Large
+          </button>
+        </div>
+      </div>
+      <div class="wall-empty" id="WALL_EMPTY"></div>
+      <div class="wall-grid" id="WALL_GRID"></div>
+      <details class="wall-unavailable d-none" id="WALL_UNAVAILABLE">
+        <summary id="WALL_UNAVAILABLE_COUNT"></summary>
+        <ul class="wall-unavailable-list" id="WALL_UNAVAILABLE_LIST"></ul>
+      </details>
+    </main>
+
+    <section class="wall-live" id="WALL_LIVE" aria-label="One client, live">
+      <div class="wall-live-bar">
+        <button type="button" class="btn btn-sm btn-light" id="WALL_BACK"></button>
+        <span class="wall-live-name" id="WALL_LIVE_NAME"></span>
+      </div>
+      <div class="wall-live-view" id="WALL_LIVE_VIEW"></div>
+    </section>
+
+    <script src="./js/app/remote-desktop-wall.js" defer></script>
+  </body>
+</html>

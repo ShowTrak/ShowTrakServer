@@ -42,6 +42,13 @@ const INVOKE_CHANNELS = [
   'Terminal:Resize',
   'Terminal:Ack',
   'Terminal:Close',
+  'RemoteDesktop:Open',
+  'RemoteDesktop:Close',
+  'RemoteDesktop:SetControl',
+  'RemoteDesktop:SetQuality',
+  'RemoteDesktop:SecureAttention',
+  'RemoteDesktop:OpenWall',
+  'RemoteDesktop:SetWall',
   'MonitorLiveLevels:Open',
   'MonitorLiveLevels:Close',
   'MonitorLiveLevels:Set',
@@ -326,10 +333,23 @@ const SUBSCRIBE_CHANNELS = [
   'LogConsole:Entries',
   'Terminal:Output',
   'Terminal:Exit',
+  'RemoteDesktop:Frame',
+  'RemoteDesktop:Event',
+  'RemoteDesktop:Exit',
+  'RemoteDesktop:Still',
   'MonitorLiveLevels:Frames',
   'MonitorTileLevels:Frames',
   'RainbowModeUpdated',
   'AuditLogAppended',
+] as const;
+
+// Renderer -> main one-way channels (ipcRenderer.send), for what is sent many
+// times a second and has no answer. Desktop windows only: they are not in the
+// handler registry, so neither the Web UI nor ShowTrak Remote can reach them.
+const SEND_CHANNELS = [
+  'RemoteDesktop:Input',
+  'RemoteDesktop:Ack',
+  'RemoteDesktop:Keyframe',
 ] as const;
 
 // Union types derived from the arrays above: the compile-time contract for
@@ -337,5 +357,6 @@ const SUBSCRIBE_CHANNELS = [
 // bridge allowlists, the handler registry).
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number];
 export type SubscribeChannel = (typeof SUBSCRIBE_CHANNELS)[number];
+export type SendChannel = (typeof SEND_CHANNELS)[number];
 
-export { INVOKE_CHANNELS, SUBSCRIBE_CHANNELS };
+export { INVOKE_CHANNELS, SUBSCRIBE_CHANNELS, SEND_CHANNELS };

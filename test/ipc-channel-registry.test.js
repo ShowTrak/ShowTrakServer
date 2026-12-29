@@ -3,7 +3,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { INVOKE_CHANNELS, SUBSCRIBE_CHANNELS } = require('../dist/Modules/IPCRegistry/channels');
+const {
+  INVOKE_CHANNELS,
+  SUBSCRIBE_CHANNELS,
+  SEND_CHANNELS,
+} = require('../dist/Modules/IPCRegistry/channels');
 
 const SRC_DIR = path.join(__dirname, '..', 'dist');
 
@@ -70,7 +74,13 @@ test('every INVOKE registry channel has a matching RPC.handle handler', () => {
   );
 });
 
+test('the one-way channels listened to are exactly the ones declared', () => {
+  const listened = extractCallChannels(readMainProcessSource(), 'RPC\\.on');
+  assert.deepEqual([...listened].sort(), [...SEND_CHANNELS].sort());
+});
+
 test('IPC registry channel lists contain no duplicates', () => {
+  assert.equal(new Set(SEND_CHANNELS).size, SEND_CHANNELS.length, 'duplicate SEND channel');
   assert.equal(new Set(INVOKE_CHANNELS).size, INVOKE_CHANNELS.length, 'duplicate INVOKE channel');
   assert.equal(
     new Set(SUBSCRIBE_CHANNELS).size,
@@ -125,4 +135,12 @@ test('bridge inline SUBSCRIBE allowlist matches the registry exactly', () => {
   const inline = extractInlineList(bridge, 'SUBSCRIBE_CHANNEL');
   assert.ok(inline, 'could not find inline SUBSCRIBE_CHANNEL_LIST array in bridge_main.js');
   assert.deepEqual([...inline].sort(), [...SUBSCRIBE_CHANNELS].sort());
+});
+
+// One-way channels have no list in the bridge: there is no generic "send this" a
+// page could reach, only calls that name their channel (typed SendChannel).
+test('the bridge sends one way on exactly the declared channels', () => {
+  const bridge = fs.readFileSync(path.join(SRC_DIR, 'bridge_main.js'), 'utf8');
+  const sent = extractCallChannels(bridge, '[^.\\w]send');
+  assert.deepEqual([...sent].sort(), [...SEND_CHANNELS].sort());
 });

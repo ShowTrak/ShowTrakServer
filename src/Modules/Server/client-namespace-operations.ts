@@ -1,6 +1,6 @@
 // What a client tells the client namespace (./client-namespace) about the
-// operations an operator runs on it: the Live Terminal and administrator rights
-// it can offer on this connection, identify mode ending, script executions
+// operations an operator runs on it: the Live Terminal, Remote Desktop and
+// administrator rights it can offer on this connection, identify mode ending, script executions
 // finishing, printing and progressing, and a run-on-launch script that could not
 // be started.
 import { CreateLogger } from '../Logger';
@@ -8,6 +8,7 @@ import { Manager as ScriptExecutionManager } from '../ScriptExecutionManager';
 import { Manager as IdentifyManager } from '../IdentifyManager';
 import { Manager as SocketValidation } from '../SocketValidation';
 import { Manager as TerminalManager } from '../TerminalManager';
+import { Manager as RemoteDesktopManager } from '../RemoteDesktopManager';
 import { Manager as ElevationManager } from '../ElevationManager';
 import { IsOwnRequest } from './client-answers';
 import type { ClientConnection } from './client-namespace-context';
@@ -56,6 +57,30 @@ function RegisterTerminalAndElevationHandlers({ socket, GuardedOn }: ClientConne
     ],
     (SessionID: string, Info: ReturnType<typeof SocketValidation.TerminalExit>) => {
       TerminalManager.HandleExit(socket, SessionID, Info);
+    }
+  );
+}
+
+// --- Remote Desktop (see RemoteDesktopManager) --------------------------------
+// What this client offers, and the end of a session. The picture has a
+// connection of its own.
+function RegisterRemoteDesktopHandlers({ socket, GuardedOn }: ClientConnection): void {
+  GuardedOn(
+    'RemoteDesktopAvailability',
+    (Availability) => [SocketValidation.RemoteDesktopAvailability(Availability)],
+    (Availability: ReturnType<typeof SocketValidation.RemoteDesktopAvailability>) => {
+      if (!socket.Adopted) return;
+      RemoteDesktopManager.SetAvailability(socket, Availability);
+    }
+  );
+  GuardedOn(
+    'RemoteDesktopExit',
+    (SessionID, Info) => [
+      SocketValidation.RemoteDesktopSessionID(SessionID),
+      SocketValidation.RemoteDesktopExit(Info),
+    ],
+    (SessionID: string, Info: ReturnType<typeof SocketValidation.RemoteDesktopExit>) => {
+      RemoteDesktopManager.HandleExit(socket, SessionID, Info);
     }
   );
 }
@@ -156,4 +181,9 @@ function RegisterExecutionHandlers({ socket, GuardedOn }: ClientConnection): voi
   );
 }
 
-export { RegisterExecutionHandlers, ResumeDeployment, RegisterTerminalAndElevationHandlers };
+export {
+  RegisterExecutionHandlers,
+  ResumeDeployment,
+  RegisterRemoteDesktopHandlers,
+  RegisterTerminalAndElevationHandlers,
+};

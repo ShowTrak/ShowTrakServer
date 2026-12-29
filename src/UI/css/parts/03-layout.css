@@ -99,8 +99,11 @@
 }
 /* Large rigs (see ANIMATED_BAR_TILE_LIMIT in js/app/client-list.ts): the blur
    would re-run over every tile updating underneath it each frame, so the
-   backdrop is a plain, slightly darker tint there. */
-body.st-static-bars .modal-backdrop {
+   backdrop is a plain, slightly darker tint there. So it is behind a client's
+   screen, which is drawn anew up to 30 times a second (see
+   js/app/client-info-remote-desktop.ts). */
+body.st-static-bars .modal-backdrop,
+body.is-showing-remote-desktop .modal-backdrop {
   background-color: rgb(var(--surface-0-rgb) / 0.7);
   backdrop-filter: none;
 }

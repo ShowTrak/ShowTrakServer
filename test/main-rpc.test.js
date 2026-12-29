@@ -47,3 +47,41 @@ test('RPC.handle mirrors into the handler registry and forwards to ipcMain', asy
     restore();
   }
 });
+
+// RPC.on is for what a window sends many times a second. It answers nothing, so a
+// handler that throws has nobody to tell; and it is for windows alone, so nothing
+// of it reaches the registry the Web UI dispatches from.
+test('RPC.on listens on ipcMain alone, and survives a handler that throws', () => {
+  const listeners = {};
+  const electronStub = {
+    ipcMain: { handle() {}, on: (channel, fn) => (listeners[channel] = fn) },
+  };
+  const restore = installModuleMocks([
+    { match: matchesModule('electron/main'), value: electronStub },
+    { match: matchesModule('electron'), value: electronStub },
+    {
+      match: matchesModule('/Modules/Logger'),
+      value: { CreateLogger: () => new Proxy({}, { get: () => () => {} }) },
+    },
+  ]);
+  try {
+    delete require.cache[require.resolve('../dist/main/rpc')];
+    const { RPC } = require('../dist/main/rpc');
+    const { HasHandler } = require('../dist/main/handler-registry');
+    const seen = [];
+    RPC.on('RemoteDesktop:Ack', (event, ...args) => {
+      seen.push([event.sender, ...args]);
+      if (args[1] === 'bad') throw new Error('no');
+    });
+    assert.equal(HasHandler('RemoteDesktop:Ack'), false);
+    const listener = listeners['RemoteDesktop:Ack'];
+    assert.doesNotThrow(() => listener({ sender: 1 }, 'r1', 'bad'));
+    assert.equal(listener({ sender: 1 }, 'r1', 5), undefined);
+    assert.deepEqual(seen, [
+      [1, 'r1', 'bad'],
+      [1, 'r1', 5],
+    ]);
+  } finally {
+    restore();
+  }
+});

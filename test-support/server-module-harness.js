@@ -46,6 +46,15 @@ const NO_TERMINAL = {
       HandleDisconnect: () => {},
     },
   },
+  // And Remote Desktop's, the same way (remote-desktop-manager.test.js).
+  '../RemoteDesktopManager': {
+    Manager: {
+      SetAvailability: () => {},
+      HandleExit: () => {},
+      HandleDisconnect: () => {},
+      HandleUpgrade: () => {},
+    },
+  },
 };
 
 function loadWithMocks(modulePath, mocks, options) {

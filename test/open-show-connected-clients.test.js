@@ -1,7 +1,7 @@
 // Another show is opened while its clients stay connected: they never went away and
 // nothing on them changed, so no alert rule may run and none may read as degraded.
-// Real ClientManager, AlertsManager, TerminalManager, ElevationManager and the part
-// of the client namespace that puts connections back, on one bus.
+// Real ClientManager, AlertsManager, TerminalManager, RemoteDesktopManager,
+// ElevationManager and the part of the client namespace that puts connections back, on one bus.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -49,6 +49,11 @@ async function start() {
     '../SettingsManager': { Manager: { GetValue: async () => true } },
     '../AuditLog/edits': { RecordAction() {} },
   });
+  const { Manager: RemoteDesktop } = loadWithMocks(D('RemoteDesktopManager', 'index.js'), {
+    ...Shared,
+    '../SettingsManager': { Manager: { GetValue: async () => true } },
+    '../AuditLog/edits': { RecordAction() {} },
+  });
   const { Manager: Elevation } = loadWithMocks(D('ElevationManager', 'index.js'), Shared);
   const { RestoreConnections } = loadWithMocks(D('Server', 'client-namespace-admission.js'), {
     ...Shared,
@@ -68,6 +73,13 @@ async function start() {
     Available: true,
     Reason: null,
     Shells: [{ ID: 'bash', Label: 'bash' }],
+  });
+  RemoteDesktop.SetAvailability(Socket, {
+    Available: true,
+    Reason: null,
+    Control: true,
+    ControlReason: null,
+    SecureDesktop: null,
   });
   Elevation.SetAvailability(Socket, { Available: true, Reason: null, Mode: 'helper' });
   await H.Clients.MarkApplicationCritical('c1', { Name: 'QLab' });
@@ -104,6 +116,7 @@ test('opening shows runs no alert rule for a client that never left', async () =
     const Entry = await H.client();
     assert.equal(Entry.Online, true);
     assert.equal(Entry.Terminal.Available, true, 'its Live Terminal is offered again');
+    assert.equal(Entry.RemoteDesktop.Available, true, 'and its screen');
     assert.equal(Entry.Elevation.Available, true, 'and its administrator rights');
     await H.beat('c1');
     await settle();

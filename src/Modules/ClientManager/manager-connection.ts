@@ -12,12 +12,14 @@ import { NewClientKeys } from '../SecureTransport/new-client-keys';
 import type {
   ClientElevationView,
   ClientEncryptionBlock,
+  ClientRemoteDesktopView,
   ClientTerminalView,
   Result,
 } from '@showtrak/protocol';
 import type { ClientKeyChangeView } from '../../common/key-change';
 import { Ok, Fail } from '../Utils';
 import { Client } from './client';
+import { SetConnectionReport } from './client-connection';
 import { NormalizeIntegratedActions } from './integrated-actions';
 import {
   ResolveOfflineGraceSeconds,
@@ -256,6 +258,19 @@ export async function SetTerminal(
   if (Err) return Fail(Err);
   if (!Target) return Fail('Client Not Found');
   Target.SetTerminal(Terminal);
+  return Ok(true);
+}
+
+// What the client's current connection offers for Remote Desktop (see
+// RemoteDesktopManager). Runtime state only: nothing is stored.
+export async function SetRemoteDesktop(
+  UUID: string,
+  RemoteDesktop: ClientRemoteDesktopView | null
+): Promise<Result<boolean>> {
+  const [Err, Target] = await Manager.Get(UUID);
+  if (Err) return Fail(Err);
+  if (!Target) return Fail('Client Not Found');
+  SetConnectionReport(Target, 'RemoteDesktop', RemoteDesktop);
   return Ok(true);
 }
 

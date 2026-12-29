@@ -1,0 +1,183 @@
+// IPC registrar: Remote Desktop, desktop side (see RemoteDesktopManager).
+//
+// Desktop only. A session streams to the one window that opened it, so every
+// request needs a sender; the Web UI and ShowTrak Remote have none (the shared rpc
+// bridge passes a null event) and are refused here, as well as by their
+// allowlists, which do not include these channels.
+//
+// What the window sends many times a second (input, acknowledgements) comes one
+// way, without an answer. A frame goes to the window as a message of its own: at 30
+// a second the cost is in the bytes and not in the number of messages, and holding
+// one back to send two together would only make the picture later.
+
+import type { RemoteDesktopSessionView, ResultTuple } from '@showtrak/protocol';
+import { BrowserWindow } from 'electron/main';
+import { DescribeRemoteDesktopBlock } from '../../common/remote-desktop';
+import { Manager as IPCValidation } from '../../Modules/IPCValidation';
+import { Manager as RemoteDesktopManager } from '../../Modules/RemoteDesktopManager';
+import { RPC } from '../rpc';
+import {
+  CreateStreamTracker,
+  StreamKeyOf,
+  StreamSenderOf,
+  type StreamSender,
+} from '../ipc/desktop-streams';
+
+// A reload or a destroyed window never sends Close, and a client must not be left
+// showing its screen to a window that is no longer there.
+const Windows = CreateStreamTracker((Key) => RemoteDesktopManager.CloseOwnedBy(Key));
+
+const DESKTOP_ONLY = 'Remote Desktop is only available in the ShowTrak Server window.';
+
+function Message(Err: unknown, Fallback: string): string {
+  return Err instanceof Error && Err.message ? Err.message : Fallback;
+}
+
+// To the window that asked. Throws once it has gone, which ends what it had open.
+function Post(Sender: StreamSender, Channel: string, Payload: unknown): void {
+  if (Sender.isDestroyed()) throw new Error('Sender destroyed');
+  Sender.send(Channel, Payload);
+}
+
+// Windows whose being hidden or minimised is already followed.
+const Watched = new WeakSet<BrowserWindow>();
+
+/** Whether the sender's window can be seen now, following it from here on. */
+function WatchVisibility(Sender: StreamSender): boolean {
+  const Window = BrowserWindow.fromWebContents(
+    Sender as unknown as Parameters<typeof BrowserWindow.fromWebContents>[0]
+  );
+  if (!Window) return true;
+  const Visible = () => !Window.isDestroyed() && Window.isVisible() && !Window.isMinimized();
+  if (!Watched.has(Window)) {
+    Watched.add(Window);
+    const Key = StreamKeyOf(Sender);
+    const Tell = () => RemoteDesktopManager.SetWallVisible(Key, Visible());
+    Window.on('show', Tell);
+    Window.on('hide', Tell);
+    Window.on('minimize', Tell);
+    Window.on('restore', Tell);
+  }
+  return Visible();
+}
+
+function registerSession(): void {
+  RPC.handle(
+    'RemoteDesktop:Open',
+    async (
+      event: unknown,
+      UUID: unknown,
+      Options: unknown
+    ): Promise<ResultTuple<RemoteDesktopSessionView>> => {
+      const Sender = StreamSenderOf(event);
+      if (!Sender) return [DESKTOP_ONLY, null];
+      let Target: string;
+      let Wanted: ReturnType<typeof IPCValidation.RemoteDesktopOpenOptions>;
+      try {
+        Target = IPCValidation.UUID(UUID);
+        Wanted = IPCValidation.RemoteDesktopOpenOptions(Options);
+      } catch (Err) {
+        return [Message(Err, 'A client is required.'), null];
+      }
+      Windows.Track(Sender);
+      return RemoteDesktopManager.Open(Target, Wanted, StreamKeyOf(Sender), {
+        Frame: (Frame) => Post(Sender, 'RemoteDesktop:Frame', Frame),
+        Event: (Event) => Post(Sender, 'RemoteDesktop:Event', Event),
+        Exit: (Exit) => Post(Sender, 'RemoteDesktop:Exit', Exit),
+      });
+    }
+  );
+
+  RPC.handle('RemoteDesktop:Close', async (event: unknown, SessionID: unknown) => {
+    const Sender = StreamSenderOf(event);
+    if (Sender) RemoteDesktopManager.Close(SessionID, StreamKeyOf(Sender));
+    return null;
+  });
+
+  RPC.handle(
+    'RemoteDesktop:SetControl',
+    async (event: unknown, SessionID: unknown, On: unknown) => {
+      const Sender = StreamSenderOf(event);
+      // Only a plain true takes control.
+      if (Sender) RemoteDesktopManager.SetControl(SessionID, On === true, StreamKeyOf(Sender));
+      return null;
+    }
+  );
+
+  RPC.handle(
+    'RemoteDesktop:SetQuality',
+    async (event: unknown, SessionID: unknown, Quality: unknown) => {
+      const Sender = StreamSenderOf(event);
+      if (!Sender) return null;
+      const Wanted = IPCValidation.RemoteDesktopQuality(Quality);
+      if (Wanted) RemoteDesktopManager.SetQuality(SessionID, Wanted, StreamKeyOf(Sender));
+      return null;
+    }
+  );
+
+  RPC.handle('RemoteDesktop:SecureAttention', async (event: unknown, SessionID: unknown) => {
+    const Sender = StreamSenderOf(event);
+    if (Sender) RemoteDesktopManager.SecureAttention(SessionID, StreamKeyOf(Sender));
+    return null;
+  });
+
+  RPC.on('RemoteDesktop:Input', (event, SessionID, Events) => {
+    const Sender = StreamSenderOf(event);
+    if (!Sender) return;
+    const Valid = IPCValidation.RemoteDesktopInput(Events);
+    if (Valid.length) RemoteDesktopManager.Input(SessionID, Valid, StreamKeyOf(Sender));
+  });
+
+  RPC.on('RemoteDesktop:Ack', (event, SessionID, Seq) => {
+    const Sender = StreamSenderOf(event);
+    if (Sender && typeof Seq === 'number') {
+      RemoteDesktopManager.Ack(SessionID, Seq, StreamKeyOf(Sender));
+    }
+  });
+
+  RPC.on('RemoteDesktop:Keyframe', (event, SessionID) => {
+    const Sender = StreamSenderOf(event);
+    if (Sender) RemoteDesktopManager.RequestKeyframe(SessionID, StreamKeyOf(Sender));
+  });
+}
+
+function registerWall(): void {
+  RPC.handle('RemoteDesktop:OpenWall', async (event: unknown): Promise<ResultTuple<boolean>> => {
+    if (!StreamSenderOf(event)) return [DESKTOP_ONLY, null];
+    if (!(await RemoteDesktopManager.IsEnabled())) {
+      return [DescribeRemoteDesktopBlock('feature-disabled'), null];
+    }
+    const Wall = require('../remote-desktop-wall') as typeof import('../remote-desktop-wall');
+    await Wall.OpenWallWindow();
+    return [null, true];
+  });
+
+  RPC.handle(
+    'RemoteDesktop:SetWall',
+    async (event: unknown, Wall: unknown): Promise<ResultTuple<boolean>> => {
+      const Sender = StreamSenderOf(event);
+      if (!Sender) return [DESKTOP_ONLY, null];
+      let Wanted: ReturnType<typeof IPCValidation.RemoteDesktopWall>;
+      try {
+        Wanted = IPCValidation.RemoteDesktopWall(Wall);
+      } catch (Err) {
+        return [Message(Err, 'That is not something the wall can show.'), null];
+      }
+      Windows.Track(Sender);
+      RemoteDesktopManager.SetWall(
+        StreamKeyOf(Sender),
+        Wanted,
+        (Still) => Post(Sender, 'RemoteDesktop:Still', Still),
+        WatchVisibility(Sender)
+      );
+      return [null, true];
+    }
+  );
+}
+
+function register(): void {
+  registerSession();
+  registerWall();
+}
+
+export { register };

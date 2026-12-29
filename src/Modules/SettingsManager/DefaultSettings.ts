@@ -186,6 +186,18 @@ export const DefaultSettings: SettingDefinition[] = [
   },
   {
     Group: 'Features',
+    Key: 'SYSTEM_ALLOW_REMOTE_DESKTOP',
+    Title: 'Remote Desktop',
+    Description:
+      "Allows seeing and controlling a client's screen from this server (Client 3.32.1 or newer, over an encrypted connection only). Switching it off ends any open session. Each client can also refuse it, or allow viewing only, in its own window.",
+    Type: 'BOOLEAN',
+    DefaultValue: true,
+    OnUpdateEvent: 'RemoteDesktopSettingChanged',
+    // As above: opening a show file must never switch this on.
+    Scope: 'INSTALL',
+  },
+  {
+    Group: 'Features',
     Key: 'SYSTEM_ALLOW_WOL',
     Title: 'Wake on LAN',
     Description: '',

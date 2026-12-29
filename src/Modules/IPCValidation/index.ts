@@ -15,6 +15,8 @@ import type {
   CriticalNetworkInterfacePayload,
   CriticalStorageVolumePayload,
   CriticalUSBConditionOptions,
+  RemoteDesktopInputEvent,
+  RemoteDesktopQuality,
 } from '@showtrak/protocol';
 import type { AlertRuleCreatePayload } from '../AlertsManager';
 import type { MonitoringTargetCreatePayload } from '../MonitoringTargetManager';
@@ -159,6 +161,22 @@ export interface IPCValidationManager {
   NetworkDiscoveryScanID(value: unknown): string;
   NetworkDiscoveryScanOptions(value: unknown): Record<string, unknown>;
   SettingUpdatePayload(key: unknown, value: unknown): [string, string | number | boolean];
+
+  // Remote Desktop (remote-desktop-validators.ts)
+  RemoteDesktopOpenOptions(value: unknown): {
+    ScreenNumber: number | null;
+    Quality: RemoteDesktopQuality | null;
+  };
+  /** Null for anything that is not one. */
+  RemoteDesktopQuality(value: unknown): RemoteDesktopQuality | null;
+  /** Never throws: what is not an input event is left out. */
+  RemoteDesktopInput(value: unknown): RemoteDesktopInputEvent[];
+  RemoteDesktopWall(value: unknown): {
+    Tiles: { UUID: string; ScreenNumber: number | null }[];
+    IntervalMs: number;
+    MaxWidth: number;
+    MaxHeight: number;
+  } | null;
 }
 
 const Manager = {} as IPCValidationManager;
@@ -176,6 +194,7 @@ import registerVariableValidators from './variable-validators';
 import registerAudioValidators from './audio-validators';
 import registerFogValidators from './fog-validators';
 import registerSystemValidators from './system-validators';
+import registerRemoteDesktopValidators from './remote-desktop-validators';
 
 registerClientValidators(Manager);
 registerScriptValidators(Manager);
@@ -188,5 +207,6 @@ registerVariableValidators(Manager);
 registerAudioValidators(Manager);
 registerFogValidators(Manager);
 registerSystemValidators(Manager);
+registerRemoteDesktopValidators(Manager);
 
 export { Manager };

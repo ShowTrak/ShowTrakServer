@@ -159,8 +159,8 @@ test('output for a window that has gone is refused, so the session can be ended'
   assert.deepEqual(Window.sender.sentMessages, []);
 });
 
-test('a window that is destroyed or reloaded has its sessions closed', async () => {
-  for (const Event of ['destroyed', 'did-navigate']) {
+test('a window that is destroyed, reloaded or crashed has its sessions closed', async () => {
+  for (const Event of ['destroyed', 'did-navigate', 'render-process-gone']) {
     const { handlers, calls } = load();
     const Window = makeWindow(9);
     await handlers['Terminal:Open'](Window, UUID, { Cols: 80, Rows: 24 });
@@ -171,5 +171,6 @@ test('a window that is destroyed or reloaded has its sessions closed', async () 
     assert.deepEqual(calls, [['CloseOwnedBy', 'desktop:9']], Event);
     assert.equal(Window.sender.listenerCount('destroyed'), 0);
     assert.equal(Window.sender.listenerCount('did-navigate'), 0);
+    assert.equal(Window.sender.listenerCount('render-process-gone'), 0);
   }
 });

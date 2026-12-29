@@ -23,6 +23,7 @@ import { Manager as IdentifyManager } from '../IdentifyManager';
 import { Manager as SocketValidation } from '../SocketValidation';
 import { Manager as BroadcastManager } from '../Broadcast';
 import { Manager as TerminalManager } from '../TerminalManager';
+import { Manager as RemoteDesktopManager } from '../RemoteDesktopManager';
 import { Manager as ElevationManager } from '../ElevationManager';
 import { IsEncryptedSocket } from '../SecureTransport/listener';
 import { CreateClientConnection } from './client-namespace-context';
@@ -59,6 +60,7 @@ import {
 import {
   RegisterExecutionHandlers,
   ResumeDeployment,
+  RegisterRemoteDesktopHandlers,
   RegisterTerminalAndElevationHandlers,
 } from './client-namespace-operations';
 
@@ -125,6 +127,13 @@ function RegisterDisconnectHandler({ Namespace, socket, GuardedOn }: ClientConne
       TerminalManager.HandleDisconnect(socket);
     } catch (Err) {
       Logger.error('Failed to end terminal sessions on disconnect:', Err);
+    }
+    // So does a Remote Desktop session, although its picture has a connection of
+    // its own: this is the one that proved who the client is.
+    try {
+      RemoteDesktopManager.HandleDisconnect(socket);
+    } catch (Err) {
+      Logger.error('Failed to end Remote Desktop sessions on disconnect:', Err);
     }
     // The same for what it said about administrator rights: the next
     // connection says it again.
@@ -315,6 +324,7 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
     RegisterDeltaHandlers(Connection);
     RegisterDisconnectHandler(Connection);
     RegisterTerminalAndElevationHandlers(Connection);
+    RegisterRemoteDesktopHandlers(Connection);
     RegisterExecutionHandlers(Connection);
     ResumeDeployment(Connection);
   });

@@ -75,11 +75,12 @@ export function ApplyTransport(
 }
 
 // What the current connection said about itself (another machine on the same
-// identity, a key that differs from the one on record, the Live Terminal,
-// running things as administrator), replaced and announced only when it differs
-// from what is held.
+// identity, a key that differs from the one on record, the Live Terminal, Remote
+// Desktop, running things as administrator), replaced and announced only when it
+// differs from what is held.
 export function SetConnectionReport<
-  Field extends 'DuplicateIdentity' | 'EncryptionKeyChange' | 'Terminal' | 'Elevation',
+  Field extends
+    'DuplicateIdentity' | 'EncryptionKeyChange' | 'Terminal' | 'RemoteDesktop' | 'Elevation',
 >(Target: Client, Field: Field, Value: Client[Field]) {
   if (JSON.stringify(Target[Field]) === JSON.stringify(Value)) return;
   Target[Field] = Value;

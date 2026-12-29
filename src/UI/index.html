@@ -286,6 +286,18 @@
                   LAN Discovery Wizard
                 </button>
               </li>
+              <!-- Remote Desktop's wall of client screens, in a window of its own.
+                   Not on the Web UI, nor while Remote Desktop is off
+                   (client-info-remote-desktop.ts). -->
+              <li class="d-none" id="REMOTE_DESKTOP_WALL_ITEM">
+                <button
+                  type="button"
+                  class="dropdown-item"
+                  id="SHOWTRAK_REMOTE_DESKTOP_WALL_BUTTON"
+                >
+                  Client Screens
+                </button>
+              </li>
               <li>
                 <button
                   type="button"
@@ -3177,6 +3189,17 @@ Loading licence...</pre>
                       />
                       <label for="CLIENT_INFO_ELEVATION">Run as Administrator</label>
                     </div>
+                    <!-- What Remote Desktop can do here. Hidden for SDK
+                         clients, and on the Web UI, which does not have it. -->
+                    <div class="form-floating d-none" id="CLIENT_INFO_REMOTE_DESKTOP_WRAPPER">
+                      <input
+                        type="text"
+                        class="form-control disabled"
+                        id="CLIENT_INFO_REMOTE_DESKTOP"
+                        disabled
+                      />
+                      <label for="CLIENT_INFO_REMOTE_DESKTOP">Remote Desktop</label>
+                    </div>
                     <!-- Shown only while two machines are connected as this
                          one client. -->
                     <div
@@ -3380,6 +3403,14 @@ Loading licence...</pre>
                     ></div>
                     <div id="CLIENT_INFO_TERMINAL_SCREEN" class="client-terminal-screen"></div>
                   </div>
+                  <!-- Remote Desktop: the client's screen (client-info-remote-desktop.ts, which
+                       builds the viewer in here the first time its tab is opened).
+                       Desktop only; the Web UI has no Remote Desktop tab. -->
+                  <div
+                    id="CLIENT_INFO_REMOTE_DESKTOP_SECTION"
+                    class="client-remote-desktop"
+                    data-client-info-tab="remote-desktop"
+                  ></div>
                   <!-- Show variables for this client: one row per variable defined
                        in the Variable Manager. Saved with the Info fields. -->
                   <div

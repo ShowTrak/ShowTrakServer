@@ -50,6 +50,7 @@ function noCalls() {
     monitoringShutdown: 0,
     dummyShutdown: 0,
     terminalCloseAll: 0,
+    remoteDesktopCloseAll: 0,
     dbShutdown: [],
   };
 }
@@ -240,6 +241,17 @@ function moduleMocks({
           CloseAll: async () => {
             getCalls().terminalCloseAll++;
             maybeThrow('terminal');
+          },
+        },
+      },
+    },
+    {
+      match: matchesModule('/Modules/RemoteDesktopManager'),
+      value: {
+        Manager: {
+          CloseAll: async () => {
+            getCalls().remoteDesktopCloseAll++;
+            maybeThrow('remoteDesktop');
           },
         },
       },

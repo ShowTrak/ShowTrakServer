@@ -45,12 +45,15 @@ export function CreateStreamTracker(Close: (Key: string) => void): StreamTracker
       const Release = () => {
         Sender.removeListener('destroyed', Release);
         Sender.removeListener('did-navigate', Release);
+        Sender.removeListener('render-process-gone', Release);
         Tracked.delete(Sender.id);
         Close(StreamKeyOf(Sender));
       };
       Tracked.set(Sender.id, Release);
       Sender.once('destroyed', Release);
       Sender.once('did-navigate', Release);
+      // Its page crashed: the window is still there, and nobody is behind it.
+      Sender.once('render-process-gone', Release);
     },
     Release(Sender) {
       const Release = Tracked.get(Sender.id);

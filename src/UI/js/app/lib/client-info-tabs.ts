@@ -18,7 +18,8 @@
 // freekiosk-info-edit); on the Web UI too, when its management permissions
 // allow. A client's Actions is desktop only: its update and FOG actions are not
 // exposed to the Web UI. So is its Terminal (a Live Terminal on the machine,
-// see client-info-terminal), which sits directly below Info.
+// see client-info-terminal), which sits directly below Info, and its Remote
+// Desktop (the client's screen, see client-info-remote-desktop) below that.
 //
 // Every kind ends with Logs: its slice of the audit log (status changes, edits
 // and actions over the past 24 hours).
@@ -29,6 +30,7 @@ export type ClientInfoTabKey =
   | 'status'
   | 'info'
   | 'terminal'
+  | 'remote-desktop'
   | 'variables'
   | 'wol'
   | 'usb'
@@ -64,6 +66,12 @@ const STATUS_TAB: ClientInfoTab = { Key: 'status', Title: 'Status' };
 const INFO_TAB: ClientInfoTab = { Key: 'info', Title: 'Info' };
 // A Live Terminal on the client. Desktop only: it is not offered to the Web UI.
 const TERMINAL_TAB: ClientInfoTab = { Key: 'terminal', Title: 'Terminal', DesktopOnly: true };
+// The client's screen, live. Desktop only, like the Terminal.
+const REMOTE_DESKTOP_TAB: ClientInfoTab = {
+  Key: 'remote-desktop',
+  Title: 'Remote Desktop',
+  DesktopOnly: true,
+};
 const WOL_TAB: ClientInfoTab = { Key: 'wol', Title: 'Wake on LAN' };
 const LOGS_TAB: ClientInfoTab = { Key: 'logs', Title: 'Logs' };
 const SETTINGS_TAB: ClientInfoTab = { Key: 'settings', Title: 'Settings' };
@@ -75,6 +83,7 @@ const CLIENT_INFO_TABS_BY_KIND: Readonly<Record<ClientInfoKind, readonly ClientI
     STATUS_TAB,
     INFO_TAB,
     TERMINAL_TAB,
+    REMOTE_DESKTOP_TAB,
     { Key: 'variables', Title: 'Variables' },
     WOL_TAB,
     { Key: 'usb', Title: 'USB Devices' },

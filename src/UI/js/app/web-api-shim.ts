@@ -560,7 +560,7 @@ function alertTagAndAssetMethods(rpc: Rpc, sub: Sub) {
   } satisfies Partial<RendererAPI>;
 }
 
-// The log console, Live Terminal, monitor live levels and tile meters, Rainbow
+// The log console, Live Terminal, Remote Desktop, monitor live levels and tile meters, Rainbow
 // Mode and the audit log. Owns the open-stream state the reconnect handlers
 // replay, so it registers them.
 function liveFeedMethods(socket: WebUiSocket, rpc: Rpc, sub: Sub) {
@@ -613,6 +613,24 @@ function liveFeedMethods(socket: WebUiSocket, rpc: Rpc, sub: Sub) {
     CloseTerminal: async (SessionID) => rpc('Terminal:Close', SessionID),
     OnTerminalOutput: noSub,
     OnTerminalExit: noSub,
+    // So is Remote Desktop, with its wall of client screens.
+    OpenRemoteDesktop: async (UUID, Options) => rpc('RemoteDesktop:Open', UUID, Options),
+    CloseRemoteDesktop: async (SessionID) => rpc('RemoteDesktop:Close', SessionID),
+    SetRemoteDesktopControl: async (SessionID, On) =>
+      rpc('RemoteDesktop:SetControl', SessionID, On),
+    SetRemoteDesktopQuality: async (SessionID, Quality) =>
+      rpc('RemoteDesktop:SetQuality', SessionID, Quality),
+    SendRemoteDesktopSecureAttention: async (SessionID) =>
+      rpc('RemoteDesktop:SecureAttention', SessionID),
+    SendRemoteDesktopInput: (_SessionID, _Events) => undefined,
+    AckRemoteDesktopFrame: (_SessionID, _Seq) => undefined,
+    RequestRemoteDesktopKeyframe: (_SessionID) => undefined,
+    OnRemoteDesktopFrame: noSub,
+    OnRemoteDesktopEvent: noSub,
+    OnRemoteDesktopExit: noSub,
+    OpenRemoteDesktopWall: async () => rpc('RemoteDesktop:OpenWall'),
+    SetRemoteDesktopWall: async (Request) => rpc('RemoteDesktop:SetWall', Request),
+    OnRemoteDesktopStill: noSub,
     OpenMonitorLiveLevels: async (TargetID) => {
       LiveLevelsTarget = TargetID;
       return OpenStream<MonitorLiveLevelsSnapshot>(socket, 'monitorlive:open', TargetID);

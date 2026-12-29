@@ -6,6 +6,7 @@ import { CreateLogger } from '../../Modules/Logger';
 import { RPC } from '../rpc';
 import { validationErrorTuple } from '../ipc/create-handler';
 import { PushInitialDesktopState } from '../initial-state';
+import { isWallWindow } from '../app-window';
 import { markInitialStateDelivered } from '@showtrak/protocol/electron-main';
 import { app } from 'electron/main';
 import { shell } from 'electron';
@@ -102,7 +103,12 @@ function registerAppState(): void {
   });
 
   // Renderer signaled it (re)loaded: push the current authoritative state.
-  RPC.handle('Loaded', async () => {
+  RPC.handle('Loaded', async (event: unknown) => {
+    // The wall of client screens is a window of its own, and only wants its share.
+    if (isWallWindow(event)) {
+      const Wall = require('../remote-desktop-wall') as typeof import('../remote-desktop-wall');
+      return Wall.PushInitialWallState();
+    }
     Logger.log('Application Page Hot Reloaded');
     try {
       await PushInitialDesktopState();

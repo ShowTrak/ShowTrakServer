@@ -85,6 +85,7 @@ export const CLIENT_INFO_HELP_PAGES: Readonly<
     Tabs: {
       info: 'clients#editing-a-showtrak-client',
       terminal: 'live-terminal',
+      'remote-desktop': 'remote-desktop',
       variables: 'scripts#give-one-client-its-own-value',
       wol: 'clients#editing-a-showtrak-client',
       actions: 'clients#the-actions-tab',

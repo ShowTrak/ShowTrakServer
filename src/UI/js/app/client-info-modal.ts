@@ -70,6 +70,7 @@ import { ClientAlarmTabs } from './lib/client-info-alarms';
 import type { ClientInfoTabKey } from './lib/client-info-tabs';
 import { MountClientInfoEditor, RefreshClientInfoEditor } from './client-info-edit';
 import { RenderClientInfoTerminal } from './client-info-terminal';
+import { RenderClientInfoRemoteDesktop } from './client-info-remote-desktop';
 import {
   BindClientInfoSystemHandlers,
   ClearClientInfoSystem,
@@ -245,6 +246,22 @@ function RenderNewKeyNotice(Client: ClientView): void {
   );
 }
 
+// The two tabs that hold a live session on the client. Neither may keep the
+// other, or the rest of the dialog, from being drawn.
+function RenderLiveSessions(Client: ClientView): void {
+  try {
+    RenderClientInfoTerminal(Client);
+  } catch (err) {
+    HandleNonFatalError('ClientInfo:Terminal', err);
+  }
+
+  try {
+    RenderClientInfoRemoteDesktop(Client);
+  } catch (err) {
+    HandleNonFatalError('ClientInfo:RemoteDesktop', err);
+  }
+}
+
 export function RenderClientInfoDetails(Client: ClientView) {
   const IsIntegrated = IsIntegratedClientEntity(Client);
 
@@ -309,11 +326,7 @@ export function RenderClientInfoDetails(Client: ClientView) {
     HandleNonFatalError('SelectionInit:NonFatal', err);
   }
 
-  try {
-    RenderClientInfoTerminal(Client);
-  } catch (err) {
-    HandleNonFatalError('ClientInfo:Terminal', err);
-  }
+  RenderLiveSessions(Client);
 
   // Info, Variables, Wake on LAN and Actions: read-only parts follow the live
   // client; fields being edited are left alone.

@@ -49,6 +49,15 @@ import {
   TerminalOutput,
   TerminalSessionID,
 } from './terminal-payloads';
+import {
+  RemoteDesktopAvailability,
+  RemoteDesktopExit,
+  RemoteDesktopFrame,
+  RemoteDesktopOpenResult,
+  RemoteDesktopSessionID,
+  RemoteDesktopSourceMessage,
+  RemoteDesktopStillResult,
+} from './remote-desktop-payloads';
 
 // Client/device identifier from the socket handshake. Constrained to a
 // selector/room-safe charset; this is the value that ends up in Socket.IO
@@ -274,4 +283,11 @@ export const Manager = {
   ElevationAvailability,
   TerminalOutput,
   TerminalExit,
+  RemoteDesktopSessionID,
+  RemoteDesktopAvailability,
+  RemoteDesktopExit,
+  RemoteDesktopOpenResult,
+  RemoteDesktopStillResult,
+  RemoteDesktopSourceMessage,
+  RemoteDesktopFrame,
 };

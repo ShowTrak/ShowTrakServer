@@ -27,7 +27,7 @@ const { loadWithMocks } = require('../test-support/load-with-mocks');
 const MODULE_PATH = path.join(__dirname, '..', 'dist', 'Modules', 'RemoteAccess', 'index.js');
 const REGISTRY_PATH = path.join(__dirname, '..', 'dist', 'Modules', 'IPCRegistry', 'channels.js');
 
-const { INVOKE_CHANNELS } = require(REGISTRY_PATH);
+const { INVOKE_CHANNELS, SEND_CHANNELS } = require(REGISTRY_PATH);
 
 function load({ settings = {}, mode = 'EDIT' } = {}) {
   return loadWithMocks(MODULE_PATH, {
@@ -105,7 +105,19 @@ test('a channel on no allowlist is denied however permissive the settings', asyn
     'Terminal:Resize',
     'Terminal:Write',
   ]);
-  for (const Channel of ['SetSetting', 'Settings:Get', 'Shutdown', 'Show:Open', ...Terminal]) {
+  // And Remote Desktop is a client's whole screen, mouse and keyboard.
+  const RemoteDesktop = INVOKE_CHANNELS.filter((Channel) => Channel.startsWith('RemoteDesktop:'));
+  assert.equal(RemoteDesktop.length, 7);
+  for (const Channel of [
+    'SetSetting',
+    'Settings:Get',
+    'Shutdown',
+    'Show:Open',
+    ...Terminal,
+    ...RemoteDesktop,
+    // One-way channels, which no surface but a window has at all.
+    ...SEND_CHANNELS,
+  ]) {
     for (const Surface of ['WEBUI', 'REMOTE']) {
       assert.deepEqual(
         await Mod.AuthorizeChannel(Surface, Channel),

@@ -18,6 +18,7 @@ test('Preferred: a plain client is offered the certificate, and is otherwise unt
     ExecutionOutput: true,
     Terminal: true,
     Elevation: true,
+    RemoteDesktop: true,
     Secure: OFFER,
   });
   assert.equal(socket.Blocked, false);
@@ -37,6 +38,7 @@ test('Off: the capability reply is exactly what it was before encryption existed
     ExecutionOutput: true,
     Terminal: true,
     Elevation: true,
+    RemoteDesktop: true,
   });
 });
 
@@ -452,6 +454,77 @@ test("a session's connection closing is always passed on, even with a newer one 
   await socket.trigger('disconnect', 'ping timeout');
   assert.deepEqual(terminal.Calls, [['HandleDisconnect', socket.id]]);
   assert.deepEqual(H.calls.disconnected, [], 'and the client itself stays online');
+});
+
+// --- Remote Desktop --------------------------------------------------------------
+// The same for Modules/RemoteDesktopManager (remote-desktop-manager.test.js).
+
+function recordingRemoteDesktop() {
+  const Calls = [];
+  const record =
+    (Name) =>
+    (Socket, ...Args) =>
+      Calls.push([Name, Socket.id, ...Args]);
+  return {
+    Calls,
+    SetAvailability: record('SetAvailability'),
+    HandleExit: record('HandleExit'),
+    HandleDisconnect: record('HandleDisconnect'),
+  };
+}
+
+const DESKTOP_SESSION = 'r0123456789abcdef0123456789abcdef';
+
+test('what an adopted client says about its screen reaches the relay, tidied up', async () => {
+  const remoteDesktop = recordingRemoteDesktop();
+  const H = await setup({ remoteDesktop });
+  const socket = await H.connect({ encrypted: true, key: KEY_A });
+  await socket.trigger('RemoteDesktopAvailability', {
+    Available: true,
+    Reason: 'wayland',
+    Control: false,
+    ControlReason: 'view-only',
+    SecureDesktop: 'who knows',
+    Extra: 'ignored',
+  });
+  await socket.trigger('RemoteDesktopExit', DESKTOP_SESSION, { Reason: 'Not A Reason' });
+  await socket.trigger('disconnect', 'ping timeout');
+  assert.deepEqual(remoteDesktop.Calls, [
+    [
+      'SetAvailability',
+      socket.id,
+      {
+        Available: true,
+        Reason: null,
+        Control: false,
+        ControlReason: 'view-only',
+        SecureDesktop: null,
+      },
+    ],
+    ['HandleExit', socket.id, DESKTOP_SESSION, { Reason: 'failed', Error: null }],
+    ['HandleDisconnect', socket.id],
+  ]);
+});
+
+test('a client that is not adopted, or refused, offers no screen', async () => {
+  const remoteDesktop = recordingRemoteDesktop();
+  const Pending = await setup({ remoteDesktop, known: [] });
+  const socket = await Pending.connect({ adopted: false, encrypted: true });
+  await socket.trigger('RemoteDesktopAvailability', { Available: true, Control: true });
+  assert.deepEqual(remoteDesktop.Calls, []);
+  // Nor is a message that is not what it should be passed on.
+  const Known = await setup({ remoteDesktop });
+  const adopted = await Known.connect({ encrypted: true, key: KEY_A });
+  await adopted.trigger('RemoteDesktopAvailability', 'yes please');
+  await adopted.trigger('RemoteDesktopExit', '<img src=x>', { Reason: 'closed' });
+  await adopted.trigger('RemoteDesktopExit', null, { Reason: 'closed' });
+  assert.deepEqual(remoteDesktop.Calls, []);
+
+  const Refused = await setup({ remoteDesktop, mode: 'Required' });
+  const plain = await Refused.connect();
+  for (const Event of ['RemoteDesktopAvailability', 'RemoteDesktopExit']) {
+    assert.ok(!plain.handlers().includes(Event), Event);
+  }
 });
 
 // --- Running as administrator -------------------------------------------------

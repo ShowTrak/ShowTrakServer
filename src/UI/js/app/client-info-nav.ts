@@ -21,7 +21,7 @@ let RenderedKind: ClientInfoKind | null = null;
 let ActiveTab: ClientInfoTabKey = DEFAULT_CLIENT_INFO_TAB;
 // Tabs carrying an active alarm (lib/client-info-alarms), marked on the rail.
 let AlarmTabs = new Set<ClientInfoTabKey>();
-// Tabs switched off for now (see SetClientInfoHiddenTabs).
+// Tabs switched off for now (see SetClientInfoTabHidden).
 let HiddenTabs: readonly ClientInfoTabKey[] = [];
 const TabShownListeners: Array<(Key: ClientInfoTabKey) => void> = [];
 
@@ -100,13 +100,13 @@ export function SetClientInfoKind(Next: ClientInfoKind) {
 }
 
 /**
- * Take tabs off the rail while what they are for is switched off (the Terminal
- * when Live Terminal is off in Settings). An operator looking at one of them is
- * moved to the first tab.
+ * Take a tab off the rail while what it is for is switched off (the Terminal
+ * when Live Terminal is off in Settings), or put it back. An operator looking
+ * at it is moved to the first tab.
  */
-export function SetClientInfoHiddenTabs(Tabs: readonly ClientInfoTabKey[]) {
-  if (Tabs.length === HiddenTabs.length && Tabs.every((Key) => HiddenTabs.includes(Key))) return;
-  HiddenTabs = [...Tabs];
+export function SetClientInfoTabHidden(Tab: ClientInfoTabKey, Hidden: boolean) {
+  if (HiddenTabs.includes(Tab) === Hidden) return;
+  HiddenTabs = Hidden ? [...HiddenTabs, Tab] : HiddenTabs.filter((Key) => Key !== Tab);
   const Before = ActiveTab;
   RefreshClientInfoTabs();
   if (ActiveTab !== Before) AnnounceActiveTab();

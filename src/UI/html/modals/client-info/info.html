@@ -164,6 +164,17 @@
     />
     <label for="CLIENT_INFO_ELEVATION">Run as Administrator</label>
   </div>
+  <!-- What Remote Desktop can do here. Hidden for SDK
+       clients, and on the Web UI, which does not have it. -->
+  <div class="form-floating d-none" id="CLIENT_INFO_REMOTE_DESKTOP_WRAPPER">
+    <input
+      type="text"
+      class="form-control disabled"
+      id="CLIENT_INFO_REMOTE_DESKTOP"
+      disabled
+    />
+    <label for="CLIENT_INFO_REMOTE_DESKTOP">Remote Desktop</label>
+  </div>
   <!-- Shown only while two machines are connected as this
        one client. -->
   <div

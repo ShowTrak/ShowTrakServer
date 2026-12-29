@@ -136,3 +136,11 @@ test('CriticalNetworkInterfacePayload accepts a family, and only a real one', ()
     /Family must be IPv4 or IPv6/
   );
 });
+
+// Remote Desktop is opened from the ShowTrak Server window and nowhere else, so what
+// a client offers of it is not in what the Web UI, ShowTrak Remote and the SDK get.
+test('a client that offers Remote Desktop looks the same as ever outside the server window', () => {
+  const Client = { UUID: 'c1', Nickname: 'FOH', Online: true };
+  const RemoteDesktop = { Available: true, Reason: null, Control: true, Active: true };
+  assert.deepEqual(ToPublicClient({ ...Client, RemoteDesktop }), ToPublicClient(Client));
+});

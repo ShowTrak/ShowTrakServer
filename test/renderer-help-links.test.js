@@ -52,6 +52,7 @@ test('Preferences with no tab, or one added later, opens the top of its article'
 test('the info window opens the section for its kind and tab', () => {
   assert.equal(ClientInfoHelpPage('client', 'status'), 'clients#the-info-window');
   assert.equal(ClientInfoHelpPage('client', 'terminal'), 'live-terminal');
+  assert.equal(ClientInfoHelpPage('client', 'remote-desktop'), 'remote-desktop');
   assert.equal(ClientInfoHelpPage('client', 'usb'), 'clients#the-info-window');
   assert.equal(ClientInfoHelpPage('target', 'checks'), 'clients#check-settings');
   assert.equal(ClientInfoHelpPage('freekiosk', 'battery'), 'clients#adding-a-freekiosk-terminal');

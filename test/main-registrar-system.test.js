@@ -124,6 +124,30 @@ test('registers a handler for every system channel', () => {
   }
 });
 
+test('the wall of client screens is sent its own share, and not taken for the main window', async () => {
+  const { setWallWindow } = require('../dist/main/app-window');
+  const WallPath = require.resolve('../dist/main/remote-desktop-wall');
+  assert.equal(require.cache[WallPath], undefined, 'nothing here loads the wall');
+  const Pushed = [];
+  require.cache[WallPath] = {
+    id: WallPath,
+    filename: WallPath,
+    loaded: true,
+    exports: { PushInitialWallState: async () => Pushed.push(true) },
+  };
+  const webContents = {};
+  setWallWindow({ isDestroyed: () => false, webContents });
+  try {
+    await GetHandler('Loaded')({ sender: webContents });
+    assert.deepEqual([Pushed.length, initialStatePushes.length], [1, 0]);
+    await GetHandler('Loaded')({ sender: {} });
+    assert.deepEqual([Pushed.length, initialStatePushes.length], [1, 1]);
+  } finally {
+    setWallWindow(null);
+    delete require.cache[WallPath];
+  }
+});
+
 // --- OpenExternalUrl: the security boundary --------------------------------
 
 test('OpenExternalUrl opens http and https URLs', async () => {

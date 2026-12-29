@@ -2,11 +2,13 @@
 // shared/scripts/build-renderer.js (shared with ShowTrak Timers). The surfaces,
 // each bundled to the path its page loads it from:
 //   src/UI/js/app/main.ts      -> dist/UI/js/app/bundle.js   (Electron renderer)
+//   src/UI/js/app/remote-desktop-wall.ts -> dist/UI/js/app/remote-desktop-wall.js
+//                                                              (the wall of client screens)
 //   src/UI/js/app/web-main.ts  -> dist/WebUI/main.js          (served Web UI)
 //   src/UI/preloader.ts        -> dist/UI/preloader.js        (splash window)
 //   src/WebUI/sw.ts            -> dist/WebUI/sw.js            (Web UI service worker)
 //
-// The first two bundle the SAME renderer modules; web-main.ts additionally
+// main.ts and web-main.ts bundle the SAME renderer modules; web-main.ts additionally
 // installs the Socket.IO-backed `window.API` shim + capability profile.
 // Type-checking is done separately (tsconfig.renderer.json,
 // tsconfig.preloader.json, tsconfig.service-worker.json); esbuild only
@@ -26,6 +28,11 @@ const BUNDLES = [
     name: 'Desktop UI',
     entry: path.join(ROOT, 'src', 'UI', 'js', 'app', 'main.ts'),
     outfile: path.join(ROOT, 'dist', 'UI', 'js', 'app', 'bundle.js'),
+  },
+  {
+    name: 'Client Screens',
+    entry: path.join(ROOT, 'src', 'UI', 'js', 'app', 'remote-desktop-wall.ts'),
+    outfile: path.join(ROOT, 'dist', 'UI', 'js', 'app', 'remote-desktop-wall.js'),
   },
   {
     name: 'Web UI',

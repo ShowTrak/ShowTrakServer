@@ -171,6 +171,7 @@ test('before-quit runs the full cleanup once the close is approved, then quits',
   assert.equal(calls.monitoringShutdown, 1);
   assert.equal(calls.dummyShutdown, 1);
   assert.equal(calls.terminalCloseAll, 1, 'open Live Terminal sessions are ended');
+  assert.equal(calls.remoteDesktopCloseAll, 1, 'open Remote Desktop sessions are ended');
   assert.deepEqual(calls.dbShutdown, [{ TimeoutMs: 5000 }]);
   assert.equal(calls.quit, 1, 'the real quit only happens after cleanup completes');
 });
@@ -212,6 +213,7 @@ test('cleanup still closes the database when earlier steps throw', async () => {
       monitoring: true,
       dummy: true,
       terminal: true,
+      remoteDesktop: true,
     },
   });
   await C.handleMainWindowClose(mainWindowStub, cancelableEvent());

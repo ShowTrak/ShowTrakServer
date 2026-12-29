@@ -8,9 +8,12 @@
 
 import { ipcMain } from 'electron/main';
 import { RegisterHandler } from './handler-registry';
-import type { InvokeChannel } from '../Modules/IPCRegistry/channels';
+import type { InvokeChannel, SendChannel } from '../Modules/IPCRegistry/channels';
 import type { IpcHandler } from './handler-registry';
 import { RunWithAuditSource } from '../Modules/AuditLog/source';
+import { CreateLogger } from '../Modules/Logger';
+
+const Logger = CreateLogger('Main');
 
 // The registry keeps the bare handler: the Web UI and SDK dispatchers run it
 // under their own audit source. Only the desktop path is labelled here.
@@ -20,6 +23,18 @@ const RPC = {
     return ipcMain.handle(channel, (event: unknown, ...args: unknown[]) =>
       RunWithAuditSource('Desktop', () => fn(event, ...args))
     );
+  },
+  // One-way, for what arrives many times a second and has no answer. Not mirrored
+  // into the registry, so these are the desktop windows' alone. A throwing handler
+  // must not reach the process guards from here: there is nobody to answer.
+  on(channel: SendChannel, fn: (event: unknown, ...args: unknown[]) => void) {
+    ipcMain.on(channel, (event: unknown, ...args: unknown[]) => {
+      try {
+        fn(event, ...args);
+      } catch (Err) {
+        Logger.error(`${channel} failed:`, Err);
+      }
+    });
   },
 };
 
