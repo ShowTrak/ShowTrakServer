@@ -90,6 +90,7 @@ const INVOKE_CHANNELS = [
   'MarkClientSystemCheck',
   'RemoveClientSystemCheck',
   'SetClientAudioLevel',
+  'ControlClientService',
   'AddClientMacAddress',
   'RemoveClientMacAddress',
   'IdentifyClient',

@@ -14,6 +14,7 @@ import type {
   CriticalDisplayPayload,
   CriticalNetworkInterfacePayload,
   CriticalServicePayload,
+  ServiceControlRequest,
   CriticalStorageVolumePayload,
   CriticalUSBConditionOptions,
 } from '@showtrak/protocol';
@@ -92,6 +93,7 @@ export interface IPCValidationManager {
   CriticalStorageVolumePayload(value: unknown): CriticalStorageVolumePayload;
   ServiceKey(value: unknown, fieldName?: string): string;
   CriticalServicePayload(value: unknown): CriticalServicePayload;
+  ServiceControlRequest(value: unknown): ServiceControlRequest;
   SystemCheckKey(value: unknown): ClientSystemCheckKey;
   ClientSystemCheckPayload(value: unknown): ClientSystemCheckPayload;
 

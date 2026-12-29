@@ -81,6 +81,10 @@ export {
 // client re-samples before acknowledging (~0.4s on macOS), so this is generous.
 export const AUDIO_LEVEL_TIMEOUT_MS = 10000;
 
+// The same for starting, stopping or restarting a service. The client gives up
+// waiting for its system after a minute and says so, which has to get here first.
+export const SERVICE_CONTROL_TIMEOUT_MS = 75000;
+
 // Window within which repeat requests to play the SAME alert sound (built-in
 // tone or custom asset) collapse to a single audible playback. Overridable at
 // runtime by the ALERT_SOUND_DEDUPE_WINDOW_MS setting; 0 disables the collapse.

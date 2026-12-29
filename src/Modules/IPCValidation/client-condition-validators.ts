@@ -19,6 +19,7 @@ import type {
   CriticalAudioDevicePayload,
   CriticalNetworkInterfacePayload,
   CriticalServicePayload,
+  ServiceControlRequest,
   CriticalStorageVolumePayload,
   CriticalDisplayPayload,
   CriticalUSBConditionOptions,
@@ -312,6 +313,16 @@ export function registerStorageConditionValidators(Manager: IPCValidationManager
 
 // --- Services -------------------------------------------------------------------
 
+function ServiceIdentity(
+  value: Record<string, unknown>
+): Pick<ServiceControlRequest, 'Name' | 'Scope'> {
+  const Name = normalizeNonEmptyString(value.Name, 'Name', { minLength: 1, maxLength: 512 });
+  if (value.Scope !== 'system' && value.Scope !== 'user') {
+    fail('Scope must be "system" or "user"');
+  }
+  return { Name, Scope: value.Scope };
+}
+
 export function registerServiceConditionValidators(Manager: IPCValidationManager): void {
   // CriticalService.Key: the scope and the name, so a little longer than a name.
   Manager.ServiceKey = (value: unknown, fieldName = 'Service') => {
@@ -320,11 +331,7 @@ export function registerServiceConditionValidators(Manager: IPCValidationManager
 
   Manager.CriticalServicePayload = (value: unknown) => {
     if (!isPlainObject(value)) fail('Monitored service payload must be an object');
-    const Name = normalizeNonEmptyString(value.Name, 'Name', { minLength: 1, maxLength: 512 });
-    if (value.Scope !== 'system' && value.Scope !== 'user') {
-      fail('Scope must be "system" or "user"');
-    }
-    const out: CriticalServicePayload = { Name, Scope: value.Scope };
+    const out: CriticalServicePayload = ServiceIdentity(value);
     if (hasValue(value, 'Expected')) {
       if (value.Expected !== 'running' && value.Expected !== 'stopped') {
         fail('Expected must be "running" or "stopped"');
@@ -332,6 +339,15 @@ export function registerServiceConditionValidators(Manager: IPCValidationManager
       out.Expected = value.Expected;
     }
     return out;
+  };
+
+  Manager.ServiceControlRequest = (value: unknown) => {
+    if (!isPlainObject(value)) fail('Service request must be an object');
+    const { Action } = value;
+    if (Action !== 'start' && Action !== 'stop' && Action !== 'restart') {
+      fail('Action must be "start", "stop" or "restart"');
+    }
+    return { ...ServiceIdentity(value), Action };
   };
 }
 

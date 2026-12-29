@@ -1,7 +1,8 @@
-// Running a script as administrator on a client: what both processes need to
-// agree on. The server decides whether a run may be sent; the renderer asks
-// the same question to say, before anybody presses anything, why it would not
-// be. Compiled into both programs: no Node and no DOM here.
+// Running something as administrator on a client (a script, or starting and
+// stopping a service): what both processes need to agree on. The server decides
+// whether it may be sent; the renderer asks the same question to say, before
+// anybody presses anything, why it would not be. Compiled into both programs: no
+// Node and no DOM here.
 
 import { IsKeyChangeUnaccepted, type KeyChangeSubject } from './key-change';
 
@@ -51,21 +52,33 @@ export function GetElevationBlockReason(
   return Reported.Reason || 'unsupported';
 }
 
-const BLOCK_MESSAGES: Record<ElevationBlockReason, string> = {
-  offline: 'This client is offline.',
-  'client-too-old': 'Running a script as administrator needs ShowTrak Client 3.32.0 or newer.',
-  'not-installed':
-    'The administrator helper is not installed on this client. Install it from the ShowTrak Client window on that machine.',
-  unencrypted:
-    'Running a script as administrator needs an encrypted connection to this client. Set Client Encryption to Preferred or Required in ShowTrak Preferences.',
-  unsupported: 'This client has no way to run a script as administrator.',
-  'start-failed':
-    'The administrator helper is installed on this client, but it did not start. The client keeps trying on its own; its log says why.',
-  'key-changed':
-    'Running a script as administrator is off for this client: it connected with a different encryption key from the one on record. If the client was reset or reinstalled, accept its new key with Reset Encryption Key on its Info tab in the desktop app.',
+/** What is asked of a client: it is named in the sentence. */
+export type ElevatedTask = 'script' | 'service';
+
+const TASKS: Record<ElevatedTask, { Doing: string; ToDo: string }> = {
+  script: { Doing: 'Running a script as administrator', ToDo: 'run a script as administrator' },
+  service: { Doing: 'Controlling this service', ToDo: 'control this service' },
 };
 
+const BLOCK_MESSAGES: Record<ElevationBlockReason, (Task: (typeof TASKS)[ElevatedTask]) => string> =
+  {
+    offline: () => 'This client is offline.',
+    'client-too-old': (Task) => `${Task.Doing} needs ShowTrak Client 3.32.0 or newer.`,
+    'not-installed': () =>
+      'The administrator helper is not installed on this client. Install it from the ShowTrak Client window on that machine.',
+    unencrypted: (Task) =>
+      `${Task.Doing} needs an encrypted connection to this client. Set Client Encryption to Preferred or Required in ShowTrak Preferences.`,
+    unsupported: (Task) => `This client has no way to ${Task.ToDo}.`,
+    'start-failed': () =>
+      'The administrator helper is installed on this client, but it did not start. The client keeps trying on its own; its log says why.',
+    'key-changed': (Task) =>
+      `${Task.Doing} is off for this client: it connected with a different encryption key from the one on record. If the client was reset or reinstalled, accept its new key with Reset Encryption Key on its Info tab in the desktop app.`,
+  };
+
 /** A sentence for the operator. */
-export function DescribeElevationBlock(Reason: ElevationBlockReason): string {
-  return BLOCK_MESSAGES[Reason] || BLOCK_MESSAGES.unsupported;
+export function DescribeElevationBlock(
+  Reason: ElevationBlockReason,
+  Task: ElevatedTask = 'script'
+): string {
+  return (BLOCK_MESSAGES[Reason] || BLOCK_MESSAGES.unsupported)(TASKS[Task]);
 }

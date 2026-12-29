@@ -623,41 +623,6 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
   cursor: default;
 }
 
-/* --- Services (client info modal) --------------------------------------- */
-/* Hundreds of cards: those out of sight are not laid out until scrolled to. */
-.SHOWTRAK_SERVICE_CARD {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 3.4rem;
-}
-
-/* The parts that are often empty leave no gap behind. */
-#CLIENT_INFO_SERVICES_SECTION > :empty {
-  display: none !important;
-}
-
-.SHOWTRAK_SERVICES_TOOLBAR {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 0.75rem;
-}
-
-.SHOWTRAK_SERVICES_TOOLBAR > input {
-  flex: 1 1 12rem;
-  width: auto;
-  min-width: 0;
-}
-
-.SHOWTRAK_SERVICES_TOOLBAR > .form-switch {
-  flex-wrap: nowrap;
-}
-
-.SHOWTRAK_SERVICES_TOOLBAR .form-check-label {
-  flex: 0 1 auto;
-  text-align: left;
-  font-size: var(--fs-sm);
-}
-
 /* --- System checks (client info modal) ----------------------------------- */
 /* CPU, memory, uptime, power and thermal cards reuse the audio card and
    conditions-table classes; only the chart and the thermal-state picker need

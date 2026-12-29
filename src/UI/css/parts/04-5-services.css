@@ -1,0 +1,101 @@
+/* --- Services (client info modal) --------------------------------------- */
+/* Hundreds of cards: those out of sight are not laid out until scrolled to. */
+.SHOWTRAK_SERVICE_CARD {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 3.4rem;
+  container-type: inline-size;
+}
+
+/* Start, stop and restart: quiet until pointed at, as there are hundreds. */
+.SHOWTRAK_SERVICE_CONTROLS {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.15rem;
+  /* Room for two, so that the name does not wrap anew when one takes their place. */
+  min-width: calc(60px + 0.15rem);
+}
+
+.SHOWTRAK_SERVICE_CONTROL {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ctl-r);
+  background: transparent;
+  color: rgba(220, 220, 220, 0.6);
+  font-size: 1.05rem;
+  line-height: 1;
+  transition:
+    color 120ms ease,
+    background-color 120ms ease;
+}
+
+.SHOWTRAK_SERVICE_CONTROL:hover,
+.SHOWTRAK_SERVICE_CONTROL:focus-visible {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-strong);
+}
+
+/* It says why in a popover (monitoring-lock.ts), or is on its way. */
+.SHOWTRAK_SERVICE_CONTROL[aria-disabled='true'] {
+  background: transparent;
+  color: rgba(220, 220, 220, 0.6);
+  cursor: default;
+}
+
+.SHOWTRAK_SERVICE_CONTROL[data-blocked-reason] {
+  opacity: 0.5;
+}
+
+/* On a phone the name takes the whole row and the buttons go below it. */
+@container (max-width: 22rem) {
+  .SHOWTRAK_SERVICE_CARD > .SHOWTRAK_AUDIO_CARD_HEADER {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.25rem;
+  }
+
+  .SHOWTRAK_SERVICE_CARD > .SHOWTRAK_AUDIO_CARD_HEADER > .SHOWTRAK_AUDIO_TITLE {
+    flex-basis: 100%;
+  }
+
+  .SHOWTRAK_SERVICE_CARD .SHOWTRAK_TOGGLE_CRITICAL_SERVICE {
+    min-width: 0;
+    padding: 0 0.5rem;
+  }
+
+  .SHOWTRAK_SERVICE_CARD .SHOWTRAK_TOGGLE_CRITICAL_SERVICE .bi {
+    display: none;
+  }
+}
+
+/* The parts that are often empty leave no gap behind. */
+#CLIENT_INFO_SERVICES_SECTION > :empty {
+  display: none !important;
+}
+
+.SHOWTRAK_SERVICES_TOOLBAR {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.SHOWTRAK_SERVICES_TOOLBAR > input {
+  flex: 1 1 12rem;
+  width: auto;
+  min-width: 0;
+}
+
+.SHOWTRAK_SERVICES_TOOLBAR > .form-switch {
+  flex-wrap: nowrap;
+}
+
+.SHOWTRAK_SERVICES_TOOLBAR .form-check-label {
+  flex: 0 1 auto;
+  text-align: left;
+  font-size: var(--fs-sm);
+}

@@ -115,6 +115,7 @@ const INVOKE_CHANNEL_LIST = [
   'MarkClientSystemCheck',
   'RemoveClientSystemCheck',
   'SetClientAudioLevel',
+  'ControlClientService',
   'AddClientMacAddress',
   'RemoveClientMacAddress',
   'IdentifyClient',
@@ -537,6 +538,7 @@ const API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI = {
   MarkClientSystemCheck: async (UUID, Check) => invoke('MarkClientSystemCheck', UUID, Check),
   RemoveClientSystemCheck: async (UUID, Key) => invoke('RemoveClientSystemCheck', UUID, Key),
   SetClientAudioLevel: async (UUID, Request) => invoke('SetClientAudioLevel', UUID, Request),
+  ControlClientService: async (UUID, Request) => invoke('ControlClientService', UUID, Request),
   AddClientMacAddress: async (UUID, MacAddress) => invoke('AddClientMacAddress', UUID, MacAddress),
   RemoveClientMacAddress: async (UUID, MacAddress) =>
     invoke('RemoveClientMacAddress', UUID, MacAddress),

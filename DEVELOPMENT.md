@@ -57,6 +57,11 @@ Each ShowTrak Client reports, and the server judges:
 - **Services:** Windows services, systemd units and launchd jobs, with their state
   and start type. The full list stays on the server and is asked for when it is
   looked at; the client's view carries only the monitored ones.
+  Services can be started, stopped and restarted from here, in Show mode too
+  (`src/Modules/Server/service-control.ts`). What needs administrator rights (every
+  service on Windows, the machine's own on Linux and macOS) goes only to a client
+  that can run a script as administrator. In the Web UI it takes the script
+  permission.
 - **Power:** battery charge, mains or battery power, and sleep/wake.
 - **Temperatures:** CPU/GPU/system sensors where the platform exposes them
   (Windows via LibreHardwareMonitor/OpenHardwareMonitor or ACPI thermal zones,

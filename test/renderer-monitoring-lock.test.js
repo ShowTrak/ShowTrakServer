@@ -339,3 +339,34 @@ test('Edit mode, closing the window and scrolling the control away close the pop
   assert.equal(popoverOpen(), false, 'not while the window is on its way out');
   Page.Modal.classList.add('show');
 });
+
+test('a button blocked for a reason of its own says that reason, in either mode', () => {
+  const { Switch } = page();
+  const Reason = 'The administrator helper is not installed & "running"';
+  const Blocked = element('BUTTON');
+  Blocked.setAttribute('data-blocked-reason', Reason);
+  Page.redraw([Switch]);
+  const Said = () => Page.Popovers[0].innerHTML;
+  for (const Mode of ['EDIT', 'SHOW']) {
+    mode(Mode);
+    Page.fire('pointerover', Blocked);
+    assert.equal(popoverOpen(), true, Mode);
+    assert.match(Said(), /not installed &amp; &quot;running&quot;/);
+    assert.equal(Page.fire('click', Blocked).stopped, true);
+    Page.fire('pointerover', elsewhere);
+    assert.equal(popoverOpen(), false);
+  }
+  // The others go on saying what is true of them.
+  Page.fire('pointerover', Switch);
+  assert.match(Said(), /Edit mode is required/);
+  // Leaving Show mode is no reason to close one that is about something else.
+  Page.fire('pointerover', Blocked);
+  mode('EDIT');
+  assert.equal(popoverOpen(), true);
+  // It can be pressed after all: nothing left to say.
+  const Free = element('BUTTON');
+  Free.closest = () => null;
+  Blocked.isConnected = false;
+  Page.redraw([], Free);
+  assert.equal(popoverOpen(), false);
+});

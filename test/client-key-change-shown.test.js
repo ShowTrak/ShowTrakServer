@@ -88,7 +88,8 @@ test('the client view carries it beside what the other apps know, and nothing of
   assert.equal(View.Encrypted, true);
   assert.equal(View.EncryptionBlock, null);
   assert.equal('Terminal' in View, false);
-  assert.equal('Elevation' in View, false);
+  // What they can go by before they offer an administrator run: never more than the server allows.
+  assert.equal(View.Elevation, null);
 });
 
 // --- The Info tab ------------------------------------------------------------------

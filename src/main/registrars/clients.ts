@@ -229,7 +229,7 @@ function registerCriticalEntities(): void {
   );
 }
 
-// Actions on one client that leave its adoption alone: audio level, MAC
+// Actions on one client that leave its adoption alone: audio level, services, MAC
 // addresses, identify mode and its encryption key.
 function registerClientControls(): void {
   // Change a live machine's audio level or mute. Not a management mutation: it
@@ -239,6 +239,15 @@ function registerClientControls(): void {
     ClientArgHandler(
       (Request) => IPCValidation.AudioLevelRequest(Request),
       (UUID, Request) => ServerManager.SetClientAudioLevel(UUID, Request)
+    )
+  );
+
+  // Start, stop or restart one of a machine's services: the same kind of action.
+  RPC.handle(
+    'ControlClientService',
+    ClientArgHandler(
+      (Request) => IPCValidation.ServiceControlRequest(Request),
+      (UUID, Request) => ServerManager.ControlClientService(UUID, Request)
     )
   );
 

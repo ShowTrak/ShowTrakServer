@@ -10,7 +10,12 @@
 //
 // The tabs redraw their cards on every report, so the lock is put on whatever is
 // drawn rather than into each tab's markup.
+//
+// A button that cannot be pressed for a reason of its own (starting a service that
+// takes administrator rights the client does not have) is explained in the same way,
+// in either mode: its tab draws it with aria-disabled and data-blocked-reason.
 import { AppMode } from './state';
+import { Safe } from './utils';
 
 const MODAL_ID = 'SHOWTRAK_CLIENT_INFO';
 const CONTROLS = [
@@ -18,12 +23,14 @@ const CONTROLS = [
   '.SHOWTRAK_AUDIO_CONDITIONS input',
   '.SHOWTRAK_AUDIO_CONDITIONS select',
 ].join(', ');
+const BLOCKED = 'data-blocked-reason';
+const EXPLAINED = `${CONTROLS}, button[${BLOCKED}]`;
 // Marks the ones locked here, and keeps the tooltip each had. One that is disabled
 // for a reason of its own is never marked, so it keeps its look and its tooltip.
 const LOCKED = 'data-mode-locked';
 
 const POPOVER_ID = 'MONITORING_LOCK_POPOVER';
-const POPOVER_TEXT = 'Edit mode is required to change this.';
+const LOCK_TEXT = 'Edit mode is required to change this.';
 // Between the control and the popover: the arrow's height.
 const POPOVER_GAP = 9;
 const SCREEN_MARGIN = 6;
@@ -70,22 +77,28 @@ export function ApplyMonitoringLock(): void {
   const Modal = document.getElementById(MODAL_ID);
   if (!Modal) return;
   const Locked = AppMode !== 'EDIT';
-  if (!Locked) Close();
+  if (Anchor && !ReasonFor(Anchor)) Close();
   for (const Item of Array.from(Modal.querySelectorAll<Control>(CONTROLS))) {
     if (Locked && !Item.disabled && !Item.hasAttribute(LOCKED)) Lock(Item);
     else if (!Locked && Item.hasAttribute(LOCKED)) Unlock(Item);
   }
 }
 
-/** The monitoring control `Target` is, or is part of. */
+/** The monitoring control or blocked button `Target` is, or is part of. */
 function ControlOf(Target: EventTarget | null): Control | null {
-  const Item = (Target as Element | null)?.closest?.<Control>(CONTROLS);
+  const Item = (Target as Element | null)?.closest?.<Control>(EXPLAINED);
   return Item && !Item.disabled && Item.closest(`#${MODAL_ID}`) ? Item : null;
 }
 
-// Goes by the mode, not by the mark, so there is no moment a control is open.
+// Why one of these cannot be used now, or null when it can. Goes by the mode, not by
+// the mark, so there is no moment a control is open.
+function ReasonFor(Item: Control): string | null {
+  return Item.getAttribute(BLOCKED) || (AppMode === 'EDIT' ? null : LOCK_TEXT);
+}
+
 function LockedControlOf(Target: EventTarget | null): Control | null {
-  return AppMode === 'EDIT' ? null : ControlOf(Target);
+  const Item = ControlOf(Target);
+  return Item && ReasonFor(Item) ? Item : null;
 }
 
 // ---- The popover ----------------------------------------------------------------
@@ -101,14 +114,22 @@ function PopoverElement(): HTMLElement {
   Popover.setAttribute('role', 'tooltip');
   // Read out as the description of the control, never as text of the page.
   Popover.setAttribute('aria-hidden', 'true');
-  Popover.innerHTML = `<div class="popover-arrow"></div><div class="popover-body">${POPOVER_TEXT}</div>`;
+  SetText(Popover, LOCK_TEXT);
   document.body.appendChild(Popover);
   return Popover;
+}
+
+let Text = '';
+function SetText(Element: HTMLElement, Next: string): void {
+  if (Next === Text) return;
+  Text = Next;
+  Element.innerHTML = `<div class="popover-arrow"></div><div class="popover-body">${Safe(Next)}</div>`;
 }
 
 // Above the control, or below it where there is no room.
 function Place(Item: Control): void {
   const Element = PopoverElement();
+  SetText(Element, ReasonFor(Item) ?? LOCK_TEXT);
   const Rect = Item.getBoundingClientRect();
   Middle = { X: Rect.left + Rect.width / 2, Y: Rect.top + Rect.height / 2 };
   const Width = Element.offsetWidth;
@@ -212,7 +233,7 @@ function GuardControls(Modal: HTMLElement): void {
       (Event) => {
         const Item = ControlOf(Event.target);
         if (!Item) return;
-        if (AppMode === 'EDIT') {
+        if (!ReasonFor(Item)) {
           if (Name === 'change') Settled.set(Item, Item.value);
           return;
         }
@@ -266,7 +287,7 @@ function WatchControls(Modal: HTMLElement): void {
     const Item = ControlOf(Event.target);
     if (!Item) return;
     Settled.set(Item, Item.value);
-    if (AppMode !== 'EDIT') Open(Item, 'focus');
+    if (ReasonFor(Item)) Open(Item, 'focus');
   });
   Modal.addEventListener('focusout', (Event) => {
     if (By !== 'focus' || Event.target !== Anchor) return;
@@ -288,8 +309,7 @@ export function InitMonitoringLock(): void {
   GuardControls(Modal);
   WatchControls(Modal);
   new MutationObserver(() => {
-    if (AppMode === 'EDIT') return;
-    ApplyMonitoringLock();
+    if (AppMode !== 'EDIT') ApplyMonitoringLock();
     Follow();
   }).observe(Modal, { childList: true, subtree: true });
 }

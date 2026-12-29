@@ -454,3 +454,9 @@ test('replacing a client moves what is monitored and forgets the old machine; de
   const [, After] = await H.db.All('SELECT UUID FROM CriticalServices');
   assert.deepEqual(After, []);
 });
+
+test('the Web UI and the SDK are told whether a client has administrator rights', () => {
+  const Elevation = { Available: true, Reason: null, Mode: 'helper' };
+  assert.deepEqual(ToPublicClient({ UUID: 'c1', Elevation }).Elevation, Elevation);
+  assert.equal(ToPublicClient({ UUID: 'c1' }).Elevation, null);
+});
