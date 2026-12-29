@@ -232,6 +232,9 @@ function clientAndGroupMethods(rpc: Rpc) {
       rpc('GetClientNetworkHistory', UUID, WindowMs),
     GetClientStorageHistory: async (UUID, WindowMs?: number) =>
       rpc('GetClientStorageHistory', UUID, WindowMs),
+    GetClientServiceHistory: async (UUID, WindowMs?: number) =>
+      rpc('GetClientServiceHistory', UUID, WindowMs),
+    GetClientServices: async (UUID) => rpc('GetClientServices', UUID),
     GetClientVitalsHistory: async (UUID) => rpc('GetClientVitalsHistory', UUID),
     GetClientSystemCheckHistory: async (UUID, WindowMs?: number) =>
       rpc('GetClientSystemCheckHistory', UUID, WindowMs),
@@ -264,6 +267,9 @@ function clientAndGroupMethods(rpc: Rpc) {
       rpc('MarkClientStorageVolumeCritical', UUID, Volume),
     RemoveClientStorageVolumeCritical: async (UUID, MountPoint) =>
       rpc('RemoveClientStorageVolumeCritical', UUID, MountPoint),
+    MarkClientServiceCritical: async (UUID, Service) =>
+      rpc('MarkClientServiceCritical', UUID, Service),
+    RemoveClientServiceCritical: async (UUID, Key) => rpc('RemoveClientServiceCritical', UUID, Key),
     MarkClientSystemCheck: async (UUID, Check) => rpc('MarkClientSystemCheck', UUID, Check),
     RemoveClientSystemCheck: async (UUID, Key) => rpc('RemoveClientSystemCheck', UUID, Key),
     SetClientAudioLevel: async (UUID, Request) => rpc('SetClientAudioLevel', UUID, Request),
