@@ -181,6 +181,8 @@ const restore = installModuleMocks([
       syncClientSystemCheckHistoryStore: () => {},
       recordClientStorageHistorySamples: () => {},
       syncClientStorageHistoryStore: () => {},
+      recordClientServiceHistorySamples: () => {},
+      syncClientServiceHistoryStore: () => {},
     },
   },
   {

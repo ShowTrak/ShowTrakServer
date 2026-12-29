@@ -11,6 +11,7 @@ import {
 import { CreateClientMacAddressesRepository } from '../DB/repositories/client-mac-addresses';
 import { NormalizeMacAddress } from '../MacAddress';
 import type { Client } from './client';
+import * as ClientCritical from './client-critical';
 import { makeCriticalIndex, type CriticalIndex } from './critical-index';
 import { ProjectCriticalRow, type CriticalKind } from './critical-kind';
 import { APPLICATION_KIND, type CriticalApplicationEntry } from './applications';
@@ -20,6 +21,7 @@ import { DescribeUSBLocation, USB_NAME_KIND, USB_SERIAL_KIND } from './usb';
 import { DISPLAY_KIND } from './display';
 import { NETWORK_KIND } from './network';
 import { STORAGE_KIND, StorageVolumeLabel } from './storage';
+import { SERVICE_KIND, ServiceLabel } from './services';
 import type { ClientMacAddressRow, SystemCheckRow } from '../DB/rows';
 import { RecordEdit, RecordUpdate } from '../AuditLog/edits';
 import { Device, Line } from '../AuditLog/message';
@@ -34,6 +36,7 @@ import type {
   CriticalAudioDevice,
   CriticalDisplay,
   CriticalNetworkInterface,
+  CriticalService,
   CriticalStorageVolume,
   CriticalUSBConditions,
   CriticalUSBDevice,
@@ -46,8 +49,8 @@ const CriticalRepo = CreateCriticalEntitiesRepository(DB);
 const MacAddressesRepo = CreateClientMacAddressesRepository(DB);
 
 // --- Monitored kinds --------------------------------------------------------------
-// USB devices (by serial and by name), applications, displays, audio endpoints
-// and network interfaces are each a per-client list of monitored entries, kept
+// USB devices (by serial and by name), applications, displays, audio endpoints,
+// network interfaces, volumes and services are each a per-client list of monitored entries, kept
 // in three places that must agree: the side table, the warm index below and the
 // Client's own list. A ManagedCriticalKind binds a kind (./critical-kind) to its
 // table and index and to the Client calls that hold its list, so the plumbing
@@ -190,6 +193,17 @@ const STORAGE_AUDIT: CriticalAudit<CriticalStorageVolume> = {
   ],
 };
 
+const SERVICE_AUDIT: CriticalAudit<CriticalService> = {
+  Name: (Entry) => ServiceLabel(Entry),
+  Conditions: [
+    {
+      Key: 'Expected',
+      Label: 'Should be',
+      Format: (Value) => (Value === 'stopped' ? 'Stopped' : 'Running'),
+    },
+  ],
+};
+
 // System checks share no entry type, so their conditions are read off the
 // union of every check's fields (a field a check lacks reads as unchanged).
 export type SystemCheckFields = Partial<
@@ -319,6 +333,15 @@ export const CriticalStorage = ManageCriticalKind({
   Audit: STORAGE_AUDIT,
 });
 
+export const CriticalServices = ManageCriticalKind({
+  Kind: SERVICE_KIND,
+  Table: CriticalRepo.Services,
+  SetOn: (Target, Entries) => ClientCritical.ReplaceList(Target, ClientCritical.SERVICES, Entries),
+  MarkOn: (Target, Entry) => ClientCritical.MarkEntry(Target, ClientCritical.SERVICES, Entry),
+  UnmarkOn: (Target, Key) => ClientCritical.UnmarkEntry(Target, ClientCritical.SERVICES, Key),
+  Audit: SERVICE_AUDIT,
+});
+
 // Per-client MAC addresses. Structurally identical to the critical-entity
 // indexes (per-client keyed rows in a side table, projected onto the Client on
 // every hydration), so it reuses the same factory. Keyed by the normalized MAC.
@@ -375,6 +398,7 @@ export const CRITICAL_INDEXES: readonly ClientSideIndex[] = [
   CriticalAudio,
   CriticalNetwork,
   CriticalStorage,
+  CriticalServices,
   CriticalSystemChecks,
 ];
 

@@ -279,11 +279,14 @@ function RegisterCapabilitiesHandler({ Namespace, socket, GuardedOn }: ClientCon
       // already here when the operator switches it on.
       // Elevation: this server can ask for a script to be run as
       // administrator, and wants to know whether the client can.
+      // Services: it takes Services and ServiceDelta; a client looks at its
+      // services for no other.
       Callback({
         Deltas: true,
         ExecutionOutput: true,
         Terminal: true,
         Elevation: true,
+        Services: true,
         ...(Offer ? { Secure: Offer } : {}),
       });
     }

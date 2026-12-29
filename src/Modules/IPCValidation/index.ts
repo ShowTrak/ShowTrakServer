@@ -13,6 +13,7 @@ import type {
   CriticalAudioDevicePayload,
   CriticalDisplayPayload,
   CriticalNetworkInterfacePayload,
+  CriticalServicePayload,
   CriticalStorageVolumePayload,
   CriticalUSBConditionOptions,
 } from '@showtrak/protocol';
@@ -89,6 +90,8 @@ export interface IPCValidationManager {
   CriticalNetworkInterfacePayload(value: unknown): CriticalNetworkInterfacePayload;
   StorageMountPoint(value: unknown, fieldName?: string): string;
   CriticalStorageVolumePayload(value: unknown): CriticalStorageVolumePayload;
+  ServiceKey(value: unknown, fieldName?: string): string;
+  CriticalServicePayload(value: unknown): CriticalServicePayload;
   SystemCheckKey(value: unknown): ClientSystemCheckKey;
   ClientSystemCheckPayload(value: unknown): ClientSystemCheckPayload;
 

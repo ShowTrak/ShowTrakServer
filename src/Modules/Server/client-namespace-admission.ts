@@ -370,6 +370,8 @@ async function RestoreConnection(
   const { Actions, State } = socket.Integration ?? {};
   if (Actions) await ClientManager.SetIntegratedActions(socket.UUID, Actions);
   if (State) await ClientManager.SetIntegratedState(socket.UUID, State.State, State.Message);
+  // Sent in full only every few minutes.
+  if (socket.Services) await ClientManager.SetServices(socket.UUID, socket.Services);
 }
 
 /**

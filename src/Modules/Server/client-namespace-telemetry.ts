@@ -7,6 +7,7 @@ import type { USBDevice } from '@showtrak/protocol';
 import { CreateLogger } from '../Logger';
 import { Manager as AdoptionManager } from '../AdoptionManager';
 import { Manager as ClientManager } from '../ClientManager';
+import { ServicesFromReport, ServicesWithDelta } from '../ClientManager/services';
 import { Manager as SocketValidation } from '../SocketValidation';
 import {
   recordClientApplicationHistorySamples,
@@ -204,7 +205,7 @@ function RegisterInventoryHandlers({ socket, GuardedOn }: ClientConnection): voi
   );
 }
 
-// How the machine itself is doing: power, temperatures and storage.
+// How the machine itself is doing: power, temperatures, storage and services.
 function RegisterHealthHandlers({ socket, GuardedOn }: ClientConnection): void {
   // Battery, mains and sleep/resume, and temperatures (clients from 3.27.0).
   // Serialized so a "going to sleep" report and the one sent on waking are
@@ -240,6 +241,18 @@ function RegisterHealthHandlers({ socket, GuardedOn }: ClientConnection): void {
         `Storage volumes received from ${socket.UUID} (${Snapshot.Volumes.length} volumes)`
       );
       await ClientManager.SetStorageVolumes(socket.UUID, Snapshot);
+    },
+    { serial: true }
+  );
+
+  // Background services (clients from 3.32.1).
+  GuardedOn(
+    'Services',
+    (Snapshot) => [SocketValidation.Services(Snapshot)],
+    async (Snapshot: ReturnType<typeof SocketValidation.Services>) => {
+      Logger.debug(`Services received from ${socket.UUID} (${Snapshot.Items.length} services)`);
+      socket.Services = ServicesFromReport(socket.Services ?? null, Snapshot);
+      await ClientManager.SetServices(socket.UUID, socket.Services);
     },
     { serial: true }
   );
@@ -290,6 +303,22 @@ function RegisterDeltaHandlers({ socket, GuardedOn }: ClientConnection): void {
       if (!ClientErr && Client) {
         recordClientApplicationHistorySamples(Client);
       }
+    },
+    { serial: true }
+  );
+
+  // Also the keepalive, with nothing in it.
+  GuardedOn(
+    'ServiceDelta',
+    (Delta) => [SocketValidation.ServiceDelta(Delta)],
+    async (Delta: ReturnType<typeof SocketValidation.ServiceDelta>) => {
+      Logger.debug(
+        `Service delta from ${socket.UUID} (-${Delta.Removed.length} ~${Delta.Changed.length})`
+      );
+      // Without the full list there is nothing for a change to follow on from.
+      if (!socket.Services) return;
+      socket.Services = ServicesWithDelta(socket.Services, Delta);
+      await ClientManager.SetServices(socket.UUID, socket.Services);
     },
     { serial: true }
   );

@@ -18,6 +18,7 @@ import type {
   AudioLevelRequest,
   CriticalAudioDevicePayload,
   CriticalNetworkInterfacePayload,
+  CriticalServicePayload,
   CriticalStorageVolumePayload,
   CriticalDisplayPayload,
   CriticalUSBConditionOptions,
@@ -305,6 +306,31 @@ export function registerStorageConditionValidators(Manager: IPCValidationManager
     }
     if (hasValue(value, 'MinFreeGB')) out.MinFreeGB = StorageLimit(value, 'MinFreeGB', MAX_FREE_GB);
     copyBooleanConditions(value, STORAGE_CONDITION_KEYS, out);
+    return out;
+  };
+}
+
+// --- Services -------------------------------------------------------------------
+
+export function registerServiceConditionValidators(Manager: IPCValidationManager): void {
+  // CriticalService.Key: the scope and the name, so a little longer than a name.
+  Manager.ServiceKey = (value: unknown, fieldName = 'Service') => {
+    return normalizeNonEmptyString(value, fieldName, { minLength: 1, maxLength: 520 });
+  };
+
+  Manager.CriticalServicePayload = (value: unknown) => {
+    if (!isPlainObject(value)) fail('Monitored service payload must be an object');
+    const Name = normalizeNonEmptyString(value.Name, 'Name', { minLength: 1, maxLength: 512 });
+    if (value.Scope !== 'system' && value.Scope !== 'user') {
+      fail('Scope must be "system" or "user"');
+    }
+    const out: CriticalServicePayload = { Name, Scope: value.Scope };
+    if (hasValue(value, 'Expected')) {
+      if (value.Expected !== 'running' && value.Expected !== 'stopped') {
+        fail('Expected must be "running" or "stopped"');
+      }
+      out.Expected = value.Expected;
+    }
     return out;
   };
 }

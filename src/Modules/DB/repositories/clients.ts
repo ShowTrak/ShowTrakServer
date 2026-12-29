@@ -34,6 +34,7 @@ const CLIENT_CASCADE_DELETES: readonly string[] = [
   'DELETE FROM CriticalAudioDevices WHERE UUID = ?',
   'DELETE FROM CriticalNetworkInterfaces WHERE UUID = ?',
   'DELETE FROM CriticalStorageVolumes WHERE UUID = ?',
+  'DELETE FROM CriticalServices WHERE UUID = ?',
   'DELETE FROM CriticalSystemChecks WHERE UUID = ?',
   'DELETE FROM ClientMacAddresses WHERE UUID = ?',
   // Variable overrides describe this client specifically, so they go with
@@ -55,6 +56,7 @@ const CRITICAL_ENTITY_UUID_UPDATES: readonly string[] = [
   'UPDATE CriticalAudioDevices SET UUID = ? WHERE UUID = ?',
   'UPDATE CriticalNetworkInterfaces SET UUID = ? WHERE UUID = ?',
   'UPDATE CriticalStorageVolumes SET UUID = ? WHERE UUID = ?',
+  'UPDATE CriticalServices SET UUID = ? WHERE UUID = ?',
   'UPDATE CriticalSystemChecks SET UUID = ? WHERE UUID = ?',
 ];
 

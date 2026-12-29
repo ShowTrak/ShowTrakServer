@@ -11,6 +11,7 @@ import type {
 import { CreateLogger } from '../Logger';
 import { IsAdministratorRun, IsRunAnswer } from './administrator-runs';
 import type { RejectionBackoff } from './rejection-backoff';
+import type { ReportedServices } from '../ClientManager/services';
 import type { ClientEncryptionMode } from '../SecureTransport/policy';
 
 // The connection handler stamps per-connection state directly onto the socket.
@@ -44,6 +45,8 @@ declare module 'socket.io' {
       Actions?: unknown[];
       State?: { State: string; Message: string | null };
     };
+    /** The services reported on this connection, changes merged in; unset until the full list. */
+    Services?: ReportedServices;
     /** When the client said it is about to reconnect over TLS (ms since epoch). */
     SecureHandoffAt: number;
     /** The client has said whether it can run things as administrator (3.32.0 and newer do). */

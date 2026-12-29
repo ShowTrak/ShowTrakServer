@@ -26,6 +26,8 @@ import {
   syncClientSystemCheckHistoryStore,
   recordClientStorageHistorySamples,
   syncClientStorageHistoryStore,
+  recordClientServiceHistorySamples,
+  syncClientServiceHistoryStore,
   recordClientHistorySample,
   syncClientHistoryStore,
 } from './monitoring-history';
@@ -290,6 +292,7 @@ async function ClientUpdated(Client: BroadcastClient): Promise<void> {
   recordClientVitalsSample(Client);
   recordClientSystemCheckHistorySamples(Client);
   recordClientStorageHistorySamples(Client);
+  recordClientServiceHistorySamples(Client);
 
   const UUID = Client && Client.UUID ? Client.UUID : null;
   const IsOnline = !!(Client && Client.Online);
@@ -324,6 +327,7 @@ async function UpdateFullClientList(): Promise<void> {
   syncClientVitalsHistory(Clients || []);
   syncClientSystemCheckHistoryStore(Clients || []);
   syncClientStorageHistoryStore(Clients || []);
+  syncClientServiceHistoryStore(Clients || []);
   PushFullClientList(Clients || [], Groups);
 }
 

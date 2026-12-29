@@ -1,7 +1,7 @@
 // Repository for the per-client side tables of monitored ("critical") entries:
 // CriticalUSBDevices, CriticalUSBDeviceNames, CriticalApplications,
 // CriticalDisplays, CriticalAudioDevices, CriticalNetworkInterfaces,
-// CriticalStorageVolumes and CriticalSystemChecks. Receives the DB manager instead of importing it so test
+// CriticalStorageVolumes, CriticalServices and CriticalSystemChecks. Receives the DB manager instead of importing it so test
 // DB mocks injected into ClientManager propagate through unchanged.
 //
 // Every table is the same shape: rows keyed by (UUID, one key column), read in
@@ -18,6 +18,7 @@ import type {
   CriticalApplicationRow,
   CriticalAudioDeviceRow,
   CriticalNetworkInterfaceRow,
+  CriticalServiceRow,
   CriticalStorageVolumeRow,
   CriticalDisplayRow,
   CriticalUSBDeviceRow,
@@ -164,6 +165,15 @@ export function CreateCriticalEntitiesRepository(DB: DBManager) {
         'Timestamp',
       ]
     ),
+    Services: DefineCriticalTable<CriticalServiceRow>(DB, 'CriticalServices', 'ServiceKey', [
+      'UUID',
+      'ServiceKey',
+      'Name',
+      'Scope',
+      'DisplayName',
+      'Expected',
+      'Timestamp',
+    ]),
     SystemChecks: DefineCriticalTable<SystemCheckRow>(DB, 'CriticalSystemChecks', 'CheckKey', [
       'UUID',
       'CheckKey',

@@ -175,6 +175,19 @@ export const TRIGGER_CATALOG = [
     Name: 'Monitored Application Lost Foreground',
     Summary: 'has a monitored application lose the foreground',
   },
+  // A monitored service that is not doing what it should (running, or stopped).
+  {
+    ID: 'CRITICAL_SERVICE_FAULT',
+    Category: 'Services',
+    Name: 'Monitored Service Fault',
+    Summary: 'has a monitored service leave its expected state',
+  },
+  {
+    ID: 'CRITICAL_SERVICE_RECOVERED',
+    Category: 'Services',
+    Name: 'Monitored Service Recovered',
+    Summary: 'has a monitored service return to its expected state',
+  },
   {
     ID: 'DISPLAY_CONNECTED',
     Category: 'Displays',
