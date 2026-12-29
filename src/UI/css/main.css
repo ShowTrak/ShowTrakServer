@@ -4180,6 +4180,7 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.3rem;
+  justify-content: flex-end;
 }
 
 .SHOWTRAK_NET_COND_ADDRESS input {
