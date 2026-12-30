@@ -93,9 +93,8 @@ class Client {
   OperatingSystem: string | null;
   GroupID: number | null;
   Weight: number;
-  // The MAC of the interface serving the active socket IP, the "primary"
-  // address, kept for display and back-compat. Waking uses MacAddresses below,
-  // which is the full set; this is only ever one of them.
+  // The MAC of the interface serving the active socket IP, kept for display and
+  // back-compat. Waking uses MacAddresses below, the full set.
   MacAddress: string | null;
   // Every MAC this client is known by, newest-last. Backed by the
   // ClientMacAddresses table and hydrated on load; see AddMacAddress /

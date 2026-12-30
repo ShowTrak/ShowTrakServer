@@ -1,14 +1,9 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
-  ClientView,
   ExecutionOutputView,
-  GroupView,
   OSCBulkActionType,
   ResultTuple,
-  SettingGroupView,
-  SettingView,
   ShowTrakAPI,
-  USBDevice,
 } from '@showtrak/protocol';
 import type { ShowOpenedAPI } from './common/show-opened';
 import type { NewKeyAPI } from './common/key-change';
@@ -467,51 +462,19 @@ const API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI = {
       ): [OSCBulkActionType, string[], string | null] => [Type, Targets, Args]
     ),
   PlaySound: (Callback) => subscribe('PlaySound', Callback),
-  Notify: (Callback) =>
-    subscribe(
-      'Notify',
-      Callback,
-      (Message: string, Type: string, Duration: number): [string, string, number] => [
-        Message,
-        Type,
-        Duration,
-      ]
-    ),
+  Notify: (Callback) => subscribe('Notify', Callback),
   DebugTrafficEntry: (Callback) => subscribe('DebugTrafficEntry', Callback),
   SetOSCList: (Callback) => subscribe('SetOSCList', Callback),
   SetDevicesPendingAdoption: (Callback) => subscribe('SetDevicesPendingAdoption', Callback),
-  SetFullClientList: (Callback) =>
-    subscribe(
-      'SetFullClientList',
-      Callback,
-      (Clients: ClientView[], Groups: GroupView[]): [ClientView[], GroupView[]] => [Clients, Groups]
-    ),
+  SetFullClientList: (Callback) => subscribe('SetFullClientList', Callback),
   SetScriptList: (Callback) => subscribe('SetScriptList', Callback),
   ClientUpdated: (Callback) => subscribe('ClientUpdated', Callback),
   ClientPatches: (Callback) => subscribe('ClientPatches', Callback),
   UpdateScriptExecutions: (Callback) => subscribe('UpdateScriptExecutions', Callback),
   ShutdownRequested: (Callback) => subscribe('ShutdownRequested', Callback, (): [] => []),
-  USBDeviceAdded: (Callback) =>
-    subscribe(
-      'USBDeviceAdded',
-      Callback,
-      (Client: ClientView, Device: USBDevice): [ClientView, USBDevice] => [Client, Device]
-    ),
-  USBDeviceRemoved: (Callback) =>
-    subscribe(
-      'USBDeviceRemoved',
-      Callback,
-      (Client: ClientView, Device: USBDevice): [ClientView, USBDevice] => [Client, Device]
-    ),
-  UpdateSettings: (Callback) =>
-    subscribe(
-      'UpdateSettings',
-      Callback,
-      (
-        Settings: SettingView[],
-        SettingsGroups: SettingGroupView[]
-      ): [SettingView[], SettingGroupView[]] => [Settings, SettingsGroups]
-    ),
+  USBDeviceAdded: (Callback) => subscribe('USBDeviceAdded', Callback),
+  USBDeviceRemoved: (Callback) => subscribe('USBDeviceRemoved', Callback),
+  UpdateSettings: (Callback) => subscribe('UpdateSettings', Callback),
   SetSetting: async (Key, Value) => invoke('SetSetting', Key, Value),
   WakeOnLan: async (Targets) => invoke('WakeOnLan', Targets),
   IdentifyClient: async (UUID) => invoke('IdentifyClient', UUID),
