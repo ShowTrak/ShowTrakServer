@@ -133,7 +133,9 @@ async function Reach(
   if (Err || !Client) return Fail(Err || 'Client not found.');
   const Blocked = await Purpose.Block(Client);
   if (Blocked) return Fail(Blocked);
-  if (!Offers.has(UUID)) return Fail('Update ShowTrak Client on this machine to send files to it.');
+  const Offer = Offers.get(UUID);
+  if (!Offer) return Fail('Update ShowTrak Client on this machine to send files to it.');
+  if (Offer.Availability.Disabled) return Fail('File Management is disabled on this client.');
   if (!OfferedTo(UUID, PurposeName, Direction)) return Fail('This client does not take files.');
   return Ok({ Client, Purpose });
 }

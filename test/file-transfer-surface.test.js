@@ -97,6 +97,8 @@ test('of what a client offers, only what this server knows is kept', () => {
     }),
     { Offers: [{ Purpose: 'remote-desktop', Directions: ['to-client'] }] }
   );
+  assert.deepEqual(Read({ Disabled: true }), { Disabled: true, Offers: [] });
+  assert.deepEqual(Read({ Disabled: 'no', Offers: [] }), { Offers: [] });
   for (const Odd of [{}, { Offers: 'all' }, { Offers: [null, { Purpose: 'remote-desktop' }] }]) {
     assert.deepEqual(Read(Odd), { Offers: [] });
   }

@@ -201,6 +201,8 @@ test('nothing is sent to a client that does not take part, or not now', async (t
 
   H.Manager.SetAvailability(H.socket, { Offers: [] });
   assert.match(await why(), /does not take files/);
+  H.Manager.SetAvailability(H.socket, { Disabled: true, Offers: [] });
+  assert.equal(await why(), 'File Management is disabled on this client.');
   H.Manager.SetAvailability(H.socket, OFFER);
   H.state.blocked = 'Not now.';
   assert.equal(await why(), 'Not now.');

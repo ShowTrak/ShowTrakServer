@@ -50,7 +50,7 @@ export function FileTransferAvailability(value: unknown): FileTransferAvailabili
       Directions: DIRECTIONS.filter((Direction) => Given.includes(Direction)),
     });
   }
-  return { Offers };
+  return { ...(value.Disabled === true ? { Disabled: true as const } : null), Offers };
 }
 
 export function FileTransferStartResult(value: unknown): FileTransferStartResultPayload {
