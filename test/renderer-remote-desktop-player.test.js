@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 //
 // Loaded from dist-test/ (see test/renderer-utils.test.js for why).
 const { DecoderChoice, FrameLedger } = require('../dist-test/UI/js/app/lib/remote-desktop-frames');
-const { Rig, Turn } = require('./helpers/remote-desktop-player-rig');
+const { Rig, Tick, Turn } = require('./helpers/remote-desktop-player-rig');
 
 const CONFIG = { codec: 'avc1.42E01F', width: 1920, height: 1080, fps: 30 };
 
@@ -247,11 +247,11 @@ test('a window that cannot be seen is no reason to doubt the video element', asy
   State.Hidden = true;
   await Push(1, true);
   Decoder().Out();
-  t.mock.timers.tick(10_000);
+  Tick(t, 10_000);
   assert.deepEqual([Log.Acks, Log.Errors, Video.hidden], [[1], 0, false]);
   State.Hidden = false;
   State.Shown();
-  t.mock.timers.tick(10_000);
+  Tick(t, 10_000);
   assert.deepEqual([Log.First, Log.Errors], [1, 0]);
 });
 
@@ -293,10 +293,10 @@ test('a video element that shows nothing gives way to the canvas, for good', asy
   await First.Push(1, true);
   First.Decoder().Out();
   First.Video.clientWidth = 0;
-  t.mock.timers.tick(3000);
+  Tick(t, 3000);
   assert.equal(First.Video.hidden, false, 'a dialog still opening shows nothing yet');
   First.Video.clientWidth = 960;
-  t.mock.timers.tick(1500);
+  Tick(t, 1500);
   assert.deepEqual([First.Video.hidden, First.Canvas.hidden], [true, false]);
   assert.deepEqual([First.Log.Errors, First.State.Tracks[0].Stopped], [1, true]);
   assert.equal(First.Log.Keys, 1, 'a picture that stands still has to come once more');

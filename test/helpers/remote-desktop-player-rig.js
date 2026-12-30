@@ -6,6 +6,11 @@ const { RemoteDesktopPlayer } = require('../../dist-test/UI/js/app/lib/remote-de
 
 const Turn = () => new Promise((Resolve) => setImmediate(Resolve));
 
+/** In small steps: the mock clock starts a timer begun within a tick at that tick's end. */
+function Tick(Test, Ms) {
+  for (let Left = Ms; Left > 0; Left -= 100) Test.mock.timers.tick(Math.min(Left, 100));
+}
+
 /** What takes frames and shows them in a video element. */
 const FakeTrack = (State) =>
   class {
@@ -79,15 +84,19 @@ function Rig(Test, { Supports = () => true, Video: WithVideo = false } = {}) {
     /** Hand out the picture of the oldest frame that is still in here. */
     Out() {
       const Chunk = this.Chunks.shift();
-      const Frame = {
-        timestamp: Chunk.timestamp,
-        displayWidth: 1920,
-        displayHeight: 1080,
-        copyTo: () => new Promise((Resolve, Reject) => State.Copies.push({ Resolve, Reject })),
-        close: () => State.Open.delete(Frame),
+      const Make = () => {
+        const Frame = {
+          timestamp: Chunk.timestamp,
+          displayWidth: 1920,
+          displayHeight: 1080,
+          copyTo: () => new Promise((Resolve, Reject) => State.Copies.push({ Resolve, Reject })),
+          close: () => State.Open.delete(Frame),
+          clone: Make,
+        };
+        State.Open.add(Frame);
+        return Frame;
       };
-      State.Open.add(Frame);
-      this.Init.output(Frame);
+      this.Init.output(Make());
     }
     Fail() {
       this.state = 'closed';
@@ -190,4 +199,4 @@ function Rig(Test, { Supports = () => true, Video: WithVideo = false } = {}) {
   };
 }
 
-module.exports = { Rig, Turn };
+module.exports = { Rig, Tick, Turn };

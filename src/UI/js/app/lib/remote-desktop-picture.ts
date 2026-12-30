@@ -15,6 +15,8 @@ import { DrawsInSoftware, FrameCopier, IsKnownSoftware } from './remote-desktop-
 
 // The first picture is on the screen within this, or the video element is no good here.
 const FIRST_WITHIN_MS = 1500;
+// Until then the video element is given its picture again this often.
+const FIRST_AGAIN_MS = 100;
 // Of the picture's width, the least the display makes a good small picture of.
 const LEAST_FOR_VIDEO = 0.5;
 
@@ -51,6 +53,8 @@ interface PictureOutput {
   Resize(Pane: Size): void;
   /** The window cannot be seen, so nothing is drawn until it can. */
   Unseen(): void;
+  /** The other output takes over. What is on the screen stays until that one has a picture. */
+  Leave(): void;
   Close(): void;
 }
 
@@ -99,6 +103,11 @@ class VideoOutput implements PictureOutput {
   private Begun = false;
   private Watch: ReturnType<typeof setTimeout> | null = null;
   private FirstCallback = 0;
+  /**
+   * The newest picture, until one is on the screen. What comes before the element has
+   * taken up its new track is lost, and a screen that stands still sends no other.
+   */
+  private Unshown: VideoFrame | null = null;
   private Closed = false;
 
   static get IsPossible(): boolean {
@@ -120,9 +129,11 @@ class VideoOutput implements PictureOutput {
   Show(Frame: VideoFrame, Seq: number): void {
     this.Place.Fit({ Source: SizeOf(Frame) });
     if (!this.Begun) this.Begin();
-    this.Writer.write(Frame).catch((Err: unknown) => {
-      if (!this.Closed) this.Hooks.OnUseless(Err);
-    });
+    if (this.Watch) {
+      this.Unshown?.close();
+      this.Unshown = Frame.clone();
+    }
+    this.Write(Frame);
     this.Hooks.Settle(Seq, true);
   }
 
@@ -134,11 +145,14 @@ class VideoOutput implements PictureOutput {
     // The element passes over what it cannot show, and has the newest when it can.
   }
 
+  Leave(): void {
+    this.EndWatch();
+    this.Video.cancelVideoFrameCallback(this.FirstCallback);
+  }
+
   Close(): void {
     this.Closed = true;
-    if (this.Watch) clearTimeout(this.Watch);
-    this.Watch = null;
-    this.Video.cancelVideoFrameCallback(this.FirstCallback);
+    this.Leave();
     this.Track.stop();
     this.Video.srcObject = null;
   }
@@ -146,21 +160,38 @@ class VideoOutput implements PictureOutput {
   private Begin(): void {
     this.Begun = true;
     this.FirstCallback = this.Video.requestVideoFrameCallback(() => {
-      if (this.Watch) clearTimeout(this.Watch);
-      this.Watch = null;
+      this.EndWatch();
       this.Hooks.OnFirstPicture();
     });
-    this.WatchFirst();
+    this.WatchFirst(FIRST_WITHIN_MS);
   }
 
-  private WatchFirst(): void {
+  private WatchFirst(Left: number): void {
     this.Watch = setTimeout(() => {
-      this.Watch = null;
       // Nothing is shown in a window that cannot be seen, or a dialog still opening:
       // that is no fault.
-      if (document.hidden || !this.Video.clientWidth) this.WatchFirst();
-      else this.Hooks.OnUseless(new Error('The video element showed nothing.'));
-    }, FIRST_WITHIN_MS);
+      if (document.hidden || !this.Video.clientWidth) this.WatchFirst(FIRST_WITHIN_MS);
+      else if (Left > FIRST_AGAIN_MS) {
+        this.WatchFirst(Left - FIRST_AGAIN_MS);
+        if (this.Unshown) this.Write(this.Unshown.clone());
+      } else {
+        this.EndWatch();
+        this.Hooks.OnUseless(new Error('The video element showed nothing.'));
+      }
+    }, FIRST_AGAIN_MS);
+  }
+
+  private EndWatch(): void {
+    if (this.Watch) clearTimeout(this.Watch);
+    this.Watch = null;
+    this.Unshown?.close();
+    this.Unshown = null;
+  }
+
+  private Write(Frame: VideoFrame): void {
+    this.Writer.write(Frame).catch((Err: unknown) => {
+      if (!this.Closed) this.Hooks.OnUseless(Err);
+    });
   }
 }
 
@@ -216,6 +247,11 @@ class CanvasOutput implements PictureOutput {
     // The one waiting for that is acknowledged now, or the client would take the wait
     // for a slow link.
     if (this.Held) this.Hooks.Settle(this.Held.Seq, false);
+  }
+
+  Leave(): void {
+    // What it still holds is accounted for: it will not be drawn any more.
+    this.Unseen();
   }
 
   Close(): void {
@@ -357,8 +393,7 @@ export class RemoteDesktopPicture {
   }
 
   private Change(): void {
-    // What it still holds is accounted for: it will not be drawn any more.
-    this.Output.Unseen();
+    this.Output.Leave();
     this.Former?.Close();
     this.Former = this.Output;
     this.InVideo = !this.InVideo;
