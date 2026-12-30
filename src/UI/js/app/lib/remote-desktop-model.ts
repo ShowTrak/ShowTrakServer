@@ -168,8 +168,6 @@ export interface ViewerInput {
   Notice: string | null;
   /** What the keys that let go of control are called here. */
   LetGoKeys: string;
-  /** Whether what is typed goes to the client right now. */
-  HasKeyboard: boolean;
   /** This viewer is the client's own window, rather than what stays behind it. */
   IsPopout: boolean;
 }
@@ -268,9 +266,7 @@ function StatusOf(Input: ViewerInput, Block: string | null): string {
         ? 'The program in front runs as administrator. Reconnect to control it.'
         : 'The program in front runs as administrator. Controlling it needs the desktop service.';
     }
-    return Input.HasKeyboard
-      ? `In control. ${Input.LetGoKeys} lets go.`
-      : `In control. Click the picture to type. ${Input.LetGoKeys} lets go.`;
+    return `In control. ${Input.LetGoKeys} lets go.`;
   }
   return Block ? `View only. ${Block}` : 'View only';
 }
@@ -286,7 +282,6 @@ function NoteOf(Input: ViewerInput): ViewerNote | null {
     const Then = ServiceIsReady(Input) ? 'Reconnect to control it' : 'Needs the desktop service';
     return Note(`Runs as administrator. ${Then}`);
   }
-  if (!Input.HasKeyboard) return Note('Click the picture to type');
   return Note(`${Input.LetGoKeys} lets go`, true);
 }
 

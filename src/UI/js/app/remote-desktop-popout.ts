@@ -18,15 +18,21 @@ const FirstScreen = Number(Query.get('screen')) || null;
 let Client: ClientView | null = null;
 let FeatureEnabled = true;
 let Started = false;
+let InControl = false;
 
 const View = new RemoteDesktopView(document.getElementById('POPOUT_VIEW')!, {
   FeatureEnabled: () => FeatureEnabled,
   IsPopout: true,
+  OnControl: (On) => {
+    InControl = On;
+    Render();
+  },
 });
 
 function Render(): void {
   if (!Client) return;
-  const Title = `${Client.Nickname || Client.Hostname || Client.UUID} - Remote Desktop`;
+  const Name = Client.Nickname || Client.Hostname || Client.UUID;
+  const Title = `${Name} - ${InControl ? 'Remote Control' : 'View Only'}`;
   if (document.title !== Title) {
     // The window's own name, for the taskbar and the window list, follows.
     document.title = Title;

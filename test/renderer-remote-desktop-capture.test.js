@@ -30,7 +30,6 @@ function Rig(t) {
     PictureBox: () => ({ X: 0, Y: 0, Width: 100, Height: 100 }),
     Input: new RemoteDesktopInput((Events) => Sent.push(...Events), 'linux', Clock),
     OnLetGo: () => undefined,
-    OnKeyboard: () => undefined,
   });
   t.after(() => {
     Stop();

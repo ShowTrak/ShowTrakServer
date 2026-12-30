@@ -21,12 +21,10 @@ export interface CaptureTarget {
   Input: RemoteDesktopInput;
   /** The operator pressed the keys that let go of control. */
   OnLetGo: () => void;
-  /** Whether what is typed goes to the client changed. */
-  OnKeyboard: () => void;
 }
 
 /** Whether what is typed goes to the client. */
-export function HasKeyboard(Stage: HTMLElement): boolean {
+function HasKeyboard(Stage: HTMLElement): boolean {
   const Active = document.activeElement;
   return document.hasFocus() && (Active === Stage || !Active || Active === document.body);
 }
@@ -110,12 +108,9 @@ export function CaptureInput(Target: CaptureTarget): () => void {
   const Lost = (): void => {
     Pressed = false;
     Input.LetGo();
-    Target.OnKeyboard();
   };
   Stage.addEventListener('blur', Lost, { signal });
-  Stage.addEventListener('focus', Target.OnKeyboard, { signal });
   window.addEventListener('blur', Lost, { signal });
-  window.addEventListener('focus', Target.OnKeyboard, { signal });
   document.addEventListener(
     'visibilitychange',
     () => {

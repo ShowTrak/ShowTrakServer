@@ -15,13 +15,13 @@ export interface ControlHooks {
   Send(Events: RemoteDesktopInputEvent[]): void;
   /** The operator pressed the keys for it. */
   OnLetGo(): void;
-  /** Whether what is typed goes to the client changed. */
-  OnKeyboard(): void;
   OnNoAnswer(): void;
 }
 
 export class RemoteDesktopControl {
   State: RemoteDesktopControlState = 'off';
+  /** Kept from the monitor shown before, and asked for again once this one is there. */
+  Carried = false;
   /** Why it was refused when it was asked for. */
   Refused: RemoteDesktopControlBlock | null = null;
   /** Mouse and keyboard on their way to the client; null while they are not. */
@@ -34,6 +34,12 @@ export class RemoteDesktopControl {
     private readonly Platform: KeyPlatform,
     private readonly Hooks: ControlHooks
   ) {}
+
+  /** The next session is another monitor of the same client: control goes on there. */
+  Carry(): void {
+    this.State = 'asked';
+    this.Carried = true;
+  }
 
   /** The client has been asked, or is about to be. */
   Await(): void {
@@ -56,9 +62,11 @@ export class RemoteDesktopControl {
       },
       Input: this.Input,
       OnLetGo: this.Hooks.OnLetGo,
-      OnKeyboard: this.Hooks.OnKeyboard,
     });
-    this.Parts.Stage.focus({ preventScroll: true });
+    // An arrow key that chose the monitor may be followed by another.
+    if (!this.Parts.Screens.contains(document.activeElement)) {
+      this.Parts.Stage.focus({ preventScroll: true });
+    }
     this.KeepSystemKeys();
   }
 
@@ -66,6 +74,7 @@ export class RemoteDesktopControl {
   Leave(): void {
     this.StopTimer();
     this.State = 'off';
+    this.Carried = false;
     this.Detach();
     this.KeepSystemKeys();
   }

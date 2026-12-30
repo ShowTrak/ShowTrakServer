@@ -27,7 +27,7 @@ function Rig(t, { InControl = false, TopAt = 8 } = {}) {
   const Root = Part({
     classList: {
       add: (Name) => Classes.add(Name),
-      remove: (Name) => Classes.delete(Name),
+      remove: (...Names) => Names.forEach((Name) => Classes.delete(Name)),
       toggle: (Name, On) => (On ? Classes.add(Name) : Classes.delete(Name)),
     },
     getBoundingClientRect: () => ({ left: 0, top: 32, width: WIDTH }),
@@ -98,7 +98,11 @@ test('the edge is thin where a click there is for the client, and only near the 
     IsAtEdge({ X: 600, Y: 0, Width: WIDTH, FullScreen: true, InControl: true, ...Extra });
   assert.equal(At({}), true);
   assert.equal(At({ Y: 2 }), true);
-  assert.equal(At({ Y: 3 }), false);
+  assert.equal(At({ X: 450, Y: 2 }), true);
+  assert.equal(At({ X: 450, Y: 3 }), false);
+  // But all of the bar that shows where to go.
+  assert.equal(At({ Y: 9 }), true);
+  assert.equal(At({ Y: 10 }), false);
   // A pointer does not stop at the edge of a window as it does at that of a screen.
   assert.equal(At({ Y: 9, FullScreen: false }), true);
   assert.equal(At({ Y: 10, FullScreen: false }), false);
@@ -254,14 +258,12 @@ test('how to let go is told for a moment when control is taken, and is over with
   rig.float();
   rig.Island.TellHowToLetGo();
   assert.deepEqual([rig.shown(), rig.telling()], [true, true]);
-  // The pointer stays on it: the figures come back all the same.
+  // The pointer stays on it: another width would move the buttons from under that.
   rig.onIsland();
   rig.wait(TELL_FOR_MS + 10);
-  assert.deepEqual([rig.shown(), rig.telling()], [true, false]);
-  // Taken again just before that would have run out.
-  rig.Island.TellHowToLetGo();
-  rig.wait(TELL_FOR_MS - 500);
-  rig.Island.TellHowToLetGo();
-  rig.wait(TELL_FOR_MS - 500);
-  assert.equal(rig.telling(), true);
+  assert.deepEqual([rig.shown(), rig.telling()], [true, true]);
+  // It goes with the island.
+  rig.move(600, 300);
+  rig.wait(GONE);
+  assert.deepEqual([rig.shown(), rig.telling()], [false, false]);
 });

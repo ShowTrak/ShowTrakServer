@@ -10681,9 +10681,9 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
 /* --- The viewer --------------------------------------------------------------- */
 
 .remote-desktop {
-  /* In control: the frame, the toggle and the line under the picture. */
-  --rd-control: #ffb020;
-  --rd-frame: 3px;
+  /* In control: the switch, and the lines that say so, lighter to be read on the dark. */
+  --rd-control: rgb(var(--accent-rgb));
+  --rd-control-text: #b9a8f2;
   /* Every control is this tall, and an icon as wide. */
   --rd-size: 1.875rem;
   position: relative;
@@ -10755,6 +10755,10 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
   grid-auto-columns: 1fr;
   grid-auto-flow: column;
   height: var(--rd-size);
+  /* Lighter than the app's other switches: on something as dark as they are, this one
+     looked like buttons apart. */
+  background: rgb(255 255 255 / 0.12);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.14);
 }
 
 .remote-desktop-slider > .st-segmented-toggle-btn {
@@ -10777,7 +10781,7 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
   grid-row: 1;
   grid-column: 1;
   border-radius: calc(var(--ctl-r) - var(--st-seg-pad));
-  background: rgb(255 255 255 / 0.18);
+  background: rgb(255 255 255 / 0.3);
   opacity: 0;
   transform: translateX(calc(var(--rd-at, 0) * 100%));
   transition:
@@ -10808,7 +10812,7 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
 }
 
 .remote-desktop.is-in-control .remote-desktop-control > [data-rd='control'] {
-  color: #1f1400;
+  color: #fff;
 }
 
 /* About the screen whose number the pointer is on. */
@@ -10940,11 +10944,10 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
   touch-action: none;
 }
 
-/* What the picture is fitted into. The room round it is for the frame, which
-   must not cover any of the picture. */
+/* What the picture is fitted into, clear of the round corners. */
 .remote-desktop-pane {
   position: absolute;
-  inset: calc(var(--rd-frame) + 1px);
+  inset: 4px;
 }
 
 .remote-desktop-picture,
@@ -10973,11 +10976,6 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11'%3E%3Ccircle cx='5.5' cy='5.5' r='4' fill='%23fff' stroke='%23000' stroke-width='1.5'/%3E%3C/svg%3E")
       5 5,
     crosshair;
-}
-
-/* In control, and nobody can miss it. */
-.remote-desktop.is-in-control .remote-desktop-frame {
-  box-shadow: 0 0 0 var(--rd-frame) var(--rd-control);
 }
 
 /* Without a picture: what is going on, in the same place and
@@ -11059,7 +11057,7 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
 }
 
 .remote-desktop.is-in-control .remote-desktop-status {
-  color: var(--rd-control);
+  color: var(--rd-control-text);
   font-weight: 600;
 }
 
@@ -11099,11 +11097,6 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
   inset: 0;
 }
 
-/* There is no room round the picture here: the frame lies over its edge. */
-.remote-desktop.is-floating.is-in-control .remote-desktop-frame {
-  box-shadow: inset 0 0 0 var(--rd-frame) var(--rd-control);
-}
-
 .remote-desktop.is-floating .remote-desktop-foot {
   display: none;
 }
@@ -11121,7 +11114,7 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 0.25rem 0.75rem;
+  gap: 0.25rem;
   width: fit-content;
   margin-inline: auto;
   padding: var(--island-pad);
@@ -11143,6 +11136,33 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
   pointer-events: auto;
   transform: none;
   transition-timing-function: ease-out;
+}
+
+/* Where to rest the pointer for the island, while that is away. Seen on any picture: light,
+   with a dark edge. */
+.remote-desktop-handle {
+  display: none;
+}
+
+.remote-desktop.is-floating .remote-desktop-handle {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  z-index: var(--z-float);
+  display: block;
+  width: 7.5rem;
+  max-width: 40%;
+  height: 4px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.75);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+  transform: translateX(-50%);
+  transition: opacity 0.18s ease;
+}
+
+.remote-desktop.is-floating.has-island .remote-desktop-handle {
+  opacity: 0;
 }
 
 /* In full screen a Mac's menu bar, and a window's title bar under it, come down over the
@@ -11174,7 +11194,7 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
 .remote-desktop.is-floating .remote-desktop-note {
   display: grid;
   align-items: center;
-  justify-items: end;
+  justify-items: start;
   min-width: 6.25rem;
   max-width: 100%;
   padding-inline: 0.25rem;
@@ -11189,14 +11209,18 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
-  color: var(--rd-control);
+  color: var(--rd-control-text);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* Which of the two it is. How to let go is said when control is taken; after that the
-   Control button's tooltip has it. */
-.remote-desktop:not(.is-telling) .remote-desktop-note-text.is-passing,
+/* How to let go is said when control is taken; after that the Control button's tooltip
+   has it. */
+.remote-desktop:not(.is-telling) .remote-desktop-note-text.is-passing {
+  display: none;
+}
+
+/* Which of the two it is. */
 .remote-desktop-note-text:not(:empty, .is-passing) + .remote-desktop-figures,
 .remote-desktop.is-telling .remote-desktop-note-text:not(:empty) + .remote-desktop-figures {
   visibility: hidden;
@@ -11209,6 +11233,7 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
 
 @media (prefers-reduced-motion: reduce) {
   .remote-desktop-thumb,
+  .remote-desktop.is-floating .remote-desktop-handle,
   .remote-desktop.is-floating .remote-desktop-top {
     transition: none;
   }

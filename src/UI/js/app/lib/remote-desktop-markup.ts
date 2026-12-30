@@ -2,7 +2,7 @@
 // HTML because three pages show it: a client's view modal, the wall, and a client's
 // own window.
 //
-// Its controls are icons of one size, named by their tooltips. Only View and Control
+// Its controls are icons of one size, each named by a popover (./remote-desktop-popover). Only View and Control
 // are words: that is the one choice nobody may mistake.
 import { REMOTE_DESKTOP_QUALITY_NAMES } from '../../../../common/remote-desktop';
 import { QUALITIES } from './remote-desktop-model';
@@ -18,7 +18,7 @@ const QUALITY_ITEMS = QUALITIES.map(
 ).join('');
 
 const Icon = (Part: string, Glyph: string, Words: string, More = ''): string =>
-  `<button type="button" class="btn btn-sm btn-light remote-desktop-icon" data-rd="${Part}" title="${Words}" aria-label="${Words}"${More}><i class="bi ${Glyph}" aria-hidden="true"></i></button>`;
+  `<button type="button" class="btn btn-sm btn-light remote-desktop-icon" data-rd="${Part}" aria-label="${Words}"${More}><i class="bi ${Glyph}" aria-hidden="true"></i></button>`;
 const MENU = ' aria-haspopup="menu" aria-expanded="false"';
 // Which of them is chosen: one shape that slides from one to the next.
 const THUMB = '<span class="remote-desktop-thumb" aria-hidden="true"></span>';
@@ -60,6 +60,7 @@ const VIEWER_HTML = `
       <span class="remote-desktop-figures" data-rd="note-figures"></span>
     </div>
   </div>
+  <div class="remote-desktop-handle" aria-hidden="true"></div>
   <div class="remote-desktop-stage" data-rd="stage" role="group" tabindex="-1" aria-label="The client's screen">
     <div class="remote-desktop-pane" data-rd="pane">
       <video class="remote-desktop-picture" data-rd="video" muted playsinline disablepictureinpicture disableremoteplayback tabindex="-1" hidden></video>
@@ -186,9 +187,8 @@ export function SetText(Line: HTMLElement, Text: string): void {
   if (Line.textContent !== Text) Line.textContent = Text;
 }
 
-/** An icon button: the icon, and the words for its tooltip and screen readers. */
+/** An icon button: the icon, and the words for its popover and screen readers. */
 export function SetIconButton(Button: HTMLElement, Icon: string, Words: string): void {
   Button.innerHTML = `<i class="bi ${Icon}" aria-hidden="true"></i>`;
-  Button.title = Words;
   Button.setAttribute('aria-label', Words);
 }

@@ -77,7 +77,7 @@ export async function OpenPopoutWindow(
     return [null, true];
   }
   const Window = CreateSideWindow({
-    Title: `${ClientDisplayName(Client)} - Remote Desktop`,
+    Title: `${ClientDisplayName(Client)} - View Only`,
     Page: 'remote-desktop-popout.html',
     Query: { client: UUID, ...(ScreenNumber ? { screen: String(ScreenNumber) } : {}) },
     Place: PlaceFor(UUID),

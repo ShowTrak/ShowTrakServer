@@ -5,6 +5,7 @@
 // It is one choice, as radio buttons are: Tab reaches the chosen number, and the arrow
 // keys move the choice.
 import type { ScreenOption } from './remote-desktop-model';
+import { HidePopover, ShowPopover } from './remote-desktop-popover';
 
 export interface ScreenPicker {
   /** Show these, with one of them chosen. Nothing is made again unless they changed. */
@@ -19,10 +20,10 @@ export function DescribeScreen(Screen: ScreenOption): string {
     .join(', ');
 }
 
-/** The popover's two lines: what it is called, and what is known of it. */
-export function ScreenPopoverLines(Screen: ScreenOption): [string, string] {
-  const Known = [Screen.Size, Screen.Primary ? 'Primary' : ''].filter(Boolean);
-  return [Screen.Name || `Screen ${Screen.Number}`, Known.join(' · ')];
+/** The popover's lines: what it is called, and what is known of it. */
+export function ScreenPopoverLines(Screen: ScreenOption): string[] {
+  const Known = [Screen.Size, Screen.Primary ? 'Primary' : ''].filter(Boolean).join(' · ');
+  return [Screen.Name || `Screen ${Screen.Number}`, Known].filter(Boolean);
 }
 
 /** Where an arrow key takes the choice, round the ends. Null for any other key. */
@@ -33,8 +34,6 @@ export function NextChoice(Key: string, At: number, Count: number): number | nul
   if (Key === 'Home') return 0;
   return Key === 'End' ? Count - 1 : null;
 }
-
-const GAP_PX = 6;
 
 /**
  * `OnPick` hears of a number that was not the chosen one, and whether the keyboard
@@ -50,35 +49,20 @@ export function CreateScreenPicker(
   let Buttons: HTMLButtonElement[] = [];
   let Made = '';
 
-  const HidePopover = (): void => Popover.classList.add('d-none');
+  const Hide = (): void => HidePopover(Popover);
   const IndexOf = (Event: Event): number =>
     Buttons.findIndex((Button) => Button.contains(Event.target as Node | null));
 
-  const ShowPopover = (At: number): void => {
+  const Tell = (At: number): void => {
     const [Screen, Button] = [Screens[At], Buttons[At]];
-    const Room = Popover.parentElement?.getBoundingClientRect();
-    if (!Screen || !Button || !Room) return;
-    const [Name, Known] = ScreenPopoverLines(Screen);
-    const Title = document.createElement('div');
-    Title.className = 'remote-desktop-popover-title';
-    Title.textContent = Name;
-    const Detail = document.createElement('div');
-    Detail.textContent = Known;
-    Popover.replaceChildren(Title, ...(Known ? [Detail] : []));
-    Popover.classList.remove('d-none');
-    // Under its number, and inside the viewer, which is all there is in full screen.
-    const Here = Button.getBoundingClientRect();
-    const Middle = Here.left + Here.width / 2 - Room.left;
-    const Most = Room.width - Popover.offsetWidth - GAP_PX;
-    Popover.style.left = `${Math.max(GAP_PX, Math.min(Middle - Popover.offsetWidth / 2, Most))}px`;
-    Popover.style.top = `${Here.bottom - Room.top + GAP_PX}px`;
+    if (Screen && Button) ShowPopover(Popover, Button, ScreenPopoverLines(Screen));
   };
 
   Track.addEventListener(
     'click',
     (Event) => {
       const Picked = Screens[IndexOf(Event)];
-      HidePopover();
+      Hide();
       if (Picked && Track.dataset.shown !== String(Picked.Number)) OnPick(Picked.Number, false);
     },
     { signal }
@@ -97,20 +81,20 @@ export function CreateScreenPicker(
     },
     { signal }
   );
-  Track.addEventListener('pointerover', (Event) => ShowPopover(IndexOf(Event)), { signal });
-  Track.addEventListener('pointerleave', HidePopover, { signal });
+  Track.addEventListener('pointerover', (Event) => Tell(IndexOf(Event)), { signal });
+  Track.addEventListener('pointerleave', Hide, { signal });
   Track.addEventListener(
     'focusin',
     (Event) => {
-      if ((Event.target as Element).matches(':focus-visible')) ShowPopover(IndexOf(Event));
+      if ((Event.target as Element).matches(':focus-visible')) Tell(IndexOf(Event));
     },
     { signal }
   );
-  Track.addEventListener('focusout', HidePopover, { signal });
+  Track.addEventListener('focusout', Hide, { signal });
 
   const Make = (): void => {
     for (const Button of Buttons) Button.remove();
-    HidePopover();
+    Hide();
     Buttons = Screens.map((Screen) => {
       const Button = document.createElement('button');
       Button.type = 'button';
@@ -125,7 +109,7 @@ export function CreateScreenPicker(
   };
 
   return {
-    HidePopover,
+    HidePopover: Hide,
     Draw(Next, Shown, Disabled) {
       Screens = Next;
       const Wanted = JSON.stringify(Next.map((Screen) => [Screen.Number, DescribeScreen(Screen)]));

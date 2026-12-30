@@ -60,13 +60,12 @@ function FillShortcuts(Menu: HTMLElement, Shortcuts: readonly Shortcut[], Model:
 }
 
 function SetWords(Button: HTMLElement, Words: string): void {
-  Button.title = Words;
   Button.setAttribute('aria-label', Words);
 }
 
 // Not for nothing: a click that is on its way loses the icon it went down on.
 function SetIcon(Button: HTMLElement, Icon: string, Words: string): void {
-  if (Button.title !== Words) SetIconButton(Button, Icon, Words);
+  if (Button.ariaLabel !== Words) SetIconButton(Button, Icon, Words);
 }
 
 function SetPressed(Button: HTMLButtonElement, On: boolean): void {

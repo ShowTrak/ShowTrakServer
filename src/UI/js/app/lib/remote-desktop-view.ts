@@ -5,9 +5,8 @@
 // comes in as hooks.
 //
 // A session opens showing the screen only. Control is a choice of the
-// operator's, made again for every session, and while it is on nobody can miss
-// it: the picture has a coloured frame, and the line under it says which keys
-// let go. The decoder, the listeners and the last picture live as long as the
+// operator's, made again for every client, and kept when another of its monitors is
+// shown. The switch says which it is, and so does the title of a client's own window. The decoder, the listeners and the last picture live as long as the
 // viewer: Dispose leaves nothing running.
 import type {
   RemoteDesktopAttention,
@@ -24,7 +23,6 @@ import {
   DescribeRemoteDesktopControlBlock,
   DescribeRemoteDesktopExit,
 } from '../../../../common/remote-desktop';
-import { HasKeyboard } from './remote-desktop-capture';
 import { RemoteDesktopControl } from './remote-desktop-control';
 import type { Box } from './remote-desktop-geometry';
 import { DrawPicture, DrawStatus, PlacePicture } from './remote-desktop-draw';
@@ -48,6 +46,7 @@ import { ReadPaste, StoredQuality, StoreQuality, ToggleFullScreen } from './remo
 import { RemoteDesktopPlayer } from './remote-desktop-player';
 import { CreateScreenPicker, type ScreenPicker } from './remote-desktop-screens';
 import { SECURE_ATTENTION, ShortcutsFor } from './remote-desktop-shortcuts';
+import { LabelIcons } from './remote-desktop-popover';
 import { DrawToolbar, type ToolbarState } from './remote-desktop-toolbar';
 
 const SAY_MS = 5000;
@@ -60,6 +59,8 @@ export interface RemoteDesktopViewHooks {
   IsPopout?: boolean;
   /** The session goes on in another window. */
   OnMoved?(): void;
+  /** Control was taken, or let go of. */
+  OnControl?(On: boolean): void;
 }
 
 type Early =
@@ -106,6 +107,8 @@ export class RemoteDesktopView {
   /** What the server was last told about this session, for it to send fewer pictures. */
   private Attention: RemoteDesktopAttention | null = null;
   private Rendered = '';
+  /** What the page was last told about control. */
+  private ToldControl = false;
   private Disposed = false;
 
   constructor(
@@ -129,12 +132,12 @@ export class RemoteDesktopView {
       (Number, ByKeyboard) => this.PickScreen(Number, ByKeyboard),
       signal
     );
+    LabelIcons(this.Parts.Top, this.Parts.Popover, signal);
     this.Control = new RemoteDesktopControl(this.Parts, this.Platform, {
       Send: (Events) => {
         if (this.SessionID) window.API.SendRemoteDesktopInput(this.SessionID, Events);
       },
       OnLetGo: () => this.LetGo(),
-      OnKeyboard: () => this.Render(),
       OnNoAnswer: () => {
         this.LetGo();
         this.Say('The client did not answer.');
@@ -339,6 +342,8 @@ export class RemoteDesktopView {
       RequestKeyFrame: () => window.API.RequestRemoteDesktopKeyframe(SessionID),
       OnFirstPicture: () => {
         if (this.State === 'waiting') this.State = 'open';
+        // Not before: nobody should click on a monitor they cannot see yet.
+        if (this.Control.Carried) this.AskForControl();
         this.Render();
       },
       OnPlaced: (Picture) => {
@@ -422,9 +427,14 @@ export class RemoteDesktopView {
 
   private TakeControl(): void {
     if (!this.SessionID || this.Control.State !== 'off' || !this.Model().CanTakeControl) return;
+    this.AskForControl();
+    this.Render();
+  }
+
+  private AskForControl(): void {
+    if (!this.SessionID) return;
     this.Control.Await();
     this.Ask(window.API.SetRemoteDesktopControl(this.SessionID, true), () => this.LetGo());
-    this.Render();
   }
 
   private ControlAnswered(On: boolean, Reason: RemoteDesktopControlBlock | null): void {
@@ -439,7 +449,9 @@ export class RemoteDesktopView {
     if (Before !== 'asked' || !this.SessionID) return;
     this.Control.Take();
     this.Attend();
-    this.Island.TellHowToLetGo();
+    // Said when it was first taken.
+    if (!this.Control.Carried) this.Island.TellHowToLetGo();
+    this.Control.Carried = false;
   }
 
   /** To the picture, which is where the operator is at work. */
@@ -563,7 +575,12 @@ export class RemoteDesktopView {
     if (this.State === 'idle' || this.State === 'ended') {
       this.Remember(Number);
       this.Render();
-    } else this.Connect(Number);
+    } else {
+      const Keep = this.Control.State !== 'off';
+      this.Connect(Number);
+      if (Keep) this.Control.Carry();
+      this.Render();
+    }
     // The next arrow key is for the slider again.
     if (!ByKeyboard) this.GiveKeyboardBack();
   }
@@ -587,6 +604,7 @@ export class RemoteDesktopView {
   private async PopOut(): Promise<void> {
     const { Client } = this;
     if (!Client) return;
+    if (this.Control.Carried) this.AskForControl();
     this.Control.Detach();
     if (document.fullscreenElement) await document.exitFullscreen();
     const Err = ErrorOf(await window.API.PopOutRemoteDesktop(Client.UUID, this.Screen));
@@ -654,7 +672,6 @@ export class RemoteDesktopView {
       Desktop: this.Desktop,
       Notice: this.Notice,
       LetGoKeys: LetGoLabel(this.Platform),
-      HasKeyboard: this.IsInControl && HasKeyboard(this.Parts.Stage),
       IsPopout: this.Hooks.IsPopout === true,
     });
   }
@@ -687,6 +704,11 @@ export class RemoteDesktopView {
     const Signature = JSON.stringify([Model, Extra, this.Picture !== null]);
     if (Signature === this.Rendered) return;
     this.Rendered = Signature;
+    const Controlling = Model.InControl || Extra.Asked;
+    if (Controlling !== this.ToldControl) {
+      this.ToldControl = Controlling;
+      this.Hooks.OnControl?.(Controlling);
+    }
     this.Island.SetFloating(FullScreen || this.Hooks.IsPopout === true);
     DrawPicture(this.Parts, Model, this.Picture !== null);
     DrawStatus(this.Parts, Model, Extra, this.Client?.Nickname || this.Client?.Hostname || '');

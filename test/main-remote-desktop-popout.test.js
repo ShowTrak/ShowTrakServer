@@ -139,7 +139,7 @@ test('a client gets one window, as well guarded as the main one', async () => {
   );
   assert.equal(Preferences.devTools, false);
   assert.match(Preferences.preload, /bridge_main\.js$/);
-  assert.equal(Window.Options.title, 'FOH - Remote Desktop');
+  assert.equal(Window.Options.title, 'FOH - View Only');
   assert.match(Window.File, /UI[\\/]remote-desktop-popout\.html$/);
   assert.deepEqual(Window.query, { client: 'c1', screen: '2' });
   assert.deepEqual(H.state.popped, [['c1', true]]);

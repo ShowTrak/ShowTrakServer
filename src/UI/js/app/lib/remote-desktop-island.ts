@@ -1,6 +1,7 @@
 // Remote Desktop: the controls where the picture has all the room there is (full
 // screen, and a client's own window). They lie over it as a small island at the top,
-// and are out of sight until they are wanted.
+// and are out of sight until they are wanted. A thin bar at the edge shows where to rest
+// the pointer for them.
 //
 // The top of the picture is also where a Mac has its menus and Windows its title bars,
 // so the island comes only to a pointer that rests at the very edge, near the middle.
@@ -11,6 +12,8 @@
 /** How close to the edge counts, in pixels. In full screen the pointer stops there. */
 const EDGE_FULL_SCREEN_PX = 3;
 const EDGE_IN_WINDOW_PX = 10;
+/** The bar that shows where it comes from, with some room beside it (10-remote-desktop.css). */
+const HANDLE_WIDE_PX = 160;
 /** Nothing is being clicked on the client: a wider edge is in nobody's way. */
 const EDGE_VIEWING_PX = 36;
 /** The part of the width round the middle, at least as much as the island itself. */
@@ -38,14 +41,16 @@ export interface EdgeInput {
 export function IsAtEdge(Input: EdgeInput): boolean {
   const Edge = !Input.InControl
     ? EDGE_VIEWING_PX
-    : Input.FullScreen
+    : Input.FullScreen && !IsNearMiddle(Input.X, Input.Width, HANDLE_WIDE_PX)
       ? EDGE_FULL_SCREEN_PX
       : EDGE_IN_WINDOW_PX;
   return Input.Y >= 0 && Input.Y < Edge && IsNearMiddle(Input.X, Input.Width);
 }
 
-function IsNearMiddle(X: number, Width: number): boolean {
-  return Math.abs(X - Width / 2) <= Math.max(Width * MIDDLE_PART, MIDDLE_LEAST_PX) / 2;
+const MiddleOf = (Width: number): number => Math.max(Width * MIDDLE_PART, MIDDLE_LEAST_PX);
+
+function IsNearMiddle(X: number, Width: number, Part = MiddleOf(Width)): boolean {
+  return Math.abs(X - Width / 2) <= Part / 2;
 }
 
 type Timer = ReturnType<typeof setTimeout> | null;
@@ -58,7 +63,6 @@ export class RemoteDesktopIsland {
   private HoldUntil = 0;
   private Dwell: Timer = null;
   private Leave: Timer = null;
-  private Telling: Timer = null;
 
   constructor(
     private readonly Parts: { Root: HTMLElement; Top: HTMLElement; Stage: HTMLElement },
@@ -81,10 +85,7 @@ export class RemoteDesktopIsland {
       },
       { signal }
     );
-    signal.addEventListener('abort', () => {
-      this.StopTimers();
-      this.Telling = Clear(this.Telling);
-    });
+    signal.addEventListener('abort', () => this.StopTimers());
   }
 
   /** Over the picture, or in a place of its own above it. */
@@ -105,13 +106,13 @@ export class RemoteDesktopIsland {
     this.Show();
   }
 
-  /** Control was taken: which keys let go stands in place of the figures for a moment. */
+  /**
+   * Control was taken: which keys let go stands in place of the figures until the island
+   * goes. Not for less: it is another width, and would move the buttons under the mouse.
+   */
   TellHowToLetGo(): void {
     if (!this.Floating) return;
-    const { classList: Classes } = this.Parts.Root;
-    Classes.add('is-telling');
-    if (this.Telling) clearTimeout(this.Telling);
-    this.Telling = setTimeout(() => Classes.remove('is-telling'), TELL_FOR_MS);
+    this.Parts.Root.classList.add('is-telling');
     this.Reveal(TELL_FOR_MS);
   }
 
@@ -217,7 +218,7 @@ export class RemoteDesktopIsland {
     this.Over = false;
     if (!this.Shown) return;
     this.Shown = false;
-    this.Parts.Root.classList.remove('has-island');
+    this.Parts.Root.classList.remove('has-island', 'is-telling');
     this.OnHidden();
   }
 

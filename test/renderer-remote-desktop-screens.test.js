@@ -98,7 +98,7 @@ test('a screen is told by its name, its size and whether it is the primary one',
   ]);
   assert.deepEqual(ScreenPopoverLines(One), ['DELL U2720Q', '1920x1080 \u00b7 Primary']);
   assert.equal(DescribeScreen(One), 'Screen 1, DELL U2720Q, 1920x1080, Primary');
-  assert.deepEqual(ScreenPopoverLines(Two), ['Screen 2', '']);
+  assert.deepEqual(ScreenPopoverLines(Two), ['Screen 2']);
   assert.equal(DescribeScreen(Two), 'Screen 2');
 });
 
