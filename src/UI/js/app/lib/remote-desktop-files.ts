@@ -161,7 +161,8 @@ export class RemoteDesktopFiles {
   }
 
   private Part(Name: string): HTMLElement {
-    // The bar goes under the picture, above the line that is under both.
+    // The bar floats over the picture, beside it and not in it: what is clicked in there
+    // is clicked on the client.
     if (Name === 'stage-end') return this.Root.querySelector<HTMLElement>('[data-rd="stage"]')!;
     return this.Parts.get(Name)!;
   }

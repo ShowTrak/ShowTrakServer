@@ -61,18 +61,20 @@ const VIEWER_HTML = `
     </div>
   </div>
   <div class="remote-desktop-handle" aria-hidden="true"></div>
-  <div class="remote-desktop-stage" data-rd="stage" role="group" tabindex="-1" aria-label="The client's screen">
-    <div class="remote-desktop-pane" data-rd="pane">
-      <video class="remote-desktop-picture" data-rd="video" muted playsinline disablepictureinpicture disableremoteplayback tabindex="-1" hidden></video>
-      <canvas class="remote-desktop-picture" data-rd="canvas" width="1" height="1" hidden></canvas>
-      <div class="remote-desktop-frame" data-rd="frame"></div>
+  <div class="remote-desktop-screen">
+    <div class="remote-desktop-stage" data-rd="stage" role="group" tabindex="-1" aria-label="The client's screen">
+      <div class="remote-desktop-pane" data-rd="pane">
+        <video class="remote-desktop-picture" data-rd="video" muted playsinline disablepictureinpicture disableremoteplayback tabindex="-1" hidden></video>
+        <canvas class="remote-desktop-picture" data-rd="canvas" width="1" height="1" hidden></canvas>
+        <div class="remote-desktop-frame" data-rd="frame"></div>
+      </div>
+      <div class="remote-desktop-overlay d-none" data-rd="overlay" role="status">
+        <div class="spinner-border" data-rd="spinner" aria-hidden="true"></div>
+        <div class="remote-desktop-line" data-rd="overlay-text"></div>
+        <button type="button" class="btn btn-sm btn-light" data-rd="reconnect">Connect</button>
+      </div>
+      <div class="remote-desktop-say d-none" data-rd="say" role="status"></div>
     </div>
-    <div class="remote-desktop-overlay d-none" data-rd="overlay" role="status">
-      <div class="spinner-border" data-rd="spinner" aria-hidden="true"></div>
-      <div class="remote-desktop-line" data-rd="overlay-text"></div>
-      <button type="button" class="btn btn-sm btn-light" data-rd="reconnect">Connect</button>
-    </div>
-    <div class="remote-desktop-say d-none" data-rd="say" role="status"></div>
   </div>
   <div class="remote-desktop-foot">
     <span class="remote-desktop-status" data-rd="status"></span>

@@ -75,15 +75,25 @@
   margin-top: 0.75rem;
 }
 
-/* How far it is, under the picture: it covers nothing of the client's screen. */
+/* How far it is, floating over the bottom of the picture like the controls do at the top. */
 .remote-desktop-transfer {
-  flex: 0 0 auto;
-  min-width: 0;
+  position: absolute;
+  bottom: 0.75rem;
+  left: 50%;
+  z-index: var(--z-float);
+  width: min(36rem, calc(100% - 1.5rem));
+  padding: 0.375rem 0.5rem 0.625rem 0.75rem;
+  border-radius: var(--menu-r);
+  background: rgb(18 16 32 / 0.92);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.08),
+    0 8px 24px rgb(0 0 0 / 0.5);
+  transform: translateX(-50%);
 }
 
-.remote-desktop.is-floating .remote-desktop-transfer {
-  padding: 0.375rem 0.625rem 0.5rem;
-  background: var(--surface-1);
+/* What is said over the picture is said above it. */
+.remote-desktop-screen:has(.remote-desktop-transfer:not(.d-none)) .remote-desktop-say {
+  bottom: 5rem;
 }
 
 .remote-desktop-transfer-line {
@@ -101,7 +111,8 @@
 }
 
 .remote-desktop-transfer-name {
-  flex: 0 1 auto;
+  /* It gives way before the figures do. */
+  flex: 0 100 auto;
   min-width: 6rem;
   color: var(--text-strong);
   font-weight: 600;
@@ -115,9 +126,23 @@
   text-align: right;
 }
 
+/* What went wrong has a line of its own, and as many as it needs. */
+.remote-desktop-transfer[data-kind='problem'] .remote-desktop-transfer-line {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.remote-desktop-transfer[data-kind='problem'] .remote-desktop-transfer-name {
+  flex: 1 1 0;
+}
+
 .remote-desktop-transfer[data-kind='problem'] .remote-desktop-transfer-state {
+  order: 1;
+  flex-basis: 100%;
   color: var(--warning-text);
+  overflow-wrap: anywhere;
   text-align: left;
+  white-space: normal;
 }
 
 .remote-desktop-transfer .remote-desktop-icon {
