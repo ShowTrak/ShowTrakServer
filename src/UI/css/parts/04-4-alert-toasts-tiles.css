@@ -195,6 +195,13 @@ body.st-static-bars .SHOWTRAK_PC .progress-bar[data-type='RAM'] {
   transition: none;
 }
 
+/* Behind a client's screen (Remote Desktop) too: the slides had the whole window, the
+   picture included, put together again frame after frame. */
+body.is-showing-remote-desktop .SHOWTRAK_PC .progress-bar[data-type='CPU'],
+body.is-showing-remote-desktop .SHOWTRAK_PC .progress-bar[data-type='RAM'] {
+  transition: none;
+}
+
 .SHOWTRAK_PC > [data-type='Nickname'] {
   transition:
     font-size 180ms ease,
