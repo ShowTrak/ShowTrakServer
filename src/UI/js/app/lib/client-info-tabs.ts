@@ -19,7 +19,8 @@
 // allow. A client's Actions is desktop only: its update and FOG actions are not
 // exposed to the Web UI. So is its Terminal (a Live Terminal on the machine,
 // see client-info-terminal), which sits directly below Info, and its Remote
-// Desktop (the client's screen, see client-info-remote-desktop) below that.
+// Desktop (the client's screen, see client-info-remote-desktop) and Files (its
+// drives and folders, see client-info-files) below that.
 //
 // Every kind ends with Logs: its slice of the audit log (status changes, edits
 // and actions over the past 24 hours).
@@ -31,6 +32,7 @@ export type ClientInfoTabKey =
   | 'info'
   | 'terminal'
   | 'remote-desktop'
+  | 'files'
   | 'variables'
   | 'wol'
   | 'usb'
@@ -73,6 +75,8 @@ const REMOTE_DESKTOP_TAB: ClientInfoTab = {
   Title: 'Remote Desktop',
   DesktopOnly: true,
 };
+// The client's drives and folders. Desktop only: files come from this machine and go to it.
+const FILES_TAB: ClientInfoTab = { Key: 'files', Title: 'Files', DesktopOnly: true };
 const WOL_TAB: ClientInfoTab = { Key: 'wol', Title: 'Wake on LAN' };
 const LOGS_TAB: ClientInfoTab = { Key: 'logs', Title: 'Logs' };
 const SETTINGS_TAB: ClientInfoTab = { Key: 'settings', Title: 'Settings' };
@@ -85,6 +89,7 @@ const CLIENT_INFO_TABS_BY_KIND: Readonly<Record<ClientInfoKind, readonly ClientI
     INFO_TAB,
     TERMINAL_TAB,
     REMOTE_DESKTOP_TAB,
+    FILES_TAB,
     { Key: 'variables', Title: 'Variables' },
     WOL_TAB,
     { Key: 'usb', Title: 'USB Devices' },

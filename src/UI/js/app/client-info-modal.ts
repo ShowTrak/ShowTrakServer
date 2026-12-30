@@ -70,6 +70,7 @@ import { ClientAlarmTabs } from './lib/client-info-alarms';
 import type { ClientInfoTabKey } from './lib/client-info-tabs';
 import { MountClientInfoEditor, RefreshClientInfoEditor } from './client-info-edit';
 import { RenderClientInfoTerminal } from './client-info-terminal';
+import { RenderClientInfoFiles } from './client-info-files';
 import { RenderClientInfoRemoteDesktop } from './client-info-remote-desktop';
 import {
   BindClientInfoSystemHandlers,
@@ -252,8 +253,8 @@ function RenderNewKeyNotice(Client: ClientView): void {
   );
 }
 
-// The two tabs that hold a live session on the client. Neither may keep the
-// other, or the rest of the dialog, from being drawn.
+// The tabs that are live on the client. None may keep the others, or the rest
+// of the dialog, from being drawn.
 function RenderLiveSessions(Client: ClientView): void {
   try {
     RenderClientInfoTerminal(Client);
@@ -265,6 +266,12 @@ function RenderLiveSessions(Client: ClientView): void {
     RenderClientInfoRemoteDesktop(Client);
   } catch (err) {
     HandleNonFatalError('ClientInfo:RemoteDesktop', err);
+  }
+
+  try {
+    RenderClientInfoFiles(Client);
+  } catch (err) {
+    HandleNonFatalError('ClientInfo:Files', err);
   }
 }
 

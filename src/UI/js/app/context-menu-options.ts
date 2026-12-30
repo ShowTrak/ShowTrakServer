@@ -34,6 +34,7 @@ import {
 } from './context-menu-target-options';
 import { IsArray } from '@showtrak/protocol/common';
 import { TERMINAL_SETTING_KEY } from '../../../common/terminal';
+import { DescribeFilesBlock, FILES_SETTING_KEY, GetFilesBlock } from '../../../common/files';
 import {
   DescribeRemoteDesktopBlock,
   GetRemoteDesktopBlockReason,
@@ -85,7 +86,7 @@ const IsIntegratedClient = (Client: ClientView) =>
  *
  * A client's Actions tab passes just that client and leaves out the rows that
  * manage the selection itself (Clear Selection, Select All), which mean nothing
- * there, and Live Terminal and Remote Desktop, which are tabs next to it.
+ * there, and Live Terminal, Remote Desktop and Files, which are tabs next to it.
  */
 export async function BuildContextMenuOptions(
   Selection: readonly string[] = Selected,
@@ -146,28 +147,8 @@ export async function BuildContextMenuOptions(
     // running it targets only the remote clients whose OS it supports.
     if (RemoteClients.length > 0) PushScriptOptions(ClientOptions, RemoteClients);
 
-    // Live Terminal: one client at a time, in the desktop window only. Offered
-    // whenever the feature is on; a client that cannot have one right now
-    // (offline, too old, not encrypted) says why on the tab this opens.
-    const TerminalClient = Selection.length === 1 ? RemoteClients[0] : undefined;
-    if (
-      IncludeTerminalRow &&
-      TerminalClient &&
-      !Capabilities.isWeb &&
-      (await GetSettingValue(TERMINAL_SETTING_KEY)) !== false
-    ) {
-      ClientOptions.push(LiveTerminalOption(TerminalClient.UUID));
-    }
-
-    // Remote Desktop: likewise, but greyed out with the reason when the client
-    // cannot show its screen right now.
-    if (
-      IncludeTerminalRow &&
-      TerminalClient &&
-      !Capabilities.isWeb &&
-      (await GetSettingValue(REMOTE_DESKTOP_SETTING_KEY)) !== false
-    ) {
-      ClientOptions.push(RemoteDesktopOption(TerminalClient));
+    if (IncludeTerminalRow && Selection.length === 1 && RemoteClients[0]) {
+      await PushLiveOptions(ClientOptions, RemoteClients[0]);
     }
 
     PushIdentifyOptions(ClientOptions, Selection);
@@ -334,6 +315,18 @@ function PushScriptOptions(ClientOptions: ContextMenuOption[], RemoteClients: Cl
   }
 }
 
+// Live Terminal, Remote Desktop and Files: one client at a time, in the desktop
+// window only, whenever the feature is on.
+async function PushLiveOptions(ClientOptions: ContextMenuOption[], Client: ClientView) {
+  if (Capabilities.isWeb) return;
+  const IsOn = async (Key: string) => (await GetSettingValue(Key)) !== false;
+  // A client that cannot have a terminal right now (offline, too old, not
+  // encrypted) says why on the tab this opens. The others are greyed out with it.
+  if (await IsOn(TERMINAL_SETTING_KEY)) ClientOptions.push(LiveTerminalOption(Client.UUID));
+  if (await IsOn(REMOTE_DESKTOP_SETTING_KEY)) ClientOptions.push(RemoteDesktopOption(Client));
+  if (await IsOn(FILES_SETTING_KEY)) ClientOptions.push(FilesOption(Client));
+}
+
 function LiveTerminalOption(TerminalUUID: string): ContextMenuOption {
   return {
     Type: 'Action',
@@ -367,6 +360,23 @@ function RemoteDesktopOption(Client: ClientView): ContextMenuOption {
       }
       const { OpenClientInfo } = await import('./client-info-modal');
       await OpenClientInfo(Client.UUID, { Tab: 'remote-desktop' });
+    },
+  };
+}
+
+function FilesOption(Client: ClientView): ContextMenuOption {
+  const Block = GetFilesBlock(Client, true);
+  return {
+    Type: 'Action',
+    Title: 'Files',
+    Class: 'text-light',
+    Icon: 'bi-folder',
+    IconColour: '#9aa4b2',
+    ...(Block ? { Disabled: DescribeFilesBlock(Block) } : {}),
+    Action: async function () {
+      if (Block) return false;
+      const { OpenClientInfo } = await import('./client-info-modal');
+      await OpenClientInfo(Client.UUID, { Tab: 'files' });
     },
   };
 }

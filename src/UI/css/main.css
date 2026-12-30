@@ -11659,10 +11659,11 @@ body.popout {
   gap: 0.5rem;
   margin-top: 0.75rem;
 }
-
-/* How far it is: an island at the bottom of the picture, like that of the controls at the
-   top. Half as wide as the picture, unless that is too little to read it. */
-.remote-desktop-transfer {
+/* How far files are (lib/transfer-bar.ts): an island at the bottom of Remote Desktop's
+   picture and of the Files tab, like that of the viewer's controls. Half as wide as what
+   it floats over, unless that is too little to read it. */
+.transfer-bar {
+  --rd-size: 1.875rem;
   --island-pad: 0.375rem;
   position: absolute;
   bottom: 0.5rem;
@@ -11680,11 +11681,11 @@ body.popout {
 }
 
 /* What is said over the picture is said above it. */
-.remote-desktop-screen:has(.remote-desktop-transfer:not(.d-none)) .remote-desktop-say {
+.remote-desktop-screen:has(.transfer-bar:not(.d-none)) .remote-desktop-say {
   bottom: 4.5rem;
 }
 
-.remote-desktop-transfer-line {
+.transfer-bar-line {
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -11692,14 +11693,14 @@ body.popout {
   padding-left: 0.375rem;
 }
 
-.remote-desktop-transfer-name,
-.remote-desktop-transfer-state {
+.transfer-bar-name,
+.transfer-bar-state {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.remote-desktop-transfer-name {
+.transfer-bar-name {
   /* It gives way before the figures do. */
   flex: 0 100 auto;
   min-width: 6rem;
@@ -11707,7 +11708,7 @@ body.popout {
   font-weight: 600;
 }
 
-.remote-desktop-transfer-state {
+.transfer-bar-state {
   flex: 1 1 auto;
   min-width: 0;
   color: var(--text-muted);
@@ -11716,16 +11717,16 @@ body.popout {
 }
 
 /* What went wrong has a line of its own, and as many as it needs. */
-.remote-desktop-transfer[data-kind='problem'] .remote-desktop-transfer-line {
+.transfer-bar[data-kind='problem'] .transfer-bar-line {
   flex-wrap: wrap;
   row-gap: 0;
 }
 
-.remote-desktop-transfer[data-kind='problem'] .remote-desktop-transfer-name {
+.transfer-bar[data-kind='problem'] .transfer-bar-name {
   flex: 1 1 0;
 }
 
-.remote-desktop-transfer[data-kind='problem'] .remote-desktop-transfer-state {
+.transfer-bar[data-kind='problem'] .transfer-bar-state {
   order: 1;
   flex-basis: 100%;
   color: var(--warning-text);
@@ -11734,12 +11735,12 @@ body.popout {
   white-space: normal;
 }
 
-.remote-desktop-transfer .remote-desktop-icon:not(:hover) {
+.transfer-bar .remote-desktop-icon:not(:hover) {
   background-color: transparent !important;
 }
 
 /* Along the bottom edge, so that it takes no more height than the controls do. */
-.remote-desktop-transfer-track {
+.transfer-bar-track {
   position: absolute;
   right: 0;
   bottom: 0;
@@ -11748,24 +11749,729 @@ body.popout {
   background: rgb(255 255 255 / 0.12);
 }
 
-.remote-desktop-transfer-track > div {
+.transfer-bar-track > div {
   height: 100%;
-  background: var(--rd-control);
+  background: rgb(var(--accent-rgb));
   transform: scaleX(0);
   transform-origin: left;
   transition: transform 0.2s linear;
 }
 
-.remote-desktop-transfer[data-kind='done'] .remote-desktop-transfer-track > div {
+.transfer-bar[data-kind='done'] .transfer-bar-track > div {
   background: var(--success);
 }
 
-.remote-desktop-transfer.is-stalled .remote-desktop-transfer-track > div {
+.transfer-bar-show {
+  flex: 0 0 auto;
+  height: var(--rd-size);
+  padding-block: 0;
+}
+
+.transfer-bar.is-uncounted .transfer-bar-track > div {
+  width: 30%;
+  transform: none !important;
+  animation: transfer-bar-uncounted 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes transfer-bar-uncounted {
+  from {
+    translate: 0;
+  }
+  to {
+    translate: 233%;
+  }
+}
+
+.transfer-bar.is-stalled .transfer-bar-track > div {
   opacity: 0.5;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .remote-desktop-transfer-track > div {
+  .transfer-bar-track > div {
     transition: none;
+  }
+}
+/* The Files tab of a client's view modal (client-info-files.ts, lib/files-view.ts). */
+
+/* --- The tab ---------------------------------------------------------------- */
+
+#SHOWTRAK_CLIENT_INFO.is-files-tab .modal-dialog {
+  max-width: min(1280px, calc(100vw - 2rem));
+}
+
+#SHOWTRAK_CLIENT_INFO.is-files-tab .modal-body.is-tabbed {
+  height: calc(100vh - 6.5rem);
+  max-height: 52rem;
+}
+
+#SHOWTRAK_CLIENT_INFO.is-files-tab .client-info-content {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-right: 0;
+}
+
+#SHOWTRAK_CLIENT_INFO.is-files-tab #CLIENT_INFO_DETAILS_SECTION {
+  display: flex !important;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.client-files {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.files {
+  --rd-size: 1.875rem;
+  /* What is chosen, and where something would be dropped. */
+  --files-chosen: rgb(var(--accent-rgb) / 0.38);
+  --files-drop: rgb(150 128 230);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  text-align: left;
+  font-size: var(--fs-md);
+  container-type: inline-size;
+}
+
+.files.is-blocked > :not(.files-blocked) {
+  display: none !important;
+}
+
+.files-blocked {
+  margin: auto;
+  max-width: 30rem;
+  color: var(--text-muted);
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* --- The top ---------------------------------------------------------------- */
+
+.files-top {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.files-top .remote-desktop-icon:not(:hover, :focus-visible, :disabled) {
+  background-color: transparent !important;
+}
+
+.files-top .remote-desktop-icon:disabled {
+  background-color: transparent !important;
+  opacity: 0.35;
+}
+
+.files-path {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  height: var(--rd-size);
+  min-width: 0;
+  padding-inline: 0.25rem;
+  overflow: hidden;
+  border-radius: var(--ctl-r);
+  background: var(--field-bg);
+  cursor: text;
+}
+
+.files-crumb {
+  flex: 0 1 auto;
+  min-width: 2.25rem;
+  padding: 0.1rem 0.4rem;
+  overflow: hidden;
+  border: 0;
+  border-radius: calc(var(--ctl-r) - 0.15rem);
+  background: transparent;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Where it is stays readable for longest. */
+.files-crumb[aria-current] {
+  flex-shrink: 0.2;
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.files-crumb:hover,
+.files-crumb:focus-visible {
+  outline: none;
+  background: var(--surface-ghost-active);
+  color: var(--text-strong);
+}
+
+.files-crumb-between {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  font-size: 0.6rem;
+  line-height: 1;
+}
+
+.files-path-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 0.4rem;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text-strong);
+}
+
+.files-looks > .st-segmented-toggle-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.9rem;
+  padding-inline: 0;
+  font-size: var(--fs-lg);
+}
+
+/* --- Places ------------------------------------------------------------------ */
+
+.files-main {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 0.5rem;
+  min-height: 0;
+}
+
+.files-places {
+  display: flex;
+  flex: 0 0 10.5rem;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+
+.files-place {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: 1.1rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.1rem 0.5rem;
+  padding: 0.3rem 0.5rem;
+  border: 0;
+  border-radius: var(--item-r);
+  background: transparent;
+  color: var(--text-secondary);
+  text-align: left;
+}
+
+.files-place > .bi {
+  color: var(--text-muted);
+  line-height: 1;
+}
+
+.files-place.is-first-drive {
+  margin-top: 0.75rem;
+}
+
+.files-place-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.files-place-free {
+  grid-column: 2;
+  color: var(--text-subtle);
+  font-size: var(--fs-xs);
+}
+
+.files-place-track {
+  grid-column: 2;
+  height: 3px;
+  margin-block: 0.15rem;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--surface-ghost-active);
+}
+
+.files-place-track > span {
+  display: block;
+  height: 100%;
+  background: rgb(var(--accent-rgb));
+}
+
+.files-place-track.is-full > span {
+  background: var(--danger);
+}
+
+.files-place:hover,
+.files-place:focus-visible {
+  outline: none;
+  background: var(--surface-ghost-hover);
+  color: var(--text-strong);
+}
+
+.files-place.is-current {
+  background: var(--surface-ghost-active);
+  color: var(--text-strong);
+}
+
+/* --- What is in the folder ------------------------------------------------------ */
+
+.files-pane {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--item-r);
+  background: rgb(0 0 0 / 0.2);
+}
+
+.files-scroller {
+  --files-columns: minmax(0, 1fr) 9.5rem 5.5rem 10.5rem;
+  position: absolute;
+  inset: 0;
+  overflow: hidden auto;
+  outline: none;
+}
+
+.files-head {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  display: grid;
+  grid-template-columns: var(--files-columns);
+  height: 28px;
+  background: var(--surface-3);
+}
+
+.files-head-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+  padding: 0 0.6rem;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.files-head-cell.is-size {
+  justify-content: flex-end;
+}
+
+.files-head-cell:hover {
+  color: var(--text-strong);
+}
+
+.files-head-cell > .bi {
+  font-size: 0.6rem;
+  line-height: 1;
+}
+
+.files-body {
+  position: relative;
+  contain: layout;
+}
+
+/* A click beside the last one is on the folder. */
+.files-scroller:not(.is-grid) .files-body {
+  min-height: calc(100% - 28px);
+}
+
+.files-scroller.is-grid .files-body {
+  min-height: 100%;
+}
+
+.files-item {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  contain: layout style;
+  color: var(--text-soft);
+}
+
+.files-scroller:not(.is-grid) .files-item {
+  display: grid;
+  grid-template-columns: var(--files-columns);
+  align-items: center;
+  height: 30px;
+}
+
+.files-name {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0 0.6rem;
+}
+
+.files-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.files-icon {
+  position: relative;
+  flex: 0 0 auto;
+  font-size: 1.05rem;
+  line-height: 1;
+  color: var(--text-muted);
+}
+
+.files-icon[data-look='folder'] {
+  color: #8f7be0;
+}
+.files-icon[data-look='audio'] {
+  color: #4fd18b;
+}
+.files-icon[data-look='video'] {
+  color: #5ab9fa;
+}
+.files-icon[data-look='image'] {
+  color: #f0a35e;
+}
+.files-icon[data-look='app'] {
+  color: #7fa8e8;
+}
+.files-icon[data-look='show'] {
+  color: #d58cf0;
+}
+
+/* In the corner of the picture. */
+.files-badge {
+  position: absolute;
+  right: -0.3em;
+  bottom: -0.15em;
+  font-size: 0.55em;
+  line-height: 1;
+  color: var(--text-strong);
+  filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.9)) drop-shadow(0 0 1px rgb(0 0 0 / 0.9));
+}
+
+.files-cell {
+  overflow: hidden;
+  padding: 0 0.6rem;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.files-cell.is-size {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.files-item:hover {
+  background: var(--surface-ghost);
+}
+
+.files-item.is-hidden .files-name {
+  opacity: 0.6;
+}
+
+/* No permission: it is there, and that is all. */
+.files-item.is-blocked,
+.files-item.is-blocked .files-icon {
+  color: var(--text-faint);
+}
+
+.files-item.is-blocked .files-cell {
+  color: var(--text-faint);
+}
+
+.files-item.is-cut {
+  opacity: 0.45;
+}
+
+.files-item.is-chosen {
+  background: rgb(255 255 255 / 0.1) !important;
+}
+
+.files-scroller:focus-within .files-item.is-chosen {
+  background: var(--files-chosen) !important;
+}
+
+.files-scroller:focus-visible .files-item.has-focus:not(.is-chosen) {
+  box-shadow: inset 0 0 0 1px var(--border-default);
+}
+
+.files-item.is-drop,
+.files-crumb.is-drop,
+.files-place.is-drop {
+  background: rgb(var(--accent-rgb) / 0.25) !important;
+  box-shadow: inset 0 0 0 2px var(--files-drop);
+}
+
+.files-pane.is-drop::after {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-sticky);
+  border: 2px solid var(--files-drop);
+  border-radius: inherit;
+  background: rgb(var(--accent-rgb) / 0.08);
+  content: '';
+  pointer-events: none;
+}
+
+.files-lasso {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: var(--z-float);
+  border: 1px solid var(--files-drop);
+  background: rgb(var(--accent-rgb) / 0.2);
+  pointer-events: none;
+}
+
+/* As a grid: a picture, and the name under it. */
+.files-scroller.is-grid .files-item {
+  height: 112px;
+  padding: 0.25rem;
+  border-radius: var(--radius-md);
+}
+
+.files-scroller.is-grid .files-name {
+  flex-direction: column;
+  gap: 0.35rem;
+  width: 100%;
+  padding: 0.35rem 0.25rem 0;
+}
+
+.files-scroller.is-grid .files-icon {
+  font-size: 2.6rem;
+}
+
+.files-scroller.is-grid .files-badge {
+  font-size: 0.4em;
+}
+
+.files-scroller.is-grid .files-label {
+  display: -webkit-box;
+  width: 100%;
+  font-size: var(--fs-sm);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  text-align: center;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.files-rename {
+  flex: 1 1 auto;
+  width: 22rem;
+  min-width: 0;
+  max-width: 100%;
+  height: 22px;
+  padding: 0 0.3rem;
+  border: 0;
+  border-radius: var(--radius-xs);
+  outline: 2px solid var(--files-drop);
+  background: var(--surface-0);
+  color: var(--text-strong);
+}
+
+.files-scroller.is-grid .files-rename {
+  flex: 0 0 auto;
+  width: 100%;
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+
+.files-dragged {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: 18rem;
+  padding: 0.3rem 0.7rem;
+  overflow: hidden;
+  border-radius: var(--item-r);
+  background: rgb(var(--accent-rgb));
+  color: #fff;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- Over it -------------------------------------------------------------------- */
+
+.files-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-base);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 1rem;
+  color: var(--text-muted);
+  text-align: center;
+  pointer-events: none;
+}
+
+.files-overlay > .btn {
+  pointer-events: auto;
+}
+
+.files-overlay-icon {
+  font-size: 2rem;
+  line-height: 1;
+  opacity: 0.6;
+}
+
+.files-overlay .spinner-border {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-width: 0.15em;
+}
+
+.files-say {
+  position: absolute;
+  bottom: 0.75rem;
+  left: 50%;
+  z-index: var(--z-sticky);
+  width: max-content;
+  max-width: calc(100% - 2rem);
+  padding: 0.5rem 1rem;
+  border-radius: var(--inner-r);
+  background: var(--surface-3);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.5);
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.files-pane:has(.transfer-bar:not(.d-none)) .files-say {
+  bottom: 4rem;
+}
+
+/* --- The bottom -------------------------------------------------------------------- */
+
+.files-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 1.1rem;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.files-count {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.files-free {
+  flex: 0 0 auto;
+}
+
+/* --- The menu ---------------------------------------------------------------------- */
+
+/* Like the app's own right-click menu (03-groups-navbar-menu.css). */
+.files-menu {
+  position: absolute;
+  z-index: var(--z-dropdown);
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  max-width: min(22rem, calc(100% - 12px));
+  max-height: calc(100% - 12px);
+  padding: var(--menu-pad);
+  overflow: hidden auto;
+  border-radius: var(--menu-r);
+  outline: none;
+  background: var(--menu-bg);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.06),
+    0 12px 32px rgb(0 0 0 / 0.5);
+  scrollbar-width: none;
+}
+
+.files-menu > hr {
+  flex: 0 0 auto;
+  margin: 0.3rem 0.2rem;
+  height: 1px;
+  border: 0;
+  background-color: rgb(255 255 255 / 0.12);
+  opacity: 1;
+}
+
+.files-menu-row {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.32rem 0.6rem;
+  border: 0;
+  border-radius: var(--menu-item-r);
+  background: transparent;
+  color: var(--text-soft);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.files-menu-row > .bi {
+  flex: 0 0 1rem;
+  color: var(--text-muted);
+  line-height: 1;
+  text-align: center;
+}
+
+.files-menu-title {
+  flex: 1 1 auto;
+}
+
+.files-menu-keys {
+  margin-left: 1rem;
+  color: var(--text-subtle);
+  font-size: var(--fs-sm);
+}
+
+.files-menu-row:focus {
+  outline: none;
+  background: rgb(var(--accent-rgb) / 0.3);
+}
+
+.files-menu-row:disabled {
+  opacity: 0.4;
+}
+
+.files-menu-row.is-danger,
+.files-menu-row.is-danger > .bi {
+  color: var(--danger-text);
+}
+
+/* --- With less room ------------------------------------------------------------------ */
+
+@container (max-width: 46rem) {
+  .files-places {
+    flex-basis: 8rem;
+  }
+
+  .files-scroller {
+    --files-columns: minmax(0, 1fr) 0 5rem 9.5rem;
+  }
+
+  .files-scroller:not(.is-grid) :is(.files-item, .files-head) > :nth-child(2) {
+    visibility: hidden;
   }
 }

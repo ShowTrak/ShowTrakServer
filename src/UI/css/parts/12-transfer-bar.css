@@ -1,0 +1,132 @@
+/* How far files are (lib/transfer-bar.ts): an island at the bottom of Remote Desktop's
+   picture and of the Files tab, like that of the viewer's controls. Half as wide as what
+   it floats over, unless that is too little to read it. */
+.transfer-bar {
+  --rd-size: 1.875rem;
+  --island-pad: 0.375rem;
+  position: absolute;
+  bottom: 0.5rem;
+  left: 50%;
+  z-index: var(--z-float);
+  width: max(50%, min(22rem, 100% - 1rem));
+  padding: var(--island-pad);
+  overflow: hidden;
+  border-radius: calc(var(--ctl-r) + var(--island-pad));
+  background: rgb(18 16 32 / 0.92);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.08),
+    0 8px 24px rgb(0 0 0 / 0.5);
+  transform: translateX(-50%);
+}
+
+/* What is said over the picture is said above it. */
+.remote-desktop-screen:has(.transfer-bar:not(.d-none)) .remote-desktop-say {
+  bottom: 4.5rem;
+}
+
+.transfer-bar-line {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  padding-left: 0.375rem;
+}
+
+.transfer-bar-name,
+.transfer-bar-state {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transfer-bar-name {
+  /* It gives way before the figures do. */
+  flex: 0 100 auto;
+  min-width: 6rem;
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.transfer-bar-state {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* What went wrong has a line of its own, and as many as it needs. */
+.transfer-bar[data-kind='problem'] .transfer-bar-line {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.transfer-bar[data-kind='problem'] .transfer-bar-name {
+  flex: 1 1 0;
+}
+
+.transfer-bar[data-kind='problem'] .transfer-bar-state {
+  order: 1;
+  flex-basis: 100%;
+  color: var(--warning-text);
+  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: normal;
+}
+
+.transfer-bar .remote-desktop-icon:not(:hover) {
+  background-color: transparent !important;
+}
+
+/* Along the bottom edge, so that it takes no more height than the controls do. */
+.transfer-bar-track {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 4px;
+  background: rgb(255 255 255 / 0.12);
+}
+
+.transfer-bar-track > div {
+  height: 100%;
+  background: rgb(var(--accent-rgb));
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.2s linear;
+}
+
+.transfer-bar[data-kind='done'] .transfer-bar-track > div {
+  background: var(--success);
+}
+
+.transfer-bar-show {
+  flex: 0 0 auto;
+  height: var(--rd-size);
+  padding-block: 0;
+}
+
+.transfer-bar.is-uncounted .transfer-bar-track > div {
+  width: 30%;
+  transform: none !important;
+  animation: transfer-bar-uncounted 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes transfer-bar-uncounted {
+  from {
+    translate: 0;
+  }
+  to {
+    translate: 233%;
+  }
+}
+
+.transfer-bar.is-stalled .transfer-bar-track > div {
+  opacity: 0.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .transfer-bar-track > div {
+    transition: none;
+  }
+}

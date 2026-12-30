@@ -50,7 +50,7 @@ export function LabelIcons(Bar: HTMLElement, Popover: HTMLElement, signal: Abort
     else HidePopover(Popover);
   };
   const Icons = (): HTMLElement[] => [
-    ...Bar.querySelectorAll<HTMLElement>('.remote-desktop-icon:not(.d-none)'),
+    ...Bar.querySelectorAll<HTMLElement>('.remote-desktop-icon:not(.d-none), [data-icon-label]'),
   ];
   const IconAt = ({ clientX: X, clientY: Y, target }: PointerEvent): HTMLElement | null => {
     // Over an open menu it is not on what lies behind that.
@@ -78,7 +78,9 @@ export function LabelIcons(Bar: HTMLElement, Popover: HTMLElement, signal: Abort
   Bar.addEventListener(
     'focusin',
     (Event) => {
-      const Icon = (Event.target as Element).closest<HTMLElement>('.remote-desktop-icon');
+      const Icon = (Event.target as Element).closest<HTMLElement>(
+        '.remote-desktop-icon, [data-icon-label]'
+      );
       if (Icon?.matches(':focus-visible')) Name(Icon);
     },
     { signal }
