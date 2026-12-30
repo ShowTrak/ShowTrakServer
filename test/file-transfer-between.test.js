@@ -69,7 +69,7 @@ function rig(t) {
     const Folder = path.join(Work, UUID);
     fs.mkdirSync(Folder);
     const Ends = new Map();
-    const It = { UUID, Folder, Ends, streams: [], answer: null, slow: false };
+    const It = { UUID, Folder, Ends, streams: [], answer: null, slow: 0 };
     const makeEnd = ({ Direction, Sources, Folder: Into, Conflicts }) => {
       const Hooks = { OnEnd: (Outcome) => state.ended.push([UUID, Outcome]) };
       return Direction === 'to-server'
@@ -82,7 +82,7 @@ function rig(t) {
       const [Ours, Theirs] = duplexPair();
       if (It.slow) {
         const Write = Ours._write;
-        Ours._write = (...Args) => setTimeout(() => Write.apply(Ours, Args), 3);
+        Ours._write = (...Args) => setTimeout(() => Write.apply(Ours, Args), It.slow);
       }
       It.streams.push(Ours);
       Ends.get(Request.TransferID).Attach(Ours);
@@ -180,7 +180,7 @@ test('a folder goes from one client to another, and both are told', async (t) =>
 
 test('either client may lose its connection, and it goes on', async (t) => {
   const { state, a, b, carry } = rig(t);
-  a.slow = true;
+  a.slow = 3;
   const Content = Buffer.alloc(30 * 1024 * 1024, 'showtrak');
   const File = a.file('big.bin', Content);
   let Cuts = 0;
@@ -248,7 +248,7 @@ test('one at a time with each client, in the order they were asked for', async (
 
 test('cancelled, it is over on both, and nothing of it stays', async (t) => {
   const { Manager, state, a, b, carry, summaries } = rig(t);
-  a.slow = true;
+  a.slow = 25;
   const File = a.file('big.bin', Buffer.alloc(30 * 1024 * 1024));
   const { ID, came } = await carry(a, b, [File], { Move: true });
   await b.reach(ID, 'running');
