@@ -13,7 +13,9 @@ export const BASE_WEB_PREFERENCES = Object.freeze({
 });
 
 const WINDOW_DRAGBAR_HEIGHT_PX = 32;
-const MAC_TRAFFIC_LIGHT_DIAMETER_PX = 12;
+// Exactly what macOS says they are: in a window with a title bar overlay, one pixel off puts
+// them three pixels too low.
+const MAC_TRAFFIC_LIGHT_DIAMETER_PX = 14;
 const MAC_TRAFFIC_LIGHT_LEFT_PADDING_PX = 12;
 const MAC_TRAFFIC_LIGHT_TOP_PADDING_PX = Math.max(
   0,
