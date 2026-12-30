@@ -62,7 +62,8 @@ const VIEWER_HTML = `
   </div>
   <div class="remote-desktop-stage" data-rd="stage" role="group" tabindex="-1" aria-label="The client's screen">
     <div class="remote-desktop-pane" data-rd="pane">
-      <canvas class="remote-desktop-canvas" data-rd="canvas" width="1" height="1"></canvas>
+      <video class="remote-desktop-picture" data-rd="video" muted playsinline disablepictureinpicture disableremoteplayback tabindex="-1" hidden></video>
+      <canvas class="remote-desktop-picture" data-rd="canvas" width="1" height="1" hidden></canvas>
       <div class="remote-desktop-frame" data-rd="frame"></div>
     </div>
     <div class="remote-desktop-overlay d-none" data-rd="overlay" role="status">
@@ -104,7 +105,10 @@ export interface ViewerParts {
   NoteFigures: HTMLElement;
   Stage: HTMLElement;
   Pane: HTMLElement;
+  /** The picture is in one of these two (lib/remote-desktop-picture). */
+  Video: HTMLVideoElement;
   Canvas: HTMLCanvasElement;
+  /** Round it, and exactly where it is. */
   Frame: HTMLElement;
   Overlay: HTMLElement;
   Spinner: HTMLElement;
@@ -144,6 +148,7 @@ export function CreateViewerParts(): ViewerParts {
     NoteFigures: Part('note-figures'),
     Stage: Part('stage'),
     Pane: Part('pane'),
+    Video: Part('video'),
     Canvas: Part('canvas'),
     Frame: Part('frame'),
     Overlay: Part('overlay'),

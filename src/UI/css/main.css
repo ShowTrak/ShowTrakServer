@@ -10750,12 +10750,13 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
 
 /* --- The picture ---------------------------------------------------------------- */
 
+/* Its round corners do not clip: the picture stays clear of them, and a clip like that is
+   worked out again for every picture, which is half the work of showing one. */
 .remote-desktop-stage {
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
   min-height: 6rem;
-  overflow: hidden;
   border-radius: 0.5rem;
   background: #0c0e11;
   outline: none;
@@ -10772,12 +10773,17 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
   inset: calc(var(--rd-frame) + 1px);
 }
 
-.remote-desktop-canvas,
+.remote-desktop-picture,
 .remote-desktop-frame {
   position: absolute;
 }
 
-.remote-desktop:not(.has-picture) :is(.remote-desktop-canvas, .remote-desktop-frame) {
+/* The place it is given has its shape already, to the pixel. */
+.remote-desktop-picture {
+  object-fit: fill;
+}
+
+.remote-desktop:not(.has-picture) :is(.remote-desktop-picture, .remote-desktop-frame) {
   visibility: hidden;
 }
 
@@ -10788,7 +10794,7 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
 /* The client's own pointer is part of the picture, a moment behind the mouse here.
    Two arrows would leave it to the operator to guess which one clicks, so in
    control the one of this machine is a dot. */
-.remote-desktop.is-in-control .remote-desktop-canvas {
+.remote-desktop.is-in-control .remote-desktop-picture {
   cursor:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11'%3E%3Ccircle cx='5.5' cy='5.5' r='4' fill='%23fff' stroke='%23000' stroke-width='1.5'/%3E%3C/svg%3E")
       5 5,

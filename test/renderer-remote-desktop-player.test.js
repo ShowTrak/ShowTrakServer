@@ -1,11 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-// Covers src/UI/js/app/lib/remote-desktop-player.ts and remote-desktop-frames.ts:
-// every frame is acknowledged once, whatever became of it, nothing runs while no
-// frame comes, and nothing is left when the player closes. The decoder, the
-// canvas and the screen's frames are stand-ins the test moves by hand; a real
-// decoder was run in Electron (see the header of the player).
+// Covers src/UI/js/app/lib/remote-desktop-player.ts, remote-desktop-picture.ts and
+// remote-desktop-frames.ts: every frame is acknowledged once, whatever became of it,
+// nothing runs while no frame comes, and nothing is left when the player closes. The
+// decoder, the video element, the canvas and the screen's frames are stand-ins the test
+// moves by hand; the real ones are run by the end-to-end checks.
 //
 // Loaded from dist-test/ (see test/renderer-utils.test.js for why).
 const { DecoderChoice, FrameLedger } = require('../dist-test/UI/js/app/lib/remote-desktop-frames');
@@ -14,10 +14,35 @@ const { RemoteDesktopPlayer } = require('../dist-test/UI/js/app/lib/remote-deskt
 const CONFIG = { codec: 'avc1.42E01F', width: 1920, height: 1080, fps: 30 };
 const Turn = () => new Promise((Resolve) => setImmediate(Resolve));
 
+/** What takes frames and shows them in a video element. */
+const FakeTrack = (State) =>
+  class {
+    constructor() {
+      Object.assign(this, { Written: [], Stopped: false });
+      State.Tracks.push(this);
+      const write = async (Frame) => {
+        // It is the track's from here on, whatever becomes of it.
+        Frame.close();
+        this.Written.push(Frame.timestamp / 1000);
+      };
+      this.writable = { getWriter: () => ({ write }) };
+    }
+    stop() {
+      this.Stopped = true;
+    }
+  };
+
 /** A player with stand-ins for what the browser gives it. */
-function Rig(Test, { Supports = () => true } = {}) {
+function Rig(Test, { Supports = () => true, Video: WithVideo = false } = {}) {
   const Saved = {};
-  const State = { Decoders: [], Raf: null, Open: new Set(), Hidden: false, Idle: null, Copies: [] };
+  const State = {
+    Decoders: [],
+    Raf: null,
+    Open: new Set(),
+    Hidden: false,
+    Tracks: [],
+    Shown: null,
+  };
   class FakeDecoder {
     static async isConfigSupported(Config) {
       return { supported: Supports(Config) };
@@ -46,7 +71,6 @@ function Rig(Test, { Supports = () => true } = {}) {
         timestamp: Chunk.timestamp,
         displayWidth: 1920,
         displayHeight: 1080,
-        copyTo: () => new Promise((Resolve, Reject) => State.Copies.push({ Resolve, Reject })),
         close: () => State.Open.delete(Frame),
       };
       State.Open.add(Frame);
@@ -58,21 +82,10 @@ function Rig(Test, { Supports = () => true } = {}) {
     }
   }
   const Globals = {
-    requestIdleCallback: (Run) => {
-      State.Idle = Run;
-      return 1;
-    },
-    cancelIdleCallback: () => {
-      State.Idle = null;
-    },
-    ImageData: class {
-      constructor(Width, Height) {
-        Object.assign(this, { width: Width, height: Height, data: {} });
-      }
-    },
-    OffscreenCanvas: class {
-      constructor() {
-        this.getContext = () => ({ canvas: this, putImageData: () => undefined });
+    MediaStreamTrackGenerator: WithVideo ? FakeTrack(State) : undefined,
+    MediaStream: class {
+      constructor(Tracks) {
+        this.Tracks = Tracks;
       }
     },
     VideoDecoder: FakeDecoder,
@@ -90,8 +103,6 @@ function Rig(Test, { Supports = () => true } = {}) {
       State.Raf = null;
     },
     document: {
-      // No graphics card, for the test that looks for one.
-      createElement: () => ({ getContext: () => null }),
       get hidden() {
         return State.Hidden;
       },
@@ -101,24 +112,36 @@ function Rig(Test, { Supports = () => true } = {}) {
     Saved[Name] = Object.getOwnPropertyDescriptor(globalThis, Name);
     Object.defineProperty(globalThis, Name, { value: Value, configurable: true, writable: true });
   }
-  const Log = { Acks: [], Keys: 0, First: 0, Failed: 0, Placed: [], Draws: 0 };
+  const Log = { Acks: [], Keys: 0, First: 0, Failed: 0, Placed: [], Draws: 0, Errors: 0 };
   const Canvas = {
     width: 1,
     height: 1,
     getContext: () => ({
-      drawImage: (Image) => {
-        Log.Draws += 1;
-        Log.Image = Image;
-      },
+      drawImage: () => (Log.Draws += 1),
     }),
   };
-  const Player = new RemoteDesktopPlayer(Canvas, {
-    Acknowledge: (Seq) => Log.Acks.push(Seq),
-    RequestKeyFrame: () => (Log.Keys += 1),
-    OnFirstPicture: () => (Log.First += 1),
-    OnPlaced: (Picture) => Log.Placed.push(Picture),
-    OnFailed: () => (Log.Failed += 1),
-  });
+  const Video = {
+    srcObject: null,
+    play: async () => undefined,
+    requestVideoFrameCallback: (Run) => {
+      State.Shown = Run;
+      return 7;
+    },
+    cancelVideoFrameCallback: () => {
+      State.Shown = null;
+    },
+  };
+  const Player = new RemoteDesktopPlayer(
+    { Video, Canvas },
+    {
+      Acknowledge: (Seq) => Log.Acks.push(Seq),
+      RequestKeyFrame: () => (Log.Keys += 1),
+      OnFirstPicture: () => (Log.First += 1),
+      OnPlaced: (Picture) => Log.Placed.push(Picture),
+      OnFailed: () => (Log.Failed += 1),
+      OnError: () => (Log.Errors += 1),
+    }
+  );
   Player.Resize({ Width: 960, Height: 600 });
   Test.after(() => {
     Player.Close();
@@ -130,6 +153,7 @@ function Rig(Test, { Supports = () => true } = {}) {
   return {
     Player,
     Canvas,
+    Video,
     Log,
     State,
     Decoder: () => State.Decoders.at(-1),
@@ -346,64 +370,68 @@ test('closing with a picture waiting for the screen lets go of both', async (t) 
   assert.deepEqual([State.Open.size, State.Raf, Decoder().state], [0, null, 'closed']);
 });
 
-// Pictures are copied out of their frames once it is known (see
-// remote-desktop-software), which the first of these tests finds out.
-async function WithoutCard(t) {
-  const Here = Rig(t);
-  Here.Player.Configure(CONFIG);
-  await Here.Push(1, true);
-  Here.Decoder().Out();
-  // Known since the last test that looked: copied from the first picture on.
-  Here.State.Copies.shift()?.Resolve();
-  await Turn();
-  Here.Screen();
-  Here.State.Idle?.();
-  return Here;
-}
+// --- With a video element, which is what there is as a rule --------------------------
 
-test('without a graphics card pictures are copied, the newest if it cannot keep up', async (t) => {
-  const { Player, Push, Decoder, Screen, Log, State } = await WithoutCard(t);
-  for (const Seq of [2, 3, 4]) {
-    await Push(Seq);
-    Decoder().Out();
-  }
-  assert.equal(State.Copies.length, 1, 'one at a time');
-  assert.deepEqual(Log.Acks, [1], 'the one being copied is not done with yet');
-  State.Copies.shift().Resolve();
-  await Turn();
-  assert.equal(State.Copies.length, 1);
-  State.Copies.shift().Resolve();
-  await Turn();
-  Screen();
-  assert.deepEqual([Log.Acks.at(-1), Log.Draws], [4, 2], 'the third is never drawn');
-  assert.ok(Log.Image instanceof globalThis.OffscreenCanvas);
-  assert.equal(State.Open.size, 0, 'no frame is kept');
+test('a frame goes to the video element as it came, and nothing is drawn here', async (t) => {
+  const { Player, Push, Decoder, Log, State, Video, Canvas } = Rig(t, { Video: true });
+  assert.deepEqual([Video.hidden, Canvas.hidden], [false, true]);
+  Player.Configure(CONFIG);
+  await Push(1, true);
+  Decoder().Out();
+  const [Track] = State.Tracks;
+  assert.deepEqual(Video.srcObject.Tracks, [Track]);
+  assert.deepEqual([Track.Written, Log.Acks], [[1], [1]]);
+  assert.deepEqual(Log.Placed, [{ X: 0, Y: 30, Width: 960, Height: 540 }]);
+  assert.equal(Log.First, 0, 'not before it is on the screen');
+  State.Shown();
+  await Push(2);
+  Decoder().Out();
+  assert.deepEqual([Track.Written, Log.Acks, Log.First], [[1, 2], [1, 2], 1]);
+  assert.deepEqual([Log.Draws, State.Raf, State.Open.size], [0, null, 0]);
+  // The element scales what it has: there is only a place to give it.
   Player.Resize({ Width: 480, Height: 270 });
-  assert.equal(Log.Draws, 3, 'and there is still a picture to draw again');
-});
-
-test('a picture that cannot be copied is let go of, and the next is drawn as it is', async (t) => {
-  const { Push, Decoder, Screen, Log, State } = await WithoutCard(t);
-  await Push(2);
-  Decoder().Out();
-  State.Copies.shift().Reject(new Error('not this format'));
-  await Turn();
-  assert.deepEqual([Log.Acks, State.Open.size], [[1, 2], 0]);
-  await Push(3);
-  Decoder().Out();
-  Screen();
-  assert.deepEqual([Log.Acks, Log.Draws, State.Copies.length], [[1, 2, 3], 2, 0]);
-});
-
-test('closing while a picture is being copied leaves nothing', async (t) => {
-  const { Player, Push, Decoder, Log, State } = await WithoutCard(t);
-  await Push(2);
-  Decoder().Out();
-  await Push(3);
-  Decoder().Out();
+  assert.deepEqual(Log.Placed[1], { X: 0, Y: 0, Width: 480, Height: 270 });
+  Player.Resize({ Width: 480, Height: 270 });
+  assert.equal(Log.Placed.length, 2);
   Player.Close();
-  State.Copies.shift().Resolve();
-  await Turn();
-  assert.deepEqual([State.Open.size, State.Raf, State.Copies.length], [0, null, 0]);
-  assert.deepEqual([Log.Acks, Log.Draws], [[1], 1]);
+  assert.deepEqual([Track.Stopped, Video.srcObject], [true, null]);
+});
+
+test('a window that cannot be seen is no reason to doubt the video element', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { Player, Push, Decoder, Log, State, Video } = Rig(t, { Video: true });
+  Player.Configure(CONFIG);
+  State.Hidden = true;
+  await Push(1, true);
+  Decoder().Out();
+  t.mock.timers.tick(10_000);
+  assert.deepEqual([Log.Acks, Log.Errors, Video.hidden], [[1], 0, false]);
+  State.Hidden = false;
+  State.Shown();
+  t.mock.timers.tick(10_000);
+  assert.deepEqual([Log.First, Log.Errors], [1, 0]);
+});
+
+// Last: the page remembers it, and so does this file.
+test('a video element that shows nothing gives way to the canvas, for good', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const First = Rig(t, { Video: true });
+  First.Player.Configure(CONFIG);
+  await First.Push(1, true);
+  First.Decoder().Out();
+  t.mock.timers.tick(1500);
+  assert.deepEqual([First.Video.hidden, First.Canvas.hidden], [true, false]);
+  assert.deepEqual([First.Log.Errors, First.State.Tracks[0].Stopped], [1, true]);
+  assert.equal(First.Log.Keys, 1, 'a picture that stands still has to come once more');
+  await First.Push(2, true);
+  First.Decoder().Out();
+  First.Screen();
+  assert.deepEqual([First.Log.First, First.Log.Draws, First.Log.Acks], [1, 1, [1, 2]]);
+  First.Player.Close();
+  assert.deepEqual([First.Canvas.width, First.Canvas.height], [1, 1]);
+});
+
+test('and the next session starts with the canvas', (t) => {
+  const { State, Canvas } = Rig(t, { Video: true });
+  assert.deepEqual([State.Tracks.length, Canvas.hidden], [0, false]);
 });

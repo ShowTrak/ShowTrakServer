@@ -331,13 +331,11 @@ export class RemoteDesktopView {
     this.Player?.Close();
     this.Player = null;
     this.Picture = null;
-    this.Parts.Canvas.width = 1;
-    this.Parts.Canvas.height = 1;
   }
 
   private StartPlayer(SessionID: string): void {
     this.ClearPicture();
-    const Player = new RemoteDesktopPlayer(this.Parts.Canvas, {
+    const Player = new RemoteDesktopPlayer(this.Parts, {
       Acknowledge: (Seq, Dropped) => window.API.AckRemoteDesktopFrame(SessionID, Seq, Dropped),
       RequestKeyFrame: () => window.API.RequestRemoteDesktopKeyframe(SessionID),
       OnFirstPicture: () => {

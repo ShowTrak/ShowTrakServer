@@ -16,6 +16,7 @@ export function PlacePicture(Parts: ViewerParts, Picture: Box): void {
     width: `${Picture.Width / Scale}px`,
     height: `${Picture.Height / Scale}px`,
   };
+  Object.assign(Parts.Video.style, Style);
   Object.assign(Parts.Canvas.style, Style);
   Object.assign(Parts.Frame.style, Style);
 }

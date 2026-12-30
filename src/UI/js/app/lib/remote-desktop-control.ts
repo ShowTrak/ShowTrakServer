@@ -51,7 +51,7 @@ export class RemoteDesktopControl {
       Stage: this.Parts.Stage,
       Overlay: this.Parts.Overlay,
       PictureBox: () => {
-        const { left, top, width, height } = this.Parts.Canvas.getBoundingClientRect();
+        const { left, top, width, height } = this.Parts.Frame.getBoundingClientRect();
         return { X: left, Y: top, Width: width, Height: height };
       },
       Input: this.Input,

@@ -1,17 +1,17 @@
-// Remote Desktop: from compressed frames to a picture on a canvas.
+// Remote Desktop: from compressed frames to a picture on the screen.
 //
-// Frames go into a WebCodecs decoder as they come and out onto the canvas at
-// most once per frame of this screen; while none come, nothing runs. Every
-// frame is accounted for (FrameLedger), whatever became of it, because the
-// client waits for that before it sends more.
-//
-// The last picture is kept decoded, so that a pane that changes size can be
-// drawn again without asking the client for anything. That is one frame, and
-// it goes when the player closes.
+// Frames go into a WebCodecs decoder as they come, and what comes out goes to the page
+// (remote-desktop-picture). Every frame is accounted for (FrameLedger), whatever became
+// of it, because the client waits for that before it sends more.
 import type { RemoteDesktopFramePush, RemoteDesktopStreamConfig } from '@showtrak/protocol';
-import { FitPicture, type Box, type Size } from './remote-desktop-geometry';
+import type { Box, Size } from './remote-desktop-geometry';
 import { DecoderChoice, FrameLedger } from './remote-desktop-frames';
-import { DrawsInSoftware, FrameCopier, IsKnownSoftware } from './remote-desktop-software';
+import {
+  CanvasOutput,
+  VideoOutput,
+  type PictureHooks,
+  type PictureOutput,
+} from './remote-desktop-picture';
 
 // A decoder may hold frames back until it has seen more, and the client may be
 // waiting for just those frames to be acknowledged before it sends more. After
@@ -19,9 +19,6 @@ import { DrawsInSoftware, FrameCopier, IsKnownSoftware } from './remote-desktop-
 const OVERDUE_MS = 400;
 // The least time between two requests for a frame decoding can start from.
 const KEY_FRAME_WAIT_MS = 1000;
-// After the first picture: how long a busy page may put off finding out whether it
-// has a graphics card.
-const LOOK_WITHIN_MS = 1000;
 
 export interface PlayerHooks {
   /** This frame, and every one before it, has been drawn or (`Dropped` of them) thrown away. */
@@ -40,16 +37,16 @@ type Item =
   | { Config: RemoteDesktopStreamConfig }
   | { Frame: Pick<RemoteDesktopFramePush, 'Seq' | 'Key' | 'Data'> };
 
-/** A picture that can be drawn, as often as need be, until it is closed. */
-interface Drawable {
-  Image: CanvasImageSource;
-  Source: Size;
-  Seq: number;
-  Close(): void;
+/** What the player shows its pictures in: one of the two, the other is not used. */
+export interface PlayerElements {
+  Video: HTMLVideoElement;
+  Canvas: HTMLCanvasElement;
 }
 
+// Found out once, for every session of this page.
+let VideoIsUseless = false;
+
 export class RemoteDesktopPlayer {
-  private readonly Context: CanvasRenderingContext2D | null;
   private readonly Ledger = new FrameLedger();
   private readonly Choice = new DecoderChoice();
   private Config: RemoteDesktopStreamConfig | null = null;
@@ -65,27 +62,17 @@ export class RemoteDesktopPlayer {
   private InDecoder = new Set<number>();
   private OverdueTimer: ReturnType<typeof setTimeout> | null = null;
 
-  /** Only on a computer without a graphics card (see remote-desktop-software). */
-  private Copier: FrameCopier | null = null;
-  private Copying = false;
-  private ToCopy: { Frame: VideoFrame; Seq: number } | null = null;
-  private Look = 0;
-
-  /** The newest picture, drawn or waiting to be. */
-  private Held: Drawable | null = null;
-  private Raf = 0;
+  private Output: PictureOutput;
   private Pane: Size = { Width: 0, Height: 0 };
-  private Picture: Box = { X: 0, Y: 0, Width: 0, Height: 0 };
   private Shown = false;
   /** Nothing more goes in, and nothing is acknowledged. */
   private Closed = false;
 
   constructor(
-    private readonly Canvas: HTMLCanvasElement,
+    private readonly Elements: PlayerElements,
     private readonly Hooks: PlayerHooks
   ) {
-    this.Context = Canvas.getContext('2d', { alpha: false });
-    if (IsKnownSoftware()) this.Copier = new FrameCopier();
+    this.Output = this.CreateOutput();
   }
 
   /** The stream, from its next frame on. */
@@ -102,17 +89,12 @@ export class RemoteDesktopPlayer {
   /** The pane has this many of the screen's own pixels now. */
   Resize(Pane: Size): void {
     this.Pane = Pane;
-    // Drawn at once: changing a canvas's size empties it.
-    if (this.Held) this.Draw();
+    if (!this.Closed) this.Output.Resize(Pane);
   }
 
-  /**
-   * The window cannot be seen, so nothing is drawn until it can: the picture
-   * waiting for that is acknowledged now, or the client would take the wait for
-   * a slow link.
-   */
+  /** The window cannot be seen (any more). */
   Unseen(): void {
-    if (this.Held) this.Settle(this.Held.Seq);
+    this.Output.Unseen();
   }
 
   /** Everything is let go: decoder, picture, timers and the frame request. */
@@ -123,15 +105,8 @@ export class RemoteDesktopPlayer {
     this.OverdueTimer = null;
     if (this.KeyFrameTimer) clearTimeout(this.KeyFrameTimer);
     this.KeyFrameTimer = null;
-    if (this.Look) cancelIdleCallback(this.Look);
-    this.Look = 0;
-    this.ToCopy?.Frame.close();
-    this.ToCopy = null;
     this.CloseDecoder();
-    if (this.Raf) cancelAnimationFrame(this.Raf);
-    this.Raf = 0;
-    this.Held?.Close();
-    this.Held = null;
+    this.Output.Close();
   }
 
   // --- In ------------------------------------------------------------------
@@ -243,106 +218,35 @@ export class RemoteDesktopPlayer {
     // is not coming.
     for (const Each of this.InDecoder) if (Each < Seq) this.LeftDecoder(Each);
     this.InDecoder.delete(Seq);
-    if (this.Copier) {
-      this.Copy(Frame, Seq, this.Copier);
-      return;
-    }
-    const Source = { Width: Frame.displayWidth, Height: Frame.displayHeight };
-    this.Hold({ Image: Frame, Source, Seq, Close: () => Frame.close() });
+    this.Output.Show(Frame, Seq);
   }
 
-  /** Out of the frame first, and then the same way. The newest one, if it cannot keep up. */
-  private Copy(Frame: VideoFrame, Seq: number, Copier: FrameCopier): void {
-    if (this.ToCopy) {
-      this.ToCopy.Frame.close();
-      this.Settle(this.ToCopy.Seq);
-    }
-    this.ToCopy = { Frame, Seq };
-    if (this.Copying) return;
-    this.Copying = true;
-    void this.CopyWaiting(Copier).finally(() => {
-      this.Copying = false;
-    });
-  }
-
-  private async CopyWaiting(Copier: FrameCopier): Promise<void> {
-    while (this.ToCopy) {
-      const { Frame, Seq } = this.ToCopy;
-      this.ToCopy = null;
-      const Source = { Width: Frame.displayWidth, Height: Frame.displayHeight };
-      try {
-        const Image = await Copier.Copy(Frame);
-        if (!this.Closed) this.Hold({ Image, Source, Seq, Close: () => undefined });
-      } catch (Err) {
-        // The next one is drawn as it is.
-        this.Copier = null;
-        this.Hooks.OnError?.(Err);
-        this.Settle(Seq);
-      } finally {
-        Frame.close();
-      }
-    }
-  }
-
-  private Hold(Picture: Drawable): void {
-    const Before = this.Held;
-    this.Held = Picture;
-    if (Before) {
-      Before.Close();
-      this.Settle(Before.Seq);
-    }
-    if (document.hidden) this.Unseen();
-    if (this.Raf) return;
-    this.Raf = requestAnimationFrame(() => {
-      this.Raf = 0;
-      this.Draw();
-    });
-  }
-
-  private Draw(): void {
-    const { Held, Context, Canvas } = this;
-    if (!Held || !Context) return;
-    const { Source } = Held;
-    const Picture = FitPicture(Source, this.Pane);
-    if (Picture.Width > 0) {
-      if (Canvas.width !== Picture.Width) Canvas.width = Picture.Width;
-      if (Canvas.height !== Picture.Height) Canvas.height = Picture.Height;
-      Context.imageSmoothingEnabled = Picture.Width !== Source.Width;
-      Context.imageSmoothingQuality = 'high';
-      Context.drawImage(Held.Image, 0, 0, Picture.Width, Picture.Height);
-      this.Place(Picture);
-      if (!this.Shown) {
+  private CreateOutput(): PictureOutput {
+    const Hooks: PictureHooks = {
+      Settle: (Seq, Drawn) => this.Settle(Seq, Drawn),
+      OnPlaced: (Picture) => this.Hooks.OnPlaced(Picture),
+      OnFirstPicture: () => {
+        if (!this.Shown) this.Hooks.OnFirstPicture();
         this.Shown = true;
-        this.Hooks.OnFirstPicture();
-        this.LookForCard();
-      }
-    }
-    this.Settle(Held.Seq, true);
-  }
-
-  private LookForCard(): void {
-    if (this.Closed || this.Copier) return;
-    this.Look = requestIdleCallback(
-      () => {
-        this.Look = 0;
-        if (DrawsInSoftware()) this.Copier = new FrameCopier();
       },
-      { timeout: LOOK_WITHIN_MS }
-    );
+      OnUseless: (Err) => this.UseCanvas(Err),
+    };
+    const { Video, Canvas } = this.Elements;
+    const UseVideo = VideoOutput.IsPossible && !VideoIsUseless;
+    Video.hidden = !UseVideo;
+    Canvas.hidden = UseVideo;
+    return UseVideo ? new VideoOutput(Video, Hooks) : new CanvasOutput(Canvas, Hooks);
   }
 
-  private Place(Picture: Box): void {
-    const Now = this.Picture;
-    if (
-      Now.X === Picture.X &&
-      Now.Y === Picture.Y &&
-      Now.Width === Picture.Width &&
-      Now.Height === Picture.Height
-    ) {
-      return;
-    }
-    this.Picture = Picture;
-    this.Hooks.OnPlaced(Picture);
+  private UseCanvas(Err: unknown): void {
+    if (this.Closed) return;
+    VideoIsUseless = true;
+    this.Hooks.OnError?.(Err);
+    this.Output.Close();
+    this.Output = this.CreateOutput();
+    this.Output.Resize(this.Pane);
+    // The picture may be standing still: this brings it once more.
+    this.Hooks.RequestKeyFrame();
   }
 
   // --- Accounting ------------------------------------------------------------
