@@ -11145,6 +11145,16 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
   transition-timing-function: ease-out;
 }
 
+/* In full screen a Mac's menu bar, and a window's title bar under it, come down over the
+   picture for a pointer at the edge: the island waits below them. */
+.remote-desktop.is-floating.is-below-menu-bar .remote-desktop-top {
+  top: 4.5rem;
+}
+
+.remote-desktop.is-floating.is-below-menu-bar:not(.has-island) .remote-desktop-top {
+  transform: translateY(-1rem);
+}
+
 .remote-desktop.is-floating .remote-desktop-bar {
   flex: 0 1 auto;
   justify-content: center;

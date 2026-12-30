@@ -41,8 +41,11 @@ export function IsAtEdge(Input: EdgeInput): boolean {
     : Input.FullScreen
       ? EDGE_FULL_SCREEN_PX
       : EDGE_IN_WINDOW_PX;
-  const Reach = Math.max(Input.Width * MIDDLE_PART, MIDDLE_LEAST_PX) / 2;
-  return Input.Y >= 0 && Input.Y < Edge && Math.abs(Input.X - Input.Width / 2) <= Reach;
+  return Input.Y >= 0 && Input.Y < Edge && IsNearMiddle(Input.X, Input.Width);
+}
+
+function IsNearMiddle(X: number, Width: number): boolean {
+  return Math.abs(X - Width / 2) <= Math.max(Width * MIDDLE_PART, MIDDLE_LEAST_PX) / 2;
 }
 
 type Timer = ReturnType<typeof setTimeout> | null;
@@ -117,7 +120,9 @@ export class RemoteDesktopIsland {
     // A drag on the client that reaches the edge is about the client.
     const Asking = Event.buttons === 0 && this.IsAsking(Event);
     if (this.Shown) {
-      if (Asking || this.Parts.Top.contains(Event.target as Node | null)) this.Over = true;
+      const { Top } = this.Parts;
+      if (Asking || Top.contains(Event.target as Node | null) || this.IsOnTheWay(Event))
+        this.Over = true;
       else this.Left();
       return;
     }
@@ -130,22 +135,39 @@ export class RemoteDesktopIsland {
   }
 
   private IsAsking(Event: PointerEvent, InControl = this.IsInControl()): boolean {
-    const Room = this.Parts.Root.getBoundingClientRect();
     return IsAtEdge({
-      X: Event.clientX - Room.left,
-      Y: Math.max(0, Event.clientY - Room.top),
-      Width: Room.width,
+      ...this.PlaceOf(Event),
       FullScreen: document.fullscreenElement === this.Parts.Root,
       InControl,
     });
   }
 
-  // Up into the title bar, which says nothing of a pointer over it: it went too far, or
-  // too fast to be seen at the edge. Off the client's screen, so nobody is at work there.
+  // Between the edge and the island, which lies lower on a Mac in full screen.
+  private IsOnTheWay(Event: PointerEvent): boolean {
+    const Place = this.PlaceOf(Event);
+    return Place.Y < this.Parts.Top.offsetTop && IsNearMiddle(Place.X, Place.Width);
+  }
+
+  private PlaceOf(Event: PointerEvent): { X: number; Y: number; Width: number } {
+    const Room = this.Parts.Root.getBoundingClientRect();
+    return {
+      X: Event.clientX - Room.left,
+      Y: Math.max(0, Event.clientY - Room.top),
+      Width: Room.width,
+    };
+  }
+
+  // Up into the title bar, or on a Mac the menu bar that came down over the picture.
+  // Neither says anything of a pointer over it: it went too far, or too fast to be seen
+  // at the edge. Off the client's screen, so nobody is at work there.
   private LeftViewer(Event: PointerEvent): void {
     this.Left();
     this.Dwell = Clear(this.Dwell);
-    if (!this.Floating || this.Shown || Event.buttons !== 0) return;
+    if (!this.Floating || Event.buttons !== 0) return;
+    if (this.Shown) {
+      if (this.IsAsking(Event, false)) this.Reveal();
+      return;
+    }
     if (this.IsAsking(Event, false)) this.Dwell = setTimeout(() => this.Reveal(), DWELL_MS);
   }
 

@@ -17,7 +17,7 @@ const WIDTH = 1200;
 const DWELL = 300;
 const GONE = 700;
 
-function Rig(t, { InControl = false } = {}) {
+function Rig(t, { InControl = false, TopAt = 8 } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let Now = 0;
   t.mock.method(performance, 'now', () => Now);
@@ -35,6 +35,7 @@ function Rig(t, { InControl = false } = {}) {
   const Kept = new Set();
   const Button = { closest: () => null };
   const Top = Part({
+    offsetTop: TopAt,
     contains: (Target) => Target === Button,
     querySelector: (Selector) => ([...Kept].some((Each) => Selector.includes(Each)) ? {} : null),
   });
@@ -199,6 +200,31 @@ test('a pointer that went on into the title bar was asking for it, too', (t) => 
   assert.equal(shown(), true);
   // Nothing is heard of the pointer there, so it goes by itself.
   wait(SHOW_FOR_MS + GONE);
+  assert.equal(shown(), false);
+});
+
+test('on the way down to an island below the menu bar of a Mac it stays', (t) => {
+  const { float, leave, move, onIsland, shown, wait } = Rig(t, { InControl: true, TopAt: 72 });
+  float();
+  move(600, 0);
+  wait(DWELL);
+  assert.equal(shown(), true);
+  // The menu bar has come down, and the pointer is over that.
+  leave(600, 0);
+  wait(1500);
+  assert.equal(shown(), true);
+  move(600, 40);
+  wait(3000);
+  assert.equal(shown(), true, 'between the two');
+  onIsland();
+  wait(3000);
+  assert.equal(shown(), true);
+  move(600, 300);
+  wait(GONE);
+  assert.equal(shown(), false);
+  // Without having asked for it, the same place brings nothing.
+  move(600, 40);
+  wait(DWELL);
   assert.equal(shown(), false);
 });
 

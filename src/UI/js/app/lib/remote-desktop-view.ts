@@ -120,6 +120,9 @@ export class RemoteDesktopView {
     this.Observer = new ResizeObserver((Entries) => {
       const Pixels = Entries[Entries.length - 1]?.devicePixelContentBoxSize?.[0];
       if (Pixels) this.Player?.Resize({ Width: Pixels.inlineSize, Height: Pixels.blockSize });
+      // The window has the whole screen, by its own button or by ours.
+      const IsUnderMenuBar = this.Platform === 'mac' && innerHeight === screen.height;
+      this.Parts.Root.classList.toggle('is-below-menu-bar', IsUnderMenuBar);
       this.Layout();
     });
     this.Observer.observe(this.Parts.Pane, { box: 'device-pixel-content-box' });
