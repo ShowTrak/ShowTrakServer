@@ -238,16 +238,22 @@ test('the bar follows a transfer from any window, and goes when it is done', asy
   const Waiting = view('waiting', { Name: 'next.wav' });
   const H = await rig(t, { there: [Running, Waiting] });
   assert.equal(H.Bar.isShown, true);
-  assert.equal(H.part('name').textContent, 'Sending show.wav, 1 more waiting');
+  assert.equal(H.part('name').title, 'Sending show.wav, 1 more waiting');
+  assert.equal(H.part('tail').textContent, ', 1 more waiting');
   assert.equal(H.part('state').textContent, '25 MB of 100 MB - 25 MB/s - 3 s left');
   assert.equal(H.part('fill').style.transform, 'scaleX(0.25)');
   H.tell(view('running', { UUID: 'client-2', Name: 'other.wav' }));
+  const Between = { From: { UUID: 'client-1', Name: 'FOH' }, To: { UUID: 'client-2', Name: 'B' } };
+  const Out = view('waiting', { UUID: 'client-2', Name: 'out.wav', Between });
+  H.tell(Out);
+  assert.equal(H.part('name').title, 'Sending show.wav, 2 more waiting', 'it goes from here');
+  H.tell({ ...Out, State: 'failed', Code: 'cancelled' });
   await H.press('stop');
   assert.deepEqual(H.Calls, [['Cancel', Running.TransferID]]);
   H.tell({ ...Running, State: 'failed', Code: 'cancelled', Error: 'It was cancelled' });
-  assert.equal(H.part('name').textContent, 'Sending next.wav');
+  assert.equal(H.part('name').title, 'Sending next.wav');
   H.tell({ ...Waiting, State: 'done', DoneBytes: 100 * MB });
-  assert.equal(H.part('name').textContent, 'Sent next.wav');
+  assert.equal(H.part('name').title, 'Sent next.wav');
   t.mock.timers.tick(6000);
   assert.equal(H.Bar.isShown, false);
   const Failed = view('failed', { Code: 'space', Error: 'Not enough disk space' });
@@ -260,10 +266,46 @@ test('the bar follows a transfer from any window, and goes when it is done', asy
   assert.equal(H.Calls.length, 1, 'closing it cancels nothing');
 });
 
+test('between two clients, the bar of each names the other', () => {
+  const Between = {
+    From: { UUID: 'client-1', Name: 'FOH' },
+    To: { UUID: 'client-2', Name: 'Lighting' },
+    Move: false,
+  };
+  const says = (State, UUID, More, Waiting = 0) => {
+    const View = view(State, { UUID: 'client-2', Between, ...More });
+    const { Name, Tail } = Bar.DescribeProgress(View, Waiting, UUID);
+    return Name + Tail;
+  };
+  const Moving = { Between: { ...Between, Move: true } };
+  assert.equal(says('running', 'client-2'), 'Copying show.wav from FOH');
+  assert.equal(says('running', 'client-1', {}, 2), 'Copying show.wav to Lighting, 2 more waiting');
+  assert.equal(says('running', 'client-1', Moving), 'Moving show.wav to Lighting');
+  assert.equal(says('done', 'client-2', Moving), 'Moved show.wav from FOH');
+  assert.equal(says('failed', 'client-2', Moving), 'show.wav from FOH not moved');
+  const Partly = {
+    Name: 'show',
+    Total: { Files: 9, Folders: 1, Bytes: MB },
+    DoneFiles: 8,
+    Failed: 1,
+  };
+  assert.equal(
+    says('done', 'client-2', { ...Moving, ...Partly }),
+    'Copied show from FOH, except 1',
+    'the originals are still there'
+  );
+});
+
 test('what the bar and the card say', () => {
   const says = (State, More, Waiting = 0) => {
-    const { Name, State: Text, Percent, Kind } = Bar.DescribeProgress(view(State, More), Waiting);
-    return [Name, Text, Percent, Kind];
+    const {
+      Name,
+      Tail,
+      State: Text,
+      Percent,
+      Kind,
+    } = Bar.DescribeProgress(view(State, More), Waiting);
+    return [Name + Tail, Text, Percent, Kind];
   };
   assert.deepEqual(says('connecting'), ['Sending show.wav', 'Connecting...', 0, 'busy']);
   assert.deepEqual(says('resuming', { DoneBytes: 50 * MB }), [
@@ -325,7 +367,7 @@ test('what is done on the client is in the bar too, once it takes a moment', asy
   H.tellJob(Slow);
   assert.equal(H.Bar.isShown, false);
   t.mock.timers.tick(500);
-  assert.equal(H.part('name').textContent, 'Copying 3 items');
+  assert.equal(H.part('name').title, 'Copying 3 items');
   H.tellJob({ ...Slow, Total: { Files: 9, Folders: 0, Bytes: 10 * MB }, DoneBytes: 5 * MB });
   assert.equal(H.part('state').textContent, '5 MB of 10 MB');
   await H.press('stop');
@@ -335,17 +377,17 @@ test('what is done on the client is in the bar too, once it takes a moment', asy
   // What went wrong is said however quick it was.
   const Problems = [{ Path: 'a.wav', Error: 'No permission' }];
   H.tellJob(job('done', { Action: 'delete', Failed: 1, DoneFiles: 2, Problems }));
-  assert.equal(H.part('name').textContent, 'Deleted 3 items, except 1');
+  assert.equal(H.part('name').title, 'Deleted 3 items, except 1');
   assert.equal(H.part('state').textContent, 'a.wav: No permission');
 });
 
 test('what was downloaded can be shown', async (t) => {
   const Down = view('running', { Purpose: 'files', Direction: 'to-server' });
   const H = await rig(t, { there: [Down] });
-  assert.equal(H.part('name').textContent, 'Downloading show.wav');
+  assert.equal(H.part('name').title, 'Downloading show.wav');
   assert.equal(H.part('show').isShown, false);
   H.tell({ ...Down, State: 'done', DoneFiles: 1 });
-  assert.equal(H.part('name').textContent, 'Downloaded show.wav');
+  assert.equal(H.part('name').title, 'Downloaded show.wav');
   assert.equal(H.part('show').isShown, true);
   await H.press('show');
   assert.deepEqual(H.Calls, [['Show', Down.TransferID]]);

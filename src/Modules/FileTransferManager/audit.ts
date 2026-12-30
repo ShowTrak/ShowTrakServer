@@ -24,14 +24,18 @@ function Record(
   Before: string,
   Details: string[]
 ): Promise<void> {
-  const Between = View.Direction === 'to-client' ? ' to ' : ' from ';
+  const What = `${Before} ${DescribeTransfer(View)}`;
+  const Client = Entity(ClientName);
+  const Summary = View.Between
+    ? Line(`${What} from `, Entity(View.Between.From.Name), ' to ', Client)
+    : Line(`${What}${View.Direction === 'to-client' ? ' to ' : ' from '}`, Client);
   const Step = () =>
     AuditStep(() => {
       RecordAction({
         EntityType: 'client',
         EntityID: View.UUID,
         EntityName: ClientName,
-        Summary: Line(`${Before} ${DescribeTransfer(View)}${Between}`, Entity(ClientName)),
+        Summary,
         Details,
         Severity: 'warning',
       });
@@ -39,12 +43,20 @@ function Record(
   return AuditSource ? RunWithAuditSource(AuditSource, Step) : Step();
 }
 
+/** `Sending`, `sending` and `Sent`, for which way it goes. */
+function VerbsOf({ Direction, Between, Failed }: FileTransferView): [string, string] {
+  if (Between) {
+    // What was not all there is still where it was as well.
+    return [Between.Move ? 'Moving' : 'Copying', Between.Move && !Failed ? 'Moved' : 'Copied'];
+  }
+  return Direction === 'to-client' ? ['Sending', 'Sent'] : ['Fetching', 'Fetched'];
+}
+
 export function RecordStarted(Entry: TransferRecord, View: FileTransferView): Promise<void> {
-  const Verb = View.Direction === 'to-client' ? 'Sending' : 'Fetching';
   const { Files, Bytes } = View.Total;
-  return Record(Entry, View, Verb, [
+  return Record(Entry, View, VerbsOf(View)[0], [
     // How much there is to fetch is not known yet.
-    ...(View.Direction === 'to-client'
+    ...(View.Direction === 'to-client' && !View.Between
       ? [`Files: ${Files}`, `Size: ${FormatFileSize(Bytes)}`]
       : []),
     Entry.Label,
@@ -52,12 +64,12 @@ export function RecordStarted(Entry: TransferRecord, View: FileTransferView): Pr
 }
 
 export function RecordEnded(Entry: TransferRecord, View: FileTransferView): Promise<void> {
-  const Sends = View.Direction === 'to-client';
+  const [Doing, Done] = VerbsOf(View);
   if (View.State !== 'done') {
     const Verb = View.Code === 'cancelled' ? 'Cancelled' : 'Could not finish';
-    return Record(Entry, View, `${Verb} ${Sends ? 'sending' : 'fetching'}`, [View.Error ?? '']);
+    return Record(Entry, View, `${Verb} ${Doing.toLowerCase()}`, [View.Error ?? '']);
   }
-  return Record(Entry, View, Sends ? 'Sent' : 'Fetched', [
+  return Record(Entry, View, Done, [
     `Files: ${View.DoneFiles}`,
     `Size: ${FormatFileSize(View.DoneBytes)}`,
     ...(View.Failed ? [`Not transferred: ${View.Failed}`] : []),

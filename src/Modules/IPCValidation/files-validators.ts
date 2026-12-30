@@ -1,6 +1,6 @@
 // The files of a client: what a window asks for. The paths are the client's, whose system
 // may be another one: it looks at them itself.
-import type { FileConflicts, FileJobWish, FileRequest } from '@showtrak/protocol';
+import type { FileCarryWish, FileConflicts, FileJobWish, FileRequest } from '@showtrak/protocol';
 import { fail } from './primitives';
 import type { IPCValidationManager } from './index';
 
@@ -58,6 +58,17 @@ export default function register(Manager: IPCValidationManager): void {
       default:
         return fail('That is not a request');
     }
+  };
+
+  Manager.FileCarryWish = (value): FileCarryWish => {
+    const { From, Paths, Folder, ...Wish } = (value ?? {}) as Record<string, unknown>;
+    return {
+      From: Manager.UUID(From),
+      Paths: Some(Paths, Path),
+      Folder: Path(Folder),
+      Conflicts: Conflicts(Wish.Conflicts),
+      Move: Wish.Move === true,
+    };
   };
 
   Manager.FileJobWish = (value): FileJobWish => {

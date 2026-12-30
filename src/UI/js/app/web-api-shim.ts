@@ -653,6 +653,7 @@ function liveFeedMethods(socket: WebUiSocket, rpc: Rpc, sub: Sub) {
     OnFileTransferChanged: noSub,
 
     RequestFiles: async (UUID, Request) => rpc('Files:Request', UUID, Request),
+    CarryFiles: async (UUID, Wish) => rpc('Files:Carry', UUID, Wish),
     UploadFiles: async (UUID, Paths, Folder, Conflicts) =>
       rpc('Files:Upload', UUID, Paths, Folder, Conflicts),
     DownloadFiles: async (UUID, Paths, Choose) => rpc('Files:Download', UUID, Paths, Choose),

@@ -79,6 +79,13 @@ function register(): void {
   );
 
   RPC.handle(
+    'Files:Carry',
+    Guarded<FileTransferView>((_event, UUID, Wish) =>
+      FilesManager.Carry(IPCValidation.UUID(UUID), IPCValidation.FileCarryWish(Wish))
+    )
+  );
+
+  RPC.handle(
     'Files:Download',
     Guarded<FileTransferView | null>(async (event, UUID, Paths, Choose) => {
       const Client = IPCValidation.UUID(UUID);

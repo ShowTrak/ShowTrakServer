@@ -24,24 +24,24 @@ function NoteRefusal(Request: IncomingMessage, Why: string): void {
   Logger.warn(`Refused a file transfer from ${Request.socket.remoteAddress ?? 'unknown'}: ${Why}`);
 }
 
-/** `Claim` spends a token, and says which transfer it was for. */
+/** `Claim` spends a token, and says what it was for. */
 export function HandleFileUpgrade(
   Request: IncomingMessage,
   Socket: Duplex,
   Head: Buffer,
   Claim: (Token: string) => string | null
-): { TransferID: string; Stream: Duplex } | null {
+): { For: string; Stream: Duplex } | null {
   if (!IsEncryptedSocket(Request.socket)) {
     NoteRefusal(Request, 'the connection is not encrypted');
     RefuseUpgrade(Socket, 400);
     return null;
   }
   const Token = FileStreamToken(Request);
-  const TransferID = Token ? Claim(Token) : null;
-  if (!TransferID) {
+  const For = Token ? Claim(Token) : null;
+  if (!For) {
     NoteRefusal(Request, 'no transfer is waiting for it');
     RefuseUpgrade(Socket, 401);
     return null;
   }
-  return { TransferID, Stream: AcceptFileStream(Socket, Head) };
+  return { For, Stream: AcceptFileStream(Socket, Head) };
 }

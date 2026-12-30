@@ -33,6 +33,7 @@
 }
 
 .transfer-bar-name,
+.transfer-bar-tail,
 .transfer-bar-state {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -40,9 +41,22 @@
 }
 
 .transfer-bar-name {
-  /* It gives way before the figures do. */
-  flex: 0 100 auto;
-  min-width: 6rem;
+  /* It gives way before anything else does, to the last pixel: one is enough to cut off
+     the end of the others. */
+  flex: 0 100000 auto;
+  min-width: 4rem;
+}
+
+.transfer-bar-tail {
+  flex: 0 1 auto;
+  max-width: 45%;
+  /* It goes on with the name, in the same breath. */
+  margin-left: -0.75rem;
+  white-space: pre;
+}
+
+.transfer-bar-name,
+.transfer-bar-tail {
   color: var(--text-strong);
   font-weight: 600;
 }
@@ -61,8 +75,8 @@
   row-gap: 0;
 }
 
-.transfer-bar[data-kind='problem'] .transfer-bar-name {
-  flex: 1 1 0;
+.transfer-bar[data-kind='problem'] .transfer-bar-tail {
+  flex: 1 0 auto;
 }
 
 .transfer-bar[data-kind='problem'] .transfer-bar-state {

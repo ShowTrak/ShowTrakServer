@@ -272,6 +272,7 @@ function actions(t, { folder = '/show', chosen = [], platform = 'linux', items =
   globalThis.window = {
     API: {
       UploadFiles: call('Upload'),
+      CarryFiles: call('Carry'),
       DownloadFiles: call('Download'),
       StartFileJob: call('Job'),
     },
@@ -429,8 +430,12 @@ test('what was copied last is what is pasted', async (t) => {
   assert.equal(state.calls.pop()[0], 'Upload');
   Stage.UUID = 'client-2';
   await It.Paste(text('/show/a.wav'));
-  assert.equal(state.said.at(-1), 'Those files are on another client.');
+  const [Name, To, Wish] = state.calls.pop();
+  assert.deepEqual([Name, To, Wish.From, Wish.Move], ['Carry', 'client-2', 'client-1', true]);
+  assert.deepEqual(Wish.Paths, ['/show/a.wav']);
+  assert.equal(It.Uncut(), false, 'moved once');
   Stage.UUID = 'client-1';
+  It.Copy(true);
   Stage.Folder = { ...Stage.Folder, Path: '/other', Writable: false };
   await It.Paste(text('/show/a.wav'));
   assert.equal(state.said.at(-1), 'No permission to write to other.');

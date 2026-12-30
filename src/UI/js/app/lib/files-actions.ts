@@ -266,6 +266,21 @@ export class FilesActions {
     if (Sure) await this.Start({ Action: 'delete', Paths, Forever: true });
   }
 
+  /** What was copied or cut on another client: from there to here, through this server. */
+  private async Carry(Own: RemoteClipboard, Into: string): Promise<void> {
+    const { UUID } = this.Stage;
+    if (!UUID) return;
+    const { UUID: From, Paths, IsCut: Move } = Own;
+    const Names = Paths.map(NameOf);
+    const Conflicts = await this.AskAboutNames(Into, Names);
+    if (!Conflicts) return;
+    const Wish = { From, Paths, Folder: Into, Conflicts, Move };
+    const [Err, View] = await window.API.CarryFiles(UUID, Wish);
+    if (Err || !View) return this.Stage.Say(Err || 'The files could not be copied.');
+    this.Remember(View.TransferID, Into, Names);
+    if (Move && Clipboard === Own) this.Uncut();
+  }
+
   // --- The clipboard ------------------------------------------------------------------------
 
   Copy(IsCut: boolean): void {
@@ -290,7 +305,7 @@ export class FilesActions {
     return true;
   }
 
-  /** Whatever was copied last: files of this machine, or of this client. */
+  /** Whatever was copied last: files of this machine, of this client or of another. */
   async Paste(Data: { Paths: string[]; HasFiles: boolean; Text: string }): Promise<void> {
     const { Folder, UUID } = this.Stage;
     if (!Folder) return;
@@ -301,7 +316,7 @@ export class FilesActions {
     // Written with other line ends on Windows.
     const Same = !Own?.Text || Own.Text === Data.Text.replace(/\r\n/g, '\n');
     if (!Own || !Same) return this.Stage.Say('There are no files to paste.');
-    if (Own.UUID !== UUID) return this.Stage.Say('Those files are on another client.');
+    if (Own.UUID !== UUID) return await this.Carry(Own, Folder.Path);
     const Done = await this.Transfer(Own.IsCut ? 'move' : 'copy', Own.Paths, Folder.Path);
     if (Done && Own.IsCut && Clipboard === Own) this.Uncut();
   }

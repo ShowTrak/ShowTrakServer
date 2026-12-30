@@ -6,11 +6,13 @@
 //   StartJob   copying, moving and deleting there, which can take a while
 //   Upload     files of this machine into a folder there, and
 //   Download   the other way round: transfers, which are ../FileTransferManager's
+//   Carry      from one client to another, without keeping any of it here
 //
 // The client does the work, and decides for itself what is allowed. Nothing is kept of
 // what was looked at.
 import { randomUUID } from 'crypto';
 import type {
+  FileCarryWish,
   FileConflicts,
   FileJobProgress,
   FileJobStartResult,
@@ -24,8 +26,14 @@ import type {
   Result,
 } from '@showtrak/protocol';
 import type { PickedFolder } from '@showtrak/protocol/file-transfer';
-import { DescribeFilesBlock, FILES_SETTING_KEY, GetFilesBlock, NameOf } from '../../common/files';
-import { CurrentAuditSource } from '../AuditLog/source';
+import {
+  DescribeFilesBlock,
+  DescribeItems,
+  FILES_SETTING_KEY,
+  GetFilesBlock,
+  NameOf,
+} from '../../common/files';
+import { CurrentAuditSource, RunWithAuditSource } from '../AuditLog/source';
 import { ClientDisplayName } from '../AuditLog/status';
 import { Manager as BroadcastManager } from '../Broadcast';
 import { Manager as ClientManager } from '../ClientManager';
@@ -63,6 +71,7 @@ interface Job {
   /** Forgets one that is over, or gives up on one nothing is heard of. */
   Timer: NodeJS.Timeout | null;
   Recorded: Promise<void> | null;
+  Then: JobSink | null;
 }
 
 const Jobs = new Map<string, Job>();
@@ -167,6 +176,7 @@ function Update(Entry: Job, Progress: Omit<FileJobProgress, 'JobID'>): void {
   Logger.log(`Files of ${UUID}: ${Action} ${State}`);
   Entry.Recorded = RecordJob(Entry.About, { ...Entry.View }, Entry.Wish);
   In(Entry, KEEP_ENDED_MS, () => Jobs.delete(Entry.View.JobID));
+  Entry.Then?.({ ...Entry.View });
 }
 
 const End = (Entry: Job, Error: string): void =>
@@ -210,6 +220,28 @@ const AboutClient = (Client: Client): FilesRecord => ({
   AuditSource: CurrentAuditSource(),
 });
 
+/**
+ * What was moved to another client goes to the bin of the one it came from, and not for
+ * good: somebody may have saved something in a folder of it meanwhile.
+ */
+async function RemoveOriginals(
+  { Between }: FileTransferView,
+  From: string,
+  Paths: string[]
+): Promise<void> {
+  const What = DescribeItems(Paths.length === 1 ? NameOf(Paths[0] ?? '') : null, Paths.length);
+  const Say = () =>
+    BroadcastManager.emit(
+      'Notify',
+      `${What} was copied, but could not be removed from ${Between?.From.Name ?? 'the client'}.`,
+      'error'
+    );
+  const [Err] = await Manager.StartJob(From, { Action: 'delete', Paths }, (View) => {
+    if (View.State !== 'done' || View.Failed || View.NotBinned?.length) Say();
+  });
+  if (Err) Say();
+}
+
 export const Manager = {
   /** A client said how far a job is. */
   HandleProgress(Socket: { UUID: string; Proven: boolean }, Progress: FileJobProgress): void {
@@ -232,7 +264,11 @@ export const Manager = {
     }
   },
 
-  async StartJob(UUID: string, Wish: FileJobWish): Promise<Result<FileJobView>> {
+  async StartJob(
+    UUID: string,
+    Wish: FileJobWish,
+    Then: JobSink | null = null
+  ): Promise<Result<FileJobView>> {
     const [Err, Found] = await Reach(UUID);
     if (Err || !Found) return Fail(Err || 'Client not found.');
     if (RunningOn(UUID).length >= MAX_JOBS) return Fail('Too much is under way on this client.');
@@ -257,6 +293,7 @@ export const Manager = {
       About: AboutClient(Found.Client),
       Timer: null,
       Recorded: null,
+      Then,
     };
     // Before it is asked for: how far it is may be here before the answer.
     Jobs.set(JobID, Entry);
@@ -305,6 +342,25 @@ export const Manager = {
     }
     Downloads.set(View.TransferID, Place);
     return Ok(View);
+  },
+
+  /** Files of one client into a folder of another. */
+  Carry(
+    UUID: string,
+    { From, Paths, Folder, Conflicts, Move }: FileCarryWish
+  ): Promise<Result<FileTransferView>> {
+    if (From === UUID) return Promise.resolve(Fail('These files are on this client.'));
+    const Source = CurrentAuditSource();
+    return FileTransferManager.Carry(
+      { From, To: UUID, Purpose: 'files', Paths, Move },
+      { Folder, Conflicts },
+      (View) => {
+        // Only when every one of them is there. Until then they are not to be missed.
+        if (!Move || View.State !== 'done' || View.Failed) return;
+        const Step = () => RemoveOriginals(View, From, Paths);
+        void (Source ? RunWithAuditSource(Source, Step) : Step());
+      }
+    );
   },
 
   /** What a download brought: the one thing, or the folder many are in. */

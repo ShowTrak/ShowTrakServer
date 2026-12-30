@@ -19,6 +19,7 @@ import type {
   CriticalStorageVolumePayload,
   CriticalUSBConditionOptions,
   FileConflicts,
+  FileCarryWish,
   FileJobWish,
   FileRequest,
   FileTransferPurpose,
@@ -199,6 +200,7 @@ export interface IPCValidationManager {
 
   // The files of a client (files-validators.ts)
   FileRequest(value: unknown): FileRequest;
+  FileCarryWish(value: unknown): FileCarryWish;
   FileJobWish(value: unknown): FileJobWish;
   FileJobID(value: unknown): string;
   FileConflicts(value: unknown): FileConflicts;

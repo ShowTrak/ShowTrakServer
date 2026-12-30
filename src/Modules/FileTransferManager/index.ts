@@ -11,6 +11,8 @@
 //   Start     send it, after the transfers with that client that came before
 //   Send      both at once, into a folder there
 //   Fetch     the other way round
+//   Carry     from one client into a folder of another. This server passes it on, and
+//             keeps nothing of it
 //   Cancel    at any point
 //
 // Whoever wants to show them says so with Watch, for one client, and is told of every
@@ -45,7 +47,7 @@ import { CreateTokenStore } from '../SecureTransport/stream-tokens';
 import { Manager as SocketValidation } from '../SocketValidation';
 import { Fail, Ok } from '../Utils';
 import { RecordEnded, RecordStarted } from './audit';
-import { Transfer, type TransferTarget } from './transfer';
+import { Transfer, type TransferSide, type TransferTarget } from './transfer';
 
 const Logger = CreateLogger('FileTransfer');
 
@@ -90,6 +92,17 @@ export interface Purpose {
   Label: string;
 }
 
+export interface CarryRequest {
+  /** The client the files are on, and the one that is to have them. */
+  From: string;
+  To: string;
+  Purpose: FileTransferPurpose;
+  /** Absolute paths on the first. */
+  Paths: string[];
+  /** Said with it. What becomes of the originals is up to whoever starts it. */
+  Move: boolean;
+}
+
 export type TransferSink = (View: FileTransferView) => void;
 
 const Purposes = new Map<FileTransferPurpose, Purpose>();
@@ -111,11 +124,13 @@ interface Entry {
   /** Its start is in the audit log: only then is its end. */
   Recorded: Promise<void> | null;
   Timer: NodeJS.Timeout | null;
+  /** Whoever started it wants to know what came of it. */
+  Then: TransferSink | null;
 }
 
 function Tell(View: FileTransferView): void {
   for (const [Owner, { UUIDs, Sink }] of Watchers) {
-    if (!UUIDs.has(View.UUID)) continue;
+    if (!UUIDs.has(View.UUID) && !UUIDs.has(View.Between?.From.UUID ?? '')) continue;
     try {
       Sink(View);
     } catch {
@@ -156,13 +171,17 @@ async function Reach(
   return Ok({ Client, Purpose });
 }
 
+/** A transfer between two clients has a token for each: this is what one is for. */
+const TokenFor = (TransferID: string, Direction: FileTransferDirection) =>
+  `${TransferID} ${Direction}`;
+
 function Ask(
-  UUID: string,
+  { UUID }: TransferSide,
   Request: Omit<FileTransferStartRequest, 'Token'>
 ): Promise<FileTransferStartResult> | null {
   const Socket = OfferedTo(UUID, Request.Purpose, Request.Direction);
   if (!Socket) return null;
-  const Token = Tokens.Issue(Request.TransferID);
+  const Token = Tokens.Issue(TokenFor(Request.TransferID, Request.Direction));
   return new Promise((Resolve) => {
     Socket.timeout(ANSWER_MS).emit('FileTransferStart', { ...Request, Token }, (Err, Said) =>
       Resolve(
@@ -178,19 +197,25 @@ function Add(
   UUID: string,
   Purpose: FileTransferPurpose,
   Direction: FileTransferDirection,
-  { Client, Purpose: { Label } }: { Client: Client; Purpose: Purpose }
+  { Client, Purpose: { Label } }: { Client: Client; Purpose: Purpose },
+  Between?: FileTransferView['Between']
 ): Result<Entry> {
-  const Theirs = [...Transfers.values()].filter(({ Work }) => Work.UUID === UUID && !Work.IsOver);
+  const Theirs = [...Transfers.values()].filter(({ Work }) => Work.Involves(UUID) && !Work.IsOver);
   if (Theirs.length >= MAX_PER_CLIENT) return Fail('Too many transfers with this client.');
   const TransferID = `f${randomUUID().replace(/-/g, '')}`;
-  const Work = new Transfer(
-    { TransferID, UUID, Purpose, Direction },
+  const Work: Transfer = new Transfer(
+    { TransferID, UUID, Purpose, Direction, ...(Between ? { Between } : {}) },
     {
-      Ask: (Request) => Ask(UUID, Request),
-      Withdraw: () => Tokens.Revoke(TransferID),
+      IsThere: (Side) => OfferedTo(Side.UUID, Purpose, Side.Direction) !== null,
+      Ask,
+      Withdraw: () => {
+        for (const Side of Work.Sides) Tokens.Revoke(TokenFor(TransferID, Side.Direction));
+      },
       TellCancelled: () => {
-        const Socket = Offers.get(UUID)?.Socket;
-        if (Socket?.connected) Socket.emit('FileTransferCancel', TransferID);
+        for (const Side of Work.Sides) {
+          const Socket = Offers.get(Side.UUID)?.Socket;
+          if (Socket?.connected) Socket.emit('FileTransferCancel', TransferID);
+        }
       },
       Changed: Tell,
       Ended: () => Ended(TransferID),
@@ -203,6 +228,7 @@ function Add(
     Label,
     Recorded: null,
     Timer: null,
+    Then: null,
   };
   Transfers.set(TransferID, Made);
   ForgetIn(TransferID, KEEP_PREPARED_MS);
@@ -231,14 +257,26 @@ function Ended(TransferID: string): void {
     Entry.Recorded = Entry.Recorded.then(() => RecordEnded(Entry, View));
   }
   ForgetIn(TransferID, KEEP_ENDED_MS);
-  RunNext(View.UUID);
+  RunNext(Entry.Work);
+  Entry.Then?.(View);
 }
 
-/** One at a time with each client: two at once would only take turns on its disk. */
-function RunNext(UUID: string): void {
-  const Theirs = [...Transfers.values()].filter(({ Work }) => Work.UUID === UUID);
-  if (Theirs.some(({ Work }) => Work.IsUnderWay)) return;
-  Theirs.find(({ Work }) => Work.State === 'waiting')?.Work.Begin();
+/**
+ * One at a time with each client: two at once would only take turns on its disk. One
+ * between two clients has to be the next with both.
+ */
+function RunNext({ Sides }: Transfer): void {
+  const All = [...Transfers.values()].map(({ Work }) => Work);
+  const IsNext = (Work: Transfer) =>
+    Work.Sides.every(({ UUID }) => {
+      const Theirs = All.filter((Each) => Each.Involves(UUID));
+      if (Theirs.some((Each) => Each.IsUnderWay)) return false;
+      return Theirs.find((Each) => Each.State === 'waiting') === Work;
+    });
+  for (const { UUID } of Sides) {
+    const Next = All.find((Work) => Work.State === 'waiting' && Work.Involves(UUID));
+    if (Next && IsNext(Next)) Next.Begin();
+  }
 }
 
 function Confirm(
@@ -255,7 +293,7 @@ function Confirm(
   );
   Entry.Recorded = RecordStarted(Entry, View);
   Entry.Work.Wait(WhenDone, Target);
-  RunNext(View.UUID);
+  RunNext(Entry.Work);
 }
 
 /** Tell the windows and ../FilesManager what a client says of its files now. */
@@ -279,7 +317,7 @@ function StopThose(Which: (Work: Transfer) => boolean, Why: string): void {
 }
 
 BroadcastManager.on('ClientDeleted', (UUID: string) =>
-  StopThose((Work) => Work.UUID === UUID, 'The client was removed')
+  StopThose((Work) => Work.Involves(UUID), 'The client was removed')
 );
 // Another show was opened. Its clients may have the same names and be other machines.
 BroadcastManager.on('ReinitializeSystem', () => StopThose(() => true, 'Another show was opened'));
@@ -298,8 +336,9 @@ export const Manager = {
     PublishFiles(Socket.UUID, Socket);
     if (!Socket.Proven) return;
     for (const { Work } of [...Transfers.values()]) {
-      if (Work.UUID !== Socket.UUID || Work.IsOver) continue;
-      if (OfferedTo(Work.UUID, Work.Purpose, Work.Direction)) Work.Nudge();
+      const Side = Work.Sides.find(({ UUID }) => UUID === Socket.UUID);
+      if (!Side || Work.IsOver) continue;
+      if (OfferedTo(Side.UUID, Work.Purpose, Side.Direction)) Work.Nudge();
       // Switched off there while nobody could be told: it need not be waited for.
       else Work.Stop('refused', 'This client does not allow it any more');
     }
@@ -319,8 +358,9 @@ export const Manager = {
     const { HandleFileUpgrade } = require('./endpoint') as typeof import('./endpoint');
     const Taken = HandleFileUpgrade(Upgrade, Socket, Head, Tokens.Claim);
     if (!Taken) return;
-    const Entry = Transfers.get(Taken.TransferID);
-    if (Entry) Entry.Work.Attach(Taken.Stream);
+    const [TransferID = '', Direction] = Taken.For.split(' ');
+    const Entry = Transfers.get(TransferID);
+    if (Entry) Entry.Work.Attach(Taken.Stream, Direction as FileTransferDirection);
     else Taken.Stream.destroy();
   },
 
@@ -384,6 +424,34 @@ export const Manager = {
     return Ok(Entry.Work.View());
   },
 
+  /**
+   * From one client into a folder of another. Starts at once. `Then` hears what came of
+   * it, whoever is still looking.
+   */
+  async Carry(
+    { From, To, Purpose, Paths, Move }: CarryRequest,
+    Target: TransferTarget,
+    Then: TransferSink
+  ): Promise<Result<FileTransferView>> {
+    const [Err, There] = await Reach(To, Purpose, 'to-client');
+    if (Err || !There) return Fail(Err || 'Client not found.');
+    const [, Source] = await ClientManager.Get(From);
+    if (!Source) return Fail('The client these files are on was removed.');
+    const Name = ClientDisplayName(Source);
+    const [FromErr] = await Reach(From, Purpose, 'to-server');
+    if (FromErr) return Fail(`${Name}: ${FromErr}`);
+    const [AddErr, Entry] = Add(To, Purpose, 'to-client', There, {
+      From: { UUID: From, Name },
+      To: { UUID: To, Name: ClientDisplayName(There.Client) },
+      Move,
+    });
+    if (AddErr || !Entry) return Fail(AddErr || 'It could not start.');
+    Entry.Then = Then;
+    Entry.Work.Carry(Paths);
+    Confirm(Entry, 'nothing', Target);
+    return Ok(Entry.Work.View());
+  },
+
   /** The connection a client's files can be looked through on, or null. */
   SocketForFiles(UUID: string): FileTransferSocket | null {
     const Offer = Offers.get(UUID);
@@ -414,7 +482,7 @@ export const Manager = {
     Watcher.Sink = Sink;
     Watchers.set(Owner, Watcher);
     return [...Transfers.values()]
-      .filter(({ Work, Recorded }) => Work.UUID === UUID && Recorded)
+      .filter(({ Work, Recorded }) => Work.Involves(UUID) && Recorded)
       .map(({ Work }) => Work.View());
   },
 

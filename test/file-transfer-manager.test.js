@@ -33,8 +33,8 @@ function rig(t, { offer = OFFER, blocked = null } = {}) {
   const broadcast = new EventEmitter();
   const endpoint = {
     HandleFileUpgrade: (Token, Stream, _Head, Claim) => {
-      const TransferID = Claim(Token);
-      return TransferID && { TransferID, Stream };
+      const For = Claim(Token);
+      return For && { For, Stream };
     },
   };
   const { Manager } = loadWithMocks(dist('FileTransferManager', 'index.js'), {

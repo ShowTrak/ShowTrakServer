@@ -247,6 +247,7 @@ const INVOKE_CHANNEL_LIST = [
   'FileTransfer:Watch',
   'Files:Request',
   'Files:Upload',
+  'Files:Carry',
   'Files:Download',
   'Files:ShowDownload',
   'Files:StartJob',
@@ -714,8 +715,7 @@ const API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI = {
   SetRemoteDesktopWall: async (Request) => invoke('RemoteDesktop:SetWall', Request),
   OnRemoteDesktopStill: (Callback) => subscribe('RemoteDesktop:Still', Callback),
   PathOfDroppedFile: (Dropped) => webUtils.getPathForFile(Dropped as File),
-  PrepareFileTransfer: async (UUID, Purpose, Paths) =>
-    invoke('FileTransfer:Prepare', UUID, Purpose, Paths),
+  PrepareFileTransfer: async (...Args) => invoke('FileTransfer:Prepare', ...Args),
   StartFileTransfer: async (TransferID, WhenDone) =>
     invoke('FileTransfer:Start', TransferID, WhenDone),
   CancelFileTransfer: async (TransferID) => invoke('FileTransfer:Cancel', TransferID),
@@ -723,8 +723,8 @@ const API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI = {
   OnFileTransferChanged: (Callback) => subscribe('FileTransfer:Changed', Callback),
 
   RequestFiles: async (UUID, Request) => invoke('Files:Request', UUID, Request),
-  UploadFiles: async (UUID, Paths, Folder, Conflicts) =>
-    invoke('Files:Upload', UUID, Paths, Folder, Conflicts),
+  CarryFiles: async (UUID, Wish) => invoke('Files:Carry', UUID, Wish),
+  UploadFiles: async (...Args) => invoke('Files:Upload', ...Args),
   DownloadFiles: async (UUID, Paths, Choose) => invoke('Files:Download', UUID, Paths, Choose),
   ShowDownload: async (TransferID) => invoke('Files:ShowDownload', TransferID),
   StartFileJob: async (UUID, Wish) => invoke('Files:StartJob', UUID, Wish),

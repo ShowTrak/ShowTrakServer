@@ -33,6 +33,7 @@ function load() {
       Manager: {
         Request: Record('Request', { Ok: true, Path: '/x' }),
         Upload: Record('Upload', [null, {}]),
+        Carry: Record('Carry', [null, {}]),
         Download: Record('Download', [null, {}]),
         StartJob: Record('StartJob', [null, {}]),
         CancelJob: Record('CancelJob'),
@@ -59,7 +60,7 @@ test('only a window of ShowTrak Server gets at the files of a client', async () 
   const Reply = await handlers['Files:Request'](null, UUID, { Op: 'places' });
   assert.equal(Reply.Ok, false);
   assert.match(Reply.Error, /only available in the ShowTrak Server window/);
-  for (const Channel of ['Files:Upload', 'Files:Download', 'Files:StartJob']) {
+  for (const Channel of ['Files:Upload', 'Files:Carry', 'Files:Download', 'Files:StartJob']) {
     const [Err, Value] = await handlers[Channel](null, UUID, [Here], '/show');
     assert.match(Err, /only available in the ShowTrak Server window/);
     assert.equal(Value, null);
@@ -120,6 +121,27 @@ test('files go up, come down, and are worked with there', async () => {
   const [Err] = await handlers['Files:StartJob'](event, UUID, { Action: 'delete', Paths: Many });
   assert.match(Err, /too much/);
   await assert.rejects(handlers['Files:CancelJob'](event, '../x'));
+  assert.deepEqual(calls, []);
+});
+
+test('files go from one client to another', async () => {
+  const { handlers, calls, event } = load();
+  const Wish = { From: 'client-2', Paths: ['/a'], Folder: 'D:\\Show', Conflicts: 'replace' };
+  await handlers['Files:Carry'](event, UUID, { ...Wish, Move: true, Other: 1 });
+  await handlers['Files:Carry'](event, UUID, { ...Wish, Move: 'yes', Conflicts: 'x' });
+  assert.deepEqual(calls, [
+    ['Carry', UUID, { ...Wish, Move: true }],
+    ['Carry', UUID, { ...Wish, Move: false, Conflicts: 'keep-both' }],
+  ]);
+  calls.length = 0;
+  for (const Wrong of [
+    null,
+    { ...Wish, From: '' },
+    { ...Wish, Paths: [] },
+    { ...Wish, Folder: 5 },
+  ]) {
+    assert.ok((await handlers['Files:Carry'](event, UUID, Wrong))[0]);
+  }
   assert.deepEqual(calls, []);
 });
 

@@ -4,12 +4,15 @@
 // one, and for another whenever one is lost, until everything is there or nobody has
 // come for too long. What is sent and what is kept over a lost connection is the
 // business of the shared engine (docs/file-transfer.md in the shared protocol).
+//
+// Between two clients there are two ends to ask, and this one stands in the middle.
 import path from 'path';
 import type { Duplex } from 'stream';
 import type {
   FileConflicts,
   FileTransferDirection,
   FileTransferFailure,
+  FileTransferParty,
   FileTransferProblem,
   FileTransferPurpose,
   FileTransferStartRequest,
@@ -23,6 +26,7 @@ import type {
   FileDestination,
   FileManifest,
   FileReceiver,
+  FileRelay,
   FileSender,
   TransferHooks,
   TransferOutcome,
@@ -49,8 +53,13 @@ export const Engine = () =>
 const NOTHING: FileTransferTotals = { Files: 0, Folders: 0, Bytes: 0 };
 
 export interface TransferSurroundings {
-  /** Ask the client to take part. Null when it is not connected, or does not offer it. */
-  Ask(Request: Omit<FileTransferStartRequest, 'Token'>): Promise<FileTransferStartResult> | null;
+  /** Whether a client is connected, and offers it. */
+  IsThere(Side: TransferSide): boolean;
+  /** Ask a client to take part. Null when it is not there. */
+  Ask(
+    Side: TransferSide,
+    Request: Omit<FileTransferStartRequest, 'Token'>
+  ): Promise<FileTransferStartResult> | null;
   /** The client need not come any more. */
   Withdraw(): void;
   /** Tell the client on its main connection that it is over. */
@@ -60,11 +69,16 @@ export interface TransferSurroundings {
   Ended(): void;
 }
 
-export interface TransferSubject {
-  TransferID: string;
+/** A client that takes part, and which way its files go. */
+export interface TransferSide {
   UUID: string;
-  Purpose: FileTransferPurpose;
   Direction: FileTransferDirection;
+}
+
+export interface TransferSubject extends TransferSide {
+  TransferID: string;
+  Purpose: FileTransferPurpose;
+  Between?: { From: FileTransferParty; To: FileTransferParty; Move: boolean };
 }
 
 /** Where the files go on the client. Without it, a temporary folder of their own. */
@@ -73,10 +87,15 @@ export interface TransferTarget {
   Conflicts: FileConflicts;
 }
 
+/** Of paths on a client, whose system may be another one. */
+const NameOfOne = (Paths: string[]): string | null =>
+  Paths.length === 1 ? (Paths[0] ?? '').replace(/^.*[\\/](?=.)/, '') : null;
+
 const BEFORE_SENDING: readonly FileTransferState[] = ['counting', 'ready', 'waiting'];
 
 export class Transfer {
   readonly #Subject: TransferSubject;
+  readonly Sides: readonly TransferSide[];
   readonly #Around: TransferSurroundings;
   #State: FileTransferState = 'counting';
   #Name: string | null = null;
@@ -93,11 +112,13 @@ export class Transfer {
   #Sources: string[] = [];
   #WhenDone: FileTransferWhenDone = 'nothing';
   #Target: TransferTarget | null = null;
-  #Work: FileSender | FileReceiver | null = null;
+  #Work: FileSender | FileReceiver | FileRelay | null = null;
 
   /** Since when it is without a connection that was of any use: how long to go on trying. */
   #LostAt = 0;
   #EverAttached = false;
+  /** Those that have come once: they know of it, or it is over for them. */
+  readonly #Came = new Set<TransferSide>();
   #AttachedAt = 0;
   /** Something arrived over the connection there is, or was last. */
   #GotFurther = false;
@@ -111,6 +132,13 @@ export class Transfer {
   constructor(Subject: TransferSubject, Around: TransferSurroundings) {
     this.#Subject = Subject;
     this.#Around = Around;
+    const { UUID, Direction, Between } = Subject;
+    this.Sides = Between
+      ? [
+          { UUID, Direction: 'to-client' },
+          { UUID: Between.From.UUID, Direction: 'to-server' },
+        ]
+      : [{ UUID, Direction }];
   }
 
   get UUID(): string {
@@ -121,8 +149,9 @@ export class Transfer {
     return this.#Subject.Purpose;
   }
 
-  get Direction(): FileTransferDirection {
-    return this.#Subject.Direction;
+  /** Whether this client has a part in it. */
+  Involves(UUID: string): boolean {
+    return this.Sides.some((Side) => Side.UUID === UUID);
   }
 
   get State(): FileTransferState {
@@ -181,10 +210,19 @@ export class Transfer {
 
   /** What to fetch from the client, and where to put it. */
   Fetch(Sources: string[], Destination: FileDestination): void {
-    this.#Name = Sources.length === 1 ? (Sources[0] ?? '').replace(/^.*[\\/](?=.)/, '') : null;
+    this.#Name = NameOfOne(Sources);
     this.#Sources = Sources;
     const { FileReceiver } = Engine();
     this.#Work = new FileReceiver(Destination, this.#Hooks());
+    this.#Become('ready');
+  }
+
+  /** What to have one client send to the other. */
+  Carry(Sources: string[]): void {
+    this.#Name = NameOfOne(Sources);
+    this.#Sources = Sources;
+    const { FileRelay } = Engine();
+    this.#Work = new FileRelay(this.#Hooks());
     this.#Become('ready');
   }
 
@@ -225,28 +263,44 @@ export class Transfer {
       this.Stop('lost', 'The client did not connect');
       return;
     }
-    const { TransferID, Purpose, Direction } = this.#Subject;
     const Asked = (this.#Asked += 1);
-    const Answer = this.#Around.Ask({
-      TransferID,
-      Purpose,
-      Direction,
-      ...(Direction === 'to-client'
-        ? { WhenDone: this.#WhenDone, ...this.#Target }
-        : { Sources: this.#Sources }),
-      ...(this.#EverAttached ? { Resume: true } : {}),
-    });
-    if (!Answer) {
+    // With only one of two there, that one would wait for nobody.
+    if (!this.Sides.every((Side) => this.#IsHere(Side) || this.#Around.IsThere(Side))) {
       this.#ConnectIn(RETRY_MS);
       return;
     }
-    // Should the client agree, and never come.
+    // Should a client agree, and never come.
     this.#ConnectIn(CONNECT_MS);
-    void Answer.then((Result) => {
-      if (this.IsOver || this.#Asked !== Asked || Result.Ok) return;
-      if (Result.Final) this.Stop('refused', Result.Error);
-      else this.#ConnectIn(RETRY_MS);
+    for (const Side of this.Sides) {
+      if (this.#IsHere(Side)) continue;
+      void this.#Ask(Side).then((Result) => {
+        if (this.IsOver || this.#Asked !== Asked || Result.Ok) return;
+        if (Result.Final) this.Stop('refused', Result.Error);
+        else this.#ConnectIn(RETRY_MS);
+      });
+    }
+  }
+
+  /** Whether a client's connection is here. */
+  #IsHere({ Direction }: TransferSide): boolean {
+    const Work = this.#Work;
+    if (!Work) return false;
+    if (!('Has' in Work)) return Work.Attached;
+    return Work.Has(Direction === 'to-client' ? 'receiver' : 'sender');
+  }
+
+  async #Ask(Side: TransferSide): Promise<FileTransferStartResult> {
+    const { TransferID, Purpose } = this.#Subject;
+    const Answer = this.#Around.Ask(Side, {
+      TransferID,
+      Purpose,
+      Direction: Side.Direction,
+      ...(Side.Direction === 'to-client'
+        ? { WhenDone: this.#WhenDone, ...this.#Target }
+        : { Sources: this.#Sources }),
+      ...(this.#Came.has(Side) ? { Resume: true } : {}),
     });
+    return (await Answer) ?? { Ok: false, Error: 'The client is not connected' };
   }
 
   #ConnectIn(Ms: number): void {
@@ -255,18 +309,30 @@ export class Transfer {
     this.#Timer.unref();
   }
 
-  /** The client has connected, with a token that was for this. */
-  Attach(Stream: Duplex): void {
-    if (this.IsOver || !this.#Work) {
+  /** A client has connected, with a token that was for this. */
+  Attach(Stream: Duplex, Direction = this.#Subject.Direction): void {
+    const Side = this.Sides.find((Each) => Each.Direction === Direction);
+    if (this.IsOver || !this.#Work || !Side) {
       Stream.destroy();
       return;
     }
+    this.#Came.add(Side);
+    if ('Has' in this.#Work) {
+      this.#Work.Attach(Stream, Direction === 'to-client' ? 'receiver' : 'sender');
+      if (this.#Work?.Attached) this.#Joined();
+      return;
+    }
+    this.#Joined();
+    this.#Work.Attach(Stream);
+  }
+
+  /** Whoever takes part is here. */
+  #Joined(): void {
     if (this.#Timer) clearTimeout(this.#Timer);
     this.#Timer = null;
     this.#EverAttached = true;
     this.#AttachedAt = Date.now();
     this.#GotFurther = false;
-    this.#Work.Attach(Stream);
   }
 
   #Hooks(): TransferHooks {
@@ -286,8 +352,14 @@ export class Transfer {
       },
       OnDetached: () => {
         const Now = Date.now();
+        // One of two came, and has gone before the other was there.
+        if (!this.#AttachedAt) {
+          this.#ConnectIn(RETRY_MS);
+          return;
+        }
         // Only the time without one counts against a connection that brought nothing.
         this.#LostAt = this.#GotFurther ? Now : this.#LostAt + (Now - this.#AttachedAt);
+        this.#AttachedAt = 0;
         this.#Speed.length = 0;
         this.#Become('resuming');
         if (this.#GotFurther) this.#Connect();

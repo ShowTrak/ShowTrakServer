@@ -57,6 +57,7 @@ const INVOKE_CHANNELS = [
   'FileTransfer:Watch',
   'Files:Request',
   'Files:Upload',
+  'Files:Carry',
   'Files:Download',
   'Files:ShowDownload',
   'Files:StartJob',

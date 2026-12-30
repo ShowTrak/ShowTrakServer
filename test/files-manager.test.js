@@ -14,7 +14,15 @@ const UUID = 'client-1';
 const settle = () => new Promise((Done) => setImmediate(Done));
 
 function rig(t, { client = {}, answer = () => ({ Ok: true }) } = {}) {
-  const state = { asked: [], said: [], audit: [], views: [], stopped: [], enabled: true };
+  const state = {
+    asked: [],
+    said: [],
+    audit: [],
+    views: [],
+    stopped: [],
+    carried: [],
+    enabled: true,
+  };
   const broadcast = new EventEmitter();
   const Client = {
     UUID,
@@ -45,6 +53,7 @@ function rig(t, { client = {}, answer = () => ({ Ok: true }) } = {}) {
       Manager: {
         SocketForFiles: () => state.socket,
         StopPurpose: (...Args) => state.stopped.push(Args),
+        Carry: async (...Args) => (state.carried.push(Args), [null, { TransferID: 'f1' }]),
       },
     },
     '../SettingsManager': { Manager: { GetValue: async () => state.enabled } },
@@ -53,8 +62,7 @@ function rig(t, { client = {}, answer = () => ({ Ok: true }) } = {}) {
   });
   t.after(() => Manager._reset());
   Manager.Watch(UUID, 'window-1', (View) => state.views.push(View));
-  const says = () =>
-    state.audit.map(({ Summary }) => Summary.map((Part) => Part.T).join(''));
+  const says = () => state.audit.map(({ Summary }) => Summary.map((Part) => Part.T).join(''));
   return { Manager, Client, broadcast, state, says };
 }
 
@@ -255,4 +263,48 @@ test('another show, a client removed and the feature switched off end them all',
     assert.deepEqual(state.said.at(-1), ['FileJobCancel', View.JobID]);
   }
   assert.deepEqual(state.stopped, [['files', 'File Management was switched off']]);
+});
+
+test('what was moved to another client goes to the bin of the first, once all of it is there', async (t) => {
+  const { Manager, broadcast, state } = rig(t);
+  const Notices = [];
+  broadcast.on('Notify', (Text, Kind) => Notices.push([Text, Kind]));
+  const Wish = { From: UUID, Paths: ['/show/a.wav'], Folder: 'D:\\', Conflicts: 'replace' };
+  const carry = async (Move, View) => {
+    state.asked.length = 0;
+    assert.equal((await Manager.Carry('client-2', { ...Wish, Move }))[0], null);
+    const [Request, Target, Then] = state.carried.pop();
+    assert.deepEqual(Request, {
+      From: UUID,
+      To: 'client-2',
+      Purpose: 'files',
+      Paths: ['/show/a.wav'],
+      Move,
+    });
+    assert.deepEqual(Target, { Folder: 'D:\\', Conflicts: 'replace' });
+    Then({ State: 'done', Failed: 0, Between: { From: { UUID, Name: 'FOH' } }, ...View });
+    await settle();
+    await settle();
+    return state.asked.map(([, Asked]) => Asked);
+  };
+  assert.deepEqual(await carry(false, {}), [], 'a copy leaves them where they are');
+  assert.deepEqual(await carry(true, { Failed: 1 }), [], 'one of them is not there');
+  assert.deepEqual(await carry(true, { State: 'failed' }), []);
+  const [Job] = await carry(true, {});
+  assert.deepEqual(
+    { ...Job, JobID: null },
+    { Action: 'delete', Paths: ['/show/a.wav'], JobID: null }
+  );
+  const Over = { State: 'done', DoneBytes: 1, DoneFiles: 1, Failed: 0, Problems: [], Error: null };
+  Manager.HandleProgress(state.socket, { ...Over, JobID: Job.JobID });
+  assert.deepEqual(Notices, []);
+
+  // Not to the bin, or not at all: they stay, and somebody has to know.
+  const [Next] = await carry(true, {});
+  Manager.HandleProgress(state.socket, { ...Over, JobID: Next.JobID, NotBinned: ['/show/a.wav'] });
+  state.answer = () => ({ Ok: false, Code: 'failed', Error: 'No' });
+  await carry(true, {});
+  const Said = ['a.wav was copied, but could not be removed from FOH.', 'error'];
+  assert.deepEqual(Notices, [Said, Said]);
+  assert.match((await Manager.Carry(UUID, { ...Wish, Move: true }))[0], /on this client/);
 });
