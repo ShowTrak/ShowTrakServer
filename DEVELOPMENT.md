@@ -70,6 +70,10 @@ Each ShowTrak Client reports, and the server judges:
   in ShowTrak-Protocol). Files dropped on it are sent with
   `src/Modules/FileTransferManager`, which knows nothing of Remote Desktop and can move
   files either way for other features (`docs/file-transfer.md`).
+- **Files:** browse the drives of a client and work with its files, in the Files tab of its
+  window (`src/Modules/FilesManager`; the contract is `docs/file-browser.md` in
+  ShowTrak-Protocol). What is sent and fetched goes through `FileTransferManager`. In the
+  desktop app only.
 - **Power:** battery charge, mains or battery power, and sleep/wake.
 - **Temperatures:** CPU/GPU/system sensors where the platform exposes them
   (Windows via LibreHardwareMonitor/OpenHardwareMonitor or ACPI thermal zones,
