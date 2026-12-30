@@ -105,6 +105,10 @@ const CLIMB_AFTER_MAX_MS = 160_000;
 // And how many seconds in which frames were sent: a picture that stood still says
 // nothing about the link.
 const CLIMB_SAMPLES = 3;
+// How long a session goes on finding out what its link carries. The first picture was
+// also waiting for the client's compressor to start, so a small one makes a fast link
+// look slow; the first of the next preset does not.
+const START_FOR_MS = 5000;
 // A step up that has held this long was right, and the next needs no extra wait.
 const HELD_MS = 60_000;
 
@@ -155,13 +159,13 @@ export function CreateAutoQuality(
       const Sure = Link.Kbps();
       const Preset = StartPreset(Sure ?? Link.AtLeastKbps());
       if (Sure === null && Preset !== START_AT_MOST) return Current();
-      Starting = false;
       const To = PRESET_LADDER.indexOf(Preset);
       if (To > Level) {
         Move(To, Now);
         // Not a try that has to prove itself: it was measured.
         Climbed = false;
       }
+      Starting = Preset !== START_AT_MOST && Now - At < START_FOR_MS;
       return Current();
     },
     Sample({ At: Now, Sent, Skipped, DelayMs, ReceivedKbps, Kbps }) {

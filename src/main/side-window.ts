@@ -57,9 +57,10 @@ export function CreateSideWindow(Options: SideWindowOptions): ElectronBrowserWin
     icon: getWindowIconPath(),
     ...WINDOW_CHROME_OPTIONS,
     // The main window is closed from its own menu. This one has none, so it gets the
-    // system's buttons where macOS does not draw them already.
+    // system's buttons. macOS draws them already: there it is only for the page to know
+    // how much of the title bar they leave.
     ...(process.platform === 'darwin'
-      ? {}
+      ? { titleBarOverlay: { height: 32 } }
       : { titleBarOverlay: { color: TITLE_BAR_COLOUR, symbolColor: '#ffffff', height: 32 } }),
   });
   applyWindowSecurityGuards(Window);

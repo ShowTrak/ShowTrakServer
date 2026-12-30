@@ -17,6 +17,9 @@ import { DrawsInSoftware, FrameCopier, IsKnownSoftware } from './remote-desktop-
 const FIRST_WITHIN_MS = 1500;
 // Until then the video element is given its picture again this often.
 const FIRST_AGAIN_MS = 100;
+// A video element that plays is looked at for every frame of the screen, whether or not a
+// new one came. After this long without one it is paused, and shows the last.
+const REST_AFTER_MS = 1000;
 // Of the picture's width, the least the display makes a good small picture of.
 const LEAST_FOR_VIDEO = 0.5;
 
@@ -102,6 +105,7 @@ class VideoOutput implements PictureOutput {
   private readonly Place: Placement;
   private Begun = false;
   private Watch: ReturnType<typeof setTimeout> | null = null;
+  private Rest: ReturnType<typeof setTimeout> | null = null;
   private FirstCallback = 0;
   /**
    * The newest picture, until one is on the screen. What comes before the element has
@@ -122,8 +126,7 @@ class VideoOutput implements PictureOutput {
     this.Writer = this.Track.writable.getWriter();
     this.Place = new Placement((Picture) => Hooks.OnPlaced(Picture));
     Video.srcObject = new MediaStream([this.Track]);
-    // Refused when it is taken away again before it began, which says nothing.
-    Video.play().catch(() => undefined);
+    this.Play();
   }
 
   Show(Frame: VideoFrame, Seq: number): void {
@@ -153,6 +156,8 @@ class VideoOutput implements PictureOutput {
   Close(): void {
     this.Closed = true;
     this.Leave();
+    if (this.Rest) clearTimeout(this.Rest);
+    this.Rest = null;
     this.Track.stop();
     this.Video.srcObject = null;
   }
@@ -188,7 +193,19 @@ class VideoOutput implements PictureOutput {
     this.Unshown = null;
   }
 
+  private Play(): void {
+    // Refused when it is taken away again before it began, which says nothing.
+    this.Video.play().catch(() => undefined);
+  }
+
   private Write(Frame: VideoFrame): void {
+    // Before the frame, or it would be passed over.
+    if (this.Video.paused) this.Play();
+    if (this.Rest) clearTimeout(this.Rest);
+    this.Rest = setTimeout(() => {
+      this.Rest = null;
+      this.Video.pause();
+    }, REST_AFTER_MS);
     this.Writer.write(Frame).catch((Err: unknown) => {
       if (!this.Closed) this.Hooks.OnUseless(Err);
     });

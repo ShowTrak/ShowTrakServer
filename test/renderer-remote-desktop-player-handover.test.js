@@ -1,7 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-// Covers remote-desktop-picture.ts on a computer without a graphics card: a picture that
+// Covers remote-desktop-picture.ts: the video element at rest;
+// and on a computer without a graphics card: a picture that
 // is still on its way to the canvas when the video element takes over is accounted for.
 // Otherwise every later acknowledgement waits behind it, and the client stops sending.
 // In a file of its own: the page remembers what it found out about the graphics card.
@@ -42,3 +43,26 @@ for (const [Where, CopiedFirst] of [
     assert.equal(State.Open.size, 0);
   });
 }
+
+test('the video element rests while no pictures come, and plays before the next', async (t) => {
+  const { Player, Decoder, Push, Video, State } = Rig(t, { Video: true });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  Player.Configure(CONFIG);
+  await Push(1, true);
+  Decoder().Out();
+  State.Shown();
+  t.mock.timers.tick(900);
+  await Push(2);
+  Decoder().Out();
+  t.mock.timers.tick(900);
+  assert.equal(Video.paused, false, 'not while they come');
+  t.mock.timers.tick(100);
+  assert.equal(Video.paused, true);
+  await Push(3);
+  Decoder().Out();
+  assert.equal(Video.paused, false);
+  assert.deepEqual(State.Tracks[0].Written, [1, 2, 3]);
+  Player.Close();
+  Video.pause = () => assert.fail('nothing runs after it is closed');
+  t.mock.timers.tick(5000);
+});

@@ -162,7 +162,16 @@ test('from a light start it moves on as soon as the first picture has shown the 
   const Auto = begin();
   assert.equal(Auto.Start(link(null, 500), 100), 'minimal');
   assert.equal(Auto.Start(link(600, 500), 500), 'low');
-  assert.equal(Auto.Start(link(90_000, 500), 600), 'low', 'once; from here on it is Sample');
+  // That one was small, and waited for the compressor to start: the first picture of the
+  // next preset says more.
+  assert.equal(Auto.Start(link(600, 500), 520), 'low');
+  assert.equal(Auto.Start(link(90_000, 500), 700), 'balanced');
+  assert.equal(Auto.Start(link(900_000, 500), 800), 'balanced', 'from here on it is Sample');
+  // Not for ever: a link that is slow is not asked about with every frame.
+  const Slow = begin();
+  assert.equal(Slow.Start(link(600, 500), 500), 'low');
+  assert.equal(Slow.Start(link(600, 500), 5000), 'low');
+  assert.equal(Slow.Start(link(90_000, 500), 5100), 'low');
   // One that was picked, or remembered as good, is not touched.
   assert.equal(CreateAutoQuality('minimal', 0).Start(link(9000), 100), 'minimal');
   assert.equal(

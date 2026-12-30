@@ -29,6 +29,29 @@ const FakeTrack = (State) =>
     }
   };
 
+/** The element: it plays or rests, and shows a picture when the test says so. */
+function FakeVideo(State) {
+  const Video = {
+    srcObject: null,
+    clientWidth: 960,
+    paused: true,
+    play: async () => {
+      Video.paused = false;
+    },
+    pause: () => {
+      Video.paused = true;
+    },
+    requestVideoFrameCallback: (Run) => {
+      State.Shown = Run;
+      return 7;
+    },
+    cancelVideoFrameCallback: () => {
+      State.Shown = null;
+    },
+  };
+  return Video;
+}
+
 /** For a page without a graphics card, which takes the pixels out of its frames. */
 const Copying = (State) => ({
   requestIdleCallback: (Run) => {
@@ -148,18 +171,7 @@ function Rig(Test, { Supports = () => true, Video: WithVideo = false } = {}) {
       },
     }),
   };
-  const Video = {
-    srcObject: null,
-    clientWidth: 960,
-    play: async () => undefined,
-    requestVideoFrameCallback: (Run) => {
-      State.Shown = Run;
-      return 7;
-    },
-    cancelVideoFrameCallback: () => {
-      State.Shown = null;
-    },
-  };
+  const Video = FakeVideo(State);
   const Player = new RemoteDesktopPlayer(
     { Video, Canvas },
     {

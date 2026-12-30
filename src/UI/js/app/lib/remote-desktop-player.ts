@@ -4,6 +4,7 @@
 // (remote-desktop-picture). Every frame is accounted for (FrameLedger), whatever became
 // of it, because the client waits for that before it sends more.
 import type { RemoteDesktopFramePush, RemoteDesktopStreamConfig } from '@showtrak/protocol';
+import { MarkAsScreen } from './remote-desktop-colour';
 import type { Box, Size } from './remote-desktop-geometry';
 import { DecoderChoice, FrameLedger } from './remote-desktop-frames';
 import { RemoteDesktopPicture, type PictureElements } from './remote-desktop-picture';
@@ -184,6 +185,7 @@ export class RemoteDesktopPlayer {
       if (this.Choice.Kind) this.AskForKeyFrame();
       return;
     }
+    if (Frame.Key) MarkAsScreen(Frame.Data);
     try {
       this.InDecoder.add(Frame.Seq);
       this.Decoder.decode(
