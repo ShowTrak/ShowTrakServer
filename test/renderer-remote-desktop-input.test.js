@@ -320,6 +320,20 @@ test('macOS never says a key came up while Command is held, so it is let go at o
   assert.deepEqual(Keys.LetGo(), []);
 });
 
+test('nor that of a key that was down before Command, so that is let go of first', () => {
+  const Keys = new KeyTranslator('mac');
+  Keys.Down(Key('ShiftLeft', { shiftKey: true }));
+  Keys.Down(Key('KeyA', { shiftKey: true }));
+  assert.deepEqual(Keys.Down(Key('MetaLeft', { metaKey: true, shiftKey: true })), [
+    Up('KeyA'),
+    Down('MetaLeft'),
+  ]);
+  assert.deepEqual(Keys.LetGo(), [Up('ShiftLeft'), Up('MetaLeft')]);
+  const Elsewhere = new KeyTranslator('linux');
+  Elsewhere.Down(Key('KeyA'));
+  assert.deepEqual(Elsewhere.Down(Key('MetaLeft', { metaKey: true })), [Down('MetaLeft')]);
+});
+
 test('the keys that let go of control are the same three and X on every system', () => {
   const Held = { ctrlKey: true, altKey: true, shiftKey: true };
   assert.equal(IsLetGo(Key('KeyX', Held)), true);

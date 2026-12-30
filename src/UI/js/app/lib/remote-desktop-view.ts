@@ -588,7 +588,10 @@ export class RemoteDesktopView {
     if (this.UnseenTimer) clearTimeout(this.UnseenTimer);
     this.UnseenTimer = null;
     if (!document.hidden) {
-      if (this.EndedUnseen) this.Connect();
+      // Not when the client is being worked with elsewhere by now: that would end it.
+      const Report = this.Client?.RemoteDesktop;
+      if (this.EndedUnseen && !Report?.Active && !Report?.Popout) this.Connect();
+      this.EndedUnseen = false;
       return;
     }
     this.Player?.Unseen();

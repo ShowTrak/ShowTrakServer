@@ -110,7 +110,9 @@ export class KeyTranslator {
       // Caps Lock is reported as down when it goes on and up when it goes off:
       // each of them is one press of the key.
       if (Code === 'CapsLock') return [...Before, ...this.Tap(Code)];
-      // While Command is held macOS never reports another key's release.
+      // While Command is held macOS never reports another key's release: not that of
+      // one that was down before it either.
+      if (Code.startsWith('Meta')) Before.push(...this.LetGoOfPlain());
       if (Event.metaKey && !MODIFIERS.has(Code)) return [...Before, ...this.Tap(Code)];
     }
     return [...Before, ...this.Press(Code)];
@@ -153,6 +155,13 @@ export class KeyTranslator {
       }
     }
     return Events;
+  }
+
+  /** Every key that is down goes up, but for the modifiers. */
+  private LetGoOfPlain(): RemoteDesktopInputEvent[] {
+    const Plain = [...this.Held].filter((Code) => !MODIFIERS.has(Code));
+    for (const Code of Plain) this.Held.delete(Code);
+    return Plain.map((c) => ({ t: 'k', c, d: false }));
   }
 
   private Press(Code: string): RemoteDesktopInputEvent[] {

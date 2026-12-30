@@ -223,7 +223,11 @@ class CanvasOutput implements PictureOutput {
     if (this.Raf) cancelAnimationFrame(this.Raf);
     this.Raf = 0;
     this.PassOver();
-    this.Held?.Close();
+    if (this.Held) {
+      // It may still have been waiting to be drawn.
+      this.Hooks.Settle(this.Held.Seq, false);
+      this.Held.Close();
+    }
     this.Held = null;
     // Nothing of the client's screen stays in memory.
     this.Canvas.width = 1;
@@ -260,7 +264,11 @@ class CanvasOutput implements PictureOutput {
       const Size = SizeOf(Frame);
       const Image = await Copier.Copy(Frame).catch(() => null);
       Frame.close();
-      if (this.Closed) return;
+      if (this.Closed) {
+        // The other output has taken over: this one is still accounted for.
+        this.Hooks.Settle(Seq, false);
+        return;
+      }
       if (Image) this.Hold({ Image, Size, Seq, Close: () => undefined });
       else {
         // Drawn as they come from here on.
