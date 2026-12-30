@@ -6,12 +6,13 @@ import type {
   FileTransferAvailability as FileTransferAvailabilityPayload,
   FileTransferDirection,
   FileTransferFailure,
+  FileTransferProblem,
   FileTransferPurpose,
   FileTransferResult as FileTransferResultPayload,
   FileTransferStartResult as FileTransferStartResultPayload,
 } from '@showtrak/protocol';
 
-const PURPOSES: readonly FileTransferPurpose[] = ['remote-desktop'];
+const PURPOSES: readonly FileTransferPurpose[] = ['remote-desktop', 'files'];
 const DIRECTIONS: readonly FileTransferDirection[] = ['to-client', 'to-server'];
 const FAILURES: readonly FileTransferFailure[] = [
   'space',
@@ -23,7 +24,7 @@ const FAILURES: readonly FileTransferFailure[] = [
 const MAX_PROBLEMS = 20;
 
 // Written at the client's end, for the operator to read: on one line, and not long.
-function Text(value: unknown, MaxLength: number, Otherwise: string): string {
+export function Text(value: unknown, MaxLength: number, Otherwise: string): string {
   if (typeof value !== 'string') return Otherwise;
   return (
     value
@@ -33,7 +34,7 @@ function Text(value: unknown, MaxLength: number, Otherwise: string): string {
   );
 }
 
-const Count = (value: unknown): number =>
+export const Count = (value: unknown): number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 
 // Anything unrecognised is left out: a newer client may offer more than this server knows.
@@ -50,7 +51,11 @@ export function FileTransferAvailability(value: unknown): FileTransferAvailabili
       Directions: DIRECTIONS.filter((Direction) => Given.includes(Direction)),
     });
   }
-  return { ...(value.Disabled === true ? { Disabled: true as const } : null), Offers };
+  return {
+    ...(value.Disabled === true ? { Disabled: true as const } : null),
+    ...(value.Browse === true ? { Browse: true as const } : null),
+    Offers,
+  };
 }
 
 export function FileTransferStartResult(value: unknown): FileTransferStartResultPayload {
@@ -63,20 +68,24 @@ export function FileTransferStartResult(value: unknown): FileTransferStartResult
   };
 }
 
+export function Problems(value: unknown): FileTransferProblem[] {
+  const Said: unknown[] = Array.isArray(value) ? value : [];
+  return Said.slice(0, MAX_PROBLEMS)
+    .filter(isPlainObject)
+    .map(({ Path, Error }) => ({
+      Path: Text(Path, 500, '?'),
+      Error: Text(Error, 300, 'It could not be transferred'),
+    }));
+}
+
 export function FileTransferResult(value: unknown): FileTransferResultPayload {
   const Said = isPlainObject(value) ? value : {};
-  const Problems: unknown[] = Array.isArray(Said.Problems) ? Said.Problems : [];
   return {
     Files: Count(Said.Files),
     Folders: Count(Said.Folders),
     Bytes: Count(Said.Bytes),
     Failed: Count(Said.Failed),
-    Problems: Problems.slice(0, MAX_PROBLEMS)
-      .filter(isPlainObject)
-      .map(({ Path, Error }) => ({
-        Path: Text(Path, 500, '?'),
-        Error: Text(Error, 300, 'It could not be transferred'),
-      })),
+    Problems: Problems(Said.Problems),
   };
 }
 

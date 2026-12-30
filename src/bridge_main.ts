@@ -9,16 +9,12 @@ import type { ShowOpenedAPI } from './common/show-opened';
 import type { NewKeyAPI } from './common/key-change';
 import type { InvokeChannel, SendChannel, SubscribeChannel } from './Modules/IPCRegistry/channels';
 
-// Compile-time exhaustiveness helper: instantiating it with a non-never type
-// (a registry channel missing from an inline list) fails the build.
+// Fails the build when a registry channel is missing from an inline list.
 type AssertAllChannelsListed<T extends never> = T;
 
 // NOTE: This file is a SANDBOXED preload script. Its `require` can only resolve
-// Electron built-ins, NOT local files, so the channel allowlists are inlined here.
-// src/Modules/IPCRegistry/channels remains the single source of truth and drift is a
-// COMPILE error: `satisfies` rejects an entry that is not in the registry, and the
-// `_Missing*Channels` aliases a registry channel that is missing from these lists.
-// test/ipc-channel-registry.test.js re-checks the same at runtime.
+// Electron built-ins, NOT local files, so the channel allowlists are inlined here. Any
+// drift from src/Modules/IPCRegistry/channels, either way, is a COMPILE error.
 const INVOKE_CHANNEL_LIST = [
   'OpenDiscordInviteLinkInBrowser',
   'OpenShowTrakWebsiteInBrowser',
@@ -249,6 +245,14 @@ const INVOKE_CHANNEL_LIST = [
   'FileTransfer:Start',
   'FileTransfer:Cancel',
   'FileTransfer:Watch',
+  'Files:Request',
+  'Files:Upload',
+  'Files:Download',
+  'Files:ShowDownload',
+  'Files:StartJob',
+  'Files:CancelJob',
+  'Files:Watch',
+  'Files:Paste',
   'MonitorLiveLevels:Open',
   'MonitorLiveLevels:Close',
   'MonitorLiveLevels:Set',
@@ -316,6 +320,7 @@ const SUBSCRIBE_CHANNEL_LIST = [
   'RemoteDesktop:Exit',
   'RemoteDesktop:Still',
   'FileTransfer:Changed',
+  'Files:JobChanged',
   'MonitorLiveLevels:Frames',
   'MonitorTileLevels:Frames',
   'RainbowModeUpdated',
@@ -326,15 +331,13 @@ type _MissingSubscribeChannels = AssertAllChannelsListed<
 >;
 const SUBSCRIBE_CHANNELS = new Set<string>(SUBSCRIBE_CHANNEL_LIST);
 
-// One-way, with no answer. Only ever named by the literals below, which `send`
-// takes from the registry's type.
+// One-way, with no answer. Only ever named by the literals below.
 const send = (channel: SendChannel, ...args: unknown[]) => ipcRenderer.send(channel, ...args);
 
 function invoke<T = unknown>(channel: InvokeChannel, ...args: unknown[]): Promise<T> {
   if (!INVOKE_CHANNELS.has(channel)) {
     throw new Error(`Blocked invoke channel: ${channel}`);
   }
-  // The main process answers with the type the shared contract declares.
   return ipcRenderer.invoke(channel, ...args) as Promise<T>;
 }
 
@@ -357,6 +360,9 @@ function subscribe<Args extends unknown[], Payload extends unknown[] = Args>(
   ipcRenderer.on(channel, handler);
   return () => ipcRenderer.removeListener(channel, handler);
 }
+
+const history = (channel: InvokeChannel) => (UUID: string, WindowMs?: number) =>
+  invoke<never>(channel, UUID, WindowMs);
 
 const API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI = {
   OpenDiscordInviteLinkInBrowser: async () => invoke('OpenDiscordInviteLinkInBrowser'),
@@ -387,27 +393,19 @@ const API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI = {
   Loaded: () => invoke('Loaded'),
   Shutdown: async (Confirmed = false) => invoke('Shutdown', Confirmed),
   GetClient: async (UUID) => invoke('GetClient', UUID),
-  GetClientHistory: async (UUID, WindowMs?: number) => invoke('GetClientHistory', UUID, WindowMs),
+  GetClientHistory: history('GetClientHistory'),
   GetStatusHistoryOverview: async (Expanded?: { Clients?: string[]; Kiosks?: string[] }) =>
     invoke('GetStatusHistoryOverview', Expanded),
-  GetClientApplicationHistory: async (UUID, WindowMs?: number) =>
-    invoke('GetClientApplicationHistory', UUID, WindowMs),
-  GetClientUSBHistory: async (UUID, WindowMs?: number) =>
-    invoke('GetClientUSBHistory', UUID, WindowMs),
-  GetClientDisplayHistory: async (UUID, WindowMs?: number) =>
-    invoke('GetClientDisplayHistory', UUID, WindowMs),
-  GetClientAudioHistory: async (UUID, WindowMs?: number) =>
-    invoke('GetClientAudioHistory', UUID, WindowMs),
-  GetClientNetworkHistory: async (UUID, WindowMs?: number) =>
-    invoke('GetClientNetworkHistory', UUID, WindowMs),
-  GetClientStorageHistory: async (UUID, WindowMs?: number) =>
-    invoke('GetClientStorageHistory', UUID, WindowMs),
-  GetClientServiceHistory: async (UUID, WindowMs?: number) =>
-    invoke('GetClientServiceHistory', UUID, WindowMs),
+  GetClientApplicationHistory: history('GetClientApplicationHistory'),
+  GetClientUSBHistory: history('GetClientUSBHistory'),
+  GetClientDisplayHistory: history('GetClientDisplayHistory'),
+  GetClientAudioHistory: history('GetClientAudioHistory'),
+  GetClientNetworkHistory: history('GetClientNetworkHistory'),
+  GetClientStorageHistory: history('GetClientStorageHistory'),
+  GetClientServiceHistory: history('GetClientServiceHistory'),
   GetClientServices: async (UUID) => invoke('GetClientServices', UUID),
   GetClientVitalsHistory: async (UUID) => invoke('GetClientVitalsHistory', UUID),
-  GetClientSystemCheckHistory: async (UUID, WindowMs?: number) =>
-    invoke('GetClientSystemCheckHistory', UUID, WindowMs),
+  GetClientSystemCheckHistory: history('GetClientSystemCheckHistory'),
   GetAllGroups: async () => invoke('GetAllGroups'),
   CreateGroup: async (Title) => invoke('CreateGroup', Title),
   RenameGroup: async (GroupID, Title) => invoke('RenameGroup', GroupID, Title),
@@ -593,8 +591,7 @@ const API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI = {
   // Dummy Clients
   GetAllDummyClients: async () => invoke('GetAllDummyClients'),
   GetDummyClient: async (UUID) => invoke('GetDummyClient', UUID),
-  GetDummyClientHistory: async (UUID, WindowMs?: number) =>
-    invoke('GetDummyClientHistory', UUID, WindowMs),
+  GetDummyClientHistory: history('GetDummyClientHistory'),
   GenerateDummyClientDefaults: async () => invoke('GenerateDummyClientDefaults'),
   CreateDummyClient: async (Payload) => invoke('CreateDummyClient', Payload),
   UpdateDummyClient: async (UUID, Payload) => invoke('UpdateDummyClient', UUID, Payload),
@@ -649,8 +646,7 @@ const API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI = {
   SetTagOrder: async (OrderedTagIDs) => invoke('Tags:SetOrder', OrderedTagIDs),
   DeleteTag: async (TagID) => invoke('Tags:Delete', TagID),
   OnSetTagList: (Callback) => subscribe('SetTagList', Callback),
-  // Show Variables. Writing a client's overrides is not here; it rides the
-  // UpdateClient payload as a `Variables` field so the editor saves in one go.
+  // Show Variables. A client's overrides ride the UpdateClient payload.
   GetAllVariables: async () => invoke('Variables:GetAll'),
   CreateVariable: async (Key) => invoke('Variables:Create', Key),
   SetVariableKey: async (VariableID, Key) => invoke('Variables:SetKey', VariableID, Key),
@@ -725,6 +721,17 @@ const API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI = {
   CancelFileTransfer: async (TransferID) => invoke('FileTransfer:Cancel', TransferID),
   GetFileTransfers: async (UUID) => invoke('FileTransfer:Watch', UUID),
   OnFileTransferChanged: (Callback) => subscribe('FileTransfer:Changed', Callback),
+
+  RequestFiles: async (UUID, Request) => invoke('Files:Request', UUID, Request),
+  UploadFiles: async (UUID, Paths, Folder, Conflicts) =>
+    invoke('Files:Upload', UUID, Paths, Folder, Conflicts),
+  DownloadFiles: async (UUID, Paths, Choose) => invoke('Files:Download', UUID, Paths, Choose),
+  ShowDownload: async (TransferID) => invoke('Files:ShowDownload', TransferID),
+  StartFileJob: async (UUID, Wish) => invoke('Files:StartJob', UUID, Wish),
+  CancelFileJob: async (JobID) => invoke('Files:CancelJob', JobID),
+  GetFileJobs: async (UUID) => invoke('Files:Watch', UUID),
+  OnFileJobChanged: (Callback) => subscribe('Files:JobChanged', Callback),
+  PasteHere: async () => invoke('Files:Paste'),
   OpenMonitorLiveLevels: async (TargetID) => invoke('MonitorLiveLevels:Open', TargetID),
   CloseMonitorLiveLevels: async () => invoke('MonitorLiveLevels:Close'),
   SetMonitorLiveLevel: async (TargetID, CheckID, ChannelID, Change, Final) =>

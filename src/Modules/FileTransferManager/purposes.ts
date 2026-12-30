@@ -4,6 +4,7 @@ import {
   GetRemoteDesktopBlockReason,
 } from '../../common/remote-desktop';
 import { Manager as BroadcastManager } from '../Broadcast';
+import { Blocked } from '../FilesManager';
 import { CreateLogger } from '../Logger';
 import { Manager as RemoteDesktopManager } from '../RemoteDesktopManager';
 import { Manager as FileTransferManager } from './index';
@@ -34,4 +35,6 @@ function AddRemoteDesktop(): void {
 
 export function AddPurposes(): void {
   AddRemoteDesktop();
+  // The Files tab, both ways.
+  FileTransferManager.AddPurpose('files', { Label: 'With Files', Block: Blocked });
 }

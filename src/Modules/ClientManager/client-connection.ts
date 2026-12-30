@@ -84,7 +84,12 @@ export function ApplyTransport(
 // differs from what is held.
 export function SetConnectionReport<
   Field extends
-    'DuplicateIdentity' | 'EncryptionKeyChange' | 'Terminal' | 'RemoteDesktop' | 'Elevation',
+    | 'DuplicateIdentity'
+    | 'EncryptionKeyChange'
+    | 'Terminal'
+    | 'RemoteDesktop'
+    | 'Files'
+    | 'Elevation',
 >(Target: Client, Field: Field, Value: Client[Field]) {
   if (JSON.stringify(Target[Field]) === JSON.stringify(Value)) return;
   Target[Field] = Value;

@@ -12,6 +12,7 @@ import { NewClientKeys } from '../SecureTransport/new-client-keys';
 import type {
   ClientElevationView,
   ClientEncryptionBlock,
+  ClientFilesView,
   ClientRemoteDesktopView,
   ClientTerminalView,
   Result,
@@ -271,6 +272,19 @@ export async function SetRemoteDesktop(
   if (Err) return Fail(Err);
   if (!Target) return Fail('Client Not Found');
   SetConnectionReport(Target, 'RemoteDesktop', RemoteDesktop);
+  return Ok(true);
+}
+
+// Whether the client's current connection lets its files be looked through (see
+// FileTransferManager). Runtime state only: nothing is stored.
+export async function SetFiles(
+  UUID: string,
+  Files: ClientFilesView | null
+): Promise<Result<boolean>> {
+  const [Err, Target] = await Manager.Get(UUID);
+  if (Err) return Fail(Err);
+  if (!Target) return Fail('Client Not Found');
+  SetConnectionReport(Target, 'Files', Files);
   return Ok(true);
 }
 

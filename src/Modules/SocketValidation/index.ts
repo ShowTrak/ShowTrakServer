@@ -50,6 +50,7 @@ import {
   TerminalOutput,
   TerminalSessionID,
 } from './terminal-payloads';
+import { FileJobProgress, FileJobStartResult, FileReply } from './files-payloads';
 import {
   FileTransferAvailability,
   FileTransferEnd,
@@ -305,4 +306,7 @@ export const Manager = {
   FileTransferStartResult,
   FileTransferResult,
   FileTransferEnd,
+  FileReply,
+  FileJobStartResult,
+  FileJobProgress,
 };

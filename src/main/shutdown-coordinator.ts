@@ -34,6 +34,7 @@ import { Manager as NetworkInterfaces } from '../Modules/NetworkInterfaces';
 import { Manager as DBManager } from '../Modules/DB';
 import { Manager as AuditLog } from '../Modules/AuditLog';
 import { Manager as TerminalManager } from '../Modules/TerminalManager';
+import { Manager as FilesManager } from '../Modules/FilesManager';
 import { Manager as FileTransferManager } from '../Modules/FileTransferManager';
 import { Manager as RemoteDesktopManager } from '../Modules/RemoteDesktopManager';
 
@@ -342,7 +343,7 @@ async function runShutdownCleanup(): Promise<void> {
   }
 
   try {
-    await FileTransferManager.CloseAll();
+    await Promise.all([FileTransferManager.CloseAll(), FilesManager.CloseAll()]);
   } catch (Err) {
     Logger.error('File transfer shutdown cleanup failed:', Err);
   }

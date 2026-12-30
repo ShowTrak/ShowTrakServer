@@ -7,6 +7,7 @@
 import path from 'path';
 import type { Duplex } from 'stream';
 import type {
+  FileConflicts,
   FileTransferDirection,
   FileTransferFailure,
   FileTransferProblem,
@@ -66,6 +67,12 @@ export interface TransferSubject {
   Direction: FileTransferDirection;
 }
 
+/** Where the files go on the client. Without it, a temporary folder of their own. */
+export interface TransferTarget {
+  Folder: string;
+  Conflicts: FileConflicts;
+}
+
 const BEFORE_SENDING: readonly FileTransferState[] = ['counting', 'ready', 'waiting'];
 
 export class Transfer {
@@ -85,6 +92,7 @@ export class Transfer {
   #CountedAt = 0;
   #Sources: string[] = [];
   #WhenDone: FileTransferWhenDone = 'nothing';
+  #Target: TransferTarget | null = null;
   #Work: FileSender | FileReceiver | null = null;
 
   /** Since when it is without a connection that was of any use: how long to go on trying. */
@@ -181,8 +189,9 @@ export class Transfer {
   }
 
   /** It was confirmed, and another one comes first. */
-  Wait(WhenDone: FileTransferWhenDone): void {
+  Wait(WhenDone: FileTransferWhenDone, Target: TransferTarget | null): void {
     this.#WhenDone = WhenDone;
+    this.#Target = Target;
     this.#Become('waiting');
   }
 
@@ -222,7 +231,9 @@ export class Transfer {
       TransferID,
       Purpose,
       Direction,
-      ...(Direction === 'to-client' ? { WhenDone: this.#WhenDone } : { Sources: this.#Sources }),
+      ...(Direction === 'to-client'
+        ? { WhenDone: this.#WhenDone, ...this.#Target }
+        : { Sources: this.#Sources }),
       ...(this.#EverAttached ? { Resume: true } : {}),
     });
     if (!Answer) {

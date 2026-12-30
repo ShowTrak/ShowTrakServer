@@ -4,6 +4,7 @@ import type {
   ClientDuplicateIdentityView,
   ClientElevationView,
   ClientEncryptionBlock,
+  ClientFilesView,
   ClientRemoteDesktopView,
   ClientTerminalView,
 } from '@showtrak/protocol';
@@ -114,9 +115,8 @@ class Client {
   // Stable, human-friendly OSC/API identifier. Unique across the shared client
   // namespace (real clients + monitors + dummies). Back-filled non-null on boot.
   Slug: string | null;
-  // A reserved slot with no hardware behind it yet. Such a client is offline
-  // forever by definition, so the UI labels it rather than counting how long
-  // it has been down, and offline alerts skip it.
+  // A reserved slot with no hardware behind it yet: always offline, so the UI
+  // labels it instead and offline alerts skip it.
   Unassigned: boolean;
   Timestamp: number;
 
@@ -173,8 +173,7 @@ class Client {
   HasPowerTelemetry: boolean = false;
   HasTemperatureTelemetry: boolean = false;
   // Same rule for audio: only a sample whose collector reported `ok` is evidence.
-  // An `error` or `unsupported` report says nothing about whether a device is
-  // there, so it holds the critical audio checks rather than failing them.
+  // Any other report holds the critical audio checks rather than failing them.
   HasAudioTelemetry: boolean = false;
   // Network interfaces have no sampler status: a full list reported on this
   // connection is the evidence, and nothing is judged before one arrives.
@@ -200,6 +199,7 @@ class Client {
   // clients never do). Runtime only.
   Terminal: ClientTerminalView | null = null;
   RemoteDesktop: ClientRemoteDesktopView | null = null;
+  Files: ClientFilesView | null = null;
   Elevation: ClientElevationView | null = null;
   ScriptsFingerprint: string | null = null;
   NetworkInterfaces: ClientShapes.NormalizedNetworkInterface[] = [];

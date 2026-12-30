@@ -18,6 +18,9 @@ import type {
   ServiceControlRequest,
   CriticalStorageVolumePayload,
   CriticalUSBConditionOptions,
+  FileConflicts,
+  FileJobWish,
+  FileRequest,
   FileTransferPurpose,
   FileTransferWhenDone,
   RemoteDesktopInputEvent,
@@ -193,6 +196,15 @@ export interface IPCValidationManager {
   FileTransferWhenDone(value: unknown): FileTransferWhenDone;
   /** Absolute paths on this machine. */
   FileTransferPaths(value: unknown): string[];
+
+  // The files of a client (files-validators.ts)
+  FileRequest(value: unknown): FileRequest;
+  FileJobWish(value: unknown): FileJobWish;
+  FileJobID(value: unknown): string;
+  FileConflicts(value: unknown): FileConflicts;
+  /** Paths there, whose system may be another one. */
+  ClientFilePaths(value: unknown): string[];
+  ClientFolder(value: unknown): string;
 }
 
 const Manager = {} as IPCValidationManager;
@@ -210,6 +222,7 @@ import registerVariableValidators from './variable-validators';
 import registerAudioValidators from './audio-validators';
 import registerFogValidators from './fog-validators';
 import registerSystemValidators from './system-validators';
+import registerFilesValidators from './files-validators';
 import registerFileTransferValidators from './file-transfer-validators';
 import registerRemoteDesktopValidators from './remote-desktop-validators';
 
@@ -226,5 +239,6 @@ registerFogValidators(Manager);
 registerSystemValidators(Manager);
 registerRemoteDesktopValidators(Manager);
 registerFileTransferValidators(Manager);
+registerFilesValidators(Manager);
 
 export { Manager };

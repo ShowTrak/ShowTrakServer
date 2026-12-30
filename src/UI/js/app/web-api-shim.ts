@@ -651,6 +651,17 @@ function liveFeedMethods(socket: WebUiSocket, rpc: Rpc, sub: Sub) {
     CancelFileTransfer: async (TransferID) => rpc('FileTransfer:Cancel', TransferID),
     GetFileTransfers: async (_UUID) => [],
     OnFileTransferChanged: noSub,
+
+    RequestFiles: async (UUID, Request) => rpc('Files:Request', UUID, Request),
+    UploadFiles: async (UUID, Paths, Folder, Conflicts) =>
+      rpc('Files:Upload', UUID, Paths, Folder, Conflicts),
+    DownloadFiles: async (UUID, Paths, Choose) => rpc('Files:Download', UUID, Paths, Choose),
+    ShowDownload: async (TransferID) => rpc('Files:ShowDownload', TransferID),
+    StartFileJob: async (UUID, Wish) => rpc('Files:StartJob', UUID, Wish),
+    CancelFileJob: async (JobID) => rpc('Files:CancelJob', JobID),
+    GetFileJobs: async (_UUID) => [],
+    OnFileJobChanged: noSub,
+    PasteHere: async () => null,
     OpenMonitorLiveLevels: async (TargetID) => {
       LiveLevelsTarget = TargetID;
       return OpenStream<MonitorLiveLevelsSnapshot>(socket, 'monitorlive:open', TargetID);

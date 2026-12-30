@@ -9,6 +9,7 @@
 //
 //   Prepare   look at what was picked: how many files, how much
 //   Start     send it, after the transfers with that client that came before
+//   Send      both at once, into a folder there
 //   Fetch     the other way round
 //   Cancel    at any point
 //
@@ -19,6 +20,10 @@ import { randomUUID } from 'crypto';
 import type { IncomingMessage } from 'http';
 import type { Duplex } from 'stream';
 import type {
+  FileJobRequest,
+  FileJobStartResult,
+  FileReply,
+  FileRequest,
   FileTransferAvailability,
   FileTransferDirection,
   FileTransferPurpose,
@@ -40,7 +45,7 @@ import { CreateTokenStore } from '../SecureTransport/stream-tokens';
 import { Manager as SocketValidation } from '../SocketValidation';
 import { Fail, Ok } from '../Utils';
 import { RecordEnded, RecordStarted } from './audit';
-import { Transfer } from './transfer';
+import { Transfer, type TransferTarget } from './transfer';
 
 const Logger = CreateLogger('FileTransfer');
 
@@ -57,12 +62,23 @@ export interface FileTransferSocket {
   /** Encrypted, with the key on record for this client. */
   Proven: boolean;
   Blocked: boolean;
-  emit(event: 'FileTransferCancel', TransferID: string): unknown;
+  emit(event: 'FileTransferCancel' | 'FileJobCancel', ID: string): unknown;
   timeout(ms: number): {
     emit(
       event: 'FileTransferStart',
       Request: FileTransferStartRequest,
       Callback: (Err: Error | null, Result: FileTransferStartResult) => void
+    ): unknown;
+    // Those of ../FilesManager, which has no connection of its own.
+    emit(
+      event: 'FileRequest',
+      Request: FileRequest,
+      Callback: (Err: Error | null, Reply: FileReply) => void
+    ): unknown;
+    emit(
+      event: 'FileJobStart',
+      Request: FileJobRequest,
+      Callback: (Err: Error | null, Result: FileJobStartResult) => void
     ): unknown;
   };
 }
@@ -225,7 +241,11 @@ function RunNext(UUID: string): void {
   Theirs.find(({ Work }) => Work.State === 'waiting')?.Work.Begin();
 }
 
-function Confirm(Entry: Entry, WhenDone: FileTransferWhenDone): void {
+function Confirm(
+  Entry: Entry,
+  WhenDone: FileTransferWhenDone,
+  Target: TransferTarget | null = null
+): void {
   if (Entry.Timer) clearTimeout(Entry.Timer);
   Entry.Timer = null;
   const View = Entry.Work.View();
@@ -234,8 +254,24 @@ function Confirm(Entry: Entry, WhenDone: FileTransferWhenDone): void {
       `${View.Total.Files} files, ${View.Total.Bytes} bytes`
   );
   Entry.Recorded = RecordStarted(Entry, View);
-  Entry.Work.Wait(WhenDone);
+  Entry.Work.Wait(WhenDone, Target);
   RunNext(View.UUID);
+}
+
+/** Tell the windows and ../FilesManager what a client says of its files now. */
+function PublishFiles(UUID: string, Socket: FileTransferSocket | null): void {
+  const Said = Offers.get(UUID)?.Availability;
+  const Reason = !Socket?.Proven
+    ? 'unencrypted'
+    : Said?.Disabled
+      ? 'client-disabled'
+      : 'unsupported';
+  const Available = Said?.Browse === true;
+  ClientManager.SetFiles(
+    UUID,
+    Socket ? { Available, Reason: Available ? null : Reason } : null
+  ).catch((Err: unknown) => Logger.error('Failed to record what a client says of files:', Err));
+  BroadcastManager.emit('ClientFilesOffer', UUID, Available);
 }
 
 function StopThose(Which: (Work: Transfer) => boolean, Why: string): void {
@@ -258,8 +294,9 @@ export const Manager = {
 
   /** A client said what it takes part in. Only a proven connection is believed. */
   SetAvailability(Socket: FileTransferSocket, Availability: FileTransferAvailability): void {
+    if (Socket.Proven) Offers.set(Socket.UUID, { Socket, Availability });
+    PublishFiles(Socket.UUID, Socket);
     if (!Socket.Proven) return;
-    Offers.set(Socket.UUID, { Socket, Availability });
     for (const { Work } of [...Transfers.values()]) {
       if (Work.UUID !== Socket.UUID || Work.IsOver) continue;
       if (OfferedTo(Work.UUID, Work.Purpose, Work.Direction)) Work.Nudge();
@@ -270,7 +307,11 @@ export const Manager = {
 
   /** A client's main connection closed. Its transfers have their own, and go on. */
   HandleDisconnect(Socket: FileTransferSocket): void {
-    if (Offers.get(Socket.UUID)?.Socket === Socket) Offers.delete(Socket.UUID);
+    const Current = Offers.get(Socket.UUID)?.Socket;
+    // Another connection of the same client has taken over.
+    if (Current && Current !== Socket) return;
+    Offers.delete(Socket.UUID);
+    PublishFiles(Socket.UUID, null);
   },
 
   /** An upgrade request for the stream endpoint arrived at the HTTP server. */
@@ -302,6 +343,23 @@ export const Manager = {
     return Ok(Entry.Work.View());
   },
 
+  /** Send files and folders of this machine into a folder there, as soon as they are counted. */
+  async Send(
+    UUID: string,
+    Purpose: FileTransferPurpose,
+    Paths: string[],
+    Target: TransferTarget
+  ): Promise<Result<FileTransferView>> {
+    const [Err, Found] = await Reach(UUID, Purpose, 'to-client');
+    if (Err || !Found) return Fail(Err || 'Client not found.');
+    const [AddErr, Entry] = Add(UUID, Purpose, 'to-client', Found);
+    if (AddErr || !Entry) return Fail(AddErr || 'It could not start.');
+    void Entry.Work.Count(Paths).then(() => {
+      if (Entry.Work.State === 'ready') Confirm(Entry, 'nothing', Target);
+    });
+    return Ok(Entry.Work.View());
+  },
+
   /** Send what was prepared, once it was counted. */
   Start(TransferID: string, WhenDone: FileTransferWhenDone): Result<FileTransferView> {
     const Entry = Transfers.get(TransferID);
@@ -325,6 +383,15 @@ export const Manager = {
     Confirm(Entry, 'nothing');
     return Ok(Entry.Work.View());
   },
+
+  /** The connection a client's files can be looked through on, or null. */
+  SocketForFiles(UUID: string): FileTransferSocket | null {
+    const Offer = Offers.get(UUID);
+    if (!Offer?.Availability.Browse || !Offer.Socket.connected || Offer.Socket.Blocked) return null;
+    return Offer.Socket;
+  },
+
+  Has: (TransferID: string): boolean => Transfers.has(TransferID),
 
   /** Stop a transfer wherever it is, or forget one that was only prepared. */
   Cancel(TransferID: string): void {

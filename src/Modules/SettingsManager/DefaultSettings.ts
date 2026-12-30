@@ -198,6 +198,18 @@ export const DefaultSettings: SettingDefinition[] = [
   },
   {
     Group: 'Features',
+    Key: 'SYSTEM_ALLOW_FILES',
+    Title: 'File Management',
+    Description:
+      "Allows looking through a client's files from this server, and changing them (Client 3.32.1 or newer, over an encrypted connection only). Switching it off ends what is under way. Each client can also refuse it in its own window.",
+    Type: 'BOOLEAN',
+    DefaultValue: true,
+    OnUpdateEvent: 'FilesSettingChanged',
+    // As above: opening a show file must never switch this on.
+    Scope: 'INSTALL',
+  },
+  {
+    Group: 'Features',
     Key: 'SYSTEM_ALLOW_WOL',
     Title: 'Wake on LAN',
     Description: '',

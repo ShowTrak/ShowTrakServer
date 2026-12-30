@@ -20,6 +20,7 @@ import type {
 import type {
   ClientElevationView,
   ClientEncryptionBlock,
+  ClientFilesView,
   ClientRemoteDesktopView,
   ClientTerminalView,
 } from '@showtrak/protocol';
@@ -95,6 +96,7 @@ export interface ClientManagerType {
     UUID: string,
     RemoteDesktop: ClientRemoteDesktopView | null
   ): Promise<Result<boolean>>;
+  SetFiles(UUID: string, Files: ClientFilesView | null): Promise<Result<boolean>>;
   SetElevation(UUID: string, Elevation: ClientElevationView | null): Promise<Result<boolean>>;
   Heartbeat(UUID: string, Data: ValidatedHeartbeat, IP: string): Promise<Result<string>>;
   SystemInfo(UUID: string, Data: ValidatedSystemInfo, IP: string): Promise<Result<string>>;
@@ -228,6 +230,7 @@ Manager.NoteNewEncryptionKey = ManagerConnection.NoteNewEncryptionKey;
 Manager.DismissNewEncryptionKey = ManagerConnection.DismissNewEncryptionKey;
 Manager.SetTerminal = ManagerConnection.SetTerminal;
 Manager.SetRemoteDesktop = ManagerConnection.SetRemoteDesktop;
+Manager.SetFiles = ManagerConnection.SetFiles;
 Manager.SetElevation = ManagerConnection.SetElevation;
 Manager.Disconnected = ManagerConnection.Disconnected;
 Manager.Heartbeat = ManagerConnection.Heartbeat;

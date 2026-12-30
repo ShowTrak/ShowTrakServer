@@ -25,6 +25,7 @@ import { register as registerScripts } from './scripts';
 import { register as registerRemoteDevices } from './remote-devices';
 import { register as registerLogConsole } from './log-console';
 import { register as registerTerminal } from './terminal';
+import { register as registerFiles } from './files';
 import { register as registerFileTransfer } from './file-transfer';
 import { register as registerRemoteDesktop } from './remote-desktop';
 import { register as registerMonitoringLive } from './monitoring-live';
@@ -52,6 +53,7 @@ function RegisterAllHandlers(): void {
   registerTerminal();
   registerRemoteDesktop();
   registerFileTransfer();
+  registerFiles();
   registerMonitoringLive();
   registerAuditLog();
 }

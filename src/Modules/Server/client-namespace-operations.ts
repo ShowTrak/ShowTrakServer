@@ -8,6 +8,7 @@ import { Manager as ScriptExecutionManager } from '../ScriptExecutionManager';
 import { Manager as IdentifyManager } from '../IdentifyManager';
 import { Manager as SocketValidation } from '../SocketValidation';
 import { Manager as TerminalManager } from '../TerminalManager';
+import { Manager as FilesManager } from '../FilesManager';
 import { Manager as FileTransferManager } from '../FileTransferManager';
 import { Manager as RemoteDesktopManager } from '../RemoteDesktopManager';
 import { Manager as ElevationManager } from '../ElevationManager';
@@ -94,6 +95,14 @@ function RegisterFileTransferHandlers({ socket, GuardedOn }: ClientConnection): 
     (Availability) => [SocketValidation.FileTransferAvailability(Availability)],
     (Availability: ReturnType<typeof SocketValidation.FileTransferAvailability>) => {
       if (socket.Adopted) FileTransferManager.SetAvailability(socket, Availability);
+    }
+  );
+  // How far something is that the Files tab asked for (see FilesManager).
+  GuardedOn(
+    'FileJobProgress',
+    (Progress) => [SocketValidation.FileJobProgress(Progress)],
+    (Progress: ReturnType<typeof SocketValidation.FileJobProgress>) => {
+      if (socket.Adopted) FilesManager.HandleProgress(socket, Progress);
     }
   );
 }
