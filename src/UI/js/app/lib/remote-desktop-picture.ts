@@ -11,6 +11,7 @@
 // so many then, and letters lose their strokes. The canvas takes all of them, and what it
 // has to draw is small.
 import { FitPicture, type Box, type Size } from './remote-desktop-geometry';
+import { DrawsInSoftware, FrameCopier, IsKnownSoftware } from './remote-desktop-software';
 
 // The first picture is on the screen within this, or the video element is no good here.
 const FIRST_WITHIN_MS = 1500;
@@ -163,6 +164,14 @@ class VideoOutput implements PictureOutput {
   }
 }
 
+/** A picture to draw, and what to do once there is a newer one. */
+interface Held {
+  Image: VideoFrame | OffscreenCanvas;
+  Size: Size;
+  Seq: number;
+  Close(): void;
+}
+
 /**
  * At most once per frame of this screen; while none come, nothing runs. The last picture
  * is kept, so that a pane that changes size can be drawn again without asking the client.
@@ -170,9 +179,14 @@ class VideoOutput implements PictureOutput {
 class CanvasOutput implements PictureOutput {
   private readonly Context: CanvasRenderingContext2D | null;
   private readonly Place: Placement;
-  private Held: { Frame: VideoFrame; Seq: number } | null = null;
+  private Held: Held | null = null;
   private Raf = 0;
   private Shown = false;
+  private Closed = false;
+  /** Only on a computer without a graphics card (see remote-desktop-software). */
+  private Copier = IsKnownSoftware() ? new FrameCopier() : null;
+  private ToCopy: { Frame: VideoFrame; Seq: number } | null = null;
+  private Copying = false;
 
   constructor(
     private readonly Canvas: HTMLCanvasElement,
@@ -183,17 +197,13 @@ class CanvasOutput implements PictureOutput {
   }
 
   Show(Frame: VideoFrame, Seq: number): void {
-    if (this.Held) {
-      this.Held.Frame.close();
-      this.Hooks.Settle(this.Held.Seq, false);
+    if (!this.Copier) {
+      this.Hold({ Image: Frame, Size: SizeOf(Frame), Seq, Close: () => Frame.close() });
+      return;
     }
-    this.Held = { Frame, Seq };
-    if (document.hidden) this.Unseen();
-    if (this.Raf) return;
-    this.Raf = requestAnimationFrame(() => {
-      this.Raf = 0;
-      this.Draw();
-    });
+    this.PassOver();
+    this.ToCopy = { Frame, Seq };
+    if (!this.Copying) void this.CopyAll(this.Copier);
   }
 
   Resize(Pane: Size): void {
@@ -209,32 +219,81 @@ class CanvasOutput implements PictureOutput {
   }
 
   Close(): void {
+    this.Closed = true;
     if (this.Raf) cancelAnimationFrame(this.Raf);
     this.Raf = 0;
-    this.Held?.Frame.close();
+    this.PassOver();
+    this.Held?.Close();
     this.Held = null;
     // Nothing of the client's screen stays in memory.
     this.Canvas.width = 1;
     this.Canvas.height = 1;
   }
 
+  private Hold(Next: Held): void {
+    if (this.Held) {
+      this.Held.Close();
+      this.Hooks.Settle(this.Held.Seq, false);
+    }
+    this.Held = Next;
+    if (document.hidden) this.Unseen();
+    if (this.Raf) return;
+    this.Raf = requestAnimationFrame(() => {
+      this.Raf = 0;
+      this.Draw();
+    });
+  }
+
+  /** The frame still to be copied is not going to be. */
+  private PassOver(): void {
+    if (!this.ToCopy) return;
+    this.ToCopy.Frame.close();
+    this.Hooks.Settle(this.ToCopy.Seq, false);
+    this.ToCopy = null;
+  }
+
+  private async CopyAll(Copier: FrameCopier): Promise<void> {
+    this.Copying = true;
+    while (this.ToCopy) {
+      const { Frame, Seq } = this.ToCopy;
+      this.ToCopy = null;
+      const Size = SizeOf(Frame);
+      const Image = await Copier.Copy(Frame).catch(() => null);
+      Frame.close();
+      if (this.Closed) return;
+      if (Image) this.Hold({ Image, Size, Seq, Close: () => undefined });
+      else {
+        // Drawn as they come from here on.
+        this.Copier = null;
+        this.Hooks.Settle(Seq, false);
+      }
+    }
+    this.Copying = false;
+  }
+
   private Draw(): void {
     const { Held, Context, Canvas } = this;
     if (!Held || !Context) return;
-    this.Place.Fit({ Source: SizeOf(Held.Frame) });
+    this.Place.Fit({ Source: Held.Size });
     const { Width, Height } = this.Place.Picture;
     if (Width) {
       if (Canvas.width !== Width) Canvas.width = Width;
       if (Canvas.height !== Height) Canvas.height = Height;
-      Context.imageSmoothingEnabled = Width !== Held.Frame.displayWidth;
+      Context.imageSmoothingEnabled = Width !== Held.Size.Width;
       Context.imageSmoothingQuality = 'high';
-      Context.drawImage(Held.Frame, 0, 0, Width, Height);
-      if (!this.Shown) {
-        this.Shown = true;
-        this.Hooks.OnFirstPicture();
-      }
+      Context.drawImage(Held.Image, 0, 0, Width, Height);
+      if (!this.Shown) this.HasShown();
     }
     this.Hooks.Settle(Held.Seq, true);
+  }
+
+  private HasShown(): void {
+    this.Shown = true;
+    this.Hooks.OnFirstPicture();
+    // Found out behind the first picture, and once for the page.
+    requestIdleCallback(() => {
+      if (!this.Closed && !this.Copier && DrawsInSoftware()) this.Copier = new FrameCopier();
+    });
   }
 }
 

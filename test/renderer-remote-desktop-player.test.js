@@ -32,6 +32,24 @@ const FakeTrack = (State) =>
     }
   };
 
+/** For a page without a graphics card, which takes the pixels out of its frames. */
+const Copying = (State) => ({
+  requestIdleCallback: (Run) => {
+    State.Idle = Run;
+    return 1;
+  },
+  ImageData: class {
+    constructor(Width, Height) {
+      Object.assign(this, { width: Width, height: Height, data: {} });
+    }
+  },
+  OffscreenCanvas: class {
+    constructor() {
+      this.getContext = () => ({ canvas: this, putImageData: () => undefined });
+    }
+  },
+});
+
 /** A player with stand-ins for what the browser gives it. */
 function Rig(Test, { Supports = () => true, Video: WithVideo = false } = {}) {
   const Saved = {};
@@ -42,6 +60,8 @@ function Rig(Test, { Supports = () => true, Video: WithVideo = false } = {}) {
     Hidden: false,
     Tracks: [],
     Shown: null,
+    Copies: [],
+    Idle: null,
   };
   class FakeDecoder {
     static async isConfigSupported(Config) {
@@ -71,6 +91,7 @@ function Rig(Test, { Supports = () => true, Video: WithVideo = false } = {}) {
         timestamp: Chunk.timestamp,
         displayWidth: 1920,
         displayHeight: 1080,
+        copyTo: () => new Promise((Resolve, Reject) => State.Copies.push({ Resolve, Reject })),
         close: () => State.Open.delete(Frame),
       };
       State.Open.add(Frame);
@@ -82,6 +103,7 @@ function Rig(Test, { Supports = () => true, Video: WithVideo = false } = {}) {
     }
   }
   const Globals = {
+    ...Copying(State),
     MediaStreamTrackGenerator: WithVideo ? FakeTrack(State) : undefined,
     MediaStream: class {
       constructor(Tracks) {
@@ -103,6 +125,8 @@ function Rig(Test, { Supports = () => true, Video: WithVideo = false } = {}) {
       State.Raf = null;
     },
     document: {
+      // No graphics card, for the test that looks for one.
+      createElement: () => ({ getContext: () => null }),
       get hidden() {
         return State.Hidden;
       },
@@ -117,7 +141,10 @@ function Rig(Test, { Supports = () => true, Video: WithVideo = false } = {}) {
     width: 1,
     height: 1,
     getContext: () => ({
-      drawImage: () => (Log.Draws += 1),
+      drawImage: (Image) => {
+        Log.Draws += 1;
+        Log.Image = Image;
+      },
     }),
   };
   const Video = {
@@ -469,4 +496,66 @@ test('a video element that shows nothing gives way to the canvas, for good', asy
 test('and the next session starts with the canvas', (t) => {
   const { State, Canvas } = Rig(t, { Video: true });
   assert.deepEqual([State.Tracks.length, Canvas.hidden], [0, false]);
+});
+
+// Pictures are copied out of their frames once it is known (see
+// remote-desktop-software), which the first of these tests finds out.
+async function WithoutCard(t) {
+  const Here = Rig(t);
+  Here.Player.Configure(CONFIG);
+  await Here.Push(1, true);
+  Here.Decoder().Out();
+  // Known since the last test that looked: copied from the first picture on.
+  Here.State.Copies.shift()?.Resolve();
+  await Turn();
+  Here.Screen();
+  Here.State.Idle?.();
+  return Here;
+}
+
+test('without a graphics card pictures are copied, the newest if it cannot keep up', async (t) => {
+  const { Player, Push, Decoder, Screen, Log, State } = await WithoutCard(t);
+  for (const Seq of [2, 3, 4]) {
+    await Push(Seq);
+    Decoder().Out();
+  }
+  assert.equal(State.Copies.length, 1, 'one at a time');
+  assert.deepEqual(Log.Acks, [1], 'the one being copied is not done with yet');
+  State.Copies.shift().Resolve();
+  await Turn();
+  assert.equal(State.Copies.length, 1);
+  State.Copies.shift().Resolve();
+  await Turn();
+  Screen();
+  assert.deepEqual([Log.Acks.at(-1), Log.Draws], [4, 2], 'the third is never drawn');
+  assert.ok(Log.Image instanceof globalThis.OffscreenCanvas);
+  assert.equal(State.Open.size, 0, 'no frame is kept');
+  Player.Resize({ Width: 480, Height: 270 });
+  assert.equal(Log.Draws, 3, 'and there is still a picture to draw again');
+});
+
+test('a picture that cannot be copied is let go of, and the next is drawn as it is', async (t) => {
+  const { Push, Decoder, Screen, Log, State } = await WithoutCard(t);
+  await Push(2);
+  Decoder().Out();
+  State.Copies.shift().Reject(new Error('not this format'));
+  await Turn();
+  assert.deepEqual([Log.Acks, State.Open.size], [[1, 2], 0]);
+  await Push(3);
+  Decoder().Out();
+  Screen();
+  assert.deepEqual([Log.Acks, Log.Draws, State.Copies.length], [[1, 2, 3], 2, 0]);
+});
+
+test('closing while a picture is being copied leaves nothing', async (t) => {
+  const { Player, Push, Decoder, Log, State } = await WithoutCard(t);
+  await Push(2);
+  Decoder().Out();
+  await Push(3);
+  Decoder().Out();
+  Player.Close();
+  State.Copies.shift().Resolve();
+  await Turn();
+  assert.deepEqual([State.Open.size, State.Raf, State.Copies.length], [0, null, 0]);
+  assert.deepEqual([Log.Acks, Log.Draws], [[1], 1]);
 });
