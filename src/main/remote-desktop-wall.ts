@@ -18,8 +18,11 @@ import type { SubscribeChannel } from '../Modules/IPCRegistry/channels';
 import { getWallWindow, setWallWindow } from './app-window';
 import { ToRendererClientList } from './broadcast-bridge-clients';
 import { BringToFront, CreateSideWindow } from './side-window';
+import { RecallPlace } from './window-places';
 
 const Logger = CreateLogger('Main');
+
+const PLACE_NAME = 'client-screens';
 
 // What the wall is kept up to date with: who the clients are and what may be done.
 // Not the rest of what the main window hears, or every sound, notice and alert
@@ -38,7 +41,8 @@ function Create(): ElectronBrowserWindow {
   return CreateSideWindow({
     Title: 'Client Screens',
     Page: 'remote-desktop-wall.html',
-    Place: { width: 1280, height: 800 },
+    Place: RecallPlace(PLACE_NAME) ?? { width: 1280, height: 800 },
+    PlaceName: PLACE_NAME,
     Hear: (Channel, ...Args) => (WALL_CHANNELS.has(Channel) ? Args : null),
     OnClosed: () => setWallWindow(null),
   });

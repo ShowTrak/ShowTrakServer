@@ -16,6 +16,7 @@ import { getMainWindow } from './app-window';
 import { StreamKeyOf } from './ipc/desktop-streams';
 import { RegisterRendererSink } from './renderer-bus';
 import { BASE_WEB_PREFERENCES, WINDOW_CHROME_OPTIONS, getWindowIconPath } from './window-options';
+import { StorePlace, type WindowPlace } from './window-places';
 
 const Logger = CreateLogger('Main');
 
@@ -26,6 +27,8 @@ export interface SideWindowOptions {
   Page: string;
   Query?: Record<string, string>;
   Place: { x?: number; y?: number; width: number; height: number };
+  /** Where it is when it closes is remembered by this name (./window-places). */
+  PlaceName: string;
   /** What it is told of a push to the main window: its arguments, or null for nothing. */
   Hear(Channel: string, ...Args: unknown[]): unknown[] | null;
   OnClosed(): void;
@@ -70,10 +73,19 @@ export function CreateSideWindow(Options: SideWindowOptions): ElectronBrowserWin
   };
   Main?.once('closed', CloseWithMain);
 
+  // Only looked at here, and written once, when it closes.
+  let Place: WindowPlace | null = null;
+  const Placed = () => {
+    if (!Window.isMinimized() && !Window.isFullScreen()) Place = Window.getNormalBounds();
+  };
+  Window.on('move', Placed);
+  Window.on('resize', Placed);
+
   Window.once('ready-to-show', () => Window.show());
   Window.once('closed', () => {
     Unregister();
     if (Main && !Main.isDestroyed()) Main.removeListener('closed', CloseWithMain);
+    if (Place) StorePlace(Options.PlaceName, Place);
     Options.OnClosed();
   });
   Window.loadFile(path.join(DIST_ROOT, 'UI', Options.Page), { query: Options.Query }).catch(

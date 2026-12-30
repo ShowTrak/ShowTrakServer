@@ -15,7 +15,7 @@ function load() {
   const made = [];
   const guarded = [];
   const sinks = new Set();
-  const state = { recorded: 0, flushed: 0, main: null };
+  const state = { recorded: 0, flushed: 0, main: null, place: null, stored: [] };
   class BrowserWindow extends EventEmitter {
     constructor(Options) {
       super();
@@ -43,6 +43,12 @@ function load() {
     }
     restore() {
       this.minimised = false;
+    }
+    isFullScreen() {
+      return false;
+    }
+    getNormalBounds() {
+      return this.bounds;
     }
     isDestroyed() {
       return this.dead;
@@ -96,6 +102,10 @@ function load() {
       BASE_WEB_PREFERENCES: { sandbox: true, contextIsolation: true, nodeIntegration: false },
       WINDOW_CHROME_OPTIONS: { titleBarStyle: 'hidden' },
       getWindowIconPath: () => 'icon.png',
+    },
+    './window-places': {
+      RecallPlace: () => state.place,
+      StorePlace: (...Args) => state.stored.push(Args),
     },
   });
   return { ...Mod, made, guarded, sinks, state, Main };
@@ -159,4 +169,22 @@ test('closed, it leaves nothing behind; and it goes with the main window', async
   H.Main.emit('closed');
   assert.equal(H.made[1].dead, true);
   assert.equal(H.sinks.size, 0);
+});
+
+test('it opens where it was, and its place is written once, when it closes', async () => {
+  const H = load();
+  await H.OpenWallWindow();
+  const { width, height, x } = H.made[0].Options;
+  assert.deepEqual([width, height, x], [1280, 800, undefined]);
+  const Place = { x: 5, y: 6, width: 900, height: 600 };
+  H.made[0].bounds = Place;
+  H.made[0].emit('move');
+  H.made[0].emit('resize');
+  assert.deepEqual(H.state.stored, []);
+  H.made[0].destroy();
+  assert.deepEqual(H.state.stored, [['client-screens', Place]]);
+  H.state.place = Place;
+  await H.OpenWallWindow();
+  assert.deepEqual(H.made[1].Options.x, 5);
+  assert.deepEqual(H.made[1].Options.width, 900);
 });

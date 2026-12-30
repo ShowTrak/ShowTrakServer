@@ -17,7 +17,7 @@ import { Manager as SettingsManager } from '../Modules/SettingsManager';
 import { getMainWindow, getPopoutWindow, setPopoutWindow } from './app-window';
 import { ToRendererClientList } from './broadcast-bridge-clients';
 import { BringToFront, CreateSideWindow } from './side-window';
-import { RecallPlace, StorePlace, type WindowPlace } from './window-places';
+import { RecallPlace, type WindowPlace } from './window-places';
 
 const Logger = CreateLogger('Main');
 
@@ -76,26 +76,19 @@ export async function OpenPopoutWindow(
     BringToFront(There);
     return [null, true];
   }
-  let Place: WindowPlace | null = null;
   const Window = CreateSideWindow({
     Title: `${ClientDisplayName(Client)} - Remote Desktop`,
     Page: 'remote-desktop-popout.html',
     Query: { client: UUID, ...(ScreenNumber ? { screen: String(ScreenNumber) } : {}) },
     Place: PlaceFor(UUID),
+    PlaceName: UUID,
     Hear: (Channel, ...Args) => Hear(UUID, Channel, ...Args),
     OnClosed: () => {
       Open.delete(UUID);
       setPopoutWindow(UUID, null);
       RemoteDesktopManager.SetPoppedOut(UUID, false);
-      if (Place) StorePlace(UUID, Place);
     },
   });
-  // Only looked at here, and written once, when it closes.
-  const Placed = () => {
-    if (!Window.isMinimized() && !Window.isFullScreen()) Place = Window.getNormalBounds();
-  };
-  Window.on('move', Placed);
-  Window.on('resize', Placed);
   // Its page crashed: a black window that belongs to nothing.
   Window.webContents.once('render-process-gone', () => Close(UUID));
   Open.add(UUID);
