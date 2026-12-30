@@ -41,10 +41,7 @@ function ReadPlaces(): Map<string, WindowPlace> {
 }
 
 /** Whether a window there can be seen, and moved, on the screens there are now. */
-export function IsReachable(
-  Place: WindowPlace,
-  Areas: readonly { x: number; y: number; width: number; height: number }[]
-): boolean {
+export function IsReachable(Place: WindowPlace, Areas: readonly WindowPlace[]): boolean {
   return Areas.some((Area) => {
     const Across = Math.min(Place.x + Place.width, Area.x + Area.width) - Math.max(Place.x, Area.x);
     const Down = Math.min(Place.y + GRIP_HEIGHT, Area.y + Area.height) - Math.max(Place.y, Area.y);
@@ -52,11 +49,37 @@ export function IsReachable(
   });
 }
 
+const WorkAreas = () => screen.getAllDisplays().map((Display) => Display.workArea);
+
+const Overlap = (A: WindowPlace, B: WindowPlace): number =>
+  Math.max(0, Math.min(A.x + A.width, B.x + B.width) - Math.max(A.x, B.x)) *
+  Math.max(0, Math.min(A.y + A.height, B.y + B.height) - Math.max(A.y, B.y));
+
+/**
+ * The place as it was, or moved in, and made smaller if it has to be, when part of it
+ * is off the screens: after a change of scaling, or on a smaller monitor, a window
+ * would open with its own buttons out of sight.
+ */
+export function OntoScreens(Place: WindowPlace): WindowPlace {
+  const Areas = WorkAreas();
+  const Shown = Areas.reduce((Sum, Area) => Sum + Overlap(Place, Area), 0);
+  const [Area] = [...Areas].sort((A, B) => Overlap(Place, B) - Overlap(Place, A));
+  if (!Area || Shown >= Place.width * Place.height) return Place;
+  const width = Math.min(Place.width, Area.width);
+  const height = Math.min(Place.height, Area.height);
+  return {
+    x: Math.min(Math.max(Place.x, Area.x), Area.x + Area.width - width),
+    y: Math.min(Math.max(Place.y, Area.y), Area.y + Area.height - height),
+    width,
+    height,
+  };
+}
+
 /** Where the window was, or only how large when that place is not there any more. */
 export function RecallPlace(Name: string): WindowPlace | Omit<WindowPlace, 'x' | 'y'> | null {
   const Place = ReadPlaces().get(Name);
   if (!Place) return null;
-  const Areas = screen.getAllDisplays().map((Display) => Display.workArea);
+  const Areas = WorkAreas();
   if (IsReachable(Place, Areas)) return Place;
   return { width: Place.width, height: Place.height };
 }

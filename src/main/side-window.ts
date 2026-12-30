@@ -16,7 +16,7 @@ import { getMainWindow } from './app-window';
 import { StreamKeyOf } from './ipc/desktop-streams';
 import { RegisterRendererSink } from './renderer-bus';
 import { BASE_WEB_PREFERENCES, WINDOW_CHROME_OPTIONS, getWindowIconPath } from './window-options';
-import { StorePlace, type WindowPlace } from './window-places';
+import { OntoScreens, StorePlace, type WindowPlace } from './window-places';
 
 const Logger = CreateLogger('Main');
 
@@ -37,12 +37,16 @@ export interface SideWindowOptions {
   OnClosed(): void;
 }
 
+const HasPlace = (Place: SideWindowOptions['Place']): Place is WindowPlace =>
+  Place.x !== undefined && Place.y !== undefined;
+
 export function CreateSideWindow(Options: SideWindowOptions): ElectronBrowserWindow {
   const Window: ElectronBrowserWindow = new BrowserWindow({
     show: false,
     backgroundColor: '#161618',
     title: Options.Title,
-    ...Options.Place,
+    // Without a place, the system finds one.
+    ...(HasPlace(Options.Place) ? OntoScreens(Options.Place) : Options.Place),
     minWidth: 480,
     minHeight: 320,
     webPreferences: {

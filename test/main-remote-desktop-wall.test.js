@@ -107,6 +107,7 @@ function load() {
     './window-places': {
       RecallPlace: () => state.place,
       StorePlace: (...Args) => state.stored.push(Args),
+      OntoScreens: (Place) => state.moved ?? Place,
     },
   });
   return { ...Mod, made, guarded, sinks, state, Main };

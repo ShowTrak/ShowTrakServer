@@ -55,6 +55,26 @@ test('a window has to be left enough of to take hold of', (t) => {
   assert.equal(IsReachable(Place(), []), false);
 });
 
+test('a window that would stick out is moved in, and made smaller only if it has to be', (t) => {
+  const { OntoScreens, state } = load(t);
+  const FitPlace = (Before, Areas) => {
+    state.Displays = Areas.map((workArea) => ({ workArea }));
+    return OntoScreens(Before);
+  };
+  const Left = { x: 0, y: 0, width: 1920, height: 1040 };
+  const Right = { x: 1920, y: 0, width: 1280, height: 1040 };
+  assert.deepEqual(FitPlace(Place(), [Left]), Place());
+  assert.deepEqual(FitPlace(Place({ x: 1500, y: 700 }), [Left]), Place({ x: 1120, y: 440 }));
+  assert.deepEqual(FitPlace(Place({ x: -300 }), [Left]), Place({ x: 0 }));
+  const Across = Place({ x: 1500 });
+  assert.deepEqual(FitPlace(Across, [Left, Right]), Across, 'over two monitors is a place too');
+  assert.deepEqual(FitPlace(Place({ x: 2900 }), [Left, Right]), Place({ x: 2400 }));
+  // As at 150 % on a small screen, seen on Windows: its buttons were out of sight.
+  const Small = { x: 0, y: 0, width: 853, height: 485 };
+  assert.deepEqual(FitPlace({ x: 158, y: 60, width: 984, height: 672 }, [Small]), Small);
+  assert.deepEqual(FitPlace(Place(), []), Place());
+});
+
 test('a file that is damaged or cannot be written costs the place and nothing else', (t) => {
   const { RecallPlace, StorePlace, state } = load(t);
   for (const Text of [

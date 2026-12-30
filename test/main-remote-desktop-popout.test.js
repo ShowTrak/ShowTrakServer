@@ -121,6 +121,7 @@ function load() {
     './window-places': {
       RecallPlace: (Name) => state.places.get(Name) ?? null,
       StorePlace: (...Args) => state.stored.push(Args),
+      OntoScreens: (Place) => state.moved ?? Place,
     },
   });
   return { ...Mod, Main, made, sinks, state, broadcast };
@@ -254,4 +255,9 @@ test('it is where it was, and its place is written once, when it closes', async 
   H.state.places.set('c1', { width: 900, height: 600 });
   await H.OpenPopoutWindow('c1', null);
   assert.deepEqual(H.made[1].bounds, { x: 390, y: 276, width: 900, height: 600 });
+  // One that would stick out opens where it can be seen.
+  H.made[1].destroy();
+  H.state.moved = { x: 0, y: 0, width: 853, height: 485 };
+  await H.OpenPopoutWindow('c1', null);
+  assert.deepEqual(H.made[2].bounds, H.state.moved);
 });
