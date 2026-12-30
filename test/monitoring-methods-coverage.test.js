@@ -31,6 +31,10 @@ function loggerStub() {
 
 // --- ping --------------------------------------------------------------------
 
+// `ping` itself, which is what is left when no helper answers
+// (test/monitoring-ping-helper.test.js and -native.test.js have those).
+process.env.SHOWTRAK_PING_HELPER = '0';
+
 function loadPing(platform, spawnImpl) {
   return loadWithMocks(methodPath('ping.js'), {
     child_process: { spawn: spawnImpl },

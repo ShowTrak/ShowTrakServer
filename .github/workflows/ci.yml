@@ -90,6 +90,22 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # showtrak-ping (native/ping): its own tests, and then the program, which
+      # test/monitoring-ping-native.test.js works with where it has been built. The same
+      # Rust as a release is made with (build-and-draft-release.yml); the images have rustup.
+      - name: Install Rust
+        shell: bash
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal --no-self-update
+          rustup default 1.101.0
+
+      - name: Test the native program
+        working-directory: native/ping
+        run: cargo test --locked
+
+      - name: Build the native program
+        run: npm run build:native
+
       # pretest runs the full build, so this also covers `npm run build`.
       - name: Test
         run: npm test

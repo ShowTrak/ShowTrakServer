@@ -5,6 +5,7 @@ dist/
 dist-test/
 coverage/
 logs/
+native/
 **/*.lock
 src/UI/vendors/**
 src/WebUI/vendors/**

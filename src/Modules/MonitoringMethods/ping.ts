@@ -1,13 +1,15 @@
-// Ping monitoring method. Uses the OS `ping` binary so we don't need raw ICMP
-// privileges. Cross-platform argument shapes are kept tiny on purpose.
+// Ping monitoring method. One small process answers every ping (_ping-helper.ts);
+// what it cannot answer goes to the OS `ping` binary, which needs no privileges
+// either. Cross-platform argument shapes are kept tiny on purpose.
 import { spawn } from 'child_process';
+import net from 'net';
 import os from 'os';
 import { Pill, Rows, TextRow, Row, FormatLatency } from './debug';
 import {
   DEFAULT_MONITORING_INTERVAL_MS,
   MONITORING_MAX_CONCURRENT_PINGS,
 } from '../Config/constants';
-import { DefaultHelperCommand, PingHelperClient } from './_ping-helper';
+import { DefaultHelperCommand, NativeHelperCommand, PingHelperClient } from './_ping-helper';
 import { Semaphore } from './_probe-limiter';
 import type { MonitoringResult, MonitoringSettingField, MonitoringTargetLike } from './types';
 
@@ -42,19 +44,32 @@ function BuildArgs(Address: string, TimeoutMs: number): string[] {
   return ['-c', '1', '-W', String(TimeoutSec), Address];
 }
 
-// On Windows pings go to one long-lived helper process instead of a ping.exe
-// each (see _ping-helper.ts); SHOWTRAK_PING_HELPER=0 turns it off. Anything the
-// helper cannot answer still goes to ping.exe below.
-const Helper: PingHelperClient | null =
-  os.platform() === 'win32' && process.env.SHOWTRAK_PING_HELPER !== '0'
-    ? new PingHelperClient(DefaultHelperCommand())
-    : null;
+// Pings go to one long-lived helper process instead of a `ping` each (see
+// _ping-helper.ts); SHOWTRAK_PING_HELPER=0 turns that off. The first that has an
+// answer gives it, and `ping` below is there for when none has.
+function CreateHelpers(): PingHelperClient[] {
+  if (process.env.SHOWTRAK_PING_HELPER === '0') return [];
+  const IsWindows = os.platform() === 'win32';
+  const Helpers: PingHelperClient[] = [];
+  const Native = NativeHelperCommand();
+  if (Native) {
+    const Instead = IsWindows ? 'PowerShell' : 'ping';
+    Helpers.push(new PingHelperClient(Native, { Name: 'showtrak-ping', Instead }));
+  }
+  if (IsWindows) {
+    const Instead = 'ping.exe';
+    Helpers.push(new PingHelperClient(DefaultHelperCommand(), { Instead }));
+  }
+  return Helpers;
+}
 
-// Whether pings are answered by the shared helper. The registry then lets them
+const Helpers = CreateHelpers();
+
+// Whether pings are answered by a shared helper. The registry then lets them
 // skip the probe slots (a helper ping is a line on a pipe, not a process), and
-// the ping.exe fallback below takes its own, smaller pool instead.
-const UsesSharedHelper = !!Helper;
-const SpawnSlots = Helper ? new Semaphore(MONITORING_MAX_CONCURRENT_PINGS) : null;
+// the `ping` fallback below takes its own, smaller pool instead.
+const UsesSharedHelper = Helpers.length > 0;
+const SpawnSlots = UsesSharedHelper ? new Semaphore(MONITORING_MAX_CONCURRENT_PINGS) : null;
 
 async function Run(Target: MonitoringTargetLike): Promise<MonitoringResult> {
   const Address = Target && Target.Address ? String(Target.Address).trim() : '';
@@ -63,7 +78,8 @@ async function Run(Target: MonitoringTargetLike): Promise<MonitoringResult> {
   const Cfg = (Target && Target.Settings) || {};
   const TimeoutMs = Number.isFinite(Cfg.Timeout) ? (Cfg.Timeout as number) : 2000;
 
-  if (Helper && Helper.Available()) {
+  for (const Helper of Helpers) {
+    if (!Helper.Available()) continue;
     const Answer = await Helper.Ping(Address, TimeoutMs);
     if (Answer) return { ...Answer };
   }
@@ -76,10 +92,17 @@ async function Run(Target: MonitoringTargetLike): Promise<MonitoringResult> {
   }
 }
 
+// Apple's `ping` knows no IPv6 address; `ping6` beside it does. It has no option for
+// how long to wait for a reply, so there the kill guard below ends it.
+function PingCommand(Address: string, TimeoutMs: number): [string, string[]] {
+  if (os.platform() === 'darwin' && net.isIPv6(Address)) return ['ping6', ['-c', '1', Address]];
+  return ['ping', BuildArgs(Address, TimeoutMs)];
+}
+
 // Don't shell-interpret; Address is forwarded as a process argument so a value
 // like "; rm -rf /" can never be parsed as a separate command.
 function SpawnPing(Address: string, TimeoutMs: number): Promise<MonitoringResult> {
-  const Args = BuildArgs(Address, TimeoutMs);
+  const [Command, Args] = PingCommand(Address, TimeoutMs);
 
   return new Promise<MonitoringResult>((resolve) => {
     let Stdout = '';
@@ -87,7 +110,7 @@ function SpawnPing(Address: string, TimeoutMs: number): Promise<MonitoringResult
 
     let Child: ReturnType<typeof spawn>;
     try {
-      Child = spawn('ping', Args, { windowsHide: true });
+      Child = spawn(Command, Args, { windowsHide: true });
     } catch (Err) {
       return resolve({ Success: false, Error: `Failed to spawn ping: ${(Err as Error).message}` });
     }

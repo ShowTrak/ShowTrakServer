@@ -91,6 +91,9 @@ const config: ForgeConfig = {
       // README are build-time only.
       /^\/node_modules\/@showtrak\/protocol\/(?!dist(\/|$)|package\.json$)/,
       /^\/scripts($|\/)/,
+      // The native program's sources, and what cargo makes of them. The program itself
+      // goes beside the archive (packageAfterCopy).
+      /^\/native($|\/)/,
       /^\/build($|\/)/,
       // Tests & coverage reports. dist-test/ is the test-only per-file compile
       // of the renderer (tsconfig.renderer.test.json); the app runs the esbuild
@@ -316,7 +319,7 @@ const config: ForgeConfig = {
     // to boot on a user's machine. The dependency resolves by bare specifier, so
     // a broken copy is invisible until runtime, so assert the real files are in
     // the staged tree, on every platform, before it gets sealed into the asar.
-    packageAfterCopy: async (_forgeConfig, buildPath) => {
+    packageAfterCopy: async (_forgeConfig, buildPath, _electronVersion, platform, arch) => {
       const pkgDir = path.join(buildPath, 'node_modules', '@showtrak', 'protocol');
       // lstat, not stat: a surviving symlink is the failure we are guarding
       // against, and it would follow through to the real file on the build host.
@@ -351,6 +354,13 @@ const config: ForgeConfig = {
           );
         }
       }
+      // The program that pings goes next to the app folder, not into it: what is in
+      // the archive cannot be started (scripts/build-native.js).
+      const { stageNative } = require('./scripts/build-native') as {
+        stageNative: (resourcesPath: string, platform: string, arch: string) => string;
+      };
+      const pingProgram = stageNative(path.dirname(buildPath), platform, arch);
+      console.log(`[forge] showtrak-ping staged for ${platform}-${arch} (${pingProgram})`);
     },
   },
 };

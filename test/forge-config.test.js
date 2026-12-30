@@ -5,6 +5,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
+const { fakeProgram } = require('./helpers/fake-program');
+
 // Covers forge.config.ts through Electron Forge's own config loader, the one
 // `electron-forge package` and `make` use: it finds forge.config.ts, loads it
 // with jiti and resolves the plugins. The hooks are then run against temporary
@@ -59,6 +61,15 @@ function listTree(root) {
   walk(root);
   return out.sort();
 }
+
+// The program that pings, taken from a folder of ready-made ones rather than built
+// (test/build-native.test.js has the detail). Only the first bytes are real.
+const PREBUILT = tempTree([]);
+const PROGRAM = process.platform === 'win32' ? 'showtrak-ping.exe' : 'showtrak-ping';
+const TARGET = `${process.platform}-${process.arch}`;
+process.env.SHOWTRAK_NATIVE_PREBUILT = PREBUILT;
+fs.mkdirSync(path.join(PREBUILT, TARGET));
+fs.writeFileSync(path.join(PREBUILT, TARGET, PROGRAM), fakeProgram(TARGET));
 
 async function runHook(name, buildPath) {
   const config = await loadForgeConfig();
@@ -119,6 +130,8 @@ test('the packager leaves sources, configs and per-file output out of the app', 
     '/dist/Modules/DB/index.js',
     '/dist/WebUI/sw.js.map',
     '/scripts/build-main.js',
+    '/native/ping/src/main.rs',
+    '/native/ping/target/release/showtrak-ping',
     '/shared/scripts/trim-electron-locales.js',
     '/node_modules/@showtrak/protocol/src/index.d.ts',
     '/node_modules/@showtrak/protocol/src/ui/toasts.ts',
@@ -255,7 +268,11 @@ const STAGED_APP = [
 ];
 
 test('packageAfterCopy accepts a complete staged app', async () => {
-  await runHook('packageAfterCopy', tempTree(STAGED_APP));
+  const build = path.join(tempTree(STAGED_APP.map((file) => `app/${file}`)), 'app');
+  await runHook('packageAfterCopy', build);
+  // Beside the app, where it can be started; in the app it would be in the archive.
+  assert.ok(fs.existsSync(path.join(build, '..', PROGRAM)));
+  assert.equal(fs.existsSync(path.join(build, PROGRAM)), false);
 });
 
 test('packageAfterCopy refuses a staged app the protocol package or the bundle is missing from', async () => {

@@ -1,26 +1,33 @@
-// Windows ping helper: one long-lived powershell.exe answering every ping.
+// Ping helpers: one long-lived process answering every ping.
 //
-// The ping method starts an OS `ping` process per probe. On Windows that is the
-// expensive kind of process start (process creation, a console host, the
-// anti-virus scan of each new image), and a rig of 300 checks every 3 s asks
-// for 100 of them a second. Raw ICMP sockets need admin rights, so instead one
-// Windows PowerShell process is kept running and asked over its stdin/stdout:
-// it calls .NET's Ping.SendPingAsync (IcmpSendEcho2, no admin needed) with as
-// many pings in flight as there are requests, and answers each on its own line.
+// The ping method would otherwise start an OS `ping` process per probe, and a rig
+// of 300 checks every 3 s asks for 100 of them a second. Starting each holds up
+// the main process, and on Windows it is the expensive kind of process start
+// (process creation, a console host, the anti-virus scan of each new image). Node
+// cannot send a ping itself, so one process is kept running and asked over its
+// stdin/stdout, with as many pings in flight as there are requests, and answers
+// each on its own line. There are two that speak the same protocol:
 //
-// The helper is an optimisation, never a dependency. Any request it cannot
+//   showtrak-ping  the Server's own small native program (native/ping), on every
+//                  system. Asked first.
+//   PowerShell     on Windows, where that is missing or blocked: .NET's
+//                  Ping.SendPingAsync.
+//
+// A helper is an optimisation, never a dependency. Any request it cannot
 // answer properly (not started yet, crashed, wedged, an unexpected error) comes
-// back as null and the caller runs the old per-probe `ping.exe` instead, so a
+// back as null and the caller runs the old per-probe `ping` instead, so a
 // broken helper can cost speed but can never read a device as down. A helper
 // that keeps failing is left alone for a while; an idle one shuts itself down.
 //
 // Line protocol (UTF-8, '\n'):
 //   to the helper:   <id> <timeoutMs> <address>
 //   from the helper: READY 1
+//                    UNAVAILABLE <reason>                 (instead: not allowed to ping here)
 //                    <id> OK <roundtripMs>
 //                    <id> FAIL <IPStatus>                 (no echo reply)
 //                    <id> ERR <ExceptionType> <message>   (the request threw)
 import { spawn, type ChildProcess } from 'child_process';
+import fs from 'fs';
 import path from 'path';
 import { CreateLogger } from '../Logger';
 
@@ -48,6 +55,9 @@ export interface PingHelperOptions {
   FailureLimit?: number;
   FailureWindowMs?: number;
   DisableMs?: number;
+  // What it is called in the log, and what answers instead of it.
+  Name?: string;
+  Instead?: string;
 }
 
 // Windows PowerShell 5.1 (.NET Framework 4.5+). Deliberately never names the
@@ -124,6 +134,21 @@ const FAIL_ERRORS: Record<string, string> = {
   HardwareError: 'General failure',
 };
 
+/** Where the native program is in this copy of the app; null when it has none. */
+export function NativeHelperCommand(): PingHelperCommand | null {
+  const Name = process.platform === 'win32' ? 'showtrak-ping.exe' : 'showtrak-ping';
+  // Packaged, it is beside the archive (scripts/build-native.js). From source there is
+  // only one if `npm run build:native` has made it.
+  const Folders = [
+    ...(process.resourcesPath ? [process.resourcesPath] : []),
+    ...['../../..', '..'].map((Up) =>
+      path.join(__dirname, Up, 'native', 'ping', 'prebuilt', `${process.platform}-${process.arch}`)
+    ),
+  ];
+  const File = Folders.map((Folder) => path.join(Folder, Name)).find((File) => fs.existsSync(File));
+  return File ? { File, Args: [] } : null;
+}
+
 // The stock Windows PowerShell, by full path so PATH cannot substitute another.
 export function DefaultHelperCommand(): PingHelperCommand {
   const Root = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
@@ -146,8 +171,9 @@ export function ParseHelperAnswer(Kind: string, Rest: string): HelperPingResult 
     const Ms = Number(Rest);
     if (!Number.isFinite(Ms) || Ms < 0) return null;
     // ping.exe prints "time<1ms" for a sub-millisecond reply, which ping.ts
-    // reads as 1; IcmpSendEcho reports it as 0. Keep the readings identical.
-    return { Success: true, LatencyMs: Ms < 1 ? 1 : Ms };
+    // reads as 1; Windows reports it as 0. Keep the readings identical. The other
+    // systems have fractions, here as in the output of their `ping`.
+    return { Success: true, LatencyMs: Ms === 0 ? 1 : Ms };
   }
   if (Kind === 'FAIL') {
     return { Success: false, Error: FAIL_ERRORS[Rest.trim()] || 'Host unreachable' };
@@ -183,6 +209,8 @@ export class PingHelperClient {
   private readonly FailureLimit: number;
   private readonly FailureWindowMs: number;
   private readonly DisableMs: number;
+  private readonly Name: string;
+  private readonly Instead: string;
 
   private Child: ChildProcess | null = null;
   private Ready = false;
@@ -203,6 +231,8 @@ export class PingHelperClient {
     this.FailureLimit = Options.FailureLimit ?? 3;
     this.FailureWindowMs = Options.FailureWindowMs ?? 60000;
     this.DisableMs = Options.DisableMs ?? 10 * 60000;
+    this.Name = Options.Name ?? 'Ping helper';
+    this.Instead = Options.Instead ?? 'ping';
   }
 
   // Whether a request is worth sending (false while disabled after failures).
@@ -319,6 +349,15 @@ export class PingHelperClient {
       this.ReadyTimer = null;
       return;
     }
+    if (Line.startsWith('UNAVAILABLE')) {
+      // Not a fault that could pass: this system does not let programs ping (Linux
+      // without this account in net.ipv4.ping_group_range).
+      this.DisabledUntil = Infinity;
+      const Why = Line.slice('UNAVAILABLE'.length).trim();
+      Logger.info(`${this.Name} is not allowed to ping here (${Why}); using ${this.Instead}`);
+      this.Retire('unavailable', false);
+      return;
+    }
     const First = Line.indexOf(' ');
     const Second = First === -1 ? -1 : Line.indexOf(' ', First + 1);
     if (Second === -1) return;
@@ -405,11 +444,11 @@ export class PingHelperClient {
       this.Failures = [];
       this.DisabledUntil = Now + this.DisableMs;
       Logger.warn(
-        `Ping helper ${Reason}; using ping.exe for ${Math.round(this.DisableMs / 60000)} min${Detail ? `: ${Detail}` : ''}`
+        `${this.Name} ${Reason}; using ${this.Instead} for ${Math.round(this.DisableMs / 60000)} min${Detail ? `: ${Detail}` : ''}`
       );
     } else {
       Logger.warn(
-        `Ping helper ${Reason}; restarting on the next ping${Detail ? `: ${Detail}` : ''}`
+        `${this.Name} ${Reason}; restarting on the next ping${Detail ? `: ${Detail}` : ''}`
       );
     }
   }

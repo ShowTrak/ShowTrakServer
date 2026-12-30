@@ -75,6 +75,9 @@ jobs:
       # top of the packaging tools the pipeline installs itself: a compiler,
       # for sqlite3 on ARM64, which has no prebuilt binary.
       linux_packages: build-essential
+      # Rust for the program that pings, `showtrak-ping`, which is built while
+      # packaging (native/ping, scripts/build-native.js).
+      rust_toolchain: 1.101.0
       # Released only when the cross-repo end-to-end checks pass, with this
       # commit as the Server and the Client it will be used with.
       e2e: server

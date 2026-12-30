@@ -271,6 +271,9 @@ npm run start
 # Build distributables for current platform
 npm run make
 
+# Build the native ping program for this machine (needs Rust)
+npm run build:native
+
 # Run test suite (builds first, then runs the test files side by side, each
 # against an empty sandboxed app-data directory, never your real show data)
 npm run test
@@ -403,6 +406,23 @@ the Server's tests cover its configuration of it.
   - Socket.IO namespaces for clients and browser UI
 - Wake-on-LAN and remote Web UI actions are setting-gated features.
 
+### Pings
+
+Every ping goes through one small native program, `showtrak-ping` (`native/ping`, written in
+Rust), which can have hundreds under way at once and needs no administrator rights. The
+alternative is a `ping` process per check, and starting each of those holds up the main process.
+`src/Modules/MonitoringMethods/_ping-helper.ts` starts it, talks to it and has the protocol.
+
+It is never needed: what it cannot answer goes to PowerShell (Windows only) and then to the
+system's own `ping`. That is also what happens from source without `npm run build:native`, and on
+a Linux system whose `net.ipv4.ping_group_range` leaves this account out.
+`SHOWTRAK_PING_HELPER=0` turns it off.
+
+`npm ci`, `npm run build` and `npm test` do not need Rust. Packaging does:
+`scripts/build-native.js` builds the program with cargo and puts it in the app's resources
+folder. Without cargo it takes the binary from `native/ping/prebuilt/<platform>-<arch>/`, or from
+the folder named by `SHOWTRAK_NATIVE_PREBUILT`, and it stops the build when there is none.
+
 ## Data and Storage
 
 Application data root:
@@ -493,6 +513,7 @@ Used by packaging and CI when signing/notarization is enabled:
 - `src/UI/` - desktop renderer UI (markup in `src/UI/html/`, styles in `src/UI/css/parts/`)
 - `src/WebUI/` - browser-based companion UI
 - `src/Modules/` - domain modules and infrastructure
+- `native/ping/` - the native program that sends the pings (Rust)
 - `test/` - Node test runner suite for managers, integrations, and behavior
 - `forge.config.ts` - Electron Forge packaging/maker/signing configuration
 
