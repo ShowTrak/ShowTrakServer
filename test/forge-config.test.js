@@ -158,6 +158,23 @@ test('packageAfterExtract drops every Chromium locale pack but the English ones'
   ]);
 });
 
+test('packageAfterExtract gives the macOS program an ID of its own', async (t) => {
+  // A Mach-O program: its header, then the one load command that holds the ID.
+  const program = Buffer.alloc(56);
+  program.writeUInt32LE(0xfeedfacf, 0);
+  program.writeUInt32LE(1, 16);
+  program.writeUInt32LE(0x1b, 32);
+  program.writeUInt32LE(24, 36);
+  const file = 'Electron.app/Contents/MacOS/Electron';
+  const build = tempTree([file]);
+  fs.writeFileSync(path.join(build, file), program);
+  t.mock.method(console, 'log', () => {});
+  await runHook('packageAfterExtract', build);
+  const changed = fs.readFileSync(path.join(build, file));
+  assert.notDeepEqual(changed.subarray(40), program.subarray(40));
+  assert.deepEqual(changed.subarray(0, 40), program.subarray(0, 40));
+});
+
 test('packageAfterPrune keeps only the addon of a compiled sqlite3', async (t) => {
   const build = tempTree([
     'node_modules/sqlite3/package.json',
