@@ -10657,47 +10657,6 @@ button.audit-entity:hover {
   min-height: 0;
 }
 
-/* Filling the window: the dialog takes all of it below the title bar, and
-   everything that is not the screen steps aside. */
-#SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged {
-  padding: 0 !important;
-  overflow: hidden;
-}
-
-#SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .modal-dialog {
-  max-width: none;
-  min-height: 0;
-  height: 100%;
-  margin: 0;
-  align-items: stretch;
-}
-
-/* No title bar there to stay clear of. */
-body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .modal-dialog {
-  padding-top: 0 !important;
-}
-
-#SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .modal-content {
-  height: 100%;
-  border-radius: 0 !important;
-}
-
-#SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .modal-body.is-tabbed {
-  height: 100%;
-  max-height: none;
-  padding: 0;
-}
-
-#SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .remote-desktop {
-  --rd-radius: 0;
-}
-
-#SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged #CLIENT_INFO_HEADER,
-#SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged #CLIENT_INFO_NAV,
-#SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged #CLIENT_INFO_SAVE {
-  display: none !important;
-}
-
 /* --- The viewer --------------------------------------------------------------- */
 
 .remote-desktop {
@@ -10715,6 +10674,7 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
+  container: remote-desktop / inline-size;
   /* The controls leave through the top edge. */
   overflow: hidden;
   text-align: left;
@@ -11124,6 +11084,26 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
   transition-timing-function: ease-out;
 }
 
+/* What comes before View and Control with control takes its room to the left of them, where
+   there is any: they stay under the mouse that was just used on them. */
+@container remote-desktop (min-width: 50rem) {
+  .remote-desktop-top:has([data-rd='typing']:not(.d-none)) {
+    left: calc(0.5rem - 2 * var(--rd-size) - 1rem);
+  }
+}
+
+/* Closer together where there is not, and still on one line. */
+@container remote-desktop (max-width: 49.99rem) {
+  .remote-desktop-bar,
+  .remote-desktop-tools {
+    column-gap: 0.375rem;
+  }
+
+  .remote-desktop-control > .st-segmented-toggle-btn {
+    padding-inline: 0.65rem;
+  }
+}
+
 /* Where to rest the pointer for the island, while that is away. Seen on any picture: light,
    with a dark edge. */
 .remote-desktop-handle {
@@ -11198,15 +11178,8 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
   white-space: nowrap;
 }
 
-/* How to let go is said when control is taken; after that the Control button's tooltip
-   has it. */
-.remote-desktop:not(.is-telling) .remote-desktop-note-text.is-passing {
-  display: none;
-}
-
 /* Which of the two it is. */
-.remote-desktop-note-text:not(:empty, .is-passing) + .remote-desktop-figures,
-.remote-desktop.is-telling .remote-desktop-note-text:not(:empty) + .remote-desktop-figures {
+.remote-desktop-note-text:not(:empty) + .remote-desktop-figures {
   visibility: hidden;
 }
 

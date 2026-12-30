@@ -22,10 +22,10 @@ test('a ShowTrak Client install gets every tab, Status first and Logs last', () 
   assert.deepEqual(AvailableClientInfoTabs('client'), [
     'status',
     'info',
-    // The Live Terminal, directly below Info.
-    'terminal',
-    // Remote Desktop, below that.
+    // Remote Desktop, directly below Info.
     'remote-desktop',
+    // The Live Terminal, below that.
+    'terminal',
     // Files, below that.
     'files',
     'variables',

@@ -24,8 +24,6 @@ const LEAVE_MS = 400;
 const LOOK_MS = 150;
 /** How long it stays when it comes by itself, to be noticed. */
 export const SHOW_FOR_MS = 2500;
-/** And when there is something to read on it. */
-export const TELL_FOR_MS = 4000;
 
 export interface EdgeInput {
   /** The pointer in the viewer, and how wide that is. */
@@ -101,15 +99,6 @@ export class RemoteDesktopIsland {
   Reveal(ForMs = SHOW_FOR_MS): void {
     this.HoldUntil = performance.now() + ForMs;
     this.Show();
-  }
-
-  /**
-   * Control was taken: which keys let go stands in place of the figures until the island
-   * goes. Not for less: it is another width, and would move the buttons under the mouse.
-   */
-  TellHowToLetGo(): void {
-    this.Parts.Root.classList.add('is-telling');
-    this.Reveal(TELL_FOR_MS);
   }
 
   private Moved(Event: PointerEvent): void {
@@ -193,9 +182,8 @@ export class RemoteDesktopIsland {
     this.Leave = null;
     if (!this.Shown) return;
     if (this.IsWanted()) this.Show();
-    // Nothing more to look at: it stays, and what was told has been read.
-    else if (this.Pinned) this.Parts.Root.classList.remove('is-telling');
-    else this.Hide();
+    // Pinned there is nothing more to look at: it stays.
+    else if (!this.Pinned) this.Hide();
   }
 
   private IsWanted(): boolean {
@@ -214,7 +202,7 @@ export class RemoteDesktopIsland {
     this.Over = false;
     if (!this.Shown) return;
     this.Shown = false;
-    this.Parts.Root.classList.remove('has-island', 'is-telling');
+    this.Parts.Root.classList.remove('has-island');
     this.OnHidden();
   }
 

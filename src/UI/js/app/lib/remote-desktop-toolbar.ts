@@ -19,8 +19,6 @@ export interface ToolbarState {
   Online: boolean;
   Identifying: boolean;
   CanPopOut: boolean;
-  CanEnlarge: boolean;
-  Enlarged: boolean;
   FullScreen: boolean;
   /** The controls stay where they are. */
   Pinned: boolean;
@@ -100,6 +98,8 @@ export function DrawToolbar(Parts: ViewerParts, Model: ViewerModel, Extra: Toolb
     Item.setAttribute('aria-checked', Chosen ? 'true' : 'false');
   }
 
+  // Not gone and back again while another monitor is on its way.
+  Parts.Typing.classList.toggle('d-none', !Model.InControl && !Extra.Asked);
   FillShortcuts(Parts.KeysMenu, Extra.Shortcuts, Model);
   Parts.Keys.classList.toggle('d-none', Extra.Shortcuts.length === 0);
   Parts.Keys.disabled = !Model.InControl;
@@ -113,9 +113,6 @@ export function DrawToolbar(Parts: ViewerParts, Model: ViewerModel, Extra: Toolb
   else SetIcon(Parts.Pin, 'bi-pin-angle', 'Pin');
   Parts.PopOut.classList.toggle('d-none', !Extra.CanPopOut);
   Parts.PopOut.disabled = Model.Blocked !== null;
-  Parts.Enlarge.classList.toggle('d-none', !Extra.CanEnlarge || Extra.FullScreen);
-  if (Extra.Enlarged) SetIcon(Parts.Enlarge, 'bi-arrows-angle-contract', 'Back to the Dialog');
-  else SetIcon(Parts.Enlarge, 'bi-arrows-angle-expand', 'Fill the Window');
   if (Extra.FullScreen) SetIcon(Parts.FullScreen, 'bi-fullscreen-exit', 'Leave Full Screen');
   else SetIcon(Parts.FullScreen, 'bi-fullscreen', 'Full Screen');
   Parts.FullScreen.disabled = !Model.Live && !Extra.FullScreen;

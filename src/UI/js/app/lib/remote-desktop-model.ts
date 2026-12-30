@@ -190,8 +190,6 @@ export interface ViewerNote {
   Text: string;
   /** The whole sentence, where the text is a short one. */
   Title: string;
-  /** Said once, for a moment: the figures are back after it. */
-  Passing: boolean;
 }
 
 export interface ViewerModel {
@@ -264,32 +262,22 @@ function OverlayOf(Input: ViewerInput, Blocked: string | null): ViewerOverlay | 
 }
 
 /** What there is to know about having control, or being about to. */
-function DescribeControl(Input: ViewerInput): string {
-  if (Input.Control === 'asked') return 'Asking for control...';
-  if (Input.Desktop?.elevated) {
-    return ServiceIsReady(Input)
-      ? 'The program in front runs as administrator. Reconnect to control it.'
-      : 'The program in front runs as administrator. Controlling it needs the desktop service.';
-  }
-  return `In control. ${Input.LetGoKeys} lets go.`;
-}
-
-const ServiceIsReady = (Input: ViewerInput): boolean =>
-  Input.Client?.RemoteDesktop?.SecureDesktop === 'available';
-
 function NoteOf(Input: ViewerInput): ViewerNote | null {
   if (Input.State !== 'open' || Input.Control === 'off') return null;
-  const Note = (Text: string, Passing = false) => ({
-    Text,
-    Title: DescribeControl(Input),
-    Passing,
-  });
-  if (Input.Control === 'asked') return Note('Asking for control...');
-  if (Input.Desktop?.elevated) {
-    const Then = ServiceIsReady(Input) ? 'Reconnect to control it' : 'Needs the desktop service';
-    return Note(`Runs as administrator. ${Then}`);
+  if (Input.Control === 'asked') {
+    return { Text: 'Asking for control...', Title: 'Asking for control...' };
   }
-  return Note(`${Input.LetGoKeys} lets go`, true);
+  if (!Input.Desktop?.elevated) return null;
+  const Front = 'The program in front runs as administrator.';
+  return Input.Client?.RemoteDesktop?.SecureDesktop === 'available'
+    ? {
+        Text: 'Runs as administrator. Reconnect to control it',
+        Title: `${Front} Reconnect to control it.`,
+      }
+    : {
+        Text: 'Runs as administrator. Needs the desktop service',
+        Title: `${Front} Controlling it needs the desktop service.`,
+      };
 }
 
 export function BuildViewerModel(Input: ViewerInput): ViewerModel {

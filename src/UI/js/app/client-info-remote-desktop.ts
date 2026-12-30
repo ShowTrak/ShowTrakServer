@@ -29,7 +29,6 @@ import { HandleNonFatalError } from './utils';
 
 const MODAL_ID = 'SHOWTRAK_CLIENT_INFO';
 const TAB_CLASS = 'is-remote-desktop-tab';
-const ENLARGED_CLASS = 'is-remote-desktop-enlarged';
 // On the page: what lies behind the dialog is not blurred while the tab is open.
 // The blur is worked out again for every picture that is drawn in front of it.
 const PAGE_CLASS = 'is-showing-remote-desktop';
@@ -56,16 +55,6 @@ function IsTabActive(): boolean {
   return GetActiveClientInfoTab() === 'remote-desktop';
 }
 
-function IsEnlarged(): boolean {
-  return Modal()?.classList.contains(ENLARGED_CLASS) ?? false;
-}
-
-function SetEnlarged(Enlarged: boolean): void {
-  if (IsEnlarged() === Enlarged) return;
-  Modal()?.classList.toggle(ENLARGED_CLASS, Enlarged);
-  View?.Refresh();
-}
-
 // With Remote Desktop switched off in Settings the tab is not there at all,
 // like the menu item. (The server ends any open session itself.)
 function SyncFeature(): void {
@@ -83,13 +72,10 @@ function EnsureView(): RemoteDesktopView | null {
     Dialog: Around.querySelector<HTMLElement>('.modal-dialog')!,
     Body: Around.querySelector<HTMLElement>('.modal-body')!,
     Place: Host,
-    IsBusy: () => IsEnlarged() || IsModalResizing(Host),
+    IsBusy: () => IsModalResizing(Host),
   });
   View = new RemoteDesktopView(Host, {
     FeatureEnabled: RemoteDesktopEnabled,
-    Enlarge: { IsEnlarged, Toggle: () => SetEnlarged(!IsEnlarged()) },
-    // Popped out: what stays behind is one line, which needs no whole window.
-    OnMoved: () => SetEnlarged(false),
     OnMonitor: (Pixels) => Fit?.SetMonitor(Pixels),
   });
   return View;
@@ -103,7 +89,7 @@ function Teardown(): void {
   Fit = null;
   Shown = null;
   Awaited = false;
-  Modal()?.classList.remove(TAB_CLASS, ENLARGED_CLASS);
+  Modal()?.classList.remove(TAB_CLASS);
   document.body.classList.remove(PAGE_CLASS);
 }
 
@@ -127,7 +113,6 @@ function OnTabShown(Active: boolean): void {
   document.body.classList.toggle(PAGE_CLASS, Active);
   if (!Active) {
     Awaited = false;
-    Modal()?.classList.remove(ENLARGED_CLASS);
     View?.Pause();
     return;
   }
@@ -197,12 +182,7 @@ function WireClosing(): void {
     if (Event.target === Dialog && AskBeforeClosing()) Event.stopImmediatePropagation();
   });
   Dialog.addEventListener('keydown', (Event) => {
-    if (Event.key !== 'Escape') return;
-    if (!AskBeforeClosing()) {
-      // Escape first undoes the last thing done: making it fill the window.
-      if (!IsEnlarged()) return;
-      SetEnlarged(false);
-    }
+    if (Event.key !== 'Escape' || !AskBeforeClosing()) return;
     Event.preventDefault();
     Event.stopImmediatePropagation();
   });

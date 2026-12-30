@@ -26,6 +26,13 @@ const THUMB = '<span class="remote-desktop-thumb" aria-hidden="true"></span>';
 const VIEWER_HTML = `
   <div class="remote-desktop-top" data-rd="top">
     <div class="remote-desktop-bar">
+      <div class="remote-desktop-group d-none" data-rd="typing">
+        <div class="remote-desktop-dropdown">
+          ${Icon('keys', 'bi-keyboard', 'Send Keys', MENU)}
+          <div class="remote-desktop-menu d-none" data-rd="keys-menu" role="menu" aria-label="Send Keys"></div>
+        </div>
+        ${Icon('paste', 'bi-clipboard', 'Paste as Text')}
+      </div>
       <div class="st-segmented-toggle remote-desktop-slider remote-desktop-control" data-rd="mode" role="group" aria-label="Control">
         ${THUMB}
         <button type="button" class="st-segmented-toggle-btn" data-rd="view">View</button>
@@ -40,17 +47,11 @@ const VIEWER_HTML = `
             ${Icon('quality', 'bi-badge-hd', 'Quality', MENU)}
             <div class="remote-desktop-menu d-none" data-rd="quality-menu" role="menu" aria-label="Quality">${QUALITY_ITEMS}</div>
           </div>
-          <div class="remote-desktop-dropdown">
-            ${Icon('keys', 'bi-keyboard', 'Send Keys', MENU)}
-            <div class="remote-desktop-menu d-none" data-rd="keys-menu" role="menu" aria-label="Send Keys"></div>
-          </div>
-          ${Icon('paste', 'bi-clipboard', 'Paste as Text')}
           ${Icon('identify', 'bi-broadcast-pin', 'Identify')}
         </div>
         <div class="remote-desktop-group remote-desktop-end">
           ${Icon('pin', '', '')}
           ${Icon('popout', 'bi-box-arrow-up-right', 'Pop Out')}
-          ${Icon('enlarge', '', '')}
           ${Icon('fullscreen', '', '')}
           ${Icon('disconnect', 'bi-x-circle', 'Disconnect')}
         </div>
@@ -93,13 +94,14 @@ export interface ViewerParts {
   QualityMenu: HTMLElement;
   /** What Auto is using now, beside its name. */
   AutoNow: HTMLElement;
+  /** What is for typing on the client: there only in control. */
+  Typing: HTMLElement;
   Keys: HTMLButtonElement;
   KeysMenu: HTMLElement;
   Paste: HTMLButtonElement;
   Identify: HTMLButtonElement;
   Pin: HTMLButtonElement;
   PopOut: HTMLButtonElement;
-  Enlarge: HTMLButtonElement;
   FullScreen: HTMLButtonElement;
   Disconnect: HTMLButtonElement;
   Note: HTMLElement;
@@ -135,13 +137,13 @@ export function CreateViewerParts(): ViewerParts {
     Quality: Part('quality'),
     QualityMenu: Part('quality-menu'),
     AutoNow: Part('auto-now'),
+    Typing: Part('typing'),
     Keys: Part('keys'),
     KeysMenu: Part('keys-menu'),
     Paste: Part('paste'),
     Identify: Part('identify'),
     Pin: Part('pin'),
     PopOut: Part('popout'),
-    Enlarge: Part('enlarge'),
     FullScreen: Part('fullscreen'),
     Disconnect: Part('disconnect'),
     Note: Part('note'),

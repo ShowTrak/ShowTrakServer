@@ -17,9 +17,9 @@
 // changes (client-info-edit, monitor-info-edit, dummy-info-edit and
 // freekiosk-info-edit); on the Web UI too, when its management permissions
 // allow. A client's Actions is desktop only: its update and FOG actions are not
-// exposed to the Web UI. So is its Terminal (a Live Terminal on the machine,
-// see client-info-terminal), which sits directly below Info, and its Remote
-// Desktop (the client's screen, see client-info-remote-desktop) and Files (its
+// exposed to the Web UI. So is its Remote Desktop (the client's screen, see
+// client-info-remote-desktop), which sits directly below Info, and its Terminal
+// (a Live Terminal on the machine, see client-info-terminal) and Files (its
 // drives and folders, see client-info-files) below that.
 //
 // Every kind ends with Logs: its slice of the audit log (status changes, edits
@@ -87,8 +87,8 @@ const CLIENT_INFO_TABS_BY_KIND: Readonly<Record<ClientInfoKind, readonly ClientI
   client: [
     STATUS_TAB,
     INFO_TAB,
-    TERMINAL_TAB,
     REMOTE_DESKTOP_TAB,
+    TERMINAL_TAB,
     FILES_TAB,
     { Key: 'variables', Title: 'Variables' },
     WOL_TAB,

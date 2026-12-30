@@ -46,6 +46,5 @@ export function DrawPicture(Parts: ViewerParts, Model: ViewerModel, HasPicture: 
 export function DrawNote(Parts: ViewerParts, { Note }: ViewerModel, Name: string): void {
   Parts.Note.textContent = Note?.Text ?? '';
   Parts.Note.title = Note?.Title ?? '';
-  Parts.Note.classList.toggle('is-passing', Note?.Passing ?? false);
   Parts.Figures.title = Name ? `${Name} - frame rate and delay` : 'Frame rate and delay';
 }

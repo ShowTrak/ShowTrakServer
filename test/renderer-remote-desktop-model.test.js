@@ -137,20 +137,18 @@ test('a session only shows the screen until the client grants control', () => {
   assert.equal(View({ Control: 'asked' }).InControl, false);
   const Holding = View({ Control: 'on' });
   assert.equal(Holding.InControl, true);
-  assert.equal(Holding.Note.Title, 'In control. Ctrl+Alt+Shift+X lets go.');
   assert.match(Viewing.ControlHelp, /mouse and keyboard.*Ctrl\+Alt\+Shift\+X lets go/);
   // The controls say only what somebody there has to know.
   const Note = (Changes) => View(Changes).Note;
   assert.equal(Viewing.Note, null);
   assert.equal(Note({ Control: 'asked' }).Text, 'Asking for control...');
-  assert.deepEqual([Holding.Note.Text, Holding.Note.Passing], ['Ctrl+Alt+Shift+X lets go', true]);
+  assert.equal(Holding.Note, null);
   const Elevated = Note({
     Control: 'on',
     Desktop: { desktop: 'normal', visible: true, elevated: true },
   });
   assert.match(Elevated.Text, /^Runs as administrator\. /);
   assert.match(Elevated.Title, /^The program in front runs as administrator\. /);
-  assert.equal(Elevated.Passing, false);
   // Control needs a picture to work on.
   assert.equal(View({ State: 'waiting' }).CanTakeControl, false);
   assert.equal(View({ State: 'ended', Control: 'on' }).InControl, false);
@@ -371,7 +369,7 @@ test('the toggle says View and Control, whichever of them is on', (t) => {
       textContent,
       Attributes,
       options: [],
-      classList: { toggle: () => undefined },
+      classList: { toggle: (Class, On) => Class === 'd-none' && (Attributes.gone = On) },
       style: { setProperty: () => undefined },
       dataset: {},
       append: () => undefined,
@@ -414,6 +412,8 @@ test('the toggle says View and Control, whichever of them is on', (t) => {
       Buttons.map((Button) => Button.textContent),
       ['View', 'Control']
     );
+    // What types on the client is there only for whoever controls it.
+    assert.equal(Parts.Typing.Attributes.gone, Control === 'off');
     assert.deepEqual(
       Buttons.map((Button) => Button.Attributes['aria-pressed']),
       Pressed

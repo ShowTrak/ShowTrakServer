@@ -19,7 +19,7 @@ export interface FittedDialog {
   Body: HTMLElement;
   /** What is to have the monitor's shape. */
   Place: HTMLElement;
-  /** Not now: it fills the window, or is on its way to another size. */
+  /** Not now: it is on its way to another size. */
   IsBusy(): boolean;
 }
 

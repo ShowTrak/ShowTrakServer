@@ -9,7 +9,6 @@ const {
   IsAtEdge,
   RemoteDesktopIsland,
   SHOW_FOR_MS,
-  TELL_FOR_MS,
 } = require('../dist-test/UI/js/app/lib/remote-desktop-island.js');
 
 const WIDTH = 1200;
@@ -82,7 +81,6 @@ function Rig(t, { InControl = false, TopAt = 8 } = {}) {
     onIsland: () => send(Root, 'pointermove', WIDTH / 2, 20, { on: Button }),
     focus: () => Top.dispatchEvent(new Event('focusin')),
     shown: () => Classes.has('has-island'),
-    telling: () => Classes.has('is-telling'),
   };
   /** What it shows of itself at first is over. */
   rig.float = () => {
@@ -129,7 +127,7 @@ test('it shows itself for a moment', (t) => {
 });
 
 test('pinned it stays, whatever is done on the client, and nothing looks after it', (t) => {
-  const { Island, float, move, press, onIsland, shown, telling, wait } = Rig(t, {
+  const { Island, float, move, press, onIsland, shown, wait } = Rig(t, {
     InControl: true,
   });
   float();
@@ -143,11 +141,6 @@ test('pinned it stays, whatever is done on the client, and nothing looks after i
   wait(5000);
   assert.equal(Looks.callCount(), 0);
   Looks.restore();
-  // What is told for a moment is.
-  Island.TellHowToLetGo();
-  assert.equal(telling(), true);
-  wait(TELL_FOR_MS + GONE);
-  assert.deepEqual([shown(), telling()], [true, false]);
   // Let go of, it waits for the pointer that did it to leave.
   onIsland();
   Island.SetPinned(false);
@@ -274,19 +267,4 @@ test('with the viewer gone nothing of it runs on', (t) => {
   wait(DWELL);
   assert.equal(shown(), false);
   assert.ok(Island);
-});
-
-test('how to let go is told for a moment when control is taken, and is over with it', (t) => {
-  const rig = Rig(t, { InControl: true });
-  rig.float();
-  rig.Island.TellHowToLetGo();
-  assert.deepEqual([rig.shown(), rig.telling()], [true, true]);
-  // The pointer stays on it: another width would move the buttons from under that.
-  rig.onIsland();
-  rig.wait(TELL_FOR_MS + 10);
-  assert.deepEqual([rig.shown(), rig.telling()], [true, true]);
-  // It goes with the island.
-  rig.move(600, 300);
-  rig.wait(GONE);
-  assert.deepEqual([rig.shown(), rig.telling()], [false, false]);
 });

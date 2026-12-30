@@ -63,8 +63,6 @@ const SAY_MS = 5000;
 export interface RemoteDesktopViewHooks {
   /** Whether Remote Desktop is on in this server's settings. */
   FeatureEnabled(): boolean;
-  /** Filling the window, where the viewer does not fill it already. */
-  Enlarge?: { Toggle(): void; IsEnlarged(): boolean };
   /** The page is this client's own window: the viewer has all of it. */
   IsPopout?: boolean;
   /** The session goes on in another window. */
@@ -464,8 +462,6 @@ export class RemoteDesktopView {
     if (Before !== 'asked' || !this.SessionID) return;
     this.Control.Take();
     this.Attend();
-    // Said when it was first taken.
-    if (!this.Control.Carried) this.Island.TellHowToLetGo();
     this.Control.Carried = false;
   }
 
@@ -533,10 +529,6 @@ export class RemoteDesktopView {
       this.Render();
     });
     OnClick(Parts.PopOut, () => void this.PopOut());
-    OnClick(Parts.Enlarge, () => {
-      this.Hooks.Enlarge?.Toggle();
-      this.Refresh();
-    });
     OnClick(Parts.FullScreen, () => {
       void ToggleFullScreen(Parts.Root).then((Done) => {
         if (!Done) this.Say('Full screen is not available.');
@@ -715,8 +707,6 @@ export class RemoteDesktopView {
       Online: !!this.Client?.Online,
       Identifying: !!this.Client?.Identifying,
       CanPopOut: !this.Hooks.IsPopout,
-      CanEnlarge: !!this.Hooks.Enlarge,
-      Enlarged: this.Hooks.Enlarge?.IsEnlarged() ?? false,
       FullScreen,
       Pinned: this.Pinned,
       Asked: this.Control.State === 'asked',
