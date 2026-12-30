@@ -26,17 +26,17 @@ const THUMB = '<span class="remote-desktop-thumb" aria-hidden="true"></span>';
 const VIEWER_HTML = `
   <div class="remote-desktop-top" data-rd="top">
     <div class="remote-desktop-bar">
+      <div class="st-segmented-toggle remote-desktop-slider remote-desktop-control" data-rd="mode" role="group" aria-label="Control">
+        ${THUMB}
+        <button type="button" class="st-segmented-toggle-btn" data-rd="view">View</button>
+        <button type="button" class="st-segmented-toggle-btn" data-rd="control">Control</button>
+      </div>
       <div class="remote-desktop-group d-none" data-rd="typing">
         <div class="remote-desktop-dropdown">
           ${Icon('keys', 'bi-keyboard', 'Send Keys', MENU)}
           <div class="remote-desktop-menu d-none" data-rd="keys-menu" role="menu" aria-label="Send Keys"></div>
         </div>
         ${Icon('paste', 'bi-clipboard', 'Paste as Text')}
-      </div>
-      <div class="st-segmented-toggle remote-desktop-slider remote-desktop-control" data-rd="mode" role="group" aria-label="Control">
-        ${THUMB}
-        <button type="button" class="st-segmented-toggle-btn" data-rd="view">View</button>
-        <button type="button" class="st-segmented-toggle-btn" data-rd="control">Control</button>
       </div>
       <div class="st-segmented-toggle remote-desktop-slider remote-desktop-screens" data-rd="screens" role="radiogroup" aria-label="Screen">
         ${THUMB}

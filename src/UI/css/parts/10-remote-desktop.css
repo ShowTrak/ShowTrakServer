@@ -463,11 +463,11 @@
   transition-timing-function: ease-out;
 }
 
-/* What comes before View and Control with control takes its room to the left of them, where
+/* What comes after View and Control with control takes its room to the right of them, where
    there is any: they stay under the mouse that was just used on them. */
 @container remote-desktop (min-width: 50rem) {
   .remote-desktop-top:has([data-rd='typing']:not(.d-none)) {
-    left: calc(0.5rem - 2 * var(--rd-size) - 1rem);
+    right: calc(0.5rem - 2 * var(--rd-size) - 1rem);
   }
 }
 
