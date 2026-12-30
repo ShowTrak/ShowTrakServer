@@ -623,7 +623,7 @@ function liveFeedMethods(socket: WebUiSocket, rpc: Rpc, sub: Sub) {
     SendRemoteDesktopSecureAttention: async (SessionID) =>
       rpc('RemoteDesktop:SecureAttention', SessionID),
     SendRemoteDesktopInput: (_SessionID, _Events) => undefined,
-    AckRemoteDesktopFrame: (_SessionID, _Seq) => undefined,
+    AckRemoteDesktopFrame: () => undefined,
     RequestRemoteDesktopKeyframe: (_SessionID) => undefined,
     OnRemoteDesktopFrame: noSub,
     OnRemoteDesktopEvent: noSub,

@@ -338,7 +338,7 @@ export class RemoteDesktopView {
   private StartPlayer(SessionID: string): void {
     this.ClearPicture();
     const Player = new RemoteDesktopPlayer(this.Parts.Canvas, {
-      Acknowledge: (Seq) => window.API.AckRemoteDesktopFrame(SessionID, Seq),
+      Acknowledge: (Seq, Dropped) => window.API.AckRemoteDesktopFrame(SessionID, Seq, Dropped),
       RequestKeyFrame: () => window.API.RequestRemoteDesktopKeyframe(SessionID),
       OnFirstPicture: () => {
         if (this.State === 'waiting') this.State = 'open';

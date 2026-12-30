@@ -151,7 +151,7 @@ function load({ enabled = true, clients } = {}) {
 
   // Both are loaded on first use, after the stand-ins above have been taken away
   // again: put them where that will look.
-  const loadedEarly = ['stream.js', 'endpoint.js'].filter(
+  const loadedEarly = ['stream.js', 'endpoint.js', 'session-report.js'].filter(
     (File) => require.cache[dist('RemoteDesktopManager', File)]
   );
   const Held = Object.keys(require.cache)

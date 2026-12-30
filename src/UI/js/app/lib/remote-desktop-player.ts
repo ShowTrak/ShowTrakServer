@@ -24,8 +24,8 @@ const KEY_FRAME_WAIT_MS = 1000;
 const LOOK_WITHIN_MS = 1000;
 
 export interface PlayerHooks {
-  /** This frame, and every one before it, has been drawn or thrown away. */
-  Acknowledge(Seq: number): void;
+  /** This frame, and every one before it, has been drawn or (`Dropped` of them) thrown away. */
+  Acknowledge(Seq: number, Dropped: number): void;
   RequestKeyFrame(): void;
   /** The first picture of this player is on the canvas. */
   OnFirstPicture(): void;
@@ -317,7 +317,7 @@ export class RemoteDesktopPlayer {
         this.LookForCard();
       }
     }
-    this.Settle(Held.Seq);
+    this.Settle(Held.Seq, true);
   }
 
   private LookForCard(): void {
@@ -347,10 +347,10 @@ export class RemoteDesktopPlayer {
 
   // --- Accounting ------------------------------------------------------------
 
-  private Settle(Seq: number): void {
+  private Settle(Seq: number, Drawn = false): void {
     if (this.Closed) return;
-    const Reached = this.Ledger.Settled(Seq);
-    if (Reached !== null) this.Hooks.Acknowledge(Reached);
+    const Upto = this.Ledger.Settled(Seq, Drawn);
+    if (Upto) this.Hooks.Acknowledge(Upto.Seq, Upto.Dropped);
   }
 
   private LeftDecoder(Seq: number): void {

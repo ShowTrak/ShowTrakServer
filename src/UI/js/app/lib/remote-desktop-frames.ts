@@ -8,6 +8,7 @@
 export class FrameLedger {
   private Waiting: { Seq: number; Done: boolean }[] = [];
   private Acknowledged = 0;
+  private Dropped = 0;
 
   /** A frame has arrived. */
   Arrived(Seq: number): void {
@@ -16,18 +17,22 @@ export class FrameLedger {
   }
 
   /**
-   * A frame has been drawn or thrown away. Answers the number to acknowledge,
-   * or null when there is nothing new to say: an earlier frame is still being
-   * worked on, or this one was accounted for before.
+   * A frame has been drawn or thrown away. Answers the number to acknowledge and how
+   * many were thrown away since the last one, or null when there is nothing new to say:
+   * an earlier frame is still being worked on, or this one was accounted for before.
    */
-  Settled(Seq: number): number | null {
+  Settled(Seq: number, Drawn: boolean): { Seq: number; Dropped: number } | null {
     const Entry = this.Waiting.find((Each) => Each.Seq === Seq);
     if (!Entry || Entry.Done) return null;
     Entry.Done = true;
+    if (!Drawn) this.Dropped += 1;
     let Reached: number | null = null;
     while (this.Waiting.length && this.Waiting[0]!.Done) Reached = this.Waiting.shift()!.Seq;
-    if (Reached !== null) this.Acknowledged = Reached;
-    return Reached;
+    if (Reached === null) return null;
+    const { Dropped } = this;
+    this.Acknowledged = Reached;
+    this.Dropped = 0;
+    return { Seq: Reached, Dropped };
   }
 
   /** The frames that have arrived and are not accounted for yet, oldest first. */

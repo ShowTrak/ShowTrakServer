@@ -15,6 +15,7 @@ import type {
   RemoteDesktopStillResult,
 } from '@showtrak/protocol';
 import type { SessionRecord } from './audit';
+import type { SessionReport } from './session-report';
 import type { RemoteDesktopStream, StreamEvent } from './stream';
 
 /** The part of a client's socket this module uses. */
@@ -75,6 +76,8 @@ export interface Session extends SessionRecord {
   /** Taking control was recorded for the operator's last request for it. */
   ControlRecorded: boolean;
   Deadline: NodeJS.Timeout | null;
+  /** What it was like, for the log. */
+  Report: SessionReport;
 }
 
 export interface Offer {

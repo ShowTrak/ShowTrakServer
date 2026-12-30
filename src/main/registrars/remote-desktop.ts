@@ -141,10 +141,11 @@ function registerSession(): void {
     if (Valid.length) RemoteDesktopManager.Input(SessionID, Valid, StreamKeyOf(Sender));
   });
 
-  RPC.on('RemoteDesktop:Ack', (event, SessionID, Seq) => {
+  RPC.on('RemoteDesktop:Ack', (event, SessionID, Seq, Dropped) => {
     const Sender = StreamSenderOf(event);
     if (Sender && typeof Seq === 'number') {
-      RemoteDesktopManager.Ack(SessionID, Seq, StreamKeyOf(Sender));
+      const Undrawn = typeof Dropped === 'number' && Dropped > 0 ? Dropped : 0;
+      RemoteDesktopManager.Ack(SessionID, Seq, Undrawn, StreamKeyOf(Sender));
     }
   });
 

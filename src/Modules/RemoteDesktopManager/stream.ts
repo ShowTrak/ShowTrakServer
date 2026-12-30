@@ -28,6 +28,7 @@ import {
 } from '../SocketValidation/remote-desktop-payloads';
 import { CreateAutoQuality, type AutoQuality } from './auto-quality';
 import { CreateLinkMeter } from './link-meter';
+import type { SessionReport } from './session-report';
 
 const Logger = CreateLogger('RemoteDesktop');
 
@@ -66,10 +67,13 @@ export interface StreamOptions {
   Quality: RemoteDesktopQuality;
   /** What the source was started with. */
   Preset: RemoteDesktopPreset;
+  /** Told what the session is like. */
+  Report: SessionReport;
 }
 
 export interface RemoteDesktopStream {
-  Ack(Seq: number): void;
+  /** The window has dealt with every frame up to this one, `Dropped` of them undrawn. */
+  Ack(Seq: number, Dropped?: number): void;
   SetQuality(Quality: RemoteDesktopQuality): void;
   RequestKeyframe(): void;
   /** Another window draws it from here on, which has seen nothing of it yet. */
@@ -112,7 +116,7 @@ class StreamRelay implements RemoteDesktopStream {
   private Ticks = 0;
   private readonly Timer: NodeJS.Timeout;
   /** Frames the window has not acknowledged, oldest first. */
-  private readonly Out: { Seq: number; At: number; Bytes: number }[] = [];
+  private readonly Out: { Seq: number; At: number; Bytes: number; LateMs: number }[] = [];
   private BytesOut = 0;
   private readonly Link = CreateLinkMeter();
   private Second = EmptySecond();
@@ -124,7 +128,7 @@ class StreamRelay implements RemoteDesktopStream {
 
   constructor(
     private readonly Socket: WebSocket,
-    Options: StreamOptions,
+    private readonly Options: StreamOptions,
     private readonly Hooks: StreamHooks
   ) {
     this.Quality = Options.Quality;
@@ -146,18 +150,23 @@ class StreamRelay implements RemoteDesktopStream {
 
   // --- From the window ---------------------------------------------------------
 
-  Ack(Seq: number): void {
+  Ack(Seq: number, Dropped = 0): void {
     if (this.Over || !Number.isInteger(Seq) || Seq > this.LastSeq) return;
     const Now = Clock();
-    let Any = false;
+    const { Report } = this.Options;
+    const Before = this.WayMs();
+    let Frames = 0;
     for (let First = this.Out[0]; First && First.Seq <= Seq; First = this.Out[0]) {
       this.Out.shift();
       this.BytesOut -= First.Bytes;
       this.Second.Drawn += 1;
       this.Second.DrawMs += Now - First.At;
-      Any = true;
+      Report.Delay(Before + First.LateMs + Now - First.At);
+      Frames += 1;
     }
-    if (Any) this.Send({ type: 'ack', seq: Seq });
+    if (!Frames) return;
+    Report.Settled(Frames, Math.min(Frames, Dropped), Now);
+    this.Send({ type: 'ack', seq: Seq });
   }
 
   SetQuality(Next: RemoteDesktopQuality): void {
@@ -220,6 +229,7 @@ class StreamRelay implements RemoteDesktopStream {
   }
 
   private TellPreset(): void {
+    this.Options.Report.Quality(this.Quality, this.Preset, Clock());
     this.Hooks.Event({ Type: 'preset', Preset: this.Preset, Quality: this.Quality });
   }
 
@@ -261,6 +271,11 @@ class StreamRelay implements RemoteDesktopStream {
     this.End({ Reason: 'failed', Error: 'The client sent something this server cannot use.' });
   }
 
+  /** What every frame needs before it can be here: compressed, and brought over. */
+  private WayMs(): number {
+    return (this.RoundTripMs ?? 0) / 2 + this.EncodeMs;
+  }
+
   // --- Once a second -------------------------------------------------------------
 
   private Tick(): void {
@@ -275,7 +290,8 @@ class StreamRelay implements RemoteDesktopStream {
     const { Frames, Bytes, WaitedMs, Drawn, DrawMs, Sent, Skipped } = this.Second;
     this.Second = EmptySecond();
     const DelayMs = (Frames ? WaitedMs / Frames : 0) + (Drawn ? DrawMs / Drawn : 0);
-    if (Frames) this.LatencyMs = Math.round((this.RoundTripMs ?? 0) / 2 + this.EncodeMs + DelayMs);
+    if (Frames) this.LatencyMs = Math.round(this.WayMs() + DelayMs);
+    this.Options.Report.Second(Frames, Skipped);
     const ReceivedKbps = Math.round((Bytes * 8) / TICK_MS);
     this.Hooks.Event({
       Type: 'stats',
@@ -321,8 +337,9 @@ class StreamRelay implements RemoteDesktopStream {
     const Now = Clock();
     this.Second.Frames += 1;
     this.Second.Bytes += Message.length;
-    this.Second.WaitedMs += this.Link.Arrived(Frame.Timestamp, Now, Message.length);
-    this.Out.push({ Seq: Frame.Seq, At: Now, Bytes: Message.length });
+    const LateMs = this.Link.Arrived(Frame.Timestamp, Now, Message.length);
+    this.Second.WaitedMs += LateMs;
+    this.Out.push({ Seq: Frame.Seq, At: Now, Bytes: Message.length, LateMs });
     this.BytesOut += Message.length;
     if (this.Out.length > MAX_FRAMES_OUT || this.BytesOut > MAX_BYTES_OUT) {
       return this.Refuse('far more frames than were acknowledged');

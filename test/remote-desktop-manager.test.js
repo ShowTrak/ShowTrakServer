@@ -233,7 +233,7 @@ test('frames, their acknowledgements and requests for a key frame are passed on'
   const [Frame] = H.Sink.frames;
   assert.deepEqual([Frame.SessionID, Frame.Seq, Frame.Key], [H.ID, 1, true]);
   assert.equal(Frame.Data.length, 100);
-  H.Manager.Ack(H.ID, 1, 'desktop:1');
+  H.Manager.Ack(H.ID, 1, 0, 'desktop:1');
   H.Manager.RequestKeyframe(H.ID, 'desktop:1');
   assert.deepEqual(H.Connection.sent, [{ type: 'ack', seq: 1 }, { type: 'keyframe' }]);
   // The quality, changed on the way.
@@ -264,7 +264,7 @@ test('nobody but the window that opened a session can do anything with it', asyn
   const M = H.Manager;
   M.SetControl(H.ID, true, 'desktop:2');
   M.Input(H.ID, [{ t: 'k', c: 'KeyA', d: true }], 'desktop:2');
-  M.Ack(H.ID, 1, 'desktop:2');
+  M.Ack(H.ID, 1, 0, 'desktop:2');
   M.RequestKeyframe(H.ID, 'desktop:2');
   M.SetQuality(H.ID, 'low', 'desktop:2');
   M.SecureAttention(H.ID, 'desktop:2');
@@ -495,6 +495,9 @@ test('a session ends with whatever it depends on, and everyone hears of it once'
     assert.notEqual(H.Connection.readyState, 1, `${Reason}: the picture has stopped`);
     assert.deepEqual(H.Socket.sent, Told ? [['RemoteDesktopClose', H.ID]] : [], Reason);
     assert.equal(H.summaries().at(-1), 'Remote Desktop session on FOH ended');
+    const Lines = H.state.logged.filter((Line) => Line.startsWith('Remote Desktop session: '));
+    assert.equal(Lines.length, 1, Reason);
+    assert.match(Lines[0], /FOH \(client-1\), screen 2, .*\. Ended (by|because) /, Reason);
     // Late words from either side change nothing.
     H.Manager.HandleExit(H.Socket, H.ID, { Reason: 'failed', Error: null });
     H.Connection.emit('close');
@@ -586,7 +589,7 @@ test('a client that says yes and never sends a picture does not hold a session o
   Stream.say(CONFIG);
   for (let Seq = 1; Seq <= 20; Seq++) {
     Stream.show(Seq, { Key: false });
-    Headless.Manager.Ack(Headless.Socket.opens[0].Request.SessionID, Seq, 'desktop:1');
+    Headless.Manager.Ack(Headless.Socket.opens[0].Request.SessionID, Seq, 0, 'desktop:1');
     t.mock.timers.tick(1000);
   }
   assert.match(Headless.Sink.exits[0].Error, /No picture came/);

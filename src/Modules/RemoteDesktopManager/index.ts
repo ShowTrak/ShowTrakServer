@@ -55,7 +55,7 @@ import { CreateLogger } from '../Logger';
 import { Manager as SettingsManager } from '../SettingsManager';
 import { Manager as SocketValidation } from '../SocketValidation';
 import { Fail, Ok } from '../Utils';
-import { FormatDuration, RecordClosed, RecordControl, RecordOpened } from './audit';
+import { RecordClosed, RecordControl, RecordOpened } from './audit';
 import type { StreamEndpoint } from './endpoint';
 import { AskClient, ResolveDisplay } from './request';
 import type { Offer, RemoteDesktopSink, RemoteDesktopSocket, Session } from './session';
@@ -186,11 +186,9 @@ function End(
     Reason: Info.Reason,
     Error: Info.Error ?? null,
   };
-  Logger.log(
-    `Remote Desktop session on ${Entry.UUID} ended after ` +
-      `${FormatDuration(Date.now() - Entry.StartedAt)} (${Exit.Reason})`
-  );
-  if (Exit.Error) Logger.warn(`Remote Desktop session on ${Entry.UUID}: ${Exit.Error}`);
+  const Line = `Remote Desktop session: ${Entry.Report.Line(Entry, Exit, performance.now())}`;
+  if (Exit.Error) Logger.warn(Line);
+  else Logger.log(Line);
   try {
     Entry.Sink.Exit(Exit);
   } catch {
@@ -276,7 +274,7 @@ function StartStream(Entry: Session): void {
   SetDeadline(Entry, FIRST_FRAME_TIMEOUT_MS, 'No picture came from the client.');
   Entry.Stream = CreateStream(
     Connection,
-    { Quality: Entry.Quality, Preset: Entry.StartPreset },
+    { Quality: Entry.Quality, Preset: Entry.StartPreset, Report: Entry.Report },
     {
       Frame(Frame) {
         // A picture starts with a key frame: before one there is nothing to see.
@@ -454,6 +452,7 @@ export const Manager = {
     Owner: string,
     Sink: RemoteDesktopSink
   ): Promise<Result<RemoteDesktopSessionView>> {
+    const AskedAt = performance.now();
     const [ReachErr, Found] = await Reach(UUID);
     if (ReachErr || !Found) return Fail(ReachErr || 'Client not found.');
     const { Client } = Found;
@@ -469,6 +468,7 @@ export const Manager = {
     const Quality = Options.Quality ?? DEFAULT_QUALITY;
     const { StartPreset: PresetFor } = require('./auto-quality') as typeof import('./auto-quality');
     const StartPreset = Quality === 'auto' ? PresetFor(LinkKbps.get(UUID) ?? null) : Quality;
+    const { SessionReport } = require('./session-report') as typeof import('./session-report');
     // Registered before the client answers: its picture source can be here first.
     const Entry: Session = {
       ID: SessionID,
@@ -493,6 +493,7 @@ export const Manager = {
       ClientName: ClientDisplayName(Client),
       AuditSource: CurrentAuditSource(),
       Recorded: false,
+      Report: new SessionReport(AskedAt),
     };
     Sessions.set(SessionID, Entry);
     SessionByClient.set(UUID, SessionID);
@@ -623,8 +624,8 @@ export const Manager = {
     if (Entry && Entry.InControl) Entry.Stream?.SecureAttention();
   },
 
-  Ack(SessionID: unknown, Seq: number, Owner: string): void {
-    Owned(SessionID, Owner)?.Stream?.Ack(Seq);
+  Ack(SessionID: unknown, Seq: number, Dropped: number, Owner: string): void {
+    Owned(SessionID, Owner)?.Stream?.Ack(Seq, Dropped);
   },
 
   RequestKeyframe(SessionID: unknown, Owner: string): void {

@@ -12,6 +12,7 @@ const { CreateStream } = loadWithMocks(
   path.join(__dirname, '..', 'dist', 'Modules', 'RemoteDesktopManager', 'stream.js'),
   { '../Logger': silentLogger([]) }
 );
+const { SessionReport } = require('../dist/Modules/RemoteDesktopManager/session-report.js');
 
 function start(t, { Quality = 'balanced', Preset = 'balanced', configured = true } = {}) {
   let Now = 5000;
@@ -19,9 +20,10 @@ function start(t, { Quality = 'balanced', Preset = 'balanced', configured = true
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
   const Connection = new FakeConnection();
   const Seen = { frames: [], events: [], control: [], ends: [] };
+  const Report = new SessionReport(Now);
   const Stream = CreateStream(
     Connection,
-    { Quality, Preset },
+    { Quality, Preset, Report },
     {
       Frame: (Frame) => Seen.frames.push(Frame),
       Event: (Event) => Seen.events.push(Event),
@@ -35,7 +37,7 @@ function start(t, { Quality = 'balanced', Preset = 'balanced', configured = true
     t.mock.timers.tick(Ms);
   };
   const of = (Type) => Seen.events.filter((Event) => Event.Type === Type);
-  return { Connection, Seen, Stream, wait, of, now: () => Now };
+  return { Connection, Seen, Stream, Report, wait, of, now: () => Now };
 }
 
 test('one second of frames is counted, and the delay in them measured', (t) => {
@@ -216,4 +218,31 @@ test('auto: a link that falls behind gets a lighter preset, and the window is to
     H.Connection.emit('pong');
   }
   assert.equal(H.Connection.of('preset').length, Count);
+});
+
+test('what the session was like is counted as it goes', (t) => {
+  const H = start(t, { Quality: 'auto', Preset: 'minimal' });
+  H.Connection.emit('pong'); // an instant round trip
+  H.Connection.say({ type: 'stats', sent: 10, skipped: 4, encodeMs: 5 });
+  H.wait(300);
+  for (let Seq = 1; Seq <= 9; Seq++) {
+    H.Connection.show(Seq, { Time: H.now() * 1000 });
+    H.wait(Seq === 4 ? 60 : 20);
+    if (Seq !== 5) H.Stream.Ack(Seq, Seq === 6 ? 1 : 0);
+  }
+  H.wait(1000);
+  H.Stream.SetQuality('sharp');
+  H.wait(2000);
+  const Line = H.Report.Line(
+    { UUID: 'client-1', ClientName: 'FOH', ScreenNumber: 2 },
+    { SessionID: 's', Reason: 'closed', Error: null },
+    H.now()
+  );
+  assert.match(Line, /^FOH \(client-1\), screen 2, lasted 4s, first picture after 320 ms, /);
+  assert.match(Line, /quality Auto \(Very Low for \ds.*\), High for 2s, 9\.0 fps while it moved, /);
+  assert.match(Line, /delay 25 ms median and 65 ms worst, /);
+  assert.match(
+    Line,
+    /4 frames left out by the client and 1 by the window\. Ended by the operator$/
+  );
 });

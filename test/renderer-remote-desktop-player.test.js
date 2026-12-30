@@ -149,13 +149,13 @@ function Rig(Test, { Supports = () => true } = {}) {
 test('the ledger answers with the last frame that everything up to is done with', () => {
   const Ledger = new FrameLedger();
   for (const Seq of [1, 2, 3, 4]) Ledger.Arrived(Seq);
-  assert.equal(Ledger.Settled(2), null);
-  assert.equal(Ledger.Settled(1), 2);
-  assert.equal(Ledger.Settled(1), null, 'once each');
+  assert.equal(Ledger.Settled(2, false), null);
+  assert.deepEqual(Ledger.Settled(1, true), { Seq: 2, Dropped: 1 });
+  assert.equal(Ledger.Settled(1, true), null, 'once each');
   assert.deepEqual(Ledger.Unsettled(), [3, 4]);
-  assert.equal(Ledger.Settled(3), 3);
-  assert.equal(Ledger.Settled(9), null, 'one that never came');
-  assert.equal(Ledger.Settled(4), 4);
+  assert.deepEqual(Ledger.Settled(3, true), { Seq: 3, Dropped: 0 });
+  assert.equal(Ledger.Settled(9, true), null, 'one that never came');
+  assert.deepEqual(Ledger.Settled(4, false), { Seq: 4, Dropped: 1 });
 });
 
 test('a decoder that never worked gives way to the next, one that did is given a second go', () => {

@@ -184,6 +184,8 @@ test('everything done to a session carries the window it came from', async () =>
   await handlers['RemoteDesktop:SecureAttention'](Event, SESSION);
   await handlers['RemoteDesktop:Close'](Event, SESSION);
   listeners['RemoteDesktop:Ack'](Event, SESSION, 12);
+  listeners['RemoteDesktop:Ack'](Event, SESSION, 15, 2);
+  listeners['RemoteDesktop:Ack'](Event, SESSION, 16, '2');
   listeners['RemoteDesktop:Ack'](Event, SESSION, '12');
   listeners['RemoteDesktop:Keyframe'](Event, SESSION);
   const Key = { t: 'k', c: 'KeyA', d: true };
@@ -196,7 +198,9 @@ test('everything done to a session carries the window it came from', async () =>
     ['SetQuality', SESSION, 'low', 'desktop:3'],
     ['SecureAttention', SESSION, 'desktop:3'],
     ['Close', SESSION, 'desktop:3'],
-    ['Ack', SESSION, 12, 'desktop:3'],
+    ['Ack', SESSION, 12, 0, 'desktop:3'],
+    ['Ack', SESSION, 15, 2, 'desktop:3'],
+    ['Ack', SESSION, 16, 0, 'desktop:3'],
     ['RequestKeyframe', SESSION, 'desktop:3'],
     ['Input', SESSION, [Key], 'desktop:3'],
   ]);

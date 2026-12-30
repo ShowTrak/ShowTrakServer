@@ -722,7 +722,7 @@ const API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI = {
   SendRemoteDesktopInput: (SessionID, Events) => send('RemoteDesktop:Input', SessionID, Events),
   SendRemoteDesktopSecureAttention: async (SessionID) =>
     invoke('RemoteDesktop:SecureAttention', SessionID),
-  AckRemoteDesktopFrame: (SessionID, Seq) => send('RemoteDesktop:Ack', SessionID, Seq),
+  AckRemoteDesktopFrame: (SessionID, ...Upto) => send('RemoteDesktop:Ack', SessionID, ...Upto),
   RequestRemoteDesktopKeyframe: (SessionID) => send('RemoteDesktop:Keyframe', SessionID),
   OnRemoteDesktopFrame: (Callback) => subscribe('RemoteDesktop:Frame', Callback),
   OnRemoteDesktopEvent: (Callback) => subscribe('RemoteDesktop:Event', Callback),
