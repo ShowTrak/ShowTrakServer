@@ -27,6 +27,9 @@ import {
 const STORAGE_KEY = 'showtrak.ui.clientScreens';
 // The window's edge being dragged, or the grid scrolled past: asked once it rests.
 const ASK_DELAY_MS = 150;
+// Pictures are put on the wall together, this far apart at the least: for each one drawn by
+// itself the whole window is put together again, 40 times a second with 40 clients.
+const DRAW_EVERY_MS = 250;
 
 const Element = <T extends HTMLElement>(ID: string): T => document.getElementById(ID) as T;
 
@@ -130,7 +133,8 @@ function CreateTile(UUID: string): TileParts {
   Tile.Screen.addEventListener('change', () => {
     Remember({ Screens: { ...Settings.Screens, [UUID]: Number(Tile.Screen.value) } });
     Render();
-    // The picture there is of the other screen.
+    // The picture there is of the other screen, and so is one still to be drawn.
+    Tile.Still += 1;
     ShowMessage(Tile, 'Waiting for a picture...');
     Ask();
   });
@@ -195,17 +199,32 @@ async function ShowStill(Still: RemoteDesktopStillPush): Promise<void> {
     if (Mine === Tile.Still) ShowMessage(Tile, 'The client sent a picture that cannot be shown.');
     return;
   }
-  if (Mine === Tile.Still) {
-    Tile.Canvas.width = Picture.width;
-    Tile.Canvas.height = Picture.height;
-    Tile.Canvas.getContext('2d', { alpha: false })?.drawImage(Picture, 0, 0);
-    Tile.Canvas.classList.remove('d-none');
-    Tile.Message.classList.add('d-none');
-    Tile.Root.classList.remove('is-stale');
-    Tile.Time.textContent = new Date(Still.At).toLocaleTimeString('en-GB');
-    Tile.Time.title = 'When the picture last changed';
+  Fresh.push({ Tile, Mine, Picture, At: Still.At });
+  // A first one, or one by itself, is not kept waiting.
+  DrawTimer ??= setTimeout(DrawFresh, Math.max(0, DrawnAt + DRAW_EVERY_MS - performance.now()));
+}
+
+const Fresh: { Tile: TileParts; Mine: number; Picture: ImageBitmap; At: number }[] = [];
+let DrawTimer: ReturnType<typeof setTimeout> | null = null;
+let DrawnAt = -Infinity;
+
+function DrawFresh(): void {
+  DrawTimer = null;
+  DrawnAt = performance.now();
+  for (const { Tile, Mine, Picture, At } of Fresh.splice(0)) {
+    if (Mine === Tile.Still) {
+      const { Canvas } = Tile;
+      if (Canvas.width !== Picture.width) Canvas.width = Picture.width;
+      if (Canvas.height !== Picture.height) Canvas.height = Picture.height;
+      Canvas.getContext('2d', { alpha: false })?.drawImage(Picture, 0, 0);
+      Canvas.classList.remove('d-none');
+      Tile.Message.classList.add('d-none');
+      Tile.Root.classList.remove('is-stale');
+      Tile.Time.textContent = new Date(At).toLocaleTimeString('en-GB');
+      Tile.Time.title = 'When the picture last changed';
+    }
+    Picture.close();
   }
-  Picture.close();
 }
 
 // --- The page ------------------------------------------------------------------------
