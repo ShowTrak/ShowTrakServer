@@ -135,8 +135,9 @@ export class VideoOutput implements PictureOutput {
   private WatchFirst(): void {
     this.Watch = setTimeout(() => {
       this.Watch = null;
-      // Nothing is shown in a window that cannot be seen: that is no fault.
-      if (document.hidden) this.WatchFirst();
+      // Nothing is shown in a window that cannot be seen, or a dialog still opening:
+      // that is no fault.
+      if (document.hidden || !this.Video.clientWidth) this.WatchFirst();
       else this.Hooks.OnUseless(new Error('The video element showed nothing.'));
     }, FIRST_WITHIN_MS);
   }

@@ -122,6 +122,7 @@ function Rig(Test, { Supports = () => true, Video: WithVideo = false } = {}) {
   };
   const Video = {
     srcObject: null,
+    clientWidth: 960,
     play: async () => undefined,
     requestVideoFrameCallback: (Run) => {
       State.Shown = Run;
@@ -419,6 +420,10 @@ test('a video element that shows nothing gives way to the canvas, for good', asy
   First.Player.Configure(CONFIG);
   await First.Push(1, true);
   First.Decoder().Out();
+  First.Video.clientWidth = 0;
+  t.mock.timers.tick(3000);
+  assert.equal(First.Video.hidden, false, 'a dialog still opening shows nothing yet');
+  First.Video.clientWidth = 960;
   t.mock.timers.tick(1500);
   assert.deepEqual([First.Video.hidden, First.Canvas.hidden], [true, false]);
   assert.deepEqual([First.Log.Errors, First.State.Tracks[0].Stopped], [1, true]);

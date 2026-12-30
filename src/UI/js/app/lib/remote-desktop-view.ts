@@ -29,7 +29,7 @@ import type { Box } from './remote-desktop-geometry';
 import { DrawPicture, DrawStatus, PlacePicture } from './remote-desktop-draw';
 import { RemoteDesktopIsland } from './remote-desktop-island';
 import { DetectKeyPlatform, LetGoLabel } from './remote-desktop-keys';
-import { CreateViewerParts, type ViewerParts } from './remote-desktop-markup';
+import { CreateViewerParts, SetText, type ViewerParts } from './remote-desktop-markup';
 import { WireMenu } from './remote-desktop-menu';
 import {
   BuildViewerModel,
@@ -343,8 +343,11 @@ export class RemoteDesktopView {
         this.Render();
       },
       OnPlaced: (Picture) => {
+        const First = !this.Picture;
         this.Picture = Picture;
         this.Layout();
+        // After the picture itself, where the dialog was still opening round it.
+        if (First) this.Render();
       },
       OnFailed: () => {
         if (this.SessionID !== SessionID) return;
@@ -670,7 +673,7 @@ export class RemoteDesktopView {
       LetGoKeys: LetGoLabel(this.Platform),
     };
     // Every report about the client comes through here, once a second and more.
-    const Signature = JSON.stringify([Model, Extra]);
+    const Signature = JSON.stringify([Model, Extra, this.Picture !== null]);
     if (Signature === this.Rendered) return;
     this.Rendered = Signature;
     this.Island.SetFloating(FullScreen || this.Hooks.IsPopout === true);
@@ -682,7 +685,7 @@ export class RemoteDesktopView {
   }
 
   private RenderFigures(): void {
-    this.Parts.Figures.textContent = FormatFigures(this.Figures);
-    this.Parts.NoteFigures.textContent = FormatFigures(this.Figures, true);
+    SetText(this.Parts.Figures, FormatFigures(this.Figures));
+    SetText(this.Parts.NoteFigures, FormatFigures(this.Figures, true));
   }
 }

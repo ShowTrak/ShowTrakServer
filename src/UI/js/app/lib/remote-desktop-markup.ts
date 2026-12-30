@@ -178,6 +178,14 @@ export function SetStatusLine(Line: HTMLElement, Name: string, Status: string): 
   Line.replaceChildren(...Parts);
 }
 
+/**
+ * Words that come round every second, mostly the same ones. Written again they are laid
+ * out and painted again, all day under a picture that stands still.
+ */
+export function SetText(Line: HTMLElement, Text: string): void {
+  if (Line.textContent !== Text) Line.textContent = Text;
+}
+
 /** An icon button: the icon, and the words for its tooltip and screen readers. */
 export function SetIconButton(Button: HTMLElement, Icon: string, Words: string): void {
   Button.innerHTML = `<i class="bi ${Icon}" aria-hidden="true"></i>`;

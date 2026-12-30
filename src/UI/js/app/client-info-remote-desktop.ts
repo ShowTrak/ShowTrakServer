@@ -67,7 +67,6 @@ function SetEnlarged(Enlarged: boolean): void {
 function SyncFeature(): void {
   SetClientInfoTabHidden('remote-desktop', !RemoteDesktopEnabled());
   $('#REMOTE_DESKTOP_WALL_ITEM').toggleClass('d-none', !RemoteDesktopEnabled());
-  View?.Refresh();
 }
 
 function EnsureView(): RemoteDesktopView | null {
@@ -197,7 +196,10 @@ export function InitClientInfoRemoteDesktop(): void {
     OpenWall().catch((Err: unknown) => HandleNonFatalError('RemoteDesktop:OpenWall', Err));
   });
   OnClientInfoTabShown((Key) => OnTabShown(Key === 'remote-desktop'));
-  OnSettingsChanged(SyncFeature);
+  OnSettingsChanged(() => {
+    SyncFeature();
+    View?.Refresh();
+  });
   SyncFeature();
   $(`#${MODAL_ID}`)
     .on('hidden.bs.modal.remoteDesktop', () => Teardown())
