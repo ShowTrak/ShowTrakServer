@@ -221,8 +221,9 @@ const AboutClient = (Client: Client): FilesRecord => ({
 });
 
 /**
- * What was moved to another client goes to the bin of the one it came from, and not for
- * good: somebody may have saved something in a folder of it meanwhile.
+ * What was moved to another client goes to the bin of the one it came from: somebody may
+ * have saved something in a folder of it meanwhile. What the bin does not take is deleted
+ * for good, without another question.
  */
 async function RemoveOriginals(
   { Between }: FileTransferView,
@@ -237,15 +238,24 @@ async function RemoveOriginals(
     BroadcastManager.emit('Notify', Text, 'error');
   };
   const Only = (These: string[]) => (These.length === 1 ? NameOf(These[0] ?? '') : null);
-  const [Err] = await Manager.StartJob(From, { Action: 'delete', Paths }, (View) => {
-    const Kept = View.NotBinned ?? [];
-    // Cut off, it is not known which of them are left.
-    if (View.State !== 'done') Say(Only(Paths), Paths.length);
-    else if (Kept.length + View.Failed) {
-      Say(Only(View.Failed ? Paths : Kept), Math.min(Kept.length + View.Failed, Paths.length));
-    }
-  });
-  if (Err) Say(Only(Paths), Paths.length);
+  const Source = CurrentAuditSource();
+  const Remove = async (These: string[], Forever: boolean, Before = 0): Promise<void> => {
+    const Wish: FileJobWish = { Action: 'delete', Paths: These, ...(Forever ? { Forever } : {}) };
+    const [Err] = await Manager.StartJob(From, Wish, (View) => {
+      const Kept = View.NotBinned ?? [];
+      // Cut off, it is not known which of them are left.
+      const Left = View.State === 'done' ? View.Failed : These.length;
+      if (View.State === 'done' && Kept.length && !Forever) {
+        const Step = () => Remove(Kept, true, Left);
+        void (Source ? RunWithAuditSource(Source, Step) : Step());
+      } else if (Before + Left) {
+        const Name = Before || Left < These.length ? null : Only(These);
+        Say(Name, Math.min(Before + Left, Paths.length));
+      }
+    });
+    if (Err) Say(Before ? null : Only(These), Before + These.length);
+  };
+  await Remove(Paths, false);
 }
 
 export const Manager = {

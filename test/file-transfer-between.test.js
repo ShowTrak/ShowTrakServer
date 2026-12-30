@@ -176,6 +176,13 @@ test('a folder goes from one client to another, and both are told', async (t) =>
     'Copying show from FOH to Lighting',
     'Copied show from FOH to Lighting',
   ]);
+  const Two = [a.file('one.txt', '1'), a.file('two.txt', '2')];
+  await b.reach((await carry(a, b, Two)).ID, 'done');
+  await Manager.CloseAll();
+  assert.deepEqual(summaries().slice(2), [
+    'Copying files from FOH to Lighting',
+    'Copied 2 files from FOH to Lighting',
+  ]);
 });
 
 test('either client may lose its connection, and it goes on', async (t) => {

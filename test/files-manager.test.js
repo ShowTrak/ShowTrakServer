@@ -299,25 +299,33 @@ test('what was moved to another client goes to the bin of the first, once all of
   Manager.HandleProgress(state.socket, { ...Over, JobID: Job.JobID });
   assert.deepEqual(Notices, []);
 
-  // Not to the bin, or not at all: they stay, and somebody has to know.
-  const Answer = state.answer;
-  const [Next] = await carry(true, {});
-  Manager.HandleProgress(state.socket, { ...Over, JobID: Next.JobID, NotBinned: ['/show/a.wav'] });
+  // What the bin does not take is deleted for good, and nothing else is.
+  const Paths = ['/show/a.wav', '/show/b.wav', '/show/c.wav'];
+  const second = async (First, Second = {}) => {
+    const [Job] = await carry(true, {}, Paths);
+    state.asked.length = 0;
+    Manager.HandleProgress(state.socket, { ...Over, JobID: Job.JobID, ...First });
+    await settle();
+    await settle();
+    const Next = state.asked[0]?.[1];
+    if (Next) Manager.HandleProgress(state.socket, { ...Over, JobID: Next.JobID, ...Second });
+    return Next && { ...Next, JobID: null };
+  };
+  const Forever = { Action: 'delete', Paths: ['/show/b.wav'], Forever: true, JobID: null };
+  assert.deepEqual(await second({ NotBinned: ['/show/b.wav'] }), Forever);
+  assert.deepEqual(Notices, []);
+
+  // What is still there after that is for somebody to know.
+  await second({ NotBinned: ['/show/b.wav'] }, { Failed: 1 });
+  assert.equal(Notices.pop()[0], 'b.wav was copied, but is still on FOH.');
+  await second({ NotBinned: ['/show/b.wav'], Failed: 1 }, { Failed: 1 });
+  assert.equal(Notices.pop()[0], '2 items were copied, but are still on FOH.');
+  await second({ NotBinned: ['/show/b.wav'], Failed: 1 });
+  assert.equal(Notices.pop()[0], '1 item was copied, but is still on FOH.');
+  assert.equal(await second({ State: 'failed', Error: 'It was cancelled' }), undefined);
+  assert.equal(Notices.pop()[0], '3 items were copied, but are still on FOH.');
   state.answer = () => ({ Ok: false, Code: 'failed', Error: 'No' });
   await carry(true, {});
-  const Said = ['a.wav was copied, but is still on FOH.', 'error'];
-  assert.deepEqual(Notices, [Said, Said]);
-  state.answer = Answer;
-  // Only what is left is named, not all that was moved.
-  const Paths = ['/show/a.wav', '/show/b.wav', '/show/c.wav'];
-  const left = async (More) => {
-    const [Job] = await carry(true, {}, Paths);
-    Manager.HandleProgress(state.socket, { ...Over, JobID: Job.JobID, ...More });
-    return Notices.at(-1)[0];
-  };
-  const One = await left({ NotBinned: ['/show/b.wav'] });
-  assert.equal(One, 'b.wav was copied, but is still on FOH.');
-  const Two = await left({ NotBinned: ['/show/b.wav'], Failed: 1 });
-  assert.equal(Two, '2 items were copied, but are still on FOH.');
+  assert.deepEqual(Notices, [['a.wav was copied, but is still on FOH.', 'error']]);
   assert.match((await Manager.Carry(UUID, { ...Wish, Move: true }))[0], /on this client/);
 });

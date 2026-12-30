@@ -28,9 +28,9 @@ const Counted = (Count: number, One: string) =>
 /** `show.wav`, or `12 files`. */
 export function DescribeTransfer({ Name, Total }: TransferSubject): string {
   if (Name) return Name;
-  return Total.Files || !Total.Folders
-    ? Counted(Total.Files, 'file')
-    : Counted(Total.Folders, 'folder');
+  // Several, which their client has not counted yet.
+  if (!Total.Files && !Total.Folders) return 'files';
+  return Total.Files ? Counted(Total.Files, 'file') : Counted(Total.Folders, 'folder');
 }
 
 /** `About 2 min left`, from what is left and how fast it goes. Null when nobody can say. */
