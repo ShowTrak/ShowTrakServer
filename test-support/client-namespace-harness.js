@@ -126,6 +126,7 @@ async function setup({
   keys = {},
   terminal,
   remoteDesktop,
+  fileTransfer,
   elevation,
   executions,
   loaded = Promise.resolve(),
@@ -170,6 +171,9 @@ async function setup({
           HandleExit: () => {},
           HandleDisconnect: () => {},
         },
+      },
+      '../FileTransferManager': {
+        Manager: fileTransfer || { SetAvailability: () => {}, HandleDisconnect: () => {} },
       },
       '../ElevationManager': {
         Manager: elevation || { SetAvailability: () => {}, HandleDisconnect: () => {} },

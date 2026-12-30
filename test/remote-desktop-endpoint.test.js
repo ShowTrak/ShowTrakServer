@@ -16,7 +16,7 @@ const { silentLogger } = require('../test-support/remote-desktop-harness');
 const dist = (...p) => path.join(__dirname, '..', 'dist', 'Modules', ...p);
 const { AttachSecureListener } = require(dist('SecureTransport', 'listener.js'));
 const { CreateServerCertificate } = require(dist('SecureTransport', 'certificate.js'));
-const { CreateTokenStore } = require(dist('RemoteDesktopManager', 'tokens.js'));
+const { CreateTokenStore } = require(dist('SecureTransport', 'stream-tokens.js'));
 
 const Identity = CreateServerCertificate();
 const Logged = [];

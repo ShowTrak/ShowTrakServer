@@ -18,6 +18,7 @@ test('Preferred: a plain client is offered the certificate, and is otherwise unt
     ExecutionOutput: true,
     Terminal: true,
     Elevation: true,
+    FileTransfer: true,
     RemoteDesktop: true,
     Services: true,
     Secure: OFFER,
@@ -39,6 +40,7 @@ test('Off: the capability reply is exactly what it was before encryption existed
     ExecutionOutput: true,
     Terminal: true,
     Elevation: true,
+    FileTransfer: true,
     RemoteDesktop: true,
     Services: true,
   });
@@ -527,6 +529,33 @@ test('a client that is not adopted, or refused, offers no screen', async () => {
   for (const Event of ['RemoteDesktopAvailability', 'RemoteDesktopExit']) {
     assert.ok(!plain.handlers().includes(Event), Event);
   }
+});
+
+// --- File transfers ----------------------------------------------------------------
+// The same for Modules/FileTransferManager (file-transfer-manager.test.js).
+
+test('what an adopted client takes part in reaches the file transfers, and nothing odd does', async () => {
+  const Calls = [];
+  const fileTransfer = {
+    SetAvailability: (Socket, Offer) => Calls.push(['SetAvailability', Socket.id, Offer]),
+    HandleDisconnect: (Socket) => Calls.push(['HandleDisconnect', Socket.id]),
+  };
+  const Offer = { Offers: [{ Purpose: 'remote-desktop', Directions: ['to-client'] }] };
+  const H = await setup({ fileTransfer });
+  const socket = await H.connect({ encrypted: true, key: KEY_A });
+  await socket.trigger('FileTransferAvailability', { ...Offer, Extra: 'ignored' });
+  await socket.trigger('FileTransferAvailability', 'everything');
+  await socket.trigger('disconnect', 'ping timeout');
+  assert.deepEqual(Calls, [
+    ['SetAvailability', socket.id, Offer],
+    ['HandleDisconnect', socket.id],
+  ]);
+
+  Calls.length = 0;
+  const Pending = await setup({ fileTransfer, known: [] });
+  const stranger = await Pending.connect({ adopted: false, encrypted: true });
+  await stranger.trigger('FileTransferAvailability', Offer);
+  assert.deepEqual(Calls, []);
 });
 
 // --- Running as administrator -------------------------------------------------

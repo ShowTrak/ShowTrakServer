@@ -25,7 +25,9 @@ export function ShowPopover(
   const Middle = Here.left + Here.width / 2 - Room.left;
   const Most = Room.width - Popover.offsetWidth - GAP_PX;
   Popover.style.left = `${Math.max(GAP_PX, Math.min(Middle - Popover.offsetWidth / 2, Most))}px`;
-  Popover.style.top = `${Here.bottom - Room.top + GAP_PX}px`;
+  const Below = Here.bottom - Room.top + GAP_PX;
+  const Fits = Below + Popover.offsetHeight <= Room.height;
+  Popover.style.top = `${Fits ? Below : Here.top - Room.top - GAP_PX - Popover.offsetHeight}px`;
 }
 
 export function HidePopover(Popover: HTMLElement): void {

@@ -6,8 +6,8 @@
 //
 // A session opens showing the screen only. Control is a choice of the
 // operator's, made again for every client, and kept when another of its monitors is
-// shown. The switch says which it is, and so does the title of a client's own window. The decoder, the listeners and the last picture live as long as the
-// viewer: Dispose leaves nothing running.
+// shown. The decoder, the listeners and the last picture live as long as the viewer:
+// Dispose leaves nothing running.
 import type {
   RemoteDesktopAttention,
   RemoteDesktopControlBlock,
@@ -24,6 +24,7 @@ import {
   DescribeRemoteDesktopExit,
 } from '../../../../common/remote-desktop';
 import { RemoteDesktopControl } from './remote-desktop-control';
+import { RemoteDesktopFiles } from './remote-desktop-files';
 import type { Box } from './remote-desktop-geometry';
 import { DrawPicture, DrawStatus, PlacePicture } from './remote-desktop-draw';
 import { RemoteDesktopIsland } from './remote-desktop-island';
@@ -82,6 +83,7 @@ export class RemoteDesktopView {
   private readonly Island: RemoteDesktopIsland;
   private readonly Control: RemoteDesktopControl;
   private readonly Screens: ScreenPicker;
+  private readonly Files: RemoteDesktopFiles;
 
   private Client: RemoteDesktopClient | null = null;
   private State: RemoteDesktopSessionState = 'idle';
@@ -133,6 +135,11 @@ export class RemoteDesktopView {
       signal
     );
     LabelIcons(this.Parts.Top, this.Parts.Popover, signal);
+    const FileHooks = {
+      Say: (Text: string) => this.Say(Text),
+      OnClosed: () => this.GiveKeyboardBack(),
+    };
+    this.Files = new RemoteDesktopFiles(this.Parts.Root, this.Parts.Popover, FileHooks, signal);
     this.Control = new RemoteDesktopControl(this.Parts, this.Platform, {
       Send: (Events) => {
         if (this.SessionID) window.API.SendRemoteDesktopInput(this.SessionID, Events);
@@ -169,6 +176,7 @@ export class RemoteDesktopView {
     if (Allowed && !this.WasAllowed) this.Control.Refused = null;
     this.WasAllowed = Allowed;
     this.Client = Client;
+    this.Files.SetClient(Client);
     const Screens = ScreenOptions(Client.DisplayList);
     this.Screen = FollowScreen(Screens, { Number: this.Screen, ID: this.ScreenID });
     this.Render();
