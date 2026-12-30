@@ -229,17 +229,23 @@ async function RemoveOriginals(
   From: string,
   Paths: string[]
 ): Promise<void> {
-  const What = DescribeItems(Paths.length === 1 ? NameOf(Paths[0] ?? '') : null, Paths.length);
-  const Say = () =>
-    BroadcastManager.emit(
-      'Notify',
-      `${What} was copied, but could not be removed from ${Between?.From.Name ?? 'the client'}.`,
-      'error'
-    );
+  const Say = (Name: string | null, Left: number) => {
+    const Were = Left === 1 ? ['was', 'is'] : ['were', 'are'];
+    const Where = Between?.From.Name ?? 'the client';
+    const What = DescribeItems(Name, Left).replace(/^1 items$/, '1 item');
+    const Text = `${What} ${Were[0]} copied, but ${Were[1]} still on ${Where}.`;
+    BroadcastManager.emit('Notify', Text, 'error');
+  };
+  const Only = (These: string[]) => (These.length === 1 ? NameOf(These[0] ?? '') : null);
   const [Err] = await Manager.StartJob(From, { Action: 'delete', Paths }, (View) => {
-    if (View.State !== 'done' || View.Failed || View.NotBinned?.length) Say();
+    const Kept = View.NotBinned ?? [];
+    // Cut off, it is not known which of them are left.
+    if (View.State !== 'done') Say(Only(Paths), Paths.length);
+    else if (Kept.length + View.Failed) {
+      Say(Only(View.Failed ? Paths : Kept), Math.min(Kept.length + View.Failed, Paths.length));
+    }
   });
-  if (Err) Say();
+  if (Err) Say(Only(Paths), Paths.length);
 }
 
 export const Manager = {

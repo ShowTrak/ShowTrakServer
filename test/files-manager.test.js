@@ -270,15 +270,15 @@ test('what was moved to another client goes to the bin of the first, once all of
   const Notices = [];
   broadcast.on('Notify', (Text, Kind) => Notices.push([Text, Kind]));
   const Wish = { From: UUID, Paths: ['/show/a.wav'], Folder: 'D:\\', Conflicts: 'replace' };
-  const carry = async (Move, View) => {
+  const carry = async (Move, View, Paths = Wish.Paths) => {
     state.asked.length = 0;
-    assert.equal((await Manager.Carry('client-2', { ...Wish, Move }))[0], null);
+    assert.equal((await Manager.Carry('client-2', { ...Wish, Paths, Move }))[0], null);
     const [Request, Target, Then] = state.carried.pop();
     assert.deepEqual(Request, {
       From: UUID,
       To: 'client-2',
       Purpose: 'files',
-      Paths: ['/show/a.wav'],
+      Paths,
       Move,
     });
     assert.deepEqual(Target, { Folder: 'D:\\', Conflicts: 'replace' });
@@ -300,11 +300,24 @@ test('what was moved to another client goes to the bin of the first, once all of
   assert.deepEqual(Notices, []);
 
   // Not to the bin, or not at all: they stay, and somebody has to know.
+  const Answer = state.answer;
   const [Next] = await carry(true, {});
   Manager.HandleProgress(state.socket, { ...Over, JobID: Next.JobID, NotBinned: ['/show/a.wav'] });
   state.answer = () => ({ Ok: false, Code: 'failed', Error: 'No' });
   await carry(true, {});
-  const Said = ['a.wav was copied, but could not be removed from FOH.', 'error'];
+  const Said = ['a.wav was copied, but is still on FOH.', 'error'];
   assert.deepEqual(Notices, [Said, Said]);
+  state.answer = Answer;
+  // Only what is left is named, not all that was moved.
+  const Paths = ['/show/a.wav', '/show/b.wav', '/show/c.wav'];
+  const left = async (More) => {
+    const [Job] = await carry(true, {}, Paths);
+    Manager.HandleProgress(state.socket, { ...Over, JobID: Job.JobID, ...More });
+    return Notices.at(-1)[0];
+  };
+  const One = await left({ NotBinned: ['/show/b.wav'] });
+  assert.equal(One, 'b.wav was copied, but is still on FOH.');
+  const Two = await left({ NotBinned: ['/show/b.wav'], Failed: 1 });
+  assert.equal(Two, '2 items were copied, but are still on FOH.');
   assert.match((await Manager.Carry(UUID, { ...Wish, Move: true }))[0], /on this client/);
 });
