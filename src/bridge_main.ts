@@ -698,6 +698,7 @@ const API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI = {
     invoke('RemoteDesktop:SetControl', SessionID, On),
   SetRemoteDesktopQuality: async (SessionID, Quality) =>
     invoke('RemoteDesktop:SetQuality', SessionID, Quality),
+  SetRemoteDesktopAttention: (SessionID, How) => send('RemoteDesktop:Attention', SessionID, How),
   SendRemoteDesktopInput: (SessionID, Events) => send('RemoteDesktop:Input', SessionID, Events),
   SendRemoteDesktopSecureAttention: async (SessionID) =>
     invoke('RemoteDesktop:SecureAttention', SessionID),

@@ -356,6 +356,7 @@ const SUBSCRIBE_CHANNELS = [
 // handler registry, so neither the Web UI nor ShowTrak Remote can reach them.
 const SEND_CHANNELS = [
   'RemoteDesktop:Input',
+  'RemoteDesktop:Attention',
   'RemoteDesktop:Ack',
   'RemoteDesktop:Keyframe',
 ] as const;

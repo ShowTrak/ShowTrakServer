@@ -6,8 +6,7 @@
 // Opening the tab connects, as the Terminal does. Leaving it ends the session:
 // unlike a shell, a screen nobody is looking at is nothing but work for the
 // client. Coming back connects again. A client that was popped out is shown by its
-// own window, whatever becomes of the dialog: the tab brings that to the front, and
-// can bring the session back.
+// own window, whatever becomes of the dialog: the tab brings that to the front.
 //
 // The menu item that opens the wall of client screens is wired here too: it
 // comes and goes with the same setting.

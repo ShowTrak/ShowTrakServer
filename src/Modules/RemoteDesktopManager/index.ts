@@ -30,6 +30,7 @@ import type { WebSocket } from 'ws';
 
 import type {
   ClientRemoteDesktopView,
+  RemoteDesktopAttention,
   RemoteDesktopAvailability,
   RemoteDesktopControlBlock,
   RemoteDesktopExitPush,
@@ -304,6 +305,7 @@ function StartStream(Entry: Session): void {
   );
   // Asked for while the connection was still being made.
   if (Entry.WantsControl) Entry.Stream.Control(true);
+  Entry.Stream.SetAttention(Entry.Attention);
   Connection.resume();
 }
 
@@ -477,6 +479,7 @@ export const Manager = {
       Owner,
       Sink,
       Quality,
+      Attention: 'active',
       StartPreset,
       Connection: null,
       Stream: null,
@@ -612,6 +615,13 @@ export const Manager = {
     if (!Entry) return;
     Entry.Quality = Quality;
     Entry.Stream?.SetQuality(Quality);
+  },
+
+  SetAttention(SessionID: unknown, Attention: RemoteDesktopAttention, Owner: string): void {
+    const Entry = Owned(SessionID, Owner);
+    if (!Entry) return;
+    Entry.Attention = Attention;
+    Entry.Stream?.SetAttention(Attention);
   },
 
   Input(SessionID: unknown, Events: RemoteDesktopInputEvent[], Owner: string): void {

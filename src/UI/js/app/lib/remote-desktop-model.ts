@@ -177,8 +177,8 @@ export interface ViewerInput {
 export interface ViewerOverlay {
   Kind: 'busy' | 'ended' | 'hidden-desktop' | 'elsewhere';
   Text: string;
-  /** The button under it, if it has one: a new session, or the one elsewhere. */
-  Button: { Label: string; Action: 'connect' | 'bring-back'; Disabled: boolean } | null;
+  /** The button under it, if it has one: a new session, or the window it is in. */
+  Button: { Label: string; Action: 'connect' | 'show-window'; Disabled: boolean } | null;
 }
 
 export interface ViewerNote {
@@ -229,7 +229,7 @@ function IsElsewhere(Input: ViewerInput): boolean {
 function OverlayOf(Input: ViewerInput, Blocked: string | null): ViewerOverlay | null {
   const { State } = Input;
   if (IsElsewhere(Input)) {
-    const Button = { Label: 'Bring Back', Action: 'bring-back' as const, Disabled: false };
+    const Button = { Label: 'Show Window', Action: 'show-window' as const, Disabled: false };
     return { Kind: 'elsewhere', Text: 'In its own window', Button };
   }
   if (State === 'connecting' || State === 'waiting') {

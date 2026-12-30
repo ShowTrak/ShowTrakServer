@@ -3,6 +3,7 @@
 import type { WebSocket } from 'ws';
 
 import type {
+  RemoteDesktopAttention,
   RemoteDesktopAvailability,
   RemoteDesktopEventPush,
   RemoteDesktopExitPush,
@@ -55,6 +56,8 @@ export interface Session extends SessionRecord {
   Owner: string;
   Sink: RemoteDesktopSink;
   Quality: RemoteDesktopQuality;
+  /** How closely its window is being watched. */
+  Attention: RemoteDesktopAttention;
   /** What the client was asked to start with. */
   StartPreset: RemoteDesktopPreset;
   /** The picture source's connection, held until the window knows of the session. */

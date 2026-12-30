@@ -255,7 +255,7 @@ test('a client in a window of its own is brought back from everywhere else', () 
     assert.deepEqual(Model.Overlay, {
       Kind: 'elsewhere',
       Text: 'In its own window',
-      Button: { Label: 'Bring Back', Action: 'bring-back', Disabled: false },
+      Button: { Label: 'Show Window', Action: 'show-window', Disabled: false },
     });
   }
   // Not in that window itself, nor while the session is still on its way there.

@@ -10,6 +10,7 @@
 // let go. The decoder, the listeners and the last picture live as long as the
 // viewer: Dispose leaves nothing running.
 import type {
+  RemoteDesktopAttention,
   RemoteDesktopControlBlock,
   RemoteDesktopEventPush,
   RemoteDesktopExitPush,
@@ -50,10 +51,6 @@ import { SECURE_ATTENTION, ShortcutsFor } from './remote-desktop-shortcuts';
 import { DrawToolbar, type ToolbarState } from './remote-desktop-toolbar';
 
 const SAY_MS = 5000;
-// How long a session goes on in a window nobody can see (minimised, or behind
-// another): long enough to look something up elsewhere and come back.
-const UNSEEN_MS = 30_000;
-
 export interface RemoteDesktopViewHooks {
   /** Whether Remote Desktop is on in this server's settings. */
   FeatureEnabled(): boolean;
@@ -106,9 +103,8 @@ export class RemoteDesktopView {
   // Bumped whenever what is on screen stops belonging to the request in flight.
   private Token = 0;
   private SayTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Runs while the window cannot be seen; null once it has run out, too. */
-  private UnseenTimer: ReturnType<typeof setTimeout> | null = null;
-  private EndedUnseen = false;
+  /** What the server was last told about this session, for it to send fewer pictures. */
+  private Attention: RemoteDesktopAttention | null = null;
   private Rendered = '';
   private Disposed = false;
 
@@ -199,6 +195,7 @@ export class RemoteDesktopView {
     if (this.Control.State === 'off') return;
     this.Control.Leave();
     if (this.SessionID) this.Ask(window.API.SetRemoteDesktopControl(this.SessionID, false));
+    this.Attend();
     this.Render();
   }
 
@@ -207,7 +204,6 @@ export class RemoteDesktopView {
    * client working for nothing. Connect goes on.
    */
   Pause(): void {
-    this.EndedUnseen = false;
     if (this.State !== 'connecting' && !this.SessionID) return;
     this.Token += 1;
     if (this.SessionID) this.Ask(window.API.CloseRemoteDesktop(this.SessionID));
@@ -252,7 +248,6 @@ export class RemoteDesktopView {
     this.Observer.disconnect();
     this.Stop.abort();
     if (this.SayTimer) clearTimeout(this.SayTimer);
-    if (this.UnseenTimer) clearTimeout(this.UnseenTimer);
     if (document.fullscreenElement === this.Parts.Root) void document.exitFullscreen();
     this.Parts.Root.remove();
   }
@@ -288,7 +283,6 @@ export class RemoteDesktopView {
   ): Promise<'open' | 'none' | 'over'> {
     if (this.Disposed) return 'over';
     const Mine = ++this.Token;
-    this.EndedUnseen = false;
     this.Rest('connecting', null);
     this.Remember(PickScreen(ScreenOptions(this.Client?.DisplayList), ScreenNumber));
     this.Control.Refused = null;
@@ -309,6 +303,8 @@ export class RemoteDesktopView {
       this.Remember(Session.ScreenNumber);
       this.State = 'waiting';
       this.StartPlayer(Session.SessionID);
+      this.Attention = null;
+      this.Attend();
       // Taken over with control: it is confirmed by an event, as if asked for here.
       if (Session.InControl) this.Control.Await();
       this.Render();
@@ -442,6 +438,7 @@ export class RemoteDesktopView {
     // Let go of again before the answer came.
     if (Before !== 'asked' || !this.SessionID) return;
     this.Control.Take();
+    this.Attend();
     this.Island.TellHowToLetGo();
   }
 
@@ -514,7 +511,7 @@ export class RemoteDesktopView {
       });
     });
     OnClick(Parts.Reconnect, () => {
-      if (this.Model().Overlay?.Button?.Action === 'bring-back') this.TakeOver();
+      if (this.Model().Overlay?.Button?.Action === 'show-window') void this.PopOut();
       else this.Connect();
     });
     OnClick(Parts.Disconnect, () => {
@@ -527,7 +524,20 @@ export class RemoteDesktopView {
   private WireStage(): void {
     const { Parts } = this;
     const { signal } = this.Stop;
-    document.addEventListener('visibilitychange', () => this.VisibilityChanged(), { signal });
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.hidden) this.Player?.Unseen();
+        this.Attend();
+      },
+      { signal }
+    );
+    for (const Type of ['focus', 'blur']) {
+      window.addEventListener(Type, () => this.Attend(), { signal });
+    }
+    for (const Type of ['pointerenter', 'pointerleave']) {
+      Parts.Stage.addEventListener(Type, () => this.Attend(), { signal });
+    }
     document.addEventListener('fullscreenchange', () => this.FullScreenChanged(), { signal });
     // The client's screen is not a part of this app: no menu of ours on it.
     Parts.Stage.addEventListener(
@@ -585,25 +595,20 @@ export class RemoteDesktopView {
     this.Say(Err);
   }
 
-  // A window nobody can see is as good as a closed one, after a while: the
-  // session ends, and opens again when the window comes back.
-  private VisibilityChanged(): void {
-    if (this.UnseenTimer) clearTimeout(this.UnseenTimer);
-    this.UnseenTimer = null;
-    if (!document.hidden) {
-      // Not when the client is being worked with elsewhere by now: that would end it.
-      const Report = this.Client?.RemoteDesktop;
-      if (this.EndedUnseen && !Report?.Active && !Report?.Popout) this.Connect();
-      this.EndedUnseen = false;
-      return;
-    }
-    this.Player?.Unseen();
-    this.UnseenTimer = setTimeout(() => {
-      this.UnseenTimer = null;
-      if (this.State !== 'connecting' && !this.SessionID) return;
-      this.Pause();
-      this.EndedUnseen = true;
-    }, UNSEEN_MS);
+  /**
+   * How closely it is being watched, for the server: a client has no need to send 30
+   * pictures a second to a window that is not the selected one, and hardly any to one
+   * that cannot be seen. The session goes on in either.
+   */
+  private Attend(): void {
+    if (!this.SessionID) return;
+    // At work in it with the mouse, which needs no click first to scroll.
+    const AtWork = this.IsInControl && this.Parts.Stage.matches(':hover');
+    const Seen = document.hasFocus() || AtWork ? 'active' : 'background';
+    const Attention = document.hidden ? 'hidden' : Seen;
+    if (Attention === this.Attention) return;
+    this.Attention = Attention;
+    window.API.SetRemoteDesktopAttention(this.SessionID, Attention);
   }
 
   private FullScreenChanged(): void {

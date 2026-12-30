@@ -28,7 +28,6 @@ function load({ enabled = true } = {}) {
   const windows = new Map();
   const wallOpened = [];
   const poppedOut = [];
-  const popouts = new Map();
   const Record =
     (Name) =>
     (...Args) =>
@@ -37,6 +36,7 @@ function load({ enabled = true } = {}) {
     [
       'SetControl',
       'SetQuality',
+      'SetAttention',
       'SecureAttention',
       'Input',
       'Ack',
@@ -69,7 +69,6 @@ function load({ enabled = true } = {}) {
         },
       },
       '../../Modules/RemoteDesktopManager': { Manager },
-      '../app-window': { getPopoutWindow: (Client) => popouts.get(Client) ?? null },
     },
     { alsoEvict: [dist('ipc', 'desktop-streams.js')] }
   );
@@ -93,7 +92,7 @@ function load({ enabled = true } = {}) {
     exports: { OpenWallWindow: async () => wallOpened.push(true) },
   };
   register();
-  return { handlers, listeners, calls, windows, wallOpened, poppedOut, popouts };
+  return { handlers, listeners, calls, windows, wallOpened, poppedOut };
 }
 
 test.after(forgetWindows);
@@ -183,6 +182,8 @@ test('everything done to a session carries the window it came from', async () =>
   await handlers['RemoteDesktop:SetQuality'](Event, SESSION, 'low');
   await handlers['RemoteDesktop:SecureAttention'](Event, SESSION);
   await handlers['RemoteDesktop:Close'](Event, SESSION);
+  listeners['RemoteDesktop:Attention'](Event, SESSION, 'hidden');
+  listeners['RemoteDesktop:Attention'](Event, SESSION, 'bored');
   listeners['RemoteDesktop:Ack'](Event, SESSION, 12);
   listeners['RemoteDesktop:Ack'](Event, SESSION, 15, 2);
   listeners['RemoteDesktop:Ack'](Event, SESSION, 16, '2');
@@ -198,6 +199,7 @@ test('everything done to a session carries the window it came from', async () =>
     ['SetQuality', SESSION, 'low', 'desktop:3'],
     ['SecureAttention', SESSION, 'desktop:3'],
     ['Close', SESSION, 'desktop:3'],
+    ['SetAttention', SESSION, 'hidden', 'desktop:3'],
     ['Ack', SESSION, 12, 0, 'desktop:3'],
     ['Ack', SESSION, 15, 2, 'desktop:3'],
     ['Ack', SESSION, 16, 0, 'desktop:3'],
@@ -252,10 +254,8 @@ test('a client is popped out only while the feature is on, and when it is one', 
   assert.equal(Off.poppedOut.length, 0);
 });
 
-test('a session taken over belongs to the window that asked, and its old one closes', async () => {
-  const { handlers, calls, popouts } = load();
-  const Popout = { webContents: { id: 8 }, destroyed: 0, destroy: () => (Popout.destroyed += 1) };
-  popouts.set(UUID, Popout);
+test('a session taken over belongs to the window that asked', async () => {
+  const { handlers, calls } = load();
   const TakeOver = handlers['RemoteDesktop:TakeOver'];
   const Itself = makeEvent(8);
   const Taken = { SessionID: SESSION, InControl: true };
@@ -263,14 +263,10 @@ test('a session taken over belongs to the window that asked, and its old one clo
   assert.deepEqual(calls[0].slice(0, 3), ['TakeOver', UUID, 'desktop:8']);
   calls[0][3].Event({ Type: 'config' });
   assert.deepEqual(Itself.sender.messages, [['RemoteDesktop:Event', { Type: 'config' }]]);
-  assert.equal(Popout.destroyed, 0, 'not by its own request');
-  const Main = makeEvent(1);
-  assert.deepEqual(await TakeOver(Main, UUID), [null, Taken]);
-  assert.equal(Popout.destroyed, 1, 'brought back');
-  // And ends with the window it is in now.
+  // And ends with it.
   calls.length = 0;
-  Main.sender.emit('did-navigate');
-  assert.deepEqual(calls, [['CloseOwnedBy', 'desktop:1']]);
+  Itself.sender.emit('did-navigate');
+  assert.deepEqual(calls, [['CloseOwnedBy', 'desktop:8']]);
   assert.equal(typeof (await TakeOver(makeEvent(), null))[0], 'string');
 });
 

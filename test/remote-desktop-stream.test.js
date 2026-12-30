@@ -220,6 +220,23 @@ test('auto: a link that falls behind gets a lighter preset, and the window is to
   assert.equal(H.Connection.of('preset').length, Count);
 });
 
+test('a window that is not watched closely gets fewer frames, and its quality is left alone', (t) => {
+  const H = start(t, { Quality: 'auto', Preset: 'sharp' });
+  for (const How of ['active', 'background', 'background', 'hidden']) H.Stream.SetAttention(How);
+  assert.deepEqual(H.Connection.of('rate'), [
+    { type: 'rate', fps: 5 },
+    { type: 'rate', fps: 0.5 },
+  ]);
+  for (let Second = 0; Second < 6; Second++) {
+    H.Connection.say({ type: 'stats', sent: 1, skipped: 10, encodeMs: 5 });
+    H.wait(1000);
+    H.Connection.emit('pong');
+  }
+  assert.deepEqual(H.Connection.of('preset'), []);
+  H.Stream.SetAttention('active');
+  assert.deepEqual(H.Connection.of('rate').at(-1), { type: 'rate', fps: null });
+});
+
 test('what the session was like is counted as it goes', (t) => {
   const H = start(t, { Quality: 'auto', Preset: 'minimal' });
   H.Connection.emit('pong'); // an instant round trip

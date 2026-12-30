@@ -22,7 +22,6 @@ import {
   Manager as RemoteDesktopManager,
   type RemoteDesktopSink,
 } from '../../Modules/RemoteDesktopManager';
-import { getPopoutWindow } from '../app-window';
 import { RPC } from '../rpc';
 import {
   CreateStreamTracker,
@@ -141,6 +140,12 @@ function registerSession(): void {
     if (Valid.length) RemoteDesktopManager.Input(SessionID, Valid, StreamKeyOf(Sender));
   });
 
+  RPC.on('RemoteDesktop:Attention', (event, SessionID, How) => {
+    const Sender = StreamSenderOf(event);
+    const Known = How === 'active' || How === 'background' || How === 'hidden';
+    if (Sender && Known) RemoteDesktopManager.SetAttention(SessionID, How, StreamKeyOf(Sender));
+  });
+
   RPC.on('RemoteDesktop:Ack', (event, SessionID, Seq, Dropped) => {
     const Sender = StreamSenderOf(event);
     if (Sender && typeof Seq === 'number') {
@@ -190,11 +195,7 @@ function registerPopout(): void {
         return [Message(Err, 'A client is required.'), null];
       }
       Windows.Track(Sender);
-      const Session = RemoteDesktopManager.TakeOver(Target, StreamKeyOf(Sender), SinkTo(Sender));
-      // Brought back out of its own window, which has nothing left to show.
-      const Popout = getPopoutWindow(Target);
-      if (Popout && Popout.webContents.id !== Sender.id) Popout.destroy();
-      return [null, Session];
+      return [null, RemoteDesktopManager.TakeOver(Target, StreamKeyOf(Sender), SinkTo(Sender))];
     }
   );
 }

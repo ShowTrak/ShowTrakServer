@@ -349,6 +349,17 @@ test('a window that has gone meanwhile is not in the way of the next', async (t)
   assert.deepEqual([First.events.length, Second.of('config').length], [0, 1]);
 });
 
+test('how closely a session is watched counts from its first frame, and only from its own window', async (t) => {
+  const H = await opened(t);
+  H.Manager.SetAttention(H.ID, 'hidden', 'desktop:9');
+  H.Manager.SetAttention(H.ID, 'background', 'desktop:1');
+  assert.deepEqual(H.Connection.of('rate'), [{ type: 'rate', fps: 5 }]);
+  const Sink = makeSink();
+  assert.ok(H.Manager.TakeOver('client-1', 'desktop:2', Sink));
+  H.Manager.SetAttention(H.ID, 'active', 'desktop:2');
+  assert.deepEqual(H.Connection.of('rate').at(-1), { type: 'rate', fps: null });
+});
+
 test('there is nothing to take over without a picture on its way', async (t) => {
   const H = load();
   t.after(() => H.Manager.CloseAll());

@@ -12,6 +12,7 @@
 import type { WebSocket } from 'ws';
 
 import type {
+  RemoteDesktopAttention,
   RemoteDesktopControlBlock,
   RemoteDesktopInputEvent,
   RemoteDesktopPreset,
@@ -49,6 +50,13 @@ const MAX_OTHERS_PER_TICK = 200;
 // one says the same thing, only newer.
 const MOVES_WAIT_ABOVE_BYTES = 64 * 1024;
 
+/** The most frames a second while a session is not being worked with; null: no limit. */
+const RATE: Record<RemoteDesktopAttention, number | null> = {
+  active: null,
+  background: 5,
+  hidden: 0.5,
+};
+
 export type StreamEvent =
   | { Type: 'config'; Config: RemoteDesktopStreamConfig }
   | { Type: 'state'; State: RemoteDesktopStreamState }
@@ -75,6 +83,8 @@ export interface RemoteDesktopStream {
   /** The window has dealt with every frame up to this one, `Dropped` of them undrawn. */
   Ack(Seq: number, Dropped?: number): void;
   SetQuality(Quality: RemoteDesktopQuality): void;
+  /** How closely the window is being watched: fewer frames for one that is not. */
+  SetAttention(Attention: RemoteDesktopAttention): void;
   RequestKeyframe(): void;
   /** Another window draws it from here on, which has seen nothing of it yet. */
   StartOver(): void;
@@ -110,6 +120,7 @@ class StreamRelay implements RemoteDesktopStream {
   private Quality: RemoteDesktopQuality;
   private Preset: RemoteDesktopPreset;
   private Auto: AutoQuality | null;
+  private Attention: RemoteDesktopAttention = 'active';
 
   private LastSeq = 0;
   private LastHeard = Clock();
@@ -174,6 +185,12 @@ class StreamRelay implements RemoteDesktopStream {
     this.Quality = Next;
     this.Auto = Next === 'auto' ? CreateAutoQuality(this.Preset, Clock()) : null;
     this.FollowQuality();
+  }
+
+  SetAttention(Next: RemoteDesktopAttention): void {
+    if (this.Over || Next === this.Attention) return;
+    this.Attention = Next;
+    this.Send({ type: 'rate', fps: RATE[Next] });
   }
 
   RequestKeyframe(): void {
@@ -299,7 +316,9 @@ class StreamRelay implements RemoteDesktopStream {
       Kbps: ReceivedKbps,
       LatencyMs: this.LatencyMs,
     });
-    if (!this.Auto) return;
+    // A frame now and then says nothing about the link, and a window that cannot be seen
+    // may be slow to answer. The quality stays what it was.
+    if (!this.Auto || this.Attention === 'hidden') return;
     const Kbps = this.Link.Kbps();
     this.UsePreset(this.Auto.Sample({ At: Now, Sent, Skipped, DelayMs, ReceivedKbps, Kbps }));
   }
