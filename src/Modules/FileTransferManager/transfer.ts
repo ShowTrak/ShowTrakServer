@@ -34,6 +34,8 @@ const CONNECT_MS = 20_000;
 /** How long a transfer that never got going, and one that did, wait for a connection. */
 const FIRST_PATIENCE_MS = 30_000;
 const PATIENCE_MS = 10 * 60_000;
+/** What was counted longer ago than this is counted again before it is sent. */
+const COUNT_AGAIN_MS = 5_000;
 /** At most this often is a window told how far it is. */
 const TELL_MS = 200;
 /** What the speed is worked out over. */
@@ -80,13 +82,17 @@ export class Transfer {
 
   readonly #Counting = new AbortController();
   #Manifest: FileManifest | null = null;
+  #CountedAt = 0;
   #Sources: string[] = [];
   #WhenDone: FileTransferWhenDone = 'nothing';
   #Work: FileSender | FileReceiver | null = null;
 
-  /** When it was last without a connection, and since then: how long to go on trying. */
+  /** Since when it is without a connection that was of any use: how long to go on trying. */
   #LostAt = 0;
   #EverAttached = false;
+  #AttachedAt = 0;
+  /** Something arrived over the connection there is, or was last. */
+  #GotFurther = false;
   /** Counts the times the client was asked, so that a late answer to one is ignored. */
   #Asked = 0;
   #Timer: NodeJS.Timeout | null = null;
@@ -105,6 +111,10 @@ export class Transfer {
 
   get Purpose(): FileTransferPurpose {
     return this.#Subject.Purpose;
+  }
+
+  get Direction(): FileTransferDirection {
+    return this.#Subject.Direction;
   }
 
   get State(): FileTransferState {
@@ -141,22 +151,24 @@ export class Transfer {
   /** Find out what is in the files and folders that were picked on this machine. */
   async Count(Paths: string[]): Promise<void> {
     this.#Name = Paths.length === 1 ? path.basename(Paths[0] ?? '') || (Paths[0] ?? '') : null;
+    this.#Sources = Paths;
     try {
-      const Manifest = await Engine().ScanSources(Paths, { Signal: this.#Counting.signal });
-      if (this.IsOver) return;
-      if (!Manifest.Files && !Manifest.Folders) {
-        this.Stop('failed', Manifest.Problems[0]?.Error ?? 'There is nothing to send');
-        return;
-      }
-      this.#Manifest = Manifest;
-      const { Files, Folders, Bytes } = Manifest;
-      this.#Total = { Files, Folders, Bytes };
-      this.#Failed = Manifest.Failed;
-      this.#Problems = Manifest.Problems;
-      this.#Become('ready');
+      this.#Manifest = await this.#Scan();
+      if (!this.IsOver) this.#Become('ready');
     } catch (Err) {
-      if (!this.#Counting.signal.aborted) this.Stop('failed', (Err as Error).message);
+      if (!this.IsOver) this.Stop('failed', (Err as Error).message);
     }
+  }
+
+  async #Scan(): Promise<FileManifest> {
+    const Manifest = await Engine().ScanSources(this.#Sources, { Signal: this.#Counting.signal });
+    const { Files, Folders, Bytes, Failed, Problems } = Manifest;
+    if (!Files && !Folders) throw new Error(Problems[0]?.Error ?? 'There is nothing to send');
+    this.#CountedAt = Date.now();
+    this.#Total = { Files, Folders, Bytes };
+    this.#Failed = Failed;
+    this.#Problems = Problems;
+    return Manifest;
   }
 
   /** What to fetch from the client, and where to put it. */
@@ -179,7 +191,10 @@ export class Transfer {
   Begin(): void {
     if (this.#Manifest) {
       const { FileSender } = Engine();
-      this.#Work = new FileSender(this.#Manifest, this.#Hooks());
+      // Only what is as it was listed is sent, and somebody may have saved a file while
+      // the question was open, or while another transfer came first.
+      const Counted = Date.now() - this.#CountedAt < COUNT_AGAIN_MS ? this.#Manifest : this.#Scan();
+      this.#Work = new FileSender(Counted, this.#Hooks());
       // The engine keeps it for as long as it is needed.
       this.#Manifest = null;
     }
@@ -238,6 +253,8 @@ export class Transfer {
     if (this.#Timer) clearTimeout(this.#Timer);
     this.#Timer = null;
     this.#EverAttached = true;
+    this.#AttachedAt = Date.now();
+    this.#GotFurther = false;
     this.#Work.Attach(Stream);
   }
 
@@ -249,17 +266,21 @@ export class Transfer {
       },
       OnProgress: (Bytes, Files) => {
         if (this.IsOver) return;
-        this.#DoneBytes = Math.min(Bytes, this.#Total.Bytes);
-        this.#DoneFiles = Math.min(Files, this.#Total.Files);
+        if (Bytes > this.#DoneBytes || Files > this.#DoneFiles) this.#GotFurther = true;
+        this.#DoneBytes = Math.min(Math.max(Bytes, this.#DoneBytes), this.#Total.Bytes);
+        this.#DoneFiles = Math.min(Math.max(Files, this.#DoneFiles), this.#Total.Files);
         this.#NoteSpeed();
         if (this.#State !== 'running') this.#Become('running');
         else this.#Tell();
       },
       OnDetached: () => {
-        this.#LostAt = Date.now();
+        const Now = Date.now();
+        // Only the time without one counts against a connection that brought nothing.
+        this.#LostAt = this.#GotFurther ? Now : this.#LostAt + (Now - this.#AttachedAt);
         this.#Speed.length = 0;
         this.#Become('resuming');
-        this.#Connect();
+        if (this.#GotFurther) this.#Connect();
+        else this.#ConnectIn(RETRY_MS);
       },
       OnEnd: (Outcome) => this.#Finish(Outcome),
     };
@@ -289,8 +310,9 @@ export class Transfer {
       const Result = SocketValidation.FileTransferResult(Outcome.Result);
       this.#Failed = Result.Failed;
       this.#Problems = Result.Problems;
-      this.#DoneBytes = this.#Total.Bytes;
-      this.#DoneFiles = this.#Total.Files;
+      // What arrived, which is not all of it when something went wrong with a file.
+      this.#DoneBytes = Math.min(Result.Bytes, this.#Total.Bytes);
+      this.#DoneFiles = Math.min(Result.Files, this.#Total.Files);
       this.#Become('done');
     } else {
       this.#End = SocketValidation.FileTransferEnd(Outcome.Code, Outcome.Error);

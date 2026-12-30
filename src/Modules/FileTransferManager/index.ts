@@ -258,7 +258,12 @@ export const Manager = {
   SetAvailability(Socket: FileTransferSocket, Availability: FileTransferAvailability): void {
     if (!Socket.Proven) return;
     Offers.set(Socket.UUID, { Socket, Availability });
-    for (const { Work } of Transfers.values()) if (Work.UUID === Socket.UUID) Work.Nudge();
+    for (const { Work } of [...Transfers.values()]) {
+      if (Work.UUID !== Socket.UUID || Work.IsOver) continue;
+      if (OfferedTo(Work.UUID, Work.Purpose, Work.Direction)) Work.Nudge();
+      // Switched off there while nobody could be told: it need not be waited for.
+      else Work.Stop('refused', 'This client does not allow it any more');
+    }
   },
 
   /** A client's main connection closed. Its transfers have their own, and go on. */

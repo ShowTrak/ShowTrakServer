@@ -262,7 +262,8 @@ test('what the bar and the card say', () => {
   assert.deepEqual(says('running', Empty).slice(0, 3), ['Sending 4 files', '0 KB of 0 KB', 25]);
   const Problems = [{ Path: 'show/a.wav', Error: 'No permission to read it' }];
   const Folder = { Name: 'show', Total: { Files: 9, Folders: 1, Bytes: MB }, Problems };
-  assert.deepEqual(says('done', { ...Folder, Failed: 1 }), [
+  assert.equal(says('done', { ...Folder, DoneFiles: 9, Failed: 12 })[0], 'Sent show, except 12');
+  assert.deepEqual(says('done', { ...Folder, DoneFiles: 8, Failed: 1 }), [
     'Sent show, except 1',
     'show/a.wav: No permission to read it',
     null,

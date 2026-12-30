@@ -239,6 +239,64 @@ test('a lost connection is made again, and the transfer goes on', async (t) => {
   assert.ok(fs.readFileSync(path.join(H.received, ID, 'big.bin')).equals(Content));
 });
 
+test('a connection that brings nothing is not made again at once', async (t) => {
+  const H = rig(t);
+  const ID = await H.prepare(H.file('a.txt', 'a'));
+  await H.reach(ID, 'ready');
+  H.state.cutAfter = 1;
+  H.Manager.Start(ID, 'nothing');
+  await H.reach(ID, 'resuming');
+  await new Promise((Done) => setTimeout(Done, 500));
+  assert.equal(H.state.asked.length, 1);
+  H.state.cutAfter = undefined;
+  await H.reach(ID, 'done');
+  assert.equal(H.state.asked.length, 2);
+});
+
+test('a client that does not take files any more is not waited for', async (t) => {
+  const H = rig(t);
+  H.socket.answer = () => ({ Ok: true });
+  const start = async () => {
+    const ID = await H.prepare(H.file('a.txt', 'a'));
+    await H.reach(ID, 'ready');
+    H.Manager.Start(ID, 'reveal');
+    return ID;
+  };
+  const [First, Second] = [await start(), await start()];
+  assert.equal(H.viewOf(Second).State, 'waiting');
+  H.Manager.SetAvailability(H.makeSocket(), { Offers: [] });
+  assert.equal(H.viewOf(First).Code, 'refused');
+  assert.equal(H.viewOf(Second).Code, 'refused');
+});
+
+test('a file saved while the question was open goes as it is now', async (t) => {
+  const H = rig(t);
+  const File = H.file('notes.txt', 'old');
+  const ID = await H.prepare(File);
+  await H.reach(ID, 'ready');
+  fs.writeFileSync(File, 'newer and longer');
+  const RealNow = Date.now;
+  t.mock.method(Date, 'now', () => RealNow() + 60_000);
+  H.Manager.Start(ID, 'nothing');
+  const Done = await H.reach(ID, 'done');
+  assert.deepEqual([Done.Failed, Done.Total.Bytes], [0, 16]);
+  assert.equal(fs.readFileSync(path.join(H.received, ID, 'notes.txt'), 'utf8'), 'newer and longer');
+});
+
+test('what is said to have arrived is what did', async (t) => {
+  const H = rig(t);
+  H.file('show/a.txt', 'a');
+  const File = H.file('show/b.txt', 'b');
+  const ID = await H.prepare(path.join(H.Work, 'show'));
+  await H.reach(ID, 'ready');
+  fs.writeFileSync(File, 'saved again');
+  H.Manager.Start(ID, 'nothing');
+  const Done = await H.reach(ID, 'done');
+  assert.deepEqual([Done.DoneFiles, Done.DoneBytes, Done.Failed], [1, 1, 1]);
+  await H.Manager.CloseAll();
+  assert.deepEqual(H.state.audit[1].Details, ['Files: 1', 'Size: 1 KB', 'Not transferred: 1']);
+});
+
 test('a client that refuses for good ends it, and its words are kept short', async (t) => {
   const H = rig(t);
   H.socket.answer = () => ({ Ok: false, Final: true, Error: `No\n${'x'.repeat(1000)}` });

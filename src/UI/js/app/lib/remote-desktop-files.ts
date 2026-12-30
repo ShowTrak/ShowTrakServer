@@ -72,7 +72,8 @@ function DescribeEnd(View: FileTransferView): TransferWords {
   }
   if (!View.Failed) return { Name: `Sent ${What}`, State: '', Percent: 100, Kind: 'done' };
   const First = View.Problems[0];
-  if (View.Failed >= View.Total.Files) {
+  // Links and folders can go wrong too, with every file there.
+  if (View.Total.Files ? !View.DoneFiles : View.Failed >= View.Total.Folders) {
     return { Name: `${What} not sent`, State: First?.Error ?? '', Percent: null, Kind: 'problem' };
   }
   return {

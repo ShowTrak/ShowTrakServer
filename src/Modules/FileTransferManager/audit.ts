@@ -58,8 +58,8 @@ export function RecordEnded(Entry: TransferRecord, View: FileTransferView): Prom
     return Record(Entry, View, `${Verb} ${Sends ? 'sending' : 'fetching'}`, [View.Error ?? '']);
   }
   return Record(Entry, View, Sends ? 'Sent' : 'Fetched', [
-    `Files: ${Math.max(0, View.Total.Files - View.Failed)}`,
-    `Size: ${FormatFileSize(View.Total.Bytes)}`,
+    `Files: ${View.DoneFiles}`,
+    `Size: ${FormatFileSize(View.DoneBytes)}`,
     ...(View.Failed ? [`Not transferred: ${View.Failed}`] : []),
   ]);
 }

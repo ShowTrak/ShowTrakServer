@@ -65,6 +65,11 @@ Each ShowTrak Client reports, and the server judges:
   service on Windows, the machine's own on Linux and macOS) goes only to a client
   that can run a script as administrator. In the Web UI it takes the script
   permission.
+- **Remote Desktop:** see and control one monitor of a client, in its window or a window
+  of its own (`src/Modules/RemoteDesktopManager`; the contract is `docs/remote-desktop.md`
+  in ShowTrak-Protocol). Files dropped on it are sent with
+  `src/Modules/FileTransferManager`, which knows nothing of Remote Desktop and can move
+  files either way for other features (`docs/file-transfer.md`).
 - **Power:** battery charge, mains or battery power, and sleep/wake.
 - **Temperatures:** CPU/GPU/system sensors where the platform exposes them
   (Windows via LibreHardwareMonitor/OpenHardwareMonitor or ACPI thermal zones,
