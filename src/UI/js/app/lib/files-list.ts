@@ -18,10 +18,18 @@ export type FilesLook = 'list' | 'grid';
 
 const ROW_PX = 30;
 const HEAD_PX = 28;
-const CELL_PX = { Width: 116, Height: 112 };
+const CELL_PX = { Width: 108, Height: 112 };
+/** Between the cells of a grid, and around them (`.is-grid .files-body`). */
+const GUTTER_PX = 8;
 /** Entries beyond the edge that are there already when it is scrolled. */
 const SPARE_ROWS = 6;
 const LASSO_AFTER_PX = 5;
+
+/** The first and the last that a stretch touches, of things this far apart. */
+function Touched(From: number, To: number, Step: number, Gutter: number): [number, number] {
+  const First = Math.floor(From / Step) + (From % Step > Step - Gutter ? 1 : 0);
+  return [First, Math.floor(To / Step)];
+}
 
 export interface FilesListHooks {
   Open(Item: FileItem): void;
@@ -59,6 +67,8 @@ export class FilesList {
   private Anchor: string | null = null;
   private readonly Drawn = new Map<number, HTMLElement>();
   private Renaming: { Name: string; Input: HTMLInputElement } | null = null;
+  /** The mouse button is down on something. */
+  private IsPressed = false;
   private Band: Lasso | null = null;
   private Typed = '';
   private TypedAt = 0;
@@ -73,7 +83,7 @@ export class FilesList {
     private readonly Hooks: FilesListHooks,
     signal: AbortSignal
   ) {
-    this.Observer = new ResizeObserver(() => this.Redraw());
+    this.Observer = new ResizeObserver(() => this.Resize());
     this.Observer.observe(Scroller);
     signal.addEventListener('abort', () => this.Observer.disconnect());
     Scroller.addEventListener('scroll', () => this.Draw(), { signal, passive: true });
@@ -100,7 +110,7 @@ export class FilesList {
   }
 
   get IsBusy(): boolean {
-    return this.Renaming !== null || this.Band?.IsOn === true;
+    return this.Renaming !== null || this.IsPressed || this.Band?.IsOn === true;
   }
 
   SetItems(Items: readonly FileItem[]): void {
@@ -141,15 +151,46 @@ export class FilesList {
 
   private get Columns(): number {
     if (this.Look === 'list') return 1;
-    return Math.max(1, Math.floor(this.Body.clientWidth / CELL_PX.Width));
+    return Math.max(
+      1,
+      Math.floor((this.Body.clientWidth + GUTTER_PX) / (CELL_PX.Width + GUTTER_PX))
+    );
   }
 
+  /** What is left free after each of them, to the right and below. */
+  private get Gutter(): number {
+    return this.Look === 'list' ? 0 : GUTTER_PX;
+  }
+
+  /** From one row to the next. */
   private get RowHeight(): number {
-    return this.Look === 'list' ? ROW_PX : CELL_PX.Height;
+    return this.Look === 'list' ? ROW_PX : CELL_PX.Height + GUTTER_PX;
+  }
+
+  /** From one column to the next. */
+  private get ColumnWidth(): number {
+    return (this.Body.clientWidth + this.Gutter) / this.Columns;
   }
 
   private get Top(): number {
     return this.Look === 'list' ? HEAD_PX : 0;
+  }
+
+  private Place(Element: HTMLElement, At: number): void {
+    const { Columns, ColumnWidth, RowHeight, Gutter } = this;
+    const Left = Math.round((At % Columns) * ColumnWidth);
+    const Up = Math.floor(At / Columns) * RowHeight;
+    Element.style.transform = `translate(${Left}px, ${Up}px)`;
+    if (Gutter) Element.style.width = `${Math.floor(ColumnWidth - Gutter)}px`;
+  }
+
+  /**
+   * Nothing is made again for it: the dialog grows as the tab opens, and what is under
+   * the mouse between two clicks has to stay the same thing.
+   */
+  private Resize(): void {
+    if (this.Look === 'grid') for (const [At, Element] of this.Drawn) this.Place(Element, At);
+    this.Draw();
   }
 
   private Redraw(): void {
@@ -164,9 +205,9 @@ export class FilesList {
   }
 
   private Draw(): void {
-    const { Columns, RowHeight, Drawn, Scroller } = this;
+    const { Columns, RowHeight, Gutter, Drawn, Scroller } = this;
     const Rows = Math.ceil(this.Shown.length / Columns);
-    this.Body.style.height = `${Rows * RowHeight}px`;
+    this.Body.style.height = `${Math.max(0, Rows * RowHeight - Gutter)}px`;
     const From = Math.max(0, Math.floor(Scroller.scrollTop / RowHeight) - SPARE_ROWS) * Columns;
     const Seen = Math.ceil(Scroller.clientHeight / RowHeight) + 2 * SPARE_ROWS;
     const To = Math.min(this.Shown.length, From + Seen * Columns);
@@ -176,15 +217,11 @@ export class FilesList {
       Element.remove();
       Drawn.delete(At);
     }
-    const Width = this.Look === 'grid' ? this.Body.clientWidth / Columns : 0;
     const Made: HTMLElement[] = [];
     for (let At = From; At < To; At += 1) {
       if (Drawn.has(At)) continue;
       const Element = this.Make(this.Shown[At]!, At);
-      const Row = Math.floor(At / Columns);
-      const Left = Math.round((At % Columns) * Width);
-      Element.style.transform = `translate(${Left}px, ${Row * RowHeight}px)`;
-      if (Width) Element.style.width = `${Math.floor(Width)}px`;
+      this.Place(Element, At);
       Drawn.set(At, Element);
       Made.push(Element);
     }
@@ -271,9 +308,9 @@ export class FilesList {
   Reveal(Name: string): void {
     const At = this.Index.get(Name);
     if (At === undefined) return;
-    const { RowHeight, Scroller, Top } = this;
+    const { RowHeight, Scroller } = this;
     const Y = Math.floor(At / this.Columns) * RowHeight;
-    const Room = Scroller.clientHeight - Top;
+    const Room = Scroller.clientHeight - this.Top - this.Gutter;
     if (Y < Scroller.scrollTop) Scroller.scrollTop = Y;
     else if (Y + RowHeight > Scroller.scrollTop + Room) Scroller.scrollTop = Y + RowHeight - Room;
     this.Draw();
@@ -370,10 +407,15 @@ export class FilesList {
         if (this.Head.contains(Event.target as Node)) return;
         // On the scroll bar.
         if (Event.target === Scroller && Event.offsetX >= Scroller.clientWidth) return;
+        this.IsPressed = Event.button === 0;
         this.PressDown(Event);
       },
       { signal }
     );
+    // Let go of anywhere.
+    for (const Type of ['pointerup', 'pointercancel', 'blur'] as const) {
+      window.addEventListener(Type, () => (this.IsPressed = false), { signal, capture: true });
+    }
     Scroller.addEventListener(
       'pointermove',
       (Event) => {
@@ -462,17 +504,14 @@ export class FilesList {
       height: `${Math.min(Down, Math.max(this.Body.clientHeight, Scroller.clientHeight)) - Up}px`,
     });
     this.LassoBox.classList.remove('d-none');
-    const { Columns, RowHeight } = this;
-    const Width = Bounds.width / Columns;
     const Names = new Set(Band.Kept);
-    const LastRow = Math.min(Math.floor(Down / RowHeight), Math.ceil(this.Shown.length / Columns));
-    for (let Row = Math.floor(Up / RowHeight); Row <= LastRow; Row += 1) {
-      for (
-        let Column = Math.floor(Left / Width);
-        Column <= Math.floor(Right / Width);
-        Column += 1
-      ) {
-        const Item = Column < Columns ? this.Shown[Row * Columns + Column] : undefined;
+    const { Columns, Gutter } = this;
+    const [FirstRow, LastRow] = Touched(Up, Down, this.RowHeight, Gutter);
+    const [FirstColumn, LastColumn] = Touched(Left, Right, this.ColumnWidth, Gutter);
+    const Ends = Math.min(LastRow, Math.ceil(this.Shown.length / Columns));
+    for (let Row = FirstRow; Row <= Ends; Row += 1) {
+      for (let Column = FirstColumn; Column <= Math.min(LastColumn, Columns - 1); Column += 1) {
+        const Item = this.Shown[Row * Columns + Column];
         if (Item) Names.add(Item.Name);
       }
     }

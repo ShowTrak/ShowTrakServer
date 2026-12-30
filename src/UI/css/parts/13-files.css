@@ -296,8 +296,9 @@
 }
 
 .files-scroller.is-grid .files-body {
-  min-height: calc(100% - 0.75rem);
-  margin: 0.375rem;
+  min-height: calc(100% - 16px);
+  /* GUTTER_PX of js/app/lib/files-list.ts */
+  margin: 8px;
 }
 
 .files-item {
