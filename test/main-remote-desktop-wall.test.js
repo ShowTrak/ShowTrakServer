@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
+const fs = require('node:fs');
 const path = require('node:path');
 
 const { loadWithMocks } = require('../test-support/load-with-mocks');
@@ -187,4 +188,17 @@ test('it opens where it was, and its place is written once, when it closes', asy
   await H.OpenWallWindow();
   assert.deepEqual(H.made[1].Options.x, 5);
   assert.deepEqual(H.made[1].Options.width, 900);
+});
+
+test("the system's window buttons are on the colour of the page's own title bar", async (t) => {
+  if (process.platform === 'darwin') return t.skip('macOS draws them on the page itself');
+  const H = load();
+  await H.OpenWallWindow();
+  const { color } = H.made[0].Options.titleBarOverlay;
+  const Css = fs.readFileSync(
+    path.join(__dirname, '..', 'src', 'UI', 'css', 'parts', '01-base.css'),
+    'utf8'
+  );
+  const Parts = /--surface-2-rgb:\s*(\d+)\s+(\d+)\s+(\d+)/.exec(Css).slice(1, 4).map(Number);
+  assert.equal(color, `#${Parts.map((Part) => Part.toString(16).padStart(2, '0')).join('')}`);
 });

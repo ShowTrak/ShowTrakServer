@@ -20,6 +20,9 @@ import { StorePlace, type WindowPlace } from './window-places';
 
 const Logger = CreateLogger('Main');
 
+// What the page paints its title bar with (--surface-2): the system's buttons lie in it.
+const TITLE_BAR_COLOUR = '#1d1a2f';
+
 export interface SideWindowOptions {
   /** Until its page has one of its own. */
   Title: string;
@@ -53,7 +56,7 @@ export function CreateSideWindow(Options: SideWindowOptions): ElectronBrowserWin
     // system's buttons where macOS does not draw them already.
     ...(process.platform === 'darwin'
       ? {}
-      : { titleBarOverlay: { color: '#161618', symbolColor: '#ffffff', height: 32 } }),
+      : { titleBarOverlay: { color: TITLE_BAR_COLOUR, symbolColor: '#ffffff', height: 32 } }),
   });
   applyWindowSecurityGuards(Window);
   applyWindowZoomShortcuts(Window, {
