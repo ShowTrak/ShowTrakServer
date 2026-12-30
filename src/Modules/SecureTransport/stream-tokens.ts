@@ -1,13 +1,14 @@
-// One-time tokens for Remote Desktop's stream connection.
+// One-time tokens for the connections a client makes beside its main one: Remote
+// Desktop's picture, and file transfers.
 //
 // The server hands one to a client over its proven main connection; whoever
-// presents it on a new connection is that client's picture source, for that one
-// session. It is good for one connection and for a short while, is held here only
+// presents it on a new connection is that client, for that one session or
+// transfer. It is good for one connection and for a short while, is held here only
 // as a hash, and never leaves this module otherwise: not in a log, not in the
 // audit log, not in an error.
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 
-/** How long a client has to use one (docs/remote-desktop.md). */
+/** How long a client has to use one (docs/remote-desktop.md, docs/file-transfer.md). */
 export const TOKEN_LIFETIME_MS = 20_000;
 
 const Hash = (Token: string): Buffer => createHash('sha256').update(Token).digest();

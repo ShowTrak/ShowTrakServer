@@ -53,6 +53,7 @@ import { Manager as BroadcastManager } from '../Broadcast';
 import { Manager as ClientManager } from '../ClientManager';
 import type { Client } from '../ClientManager/client';
 import { CreateLogger } from '../Logger';
+import { CreateTokenStore, TOKEN_LIFETIME_MS } from '../SecureTransport/stream-tokens';
 import { Manager as SettingsManager } from '../SettingsManager';
 import { Manager as SocketValidation } from '../SocketValidation';
 import { Fail, Ok } from '../Utils';
@@ -60,7 +61,6 @@ import { RecordClosed, RecordControl, RecordOpened } from './audit';
 import type { StreamEndpoint } from './endpoint';
 import { AskClient, ResolveDisplay } from './request';
 import type { Offer, RemoteDesktopSink, RemoteDesktopSocket, Session } from './session';
-import { CreateTokenStore, TOKEN_LIFETIME_MS } from './tokens';
 import { CreateWallScheduler, type WallRequest, type WallSink } from './wall';
 
 const Logger = CreateLogger('RemoteDesktop');

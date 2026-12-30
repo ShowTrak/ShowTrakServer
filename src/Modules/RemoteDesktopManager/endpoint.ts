@@ -14,24 +14,13 @@ import { WebSocketServer, type WebSocket } from 'ws';
 
 import { CreateLogger } from '../Logger';
 import { IsEncryptedSocket } from '../SecureTransport/listener';
+import { RefuseUpgrade } from '../SecureTransport/refuse-upgrade';
 import { REMOTE_DESKTOP_MAX_FRAME_BYTES } from '../SocketValidation/remote-desktop-payloads';
 
 const Logger = CreateLogger('RemoteDesktop');
 
 // Whatever knocks here without a token may do so all day.
 const REFUSAL_LOG_INTERVAL_MS = 10_000;
-
-const STATUS_TEXT: Record<number, string> = { 400: 'Bad Request', 401: 'Unauthorized' };
-
-function Refuse(Socket: Duplex, Status: number): void {
-  const Text = STATUS_TEXT[Status];
-  Socket.on('error', () => Socket.destroy());
-  Socket.once('finish', () => Socket.destroy());
-  Socket.end(
-    `HTTP/1.1 ${Status} ${Text}\r\nConnection: close\r\nContent-Type: text/plain\r\n` +
-      `Content-Length: ${Buffer.byteLength(Text ?? '')}\r\n\r\n${Text}`
-  );
-}
 
 export interface StreamEndpoint {
   Handle(Request: IncomingMessage, Socket: Duplex, Head: Buffer): void;
@@ -81,7 +70,7 @@ export function CreateStreamEndpoint(Options: {
     Handle(Request, Socket, Head) {
       if (!IsEncryptedSocket(Request.socket)) {
         NoteRefusal(Request, 'the connection is not encrypted');
-        Refuse(Socket, 400);
+        RefuseUpgrade(Socket, 400);
         return;
       }
       // A small message (a pointer move, an acknowledgement) must not wait to be

@@ -23,6 +23,7 @@ import { Manager as IdentifyManager } from '../IdentifyManager';
 import { Manager as SocketValidation } from '../SocketValidation';
 import { Manager as BroadcastManager } from '../Broadcast';
 import { Manager as TerminalManager } from '../TerminalManager';
+import { Manager as FileTransferManager } from '../FileTransferManager';
 import { Manager as RemoteDesktopManager } from '../RemoteDesktopManager';
 import { Manager as ElevationManager } from '../ElevationManager';
 import { IsEncryptedSocket } from '../SecureTransport/listener';
@@ -60,6 +61,7 @@ import {
 import {
   RegisterExecutionHandlers,
   ResumeDeployment,
+  RegisterFileTransferHandlers,
   RegisterRemoteDesktopHandlers,
   RegisterTerminalAndElevationHandlers,
 } from './client-namespace-operations';
@@ -135,6 +137,7 @@ function RegisterDisconnectHandler({ Namespace, socket, GuardedOn }: ClientConne
     } catch (Err) {
       Logger.error('Failed to end Remote Desktop sessions on disconnect:', Err);
     }
+    FileTransferManager.HandleDisconnect(socket);
     // The same for what it said about administrator rights: the next
     // connection says it again.
     try {
@@ -325,6 +328,7 @@ function SetupClientNamespace(io: ClientNamespaceServer) {
     RegisterDisconnectHandler(Connection);
     RegisterTerminalAndElevationHandlers(Connection);
     RegisterRemoteDesktopHandlers(Connection);
+    RegisterFileTransferHandlers(Connection);
     RegisterExecutionHandlers(Connection);
     ResumeDeployment(Connection);
   });

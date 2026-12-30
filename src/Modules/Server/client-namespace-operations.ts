@@ -8,6 +8,7 @@ import { Manager as ScriptExecutionManager } from '../ScriptExecutionManager';
 import { Manager as IdentifyManager } from '../IdentifyManager';
 import { Manager as SocketValidation } from '../SocketValidation';
 import { Manager as TerminalManager } from '../TerminalManager';
+import { Manager as FileTransferManager } from '../FileTransferManager';
 import { Manager as RemoteDesktopManager } from '../RemoteDesktopManager';
 import { Manager as ElevationManager } from '../ElevationManager';
 import { IsOwnRequest } from './client-answers';
@@ -81,6 +82,18 @@ function RegisterRemoteDesktopHandlers({ socket, GuardedOn }: ClientConnection):
     ],
     (SessionID: string, Info: ReturnType<typeof SocketValidation.RemoteDesktopExit>) => {
       RemoteDesktopManager.HandleExit(socket, SessionID, Info);
+    }
+  );
+}
+
+// --- File transfers (see FileTransferManager) ------------------------------------
+// What this client takes part in. The files have a connection of their own.
+function RegisterFileTransferHandlers({ socket, GuardedOn }: ClientConnection): void {
+  GuardedOn(
+    'FileTransferAvailability',
+    (Availability) => [SocketValidation.FileTransferAvailability(Availability)],
+    (Availability: ReturnType<typeof SocketValidation.FileTransferAvailability>) => {
+      if (socket.Adopted) FileTransferManager.SetAvailability(socket, Availability);
     }
   );
 }
@@ -184,6 +197,7 @@ function RegisterExecutionHandlers({ socket, GuardedOn }: ClientConnection): voi
 export {
   RegisterExecutionHandlers,
   ResumeDeployment,
+  RegisterFileTransferHandlers,
   RegisterRemoteDesktopHandlers,
   RegisterTerminalAndElevationHandlers,
 };

@@ -277,7 +277,7 @@ function RegisterCapabilitiesHandler({ Namespace, socket, GuardedOn }: ClientCon
       // Terminal: this server understands the Live Terminal events. Said
       // whether or not the feature is switched on, so a client's answer is
       // already here when the operator switches it on.
-      // RemoteDesktop: the same, for the Remote Desktop events.
+      // RemoteDesktop, FileTransfer: the same, for their events.
       // Elevation: this server can ask for a script to be run as
       // administrator, and wants to know whether the client can.
       // Services: it takes Services and ServiceDelta; a client looks at its
@@ -288,6 +288,7 @@ function RegisterCapabilitiesHandler({ Namespace, socket, GuardedOn }: ClientCon
         Terminal: true,
         Elevation: true,
         RemoteDesktop: true,
+        FileTransfer: true,
         Services: true,
         ...(Offer ? { Secure: Offer } : {}),
       });

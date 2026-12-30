@@ -46,6 +46,7 @@ import type {
   ServiceControlRequest,
 } from '@showtrak/protocol';
 import { Manager as IdentifyManager } from '../IdentifyManager';
+import { Manager as FileTransferManager } from '../FileTransferManager';
 import { Manager as RemoteDesktopManager } from '../RemoteDesktopManager';
 import { RunWithAuditSource } from '../AuditLog/source';
 import { IsFromAnotherSite } from './cross-site';
@@ -268,8 +269,10 @@ const io = new WebServer<ClientToServerEvents, ServerToClientEvents>(Server, {
 // (docs/remote-desktop.md in the shared protocol). Everything about it, the code that
 // answers included, is loaded when the first one is asked for.
 Server.on('upgrade', (req, socket, head) => {
-  if ((req.url || '').split('?', 1)[0] !== '/remote-desktop/stream') return;
-  RemoteDesktopManager.HandleUpgrade(req, socket, head);
+  const Path = (req.url || '').split('?', 1)[0];
+  if (Path === '/remote-desktop/stream') RemoteDesktopManager.HandleUpgrade(req, socket, head);
+  // And so has a file transfer (docs/file-transfer.md).
+  else if (Path === '/files/stream') FileTransferManager.HandleUpgrade(req, socket, head);
 });
 
 // The ScriptExecutionManager owns the per-client sequential queue and decides

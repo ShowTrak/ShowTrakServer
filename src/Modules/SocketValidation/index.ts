@@ -51,6 +51,12 @@ import {
   TerminalSessionID,
 } from './terminal-payloads';
 import {
+  FileTransferAvailability,
+  FileTransferEnd,
+  FileTransferResult,
+  FileTransferStartResult,
+} from './file-transfer-payloads';
+import {
   RemoteDesktopAvailability,
   RemoteDesktopExit,
   RemoteDesktopFrame,
@@ -295,4 +301,8 @@ export const Manager = {
   RemoteDesktopStillResult,
   RemoteDesktopSourceMessage,
   RemoteDesktopFrame,
+  FileTransferAvailability,
+  FileTransferStartResult,
+  FileTransferResult,
+  FileTransferEnd,
 };

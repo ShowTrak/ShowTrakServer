@@ -34,6 +34,7 @@ import { Manager as NetworkInterfaces } from '../Modules/NetworkInterfaces';
 import { Manager as DBManager } from '../Modules/DB';
 import { Manager as AuditLog } from '../Modules/AuditLog';
 import { Manager as TerminalManager } from '../Modules/TerminalManager';
+import { Manager as FileTransferManager } from '../Modules/FileTransferManager';
 import { Manager as RemoteDesktopManager } from '../Modules/RemoteDesktopManager';
 
 const Logger = CreateLogger('Main');
@@ -333,11 +334,17 @@ async function runShutdownCleanup(): Promise<void> {
     Logger.error('FreeKiosk terminal shutdown cleanup failed:', Err);
   }
 
-  // Both before the audit log closes: each session's end is recorded in it.
+  // These before the audit log closes: each session's end is recorded in it.
   try {
     await TerminalManager.CloseAll();
   } catch (Err) {
     Logger.error('Live Terminal shutdown cleanup failed:', Err);
+  }
+
+  try {
+    await FileTransferManager.CloseAll();
+  } catch (Err) {
+    Logger.error('File transfer shutdown cleanup failed:', Err);
   }
 
   try {

@@ -18,6 +18,8 @@ import type {
   ServiceControlRequest,
   CriticalStorageVolumePayload,
   CriticalUSBConditionOptions,
+  FileTransferPurpose,
+  FileTransferWhenDone,
   RemoteDesktopInputEvent,
   RemoteDesktopQuality,
 } from '@showtrak/protocol';
@@ -184,6 +186,13 @@ export interface IPCValidationManager {
     MaxWidth: number;
     MaxHeight: number;
   } | null;
+
+  // File transfers (file-transfer-validators.ts)
+  FileTransferID(value: unknown): string;
+  FileTransferPurpose(value: unknown): FileTransferPurpose;
+  FileTransferWhenDone(value: unknown): FileTransferWhenDone;
+  /** Absolute paths on this machine. */
+  FileTransferPaths(value: unknown): string[];
 }
 
 const Manager = {} as IPCValidationManager;
@@ -201,6 +210,7 @@ import registerVariableValidators from './variable-validators';
 import registerAudioValidators from './audio-validators';
 import registerFogValidators from './fog-validators';
 import registerSystemValidators from './system-validators';
+import registerFileTransferValidators from './file-transfer-validators';
 import registerRemoteDesktopValidators from './remote-desktop-validators';
 
 registerClientValidators(Manager);
@@ -215,5 +225,6 @@ registerAudioValidators(Manager);
 registerFogValidators(Manager);
 registerSystemValidators(Manager);
 registerRemoteDesktopValidators(Manager);
+registerFileTransferValidators(Manager);
 
 export { Manager };

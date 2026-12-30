@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const {
   CreateTokenStore,
   TOKEN_LIFETIME_MS,
-} = require('../dist/Modules/RemoteDesktopManager/tokens');
+} = require('../dist/Modules/SecureTransport/stream-tokens');
 
 test('a token is long, new every time, and for the session it was made for', () => {
   const Store = CreateTokenStore();

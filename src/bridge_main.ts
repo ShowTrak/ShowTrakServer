@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type {
   ExecutionOutputView,
   OSCBulkActionType,
@@ -245,6 +245,10 @@ const INVOKE_CHANNEL_LIST = [
   'RemoteDesktop:TakeOver',
   'RemoteDesktop:OpenWall',
   'RemoteDesktop:SetWall',
+  'FileTransfer:Prepare',
+  'FileTransfer:Start',
+  'FileTransfer:Cancel',
+  'FileTransfer:Watch',
   'MonitorLiveLevels:Open',
   'MonitorLiveLevels:Close',
   'MonitorLiveLevels:Set',
@@ -311,6 +315,7 @@ const SUBSCRIBE_CHANNEL_LIST = [
   'RemoteDesktop:Event',
   'RemoteDesktop:Exit',
   'RemoteDesktop:Still',
+  'FileTransfer:Changed',
   'MonitorLiveLevels:Frames',
   'MonitorTileLevels:Frames',
   'RainbowModeUpdated',
@@ -712,6 +717,14 @@ const API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI = {
   OpenRemoteDesktopWall: async () => invoke('RemoteDesktop:OpenWall'),
   SetRemoteDesktopWall: async (Request) => invoke('RemoteDesktop:SetWall', Request),
   OnRemoteDesktopStill: (Callback) => subscribe('RemoteDesktop:Still', Callback),
+  PathOfDroppedFile: (Dropped) => webUtils.getPathForFile(Dropped as File),
+  PrepareFileTransfer: async (UUID, Purpose, Paths) =>
+    invoke('FileTransfer:Prepare', UUID, Purpose, Paths),
+  StartFileTransfer: async (TransferID, WhenDone) =>
+    invoke('FileTransfer:Start', TransferID, WhenDone),
+  CancelFileTransfer: async (TransferID) => invoke('FileTransfer:Cancel', TransferID),
+  GetFileTransfers: async (UUID) => invoke('FileTransfer:Watch', UUID),
+  OnFileTransferChanged: (Callback) => subscribe('FileTransfer:Changed', Callback),
   OpenMonitorLiveLevels: async (TargetID) => invoke('MonitorLiveLevels:Open', TargetID),
   CloseMonitorLiveLevels: async () => invoke('MonitorLiveLevels:Close'),
   SetMonitorLiveLevel: async (TargetID, CheckID, ChannelID, Change, Final) =>

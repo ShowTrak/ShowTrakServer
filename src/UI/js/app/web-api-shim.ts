@@ -643,6 +643,14 @@ function liveFeedMethods(socket: WebUiSocket, rpc: Rpc, sub: Sub) {
     OpenRemoteDesktopWall: async () => rpc('RemoteDesktop:OpenWall'),
     SetRemoteDesktopWall: async (Request) => rpc('RemoteDesktop:SetWall', Request),
     OnRemoteDesktopStill: noSub,
+    PathOfDroppedFile: () => '',
+    PrepareFileTransfer: async (UUID, Purpose, Paths) =>
+      rpc('FileTransfer:Prepare', UUID, Purpose, Paths),
+    StartFileTransfer: async (TransferID, WhenDone) =>
+      rpc('FileTransfer:Start', TransferID, WhenDone),
+    CancelFileTransfer: async (TransferID) => rpc('FileTransfer:Cancel', TransferID),
+    GetFileTransfers: async () => [],
+    OnFileTransferChanged: noSub,
     OpenMonitorLiveLevels: async (TargetID) => {
       LiveLevelsTarget = TargetID;
       return OpenStream<MonitorLiveLevelsSnapshot>(socket, 'monitorlive:open', TargetID);
