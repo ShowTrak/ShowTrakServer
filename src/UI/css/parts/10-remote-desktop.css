@@ -463,15 +463,7 @@
   transition-timing-function: ease-out;
 }
 
-/* What comes after View and Control with control takes its room to the right of them, where
-   there is any: they stay under the mouse that was just used on them. */
-@container remote-desktop (min-width: 50rem) {
-  .remote-desktop-top:has([data-rd='typing']:not(.d-none)) {
-    right: calc(0.5rem - 2 * var(--rd-size) - 1rem);
-  }
-}
-
-/* Closer together where there is not, and still on one line. */
+/* Closer together where there is little room, and still on one line. */
 @container remote-desktop (max-width: 49.99rem) {
   .remote-desktop-bar,
   .remote-desktop-tools {
