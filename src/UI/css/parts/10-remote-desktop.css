@@ -573,6 +573,12 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
   margin-top: 0;
 }
 
+/* No session, no figures: no room kept for them either. */
+.remote-desktop.is-floating:not(.has-picture)
+  .remote-desktop-note:has(.remote-desktop-note-text:empty) {
+  display: none;
+}
+
 .remote-desktop-note-text {
   min-width: 0;
   overflow: hidden;

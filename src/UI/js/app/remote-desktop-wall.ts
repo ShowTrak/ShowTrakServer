@@ -1,7 +1,7 @@
 // The wall of client screens (remote-desktop-wall.html): a small picture of every
 // client that can show its screen, a few seconds old at most, in a window of its
 // own. A click on one opens it live, in the same window, or in one of its own with
-// the button beside its name.
+// the button in its corner.
 //
 // This is a page by itself, with none of the main window's modules: it hears of
 // clients, groups and settings, and nothing else. Pictures are only asked for
@@ -98,6 +98,7 @@ function CreateTile(UUID: string): TileParts {
       <canvas class="screen-tile-canvas d-none" width="1" height="1"></canvas>
       <span class="screen-tile-message">Waiting for a picture...</span>
     </button>
+    <button type="button" class="screen-tile-popout"></button>
     <div class="screen-tile-foot">
       <div class="screen-tile-words">
         <div class="screen-tile-name"></div>
@@ -107,7 +108,6 @@ function CreateTile(UUID: string): TileParts {
         </div>
       </div>
       <select class="form-select form-select-sm screen-tile-screen" aria-label="Screen"></select>
-      <button type="button" class="btn btn-sm btn-light screen-tile-popout"></button>
     </div>`;
   const Part = <T extends HTMLElement>(Name: string) =>
     Root.querySelector<T>(`.screen-tile-${Name}`)!;

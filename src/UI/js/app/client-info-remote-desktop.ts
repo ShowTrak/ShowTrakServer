@@ -77,6 +77,8 @@ function EnsureView(): RemoteDesktopView | null {
   View = new RemoteDesktopView(Host, {
     FeatureEnabled: RemoteDesktopEnabled,
     Enlarge: { IsEnlarged, Toggle: () => SetEnlarged(!IsEnlarged()) },
+    // Popped out: what stays behind is one line, which needs no whole window.
+    OnMoved: () => SetEnlarged(false),
   });
   return View;
 }
