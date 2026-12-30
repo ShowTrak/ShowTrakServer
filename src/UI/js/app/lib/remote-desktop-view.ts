@@ -25,7 +25,7 @@ import {
 } from '../../../../common/remote-desktop';
 import { RemoteDesktopControl } from './remote-desktop-control';
 import { RemoteDesktopFiles } from './remote-desktop-files';
-import type { Box } from './remote-desktop-geometry';
+import type { Box, Size } from './remote-desktop-geometry';
 import { DrawNote, DrawPicture, PlacePicture } from './remote-desktop-draw';
 import { RemoteDesktopIsland } from './remote-desktop-island';
 import { DetectKeyPlatform, LetGoLabel } from './remote-desktop-keys';
@@ -44,6 +44,7 @@ import {
   type ViewerModel,
 } from './remote-desktop-model';
 import {
+  ErrorOf,
   IsAtTopOfScreen,
   ReadPaste,
   StoredPinned,
@@ -70,17 +71,14 @@ export interface RemoteDesktopViewHooks {
   OnMoved?(): void;
   /** Control was taken, or let go of. */
   OnControl?(On: boolean): void;
+  /** The shape of the monitor being shown, in its own pixels if they are known. */
+  OnMonitor?(Pixels: Size | null): void;
 }
 
 type Early =
   | { Frame: RemoteDesktopFramePush }
   | { Event: RemoteDesktopEventPush }
   | { Exit: RemoteDesktopExitPush };
-
-/** The error of a `[error, result]` answer, if it has one. */
-function ErrorOf(Answer: unknown): string | null {
-  return Array.isArray(Answer) && Answer[0] ? String(Answer[0]) : null;
-}
 
 export class RemoteDesktopView {
   readonly Parts: ViewerParts = CreateViewerParts();
@@ -728,6 +726,9 @@ export class RemoteDesktopView {
     const Signature = JSON.stringify([Model, Extra, this.Picture !== null]);
     if (Signature === this.Rendered) return;
     this.Rendered = Signature;
+    // Not reported yet by a client that has just come online: then the picture tells.
+    const { Pixels } = Screens.find((Screen) => Screen.Number === Extra.Shown) ?? {};
+    this.Hooks.OnMonitor?.(Pixels ?? this.Picture);
     const Controlling = Model.InControl || Extra.Asked;
     if (Controlling !== this.ToldControl) {
       this.ToldControl = Controlling;

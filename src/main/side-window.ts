@@ -22,6 +22,8 @@ const Logger = CreateLogger('Main');
 
 // What the page paints its title bar with (--surface-2): the system's buttons lie in it.
 const TITLE_BAR_COLOUR = '#1d1a2f';
+/** How high that is (.side-title). */
+export const SIDE_TITLE_HEIGHT = 32;
 
 export interface SideWindowOptions {
   /** Until its page has one of its own. */
@@ -60,8 +62,14 @@ export function CreateSideWindow(Options: SideWindowOptions): ElectronBrowserWin
     // system's buttons. macOS draws them already: there it is only for the page to know
     // how much of the title bar they leave.
     ...(process.platform === 'darwin'
-      ? { titleBarOverlay: { height: 32 } }
-      : { titleBarOverlay: { color: TITLE_BAR_COLOUR, symbolColor: '#ffffff', height: 32 } }),
+      ? { titleBarOverlay: { height: SIDE_TITLE_HEIGHT } }
+      : {
+          titleBarOverlay: {
+            color: TITLE_BAR_COLOUR,
+            symbolColor: '#ffffff',
+            height: SIDE_TITLE_HEIGHT,
+          },
+        }),
   });
   applyWindowSecurityGuards(Window);
   applyWindowZoomShortcuts(Window, {

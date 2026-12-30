@@ -20,6 +20,7 @@ import {
   type RemoteDesktopBlockReason,
   type RemoteDesktopSubject,
 } from '../../../../common/remote-desktop';
+import type { Size } from './remote-desktop-geometry';
 
 /** What the viewer reads of a client. */
 export interface RemoteDesktopClient extends RemoteDesktopSubject {
@@ -57,7 +58,16 @@ export interface ScreenOption {
   Name: string;
   /** "1920x1080", or nothing. */
   Size: string;
+  Pixels: Size | null;
   Primary: boolean;
+}
+
+/** What a monitor has, in its own pixels. */
+function PixelsOf(Display: ScreenReport): Size | null {
+  const Scale = Number(Display.ScaleFactor) > 0 ? Number(Display.ScaleFactor) : 1;
+  const Width = Math.round(Number(Display.Width) * Scale);
+  const Height = Math.round(Number(Display.Height) * Scale);
+  return Width > 0 && Height > 0 ? { Width, Height } : null;
 }
 
 /** The client's monitors, in the order and by the numbers Identify paints. */
@@ -67,10 +77,8 @@ export function ScreenOptions(
   const Options = new Map<number, ScreenOption>();
   for (const Display of Array.isArray(Displays) ? (Displays as readonly ScreenReport[]) : []) {
     if (!Display || Display.IsConnected === false || !(Display.ScreenNumber > 0)) continue;
-    const Scale = Number(Display.ScaleFactor) > 0 ? Number(Display.ScaleFactor) : 1;
-    const Width = Math.round(Number(Display.Width) * Scale);
-    const Height = Math.round(Number(Display.Height) * Scale);
-    const Size = Width > 0 && Height > 0 ? `${Width}x${Height}` : '';
+    const Pixels = PixelsOf(Display);
+    const Size = Pixels ? `${Pixels.Width}x${Pixels.Height}` : '';
     const Label = `Screen ${Display.ScreenNumber}${Size && ` (${Size})`}`;
     const Name = typeof Display.Label === 'string' ? Display.Label.trim() : '';
     Options.set(Display.ScreenNumber, {
@@ -80,6 +88,7 @@ export function ScreenOptions(
       Title: Name ? `${Label} - ${Name}` : Label,
       Name,
       Size,
+      Pixels,
       Primary: Display.Primary === true,
     });
   }

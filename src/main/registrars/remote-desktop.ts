@@ -22,6 +22,7 @@ import {
   Manager as RemoteDesktopManager,
   type RemoteDesktopSink,
 } from '../../Modules/RemoteDesktopManager';
+import { getPopoutWindow } from '../app-window';
 import { RPC } from '../rpc';
 import {
   CreateStreamTracker,
@@ -77,6 +78,10 @@ function WatchVisibility(Sender: StreamSender): boolean {
   return Visible();
 }
 
+/** Not loaded before a client is popped out for the first time. */
+const PopoutModule = () =>
+  require('../remote-desktop-popout') as typeof import('../remote-desktop-popout');
+
 function registerSession(): void {
   RPC.handle(
     'RemoteDesktop:Open',
@@ -96,7 +101,17 @@ function registerSession(): void {
         return [Message(Err, 'A client is required.'), null];
       }
       Windows.Track(Sender);
-      return RemoteDesktopManager.Open(Target, Wanted, StreamKeyOf(Sender), SinkTo(Sender));
+      const Opened = await RemoteDesktopManager.Open(
+        Target,
+        Wanted,
+        StreamKeyOf(Sender),
+        SinkTo(Sender)
+      );
+      // Another monitor in the client's own window, which has the shape of the one it shows.
+      if (Opened[1] && getPopoutWindow(Target)?.webContents.id === Sender.id) {
+        await PopoutModule().ShapePopoutWindow(Target, Opened[1].ScreenNumber);
+      }
+      return Opened;
     }
   );
 
@@ -177,9 +192,7 @@ function registerPopout(): void {
       } catch (Err) {
         return [Message(Err, 'A client is required.'), null];
       }
-      const Popout =
-        require('../remote-desktop-popout') as typeof import('../remote-desktop-popout');
-      return Popout.OpenPopoutWindow(Target, Screen);
+      return PopoutModule().OpenPopoutWindow(Target, Screen);
     }
   );
 

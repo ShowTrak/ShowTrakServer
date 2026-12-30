@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 const {
   ButtonChanges,
   FitPicture,
+  FitRoom,
   PointOnPicture,
   WheelNotches,
 } = require('../dist-test/UI/js/app/lib/remote-desktop-geometry.js');
@@ -92,12 +93,37 @@ test('a picture fills its pane in its own shape, centred on whole pixels', () =>
   assert.deepEqual(Upright, { X: 230, Y: 0, Width: 540, Height: 960 });
 });
 
-test('a pane a little larger than the picture shows it at its own size, which is sharp', () => {
-  const Picture = { Width: 1920, Height: 1080 };
-  const Near = FitPicture(Picture, { Width: 1960, Height: 1110 });
-  assert.deepEqual([Near.Width, Near.Height], [1920, 1080]);
-  const Far = FitPicture(Picture, { Width: 2560, Height: 1440 });
-  assert.deepEqual([Far.Width, Far.Height], [2560, 1440]);
+test('a pane that misses the shape by a rounding is filled, and never a picture at its own size', () => {
+  const Picture = { Width: 1280, Height: 720 };
+  const In = (Width, Height) => {
+    const { X, Y, ...Size } = FitPicture(Picture, { Width, Height });
+    return [X, Y, Size.Width, Size.Height];
+  };
+  assert.deepEqual(In(1315, 741), [0, 0, 1315, 741]);
+  assert.deepEqual(In(1315, 745), [0, 2, 1315, 740]);
+  assert.deepEqual(In(1960, 1110), [0, 3, 1960, 1103]);
+  assert.deepEqual(In(1281, 720), [0, 0, 1280, 720]);
+});
+
+test('the room for a monitor has its shape, whatever the shape of what there is', () => {
+  const Least = { Width: 672, Height: 320 };
+  const Fit = (Monitor, Room, Scale = 1) => {
+    const [Own, There] = [Monitor, Room].map(([Width, Height]) => ({ Width, Height }));
+    const { Width, Height } = FitRoom(Own, There, Least, Scale);
+    return [Width, Height];
+  };
+  assert.deepEqual(Fit([1920, 1080], [1316, 780]), [1316, 740]);
+  assert.deepEqual(Fit([1920, 1080], [1316, 540]), [960, 540]);
+  assert.deepEqual(Fit([3440, 1440], [1316, 780]), [1316, 551]);
+  // At its own size where that is nearly all of it, and in the screen's own pixels.
+  assert.deepEqual(Fit([1280, 720], [1316, 780]), [1280, 720]);
+  assert.deepEqual(Fit([2560, 1440], [1316, 780], 2), [1280, 720]);
+  assert.deepEqual(Fit([1920, 1080], [1315, 780], 2), [1315, 739.5]);
+  // The controls need some of it, as far as there is any.
+  assert.deepEqual(Fit([1080, 1920], [1316, 780]), [672, 780]);
+  assert.deepEqual(Fit([1080, 1920], [500, 780]), [500, 780]);
+  assert.deepEqual(Fit([5120, 1440], [700, 440]), [700, 320]);
+  assert.deepEqual(Fit([0, 0], [700, 440]), [700, 440]);
 });
 
 test('a pane with no size, or a picture with none, gives an empty box', () => {

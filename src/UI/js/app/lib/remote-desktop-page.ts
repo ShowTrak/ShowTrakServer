@@ -89,3 +89,8 @@ export async function ReadPaste(): Promise<{ Text: string } | { Why: string }> {
   const Limit = PASTE_LIMIT_CHARS.toLocaleString('en-GB');
   return { Why: `The clipboard has more than ${Limit} characters.` };
 }
+
+/** The error of a `[error, result]` answer, if it has one. */
+export function ErrorOf(Answer: unknown): string | null {
+  return Array.isArray(Answer) && Answer[0] ? String(Answer[0]) : null;
+}

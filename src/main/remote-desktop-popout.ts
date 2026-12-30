@@ -16,6 +16,7 @@ import { FlushClientPushes } from '../Modules/Server/client-push';
 import { Manager as SettingsManager } from '../Modules/SettingsManager';
 import { getMainWindow, getPopoutWindow, setPopoutWindow } from './app-window';
 import { ToRendererClientList } from './broadcast-bridge-clients';
+import { ShapeOf, ShapeWindow } from './popout-shape';
 import { BringToFront, CreateSideWindow } from './side-window';
 import { RecallPlace, type WindowPlace } from './window-places';
 
@@ -64,6 +65,14 @@ function PlaceFor(UUID: string): Partial<WindowPlace> & { width: number; height:
   };
 }
 
+/** The client's window shows this monitor from now on. */
+export async function ShapePopoutWindow(UUID: string, ScreenNumber: number | null): Promise<void> {
+  const [, Client] = await ClientManager.Get(UUID);
+  const Shape = ShapeOf(Client?.DisplayList, ScreenNumber);
+  const Window = getPopoutWindow(UUID);
+  if (Shape && Window) ShapeWindow(Window, Shape);
+}
+
 /** Show a client in its own window, or bring that to the front. */
 export async function OpenPopoutWindow(
   UUID: string,
@@ -93,6 +102,9 @@ export async function OpenPopoutWindow(
   Window.webContents.once('render-process-gone', () => Close(UUID));
   Open.add(UUID);
   setPopoutWindow(UUID, Window);
+  // Before it is shown.
+  const Shape = ShapeOf(Client.DisplayList, ScreenNumber);
+  if (Shape) ShapeWindow(Window, Shape);
   RemoteDesktopManager.SetPoppedOut(UUID, true);
   return [null, true];
 }

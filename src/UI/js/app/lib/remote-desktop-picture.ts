@@ -340,9 +340,12 @@ class CanvasOutput implements PictureOutput {
     if (Width) {
       if (Canvas.width !== Width) Canvas.width = Width;
       if (Canvas.height !== Height) Canvas.height = Height;
-      Context.imageSmoothingEnabled = Width !== Held.Size.Width;
+      const Scaled = Width !== Held.Size.Width;
+      Context.imageSmoothingEnabled = Scaled;
       Context.imageSmoothingQuality = 'high';
-      Context.drawImage(Held.Image, 0, 0, Width, Height);
+      // Scaled, the last row and column come out dark: past the edge with them.
+      const Past = Scaled ? 1 : 0;
+      Context.drawImage(Held.Image, 0, 0, Width + Past, Height + Past);
       if (!this.Shown) this.HasShown();
     }
     this.Hooks.Settle(Held.Seq, true);

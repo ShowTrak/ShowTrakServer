@@ -10625,13 +10625,14 @@ button.audit-entity:hover {
 
 /* --- The tab ---------------------------------------------------------------- */
 
-/* A screen wants all the room there is: 1080p in a dialog is small. */
+/* A screen wants all the room there is: 1080p in a dialog is small. Within that the
+   dialog takes the monitor's shape (lib/remote-desktop-fit.ts). */
 #SHOWTRAK_CLIENT_INFO.is-remote-desktop-tab .modal-dialog {
-  max-width: min(1600px, calc(100vw - 2rem));
+  max-width: var(--rd-dialog-width, min(1600px, calc(100vw - 2rem)));
 }
 
 #SHOWTRAK_CLIENT_INFO.is-remote-desktop-tab .modal-body.is-tabbed {
-  height: calc(100vh - 6.5rem);
+  height: var(--rd-dialog-height, calc(100vh - 6.5rem));
   max-height: 64rem;
 }
 
@@ -10684,7 +10685,11 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
 #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .modal-body.is-tabbed {
   height: 100%;
   max-height: none;
-  padding: 0.5rem;
+  padding: 0;
+}
+
+#SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .remote-desktop {
+  --rd-radius: 0;
 }
 
 #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged #CLIENT_INFO_HEADER,
@@ -10701,6 +10706,9 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
   --rd-control-text: #b9a8f2;
   /* Every control is this tall, and an icon as wide. */
   --rd-size: 1.875rem;
+  /* The corners of the picture, and what it lies on. */
+  --rd-radius: var(--inner-r);
+  --rd-behind: var(--surface-1);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -10954,24 +10962,27 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
   min-height: 6rem;
 }
 
-/* Its round corners do not clip: the picture stays clear of them, and a clip like that is
-   worked out again for every picture, which is half the work of showing one. */
 .remote-desktop-stage {
   position: relative;
   height: 100%;
-  border-radius: 0.5rem;
+  border-radius: var(--rd-radius);
   background: #0c0e11;
   outline: none;
+}
+
+/* Where the place has not the picture's shape, nothing is seen beside it. */
+.remote-desktop.has-picture .remote-desktop-stage {
+  background: none;
 }
 
 .remote-desktop.is-in-control .remote-desktop-stage {
   touch-action: none;
 }
 
-/* What the picture is fitted into, clear of the round corners. */
+/* What the picture is fitted into. */
 .remote-desktop-pane {
   position: absolute;
-  inset: 4px;
+  inset: 0;
 }
 
 .remote-desktop-picture,
@@ -10988,7 +10999,11 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
   visibility: hidden;
 }
 
+/* Rounds the corners of the picture by lying over them in the colour behind it. To clip
+   the picture itself is worked out again for every one, and half the work of showing it. */
 .remote-desktop-frame {
+  border-radius: var(--rd-radius);
+  box-shadow: 0 0 0 1rem var(--rd-behind);
   pointer-events: none;
 }
 
@@ -11058,6 +11073,8 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
 
 /* In full screen and in a client's own window the picture has all there is. */
 .remote-desktop.is-whole {
+  --rd-radius: 0;
+  --rd-behind: #000;
   background: #000;
 }
 
@@ -11066,12 +11083,7 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
 }
 
 .remote-desktop.is-whole .remote-desktop-stage {
-  border-radius: 0;
   background: #000;
-}
-
-.remote-desktop.is-whole .remote-desktop-pane {
-  inset: 0;
 }
 
 /* The controls are an island that comes when it is wanted (lib/remote-desktop-island.ts).
@@ -11474,6 +11486,11 @@ body.wall[data-tile-size='large'] {
   gap: 0.5rem;
   min-height: 0;
   padding: 0.5rem 0.75rem;
+}
+
+/* The colour the picture's corners are rounded with (--rd-behind). */
+body.wall.is-live {
+  background: var(--surface-1);
 }
 
 body.wall.is-live .wall-page {

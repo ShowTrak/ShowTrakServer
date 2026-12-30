@@ -15,9 +15,29 @@ export interface Box extends Size {
   Y: number;
 }
 
-// A pane this little larger than the picture shows it at its own size rather
+// With room for this little more than a monitor has, it is shown at its own size rather
 // than enlarged by a few percent, which would blur it to gain nothing.
 const NEARLY_ITS_OWN_SIZE = 1.06;
+// A pane made for a picture can miss its shape by the rounding of both. It is filled then:
+// a line of background along the picture is seen, this much out of shape is not.
+const ROUNDING_PX = 2;
+
+/**
+ * The room to give a monitor: its shape, as large as fits in what there is, and not
+ * less than what goes over it needs. `Monitor` is in its own pixels, the rest in the
+ * page's, of which each is `Scale` of the screen's.
+ */
+export function FitRoom(Monitor: Size, Room: Size, Least: Size, Scale: number): Size {
+  if (!(Monitor.Width > 0 && Monitor.Height > 0 && Room.Width > 0 && Room.Height > 0)) return Room;
+  const Fit = Math.min(Room.Width / Monitor.Width, Room.Height / Monitor.Height) * Scale;
+  const Shown = Fit >= 1 && Fit < NEARLY_ITS_OWN_SIZE ? 1 : Fit;
+  const Side = (Pixels: number, Lower: number, Upper: number) =>
+    Math.min(Upper, Math.max(Lower, Math.round(Pixels * Shown) / Scale));
+  return {
+    Width: Side(Monitor.Width, Least.Width, Room.Width),
+    Height: Side(Monitor.Height, Least.Height, Room.Height),
+  };
+}
 
 /**
  * Where a picture goes in a pane: whole, in its own shape, centred, and as
@@ -27,10 +47,14 @@ export function FitPicture(Picture: Size, Pane: Size): Box {
   if (!(Picture.Width > 0 && Picture.Height > 0 && Pane.Width > 0 && Pane.Height > 0)) {
     return { X: 0, Y: 0, Width: 0, Height: 0 };
   }
-  const Fit = Math.min(Pane.Width / Picture.Width, Pane.Height / Picture.Height);
-  const Scale = Fit >= 1 && Fit < NEARLY_ITS_OWN_SIZE ? 1 : Fit;
-  const Width = Math.max(1, Math.round(Picture.Width * Scale));
-  const Height = Math.max(1, Math.round(Picture.Height * Scale));
+  const Scale = Math.min(Pane.Width / Picture.Width, Pane.Height / Picture.Height);
+  // At its own size it stays that, to the pixel.
+  const Side = (Own: number, Whole: number) => {
+    const Scaled = Math.max(1, Math.round(Own * Scale));
+    return Scaled !== Own && Whole - Scaled <= ROUNDING_PX ? Whole : Scaled;
+  };
+  const Width = Side(Picture.Width, Pane.Width);
+  const Height = Side(Picture.Height, Pane.Height);
   return {
     X: Math.floor((Pane.Width - Width) / 2),
     Y: Math.floor((Pane.Height - Height) / 2),

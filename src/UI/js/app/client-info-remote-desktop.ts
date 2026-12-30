@@ -18,10 +18,11 @@ import {
   SetClientInfoTabHidden,
 } from './client-info-nav';
 import { closeModal } from './lib/modal';
+import { RemoteDesktopFit } from './lib/remote-desktop-fit';
 import { GetClientRemoteDesktopDisplay } from './lib/remote-desktop-model';
 import { RemoteDesktopView } from './lib/remote-desktop-view';
 import { ConfirmationDialog, Notify } from './lib/toasts';
-import { MODAL_RESIZED_EVENT } from './modal-resize';
+import { IsModalResizing, MODAL_RESIZED_EVENT } from './modal-resize';
 import { OnSettingsChanged, Settings } from './state';
 import { Capabilities } from './state/capabilities';
 import { HandleNonFatalError } from './utils';
@@ -35,6 +36,7 @@ const PAGE_CLASS = 'is-showing-remote-desktop';
 
 // Made when the tab is first opened for a client, gone when the dialog closes.
 let View: RemoteDesktopView | null = null;
+let Fit: RemoteDesktopFit | null = null;
 // The client the dialog is showing, as last rendered.
 let Shown: ClientView | null = null;
 // The tab was opened for a client that could not be shown yet: one that has only just come
@@ -74,12 +76,21 @@ function SyncFeature(): void {
 function EnsureView(): RemoteDesktopView | null {
   if (View) return View;
   const Host = document.getElementById('CLIENT_INFO_REMOTE_DESKTOP_SECTION');
-  if (!Host) return null;
+  const Around = Modal();
+  if (!Host || !Around) return null;
+  Fit = new RemoteDesktopFit({
+    Modal: Around,
+    Dialog: Around.querySelector<HTMLElement>('.modal-dialog')!,
+    Body: Around.querySelector<HTMLElement>('.modal-body')!,
+    Place: Host,
+    IsBusy: () => IsEnlarged() || IsModalResizing(Host),
+  });
   View = new RemoteDesktopView(Host, {
     FeatureEnabled: RemoteDesktopEnabled,
     Enlarge: { IsEnlarged, Toggle: () => SetEnlarged(!IsEnlarged()) },
     // Popped out: what stays behind is one line, which needs no whole window.
     OnMoved: () => SetEnlarged(false),
+    OnMonitor: (Pixels) => Fit?.SetMonitor(Pixels),
   });
   return View;
 }
@@ -88,6 +99,8 @@ function EnsureView(): RemoteDesktopView | null {
 function Teardown(): void {
   View?.Dispose();
   View = null;
+  Fit?.Dispose();
+  Fit = null;
   Shown = null;
   Awaited = false;
   Modal()?.classList.remove(TAB_CLASS, ENLARGED_CLASS);
@@ -215,5 +228,8 @@ export function InitClientInfoRemoteDesktop(): void {
   SyncFeature();
   $(`#${MODAL_ID}`)
     .on('hidden.bs.modal.remoteDesktop', () => Teardown())
-    .on(MODAL_RESIZED_EVENT, () => View?.Refresh());
+    .on(MODAL_RESIZED_EVENT, () => {
+      Fit?.Apply();
+      View?.Refresh();
+    });
 }

@@ -264,6 +264,11 @@ body.wall[data-tile-size='large'] {
   padding: 0.5rem 0.75rem;
 }
 
+/* The colour the picture's corners are rounded with (--rd-behind). */
+body.wall.is-live {
+  background: var(--surface-1);
+}
+
 body.wall.is-live .wall-page {
   display: none;
 }

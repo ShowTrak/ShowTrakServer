@@ -32,6 +32,7 @@ function load() {
       super();
       Object.assign(this, { Options, shown: 0, focused: 0, minimised: false, dead: false });
       this.full = false;
+      this.maximised = false;
       this.bounds = { x: Options.x, y: Options.y, width: Options.width, height: Options.height };
       this.messages = [];
       this.webContents = Object.assign(new EventEmitter(), {
@@ -59,6 +60,15 @@ function load() {
     restore() {
       this.minimised = false;
     }
+    isMaximized() {
+      return this.maximised;
+    }
+    setAspectRatio(...Args) {
+      this.ratio = Args;
+    }
+    setBounds(Bounds) {
+      this.bounds = Bounds;
+    }
     getNormalBounds() {
       return this.bounds;
     }
@@ -77,8 +87,13 @@ function load() {
   const Main = new BrowserWindow({ x: 100, y: 100, width: 1480, height: 952 });
   made.length = 0;
   const broadcast = new EventEmitter();
+  const workArea = { x: 0, y: 25, width: 1920, height: 1000 };
   const Mod = loadWithMocks(dist('main', 'remote-desktop-popout.js'), {
-    'electron/main': { app: { isPackaged: true }, BrowserWindow },
+    'electron/main': {
+      app: { isPackaged: true },
+      BrowserWindow,
+      screen: { getDisplayMatching: () => ({ workArea }) },
+    },
     '@showtrak/protocol/electron-main': {
       applyWindowSecurityGuards: (Window) => (Window.guarded = true),
       applyWindowZoomShortcuts: (Window, { isPaused }) => (Window.isPaused = isPaused),
@@ -260,4 +275,31 @@ test('it is where it was, and its place is written once, when it closes', async 
   H.state.moved = { x: 0, y: 0, width: 853, height: 485 };
   await H.OpenPopoutWindow('c1', null);
   assert.deepEqual(H.made[2].bounds, H.state.moved);
+});
+
+test('it has the shape of the monitor it shows, and keeps it', async () => {
+  const H = load();
+  const Screens = [
+    { ScreenNumber: 1, Width: 1920, Height: 1200, Primary: true },
+    { ScreenNumber: 2, Width: 1080, Height: 1920 },
+    { ScreenNumber: 3, Width: 1920, Height: 1080 },
+  ];
+  H.state.clients.set('c1', { UUID: 'c1', Nickname: 'FOH', DisplayList: Screens });
+  await H.OpenPopoutWindow('c1', null);
+  const [Window] = H.made;
+  assert.deepEqual(Window.ratio, [1.6, { width: 0, height: 32 }]);
+  assert.deepEqual(Window.bounds, { x: 200, y: 193, width: 1280, height: 832 }, 'on the screen');
+  // An upright one is as high as the screen allows, and no wider than goes with that.
+  await H.ShapePopoutWindow('c1', 2);
+  assert.deepEqual(Window.bounds, { x: 200, y: 25, width: 545, height: 1000 });
+  // Filling the screen it stays as it is, and has the shape when it is a window again.
+  Window.maximised = true;
+  await H.ShapePopoutWindow('c1', 3);
+  assert.deepEqual(Window.bounds.width, 545);
+  assert.deepEqual(Window.ratio[0], 1920 / 1080);
+  // A client that has said nothing about its monitors leaves any shape.
+  await H.OpenPopoutWindow('c2', null);
+  assert.equal(H.made[1].ratio, undefined);
+  assert.equal(H.made[1].bounds.height, 752);
+  await H.ShapePopoutWindow('nobody', 1);
 });

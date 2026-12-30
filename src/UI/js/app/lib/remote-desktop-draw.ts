@@ -16,7 +16,13 @@ export function PlacePicture(Parts: ViewerParts, Picture: Box): void {
     width: `${Picture.Width / Scale}px`,
     height: `${Picture.Height / Scale}px`,
   };
-  Object.assign(Parts.Video.style, Style);
+  // The display mixes the last row and column of a picture it scales with what lies behind
+  // them, which is seen as a dark line. That goes under the frame.
+  const Under = Parts.Video.videoWidth === Picture.Width ? 0 : 1;
+  Object.assign(Parts.Video.style, Style, {
+    width: `${(Picture.Width + Under) / Scale}px`,
+    height: `${(Picture.Height + Under) / Scale}px`,
+  });
   Object.assign(Parts.Canvas.style, Style);
   Object.assign(Parts.Frame.style, Style);
 }
