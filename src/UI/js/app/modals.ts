@@ -1,4 +1,4 @@
-import { closeAllModals, closeModal, openModal } from './lib/modal';
+import { closeAllModals, closeModal, isModalOpen, openModal } from './lib/modal';
 import { CancelConfirmation } from './lib/toasts';
 import { buildModalHeader } from '@showtrak/protocol/ui/modal-header';
 import { ClientInfoHelpPage, HELP_PAGES, SettingsHelpPage } from './lib/help-links';
@@ -188,13 +188,14 @@ const MODAL_HIDE_WAIT_MS = 700;
  * Close every modal and any confirmation waiting in one, and resolve once they
  * have finished closing. It waits for Bootstrap's 'hidden' event rather than a
  * fixed 300 ms: a modal reopened while its own close was still finishing would
- * otherwise get that late event and reset what it had just opened. Resolves at
- * once when nothing was open.
+ * otherwise get that late event and reset what it had just opened. That event
+ * comes only once the backdrop has faded too, when the modal itself is already
+ * gone. Resolves at once when nothing was open.
  */
 export async function CloseAllModals() {
   CancelConfirmation();
   const Closing = Array.from(document.querySelectorAll<HTMLElement>('.modal')).filter(
-    (El) => El.style.display === 'block'
+    (El) => El.style.display === 'block' || isModalOpen(El.id)
   );
   const Hidden = Closing.map(
     (El) => new Promise<void>((resolve) => $(El).one('hidden.bs.modal', () => resolve()))
