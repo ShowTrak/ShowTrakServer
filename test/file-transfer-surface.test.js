@@ -51,7 +51,7 @@ test('only a window of ShowTrak Server can send files', async () => {
     assert.equal(Value, null);
   }
   assert.equal(await handlers['FileTransfer:Cancel'](null, ID), null);
-  assert.deepEqual(await handlers['FileTransfer:Watch'](null, UUID), []);
+  assert.deepEqual(await handlers['FileTransfer:Watch'](null), []);
   assert.deepEqual(calls, []);
 });
 
@@ -72,14 +72,14 @@ test('what a window says is checked, and passed on', async () => {
   await handlers['FileTransfer:Prepare'](event, UUID, 'remote-desktop', [Here]);
   await handlers['FileTransfer:Start'](event, ID, 'reveal');
   await handlers['FileTransfer:Cancel'](event, ID);
-  await handlers['FileTransfer:Watch'](event, UUID);
+  await handlers['FileTransfer:Watch'](event);
   assert.deepEqual(calls.slice(0, 3), [
     ['Prepare', UUID, 'remote-desktop', [Here]],
     ['Start', ID, 'reveal'],
     ['Cancel', ID],
   ]);
-  const [, Watched, Owner, Sink] = calls[3];
-  assert.deepEqual([Watched, Owner, Tracked], [UUID, 'desktop:7', [Sender]]);
+  const [, Owner, Sink] = calls[3];
+  assert.deepEqual([Owner, Tracked], ['desktop:7', [Sender]]);
   Sink({ TransferID: ID });
   assert.deepEqual(Sender.sent, [['FileTransfer:Changed', { TransferID: ID }]]);
   Sender.isDestroyed = () => true;

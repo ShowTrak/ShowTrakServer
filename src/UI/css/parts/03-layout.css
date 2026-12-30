@@ -229,15 +229,30 @@ body.is-showing-remote-desktop .modal-backdrop {
   animation: spin 1.4s linear infinite;
 }
 
-/* Floating download progress, shown while an update downloads with the modal
-   closed. Bottom-right so it stays clear of the centred identify banner and
-   confirmation toast; clicking it reopens the modal. */
-#APP_UPDATE_FLOAT {
+/* What goes on while the window it belongs to is closed, one card under the other.
+   Bottom-right so it stays clear of the centred identify banner and confirmation
+   toast. The trays open over it. */
+#FLOAT_STACK {
   position: fixed;
   right: 12px;
   bottom: calc(var(--bottom-bar-height) + 12px);
-  z-index: var(--z-toast);
+  z-index: calc(var(--z-toast) - 1);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 8px;
   width: min(320px, calc(100vw - 24px));
+  max-height: 60vh;
+  pointer-events: none;
+}
+
+#FLOAT_STACK > * {
+  pointer-events: auto;
+}
+
+/* The download of an update. Clicking it reopens the modal. */
+#APP_UPDATE_FLOAT {
+  flex: 0 0 auto;
   display: grid;
   gap: 6px;
   padding: 10px 12px;

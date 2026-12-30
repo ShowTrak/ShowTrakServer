@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 // Loaded from dist-test/ (see test/renderer-utils.test.js for why).
 const Files = require('../dist-test/UI/js/app/lib/remote-desktop-files.js');
 const Bar = require('../dist-test/UI/js/app/lib/transfer-bar.js');
+const { PageActivities } = require('../dist-test/UI/js/app/lib/activities.js');
 
 const MB = 1024 * 1024;
 const FOH = { UUID: 'client-1', Nickname: 'FOH' };
@@ -272,6 +273,35 @@ test('the bar follows a transfer from any window, and goes when it is done', asy
   await H.press('stop');
   assert.equal(H.Bar.isShown, false);
   assert.equal(H.Calls.length, 1, 'closing it cancels nothing');
+});
+
+test('a page has one list: of every client, and closed in one place is closed in all', async (t) => {
+  const H = await rig(t);
+  const List = PageActivities();
+  let Told = 0;
+  const Leave = List.Listen(() => (Told += 1));
+  const names = () => List.Shown.map(({ Name }) => Name);
+  H.tell(view('counting', { Name: 'asked.wav' }));
+  assert.deepEqual(names(), [], 'nobody has said yes to that');
+  const Other = view('running', { UUID: 'client-2', Name: 'other.wav' });
+  const Ours = view('running', { Name: 'ours.wav' });
+  H.tell(Other);
+  assert.equal(H.Bar.isShown, false, 'the bar has one client');
+  H.tell(Ours);
+  H.tell({ ...Ours, State: 'failed', Error: 'The disk is full' });
+  assert.deepEqual(names(), ['other.wav', 'ours.wav']);
+  assert.equal(H.Bar.isShown, true);
+  await H.press('stop');
+  assert.deepEqual(names(), ['other.wav']);
+  assert.equal(Told, 5);
+  // The viewer goes, and somebody still listens.
+  H.Stop.abort();
+  assert.deepEqual(names(), ['other.wav']);
+  assert.equal(H.Calls.length, 0);
+  Leave();
+  assert.equal(H.Calls.length, 2, 'nobody does any more');
+  assert.notEqual(PageActivities(), List);
+  PageActivities().Listen(() => {})();
 });
 
 test('between two clients, the bar of each names the other', () => {

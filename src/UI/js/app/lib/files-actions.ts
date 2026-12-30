@@ -20,7 +20,7 @@ import {
   type FileItem,
 } from './files-model';
 import { ConfirmationDialog } from './toasts';
-import { IsEnded, IsJob, type Activity } from './transfer-bar';
+import { IsEnded, IsJob, type Activity } from './activities';
 
 /** What is chosen when it is there: done sooner than this it was only just asked for. */
 const SELECT_WITHIN_MS = 3000;

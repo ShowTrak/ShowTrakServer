@@ -2,21 +2,17 @@
 // what is copied, moved or deleted there. Remote Desktop and the Files tab have the same
 // one, floating over what they show.
 //
-// It shows whatever goes on with this client, whichever window it was started in: that
-// belongs to the server, not to the window, and goes on when that is closed.
-import type { FileJobAction, FileJobView, FileTransferView } from '@showtrak/protocol';
-import { HandleNonFatalError } from '@showtrak/protocol/ui/errors';
+// It shows whatever goes on with this client, whichever window it was started in
+// (./activities).
+import type { FileJobAction } from '@showtrak/protocol';
 import {
   DescribeTimeLeft,
   DescribeTransfer,
   FormatFileSize,
 } from '../../../../common/file-transfer';
 import { DescribeItems } from '../../../../common/files';
+import { Involves, IsEnded, IsJob, PageActivities, type Activity } from './activities';
 import { LabelIcons } from './remote-desktop-popover';
-
-const SHOW_DONE_MS = 6000;
-/** What is done sooner than this needs no bar: the list shows it. */
-const SHOW_JOB_AFTER_MS = 500;
 
 /** Narrower than this, how fast it goes is left out: who it is with matters more. */
 const NARROW_PX = 560;
@@ -33,19 +29,8 @@ const BAR_HTML = `
     <div data-rdf="fill"></div>
   </div>`;
 
-export type Activity = FileTransferView | FileJobView;
-
-export const IsJob = (View: Activity): View is FileJobView => 'JobID' in View;
-const IDOf = (View: Activity): string => (IsJob(View) ? View.JobID : View.TransferID);
-export const IsEnded = (View: Activity): boolean =>
-  View.State === 'done' || View.State === 'failed';
-/** Until it is confirmed it is the card's of Remote Desktop, or that of another window. */
-const IsUnconfirmed = ({ State }: Activity) => State === 'counting' || State === 'ready';
 const IsUnderWay = ({ State }: Activity) =>
   State === 'connecting' || State === 'running' || State === 'resuming';
-const IsCancelled = (View: Activity): boolean =>
-  IsJob(View) ? View.Cancelled === true : View.Code === 'cancelled';
-
 /** The one the bar is about: what goes on, what will, or what came of it. */
 export function PickActivity<Kind extends Activity>(Views: Kind[]): Kind | null {
   return (
@@ -63,6 +48,8 @@ export interface ProgressWords {
   State: string;
   /** The same where there is little room. */
   Brief?: string;
+  /** And where there is hardly any: how long it still takes. */
+  Left?: string | null;
   /** Whole percent, or null where there is nothing to measure. */
   Percent: number | null;
   Kind: 'busy' | 'done' | 'problem';
@@ -85,9 +72,10 @@ function VerbsOf(View: Activity): [string, string] {
 const WhatOf = (View: Activity): string =>
   IsJob(View) ? DescribeItems(View.Name, View.Count) : DescribeTransfer(View);
 
-/** The other client, for one between two: ` from FOH`, seen from the one it goes to. */
+/** The other client, for one between two: ` from FOH`, seen from the one it goes to. Seen
+ * from neither, nothing. */
 function OtherOf(View: Activity, UUID: string | null): string {
-  if (IsJob(View) || !View.Between) return '';
+  if (IsJob(View) || !View.Between || !UUID) return '';
   const { From, To } = View.Between;
   return UUID === From.UUID ? ` to ${To.Name}` : ` from ${From.Name}`;
 }
@@ -135,7 +123,7 @@ export function DescribeProgress(
   const Words: ProgressWords = {
     Name: `${VerbsOf(View)[0]} ${WhatOf(View)}`,
     Tail: `${OtherOf(View, UUID)}${More}`,
-    State: IsJob(View) ? '' : 'Connecting...',
+    State: View.State === 'waiting' ? 'Waiting...' : IsJob(View) ? '' : 'Connecting...',
     // Empty files are something to send too.
     Percent: Math.floor(
       Total.Bytes ? (DoneBytes / Total.Bytes) * 100 : (DoneFiles / (Total.Files || 1)) * 100
@@ -151,6 +139,7 @@ export function DescribeProgress(
   const Join = (...Parts: (string | null)[]) => Parts.filter(Boolean).join(' - ');
   Words.State = Join(Size, Rate ? `${FormatFileSize(Rate)}/s` : null, Left);
   Words.Brief = Join(Size, Left);
+  Words.Left = Left;
   return Words;
 }
 
@@ -159,15 +148,14 @@ export interface TransferBarHooks {
   OnChange?(View: Activity): void;
 }
 
+/** Whether what it brought is on this machine, to be shown there. */
+export const CanShow = (View: Activity): boolean =>
+  !IsJob(View) && View.Direction === 'to-server' && View.State === 'done' && !IsAllLost(View);
+
 export class TransferBar {
   readonly Root: HTMLElement;
   private readonly Parts = new Map<string, HTMLElement>();
-  private readonly Views = new Map<string, Activity>();
-  /** Those that were confirmed: what came of any other is not the bar's to say. */
-  private readonly Confirmed = new Set<string>();
-  /** Jobs that may be over before anybody needs to know. */
-  private readonly Young = new Set<string>();
-  private readonly Timers = new Set<ReturnType<typeof setTimeout>>();
+  private readonly List = PageActivities();
   private UUID: string | null = null;
   private IsNarrow = false;
 
@@ -185,12 +173,22 @@ export class TransferBar {
       this.Parts.set(Element.dataset.rdf ?? '', Element);
     }
     LabelIcons(this.Root, Popover, signal);
-    this.Part('stop').addEventListener('click', () => this.Stop(), { signal });
-    this.Part('show').addEventListener('click', () => this.ShowDownload(), { signal });
-    const Unsubscribe = [
-      window.API.OnFileTransferChanged((View) => this.Hear(View)),
-      window.API.OnFileJobChanged((View) => this.Hear(View)),
-    ];
+    const OnClick = (Name: string, Run: (Shown: Activity) => void) =>
+      this.Part(Name).addEventListener(
+        'click',
+        () => {
+          const Shown = PickActivity(this.Ours());
+          if (Shown) Run(Shown);
+        },
+        { signal }
+      );
+    OnClick('stop', (Shown) => this.List.Stop(Shown));
+    OnClick('show', (Shown) => this.List.ShowDownload(Shown));
+    const Leave = this.List.Listen((View) => {
+      if (View && !Involves(View, this.UUID)) return;
+      if (View) this.Hooks.OnChange?.(View);
+      this.Draw();
+    });
     // Another tab was shown, or the window is another size.
     const Observer = new ResizeObserver(() => {
       const IsNarrow = this.Root.clientWidth < NARROW_PX;
@@ -201,8 +199,7 @@ export class TransferBar {
     Observer.observe(this.Root);
     signal.addEventListener('abort', () => {
       Observer.disconnect();
-      for (const Each of Unsubscribe) Each();
-      for (const Timer of this.Timers) clearTimeout(Timer);
+      Leave();
     });
   }
 
@@ -212,96 +209,25 @@ export class TransferBar {
 
   /** What was last heard of a transfer or a job. */
   Get(ID: string): Activity | null {
-    return this.Views.get(ID) ?? null;
+    return this.List.Get(ID);
   }
 
   SetClient(UUID: string): void {
     if (this.UUID === UUID) return;
     this.UUID = UUID;
-    this.Views.clear();
-    this.Confirmed.clear();
-    this.Draw();
-    Promise.all([window.API.GetFileTransfers(UUID), window.API.GetFileJobs(UUID)])
-      .then((Lists) => {
-        if (this.UUID !== UUID) return;
-        for (const View of Lists.flat()) {
-          this.Confirmed.add(IDOf(View));
-          if (!this.Views.has(IDOf(View))) this.Hear(View);
-        }
-        this.Draw();
-      })
-      .catch((Err: unknown) => HandleNonFatalError('Files:Transfers', Err));
-  }
-
-  private After(Ms: number, Then: () => void): void {
-    const Timer = setTimeout(() => {
-      this.Timers.delete(Timer);
-      Then();
-    }, Ms);
-    this.Timers.add(Timer);
-  }
-
-  private Hear(View: Activity): void {
-    const IsOurs =
-      View.UUID === this.UUID || (!IsJob(View) && View.Between?.From.UUID === this.UUID);
-    if (!IsOurs) return;
-    const ID = IDOf(View);
-    const Before = this.Views.get(ID)?.State;
-    this.Views.set(ID, View);
-    if (IsJob(View) && !IsEnded(View) && !Before) {
-      this.Young.add(ID);
-      this.After(SHOW_JOB_AFTER_MS, () => {
-        if (this.Young.delete(ID)) this.Draw();
-      });
-    }
-    if (IsJob(View) || (!IsUnconfirmed(View) && !IsEnded(View))) this.Confirmed.add(ID);
-    this.Hooks.OnChange?.(View);
-    const IsFine = View.State === 'done' && !View.Failed;
-    // Cancelled by somebody who knows that they did, or done before it was worth a word.
-    if (IsCancelled(View) || (IsFine && IsJob(View) && (!Before || this.Young.has(ID)))) {
-      this.Views.delete(ID);
-    } else if (IsFine && Before !== 'done') {
-      this.After(SHOW_DONE_MS, () => this.Forget(ID));
-    }
-    if (IsEnded(View)) this.Young.delete(ID);
     this.Draw();
   }
 
-  private Forget(ID: string): void {
-    this.Views.delete(ID);
-    this.Draw();
-  }
-
-  private Shown(): Activity | null {
-    return PickActivity(
-      [...this.Views.values()].filter(
-        (View) => this.Confirmed.has(IDOf(View)) && !this.Young.has(IDOf(View))
-      )
-    );
-  }
-
-  private Stop(): void {
-    const Shown = this.Shown();
-    if (!Shown) return;
-    if (IsEnded(Shown)) this.Forget(IDOf(Shown));
-    else if (IsJob(Shown)) void window.API.CancelFileJob(Shown.JobID);
-    else void window.API.CancelFileTransfer(Shown.TransferID);
-  }
-
-  private ShowDownload(): void {
-    const Shown = this.Shown();
-    if (!Shown || IsJob(Shown)) return;
-    void window.API.ShowDownload(Shown.TransferID);
-    this.Forget(Shown.TransferID);
+  private Ours(): Activity[] {
+    return this.List.Shown.filter((View) => Involves(View, this.UUID));
   }
 
   private Draw(): void {
-    const View = this.Shown();
+    const Ours = this.Ours();
+    const View = PickActivity(Ours);
     this.Root.classList.toggle('d-none', !View);
     if (!View) return;
-    const Waiting = [...this.Views.values()].filter(
-      (Other) => Other.State === 'waiting' && Other !== View
-    ).length;
+    const Waiting = Ours.filter((Other) => Other.State === 'waiting' && Other !== View).length;
     const Words = DescribeProgress(View, Waiting, this.UUID);
     const IsBusy = Words.Kind === 'busy';
     this.Part('name').textContent = Words.Name;
@@ -312,8 +238,7 @@ export class TransferBar {
       '\n'
     );
     this.Part('stop').ariaLabel = IsBusy ? 'Cancel' : 'Close';
-    const IsHere = !IsJob(View) && View.Direction === 'to-server' && View.State === 'done';
-    this.Part('show').classList.toggle('d-none', !IsHere || IsAllLost(View));
+    this.Part('show').classList.toggle('d-none', !CanShow(View));
     this.Root.dataset.kind = Words.Kind;
     this.Root.classList.toggle('is-stalled', View.State !== 'running' && IsBusy);
     this.Root.classList.toggle('is-uncounted', IsBusy && Words.Percent === null);

@@ -117,7 +117,10 @@ function rig(t) {
     It.reach = (ID, State) =>
       until(`${State} on ${UUID}`, () => (It.view(ID)?.State === State ? It.view(ID) : null));
     Manager.SetAvailability(It.socket, OFFER);
-    Manager.Watch(UUID, `window-${UUID}`, (View) => (state.views[UUID] ??= []).push(View));
+    Manager.Watch(`window-${UUID}`, (View) => {
+      if (![View.UUID, View.Between?.From.UUID].includes(UUID)) return;
+      (state.views[UUID] ??= []).push(View);
+    });
     return It;
   };
   const [a, b, c] = ['a', 'b', 'c'].map(client);

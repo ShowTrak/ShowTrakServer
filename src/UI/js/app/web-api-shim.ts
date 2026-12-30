@@ -649,7 +649,7 @@ function liveFeedMethods(socket: WebUiSocket, rpc: Rpc, sub: Sub) {
     StartFileTransfer: async (TransferID, WhenDone) =>
       rpc('FileTransfer:Start', TransferID, WhenDone),
     CancelFileTransfer: async (TransferID) => rpc('FileTransfer:Cancel', TransferID),
-    GetFileTransfers: async (_UUID) => [],
+    GetFileTransfers: async () => [],
     OnFileTransferChanged: noSub,
 
     RequestFiles: async (UUID, Request) => rpc('Files:Request', UUID, Request),
@@ -660,7 +660,7 @@ function liveFeedMethods(socket: WebUiSocket, rpc: Rpc, sub: Sub) {
     ShowDownload: async (TransferID) => rpc('Files:ShowDownload', TransferID),
     StartFileJob: async (UUID, Wish) => rpc('Files:StartJob', UUID, Wish),
     CancelFileJob: async (JobID) => rpc('Files:CancelJob', JobID),
-    GetFileJobs: async (_UUID) => [],
+    GetFileJobs: async () => [],
     OnFileJobChanged: noSub,
     PasteHere: async () => null,
     OpenMonitorLiveLevels: async (TargetID) => {

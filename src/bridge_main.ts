@@ -718,7 +718,7 @@ const API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI = {
   PrepareFileTransfer: async (UUID, For, Paths) => invoke('FileTransfer:Prepare', UUID, For, Paths),
   StartFileTransfer: async (ID, WhenDone) => invoke('FileTransfer:Start', ID, WhenDone),
   CancelFileTransfer: async (TransferID) => invoke('FileTransfer:Cancel', TransferID),
-  GetFileTransfers: async (UUID) => invoke('FileTransfer:Watch', UUID),
+  GetFileTransfers: async () => invoke('FileTransfer:Watch'),
   OnFileTransferChanged: (Callback) => subscribe('FileTransfer:Changed', Callback),
 
   RequestFiles: async (UUID, Request) => invoke('Files:Request', UUID, Request),
@@ -729,7 +729,7 @@ const API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI = {
   ShowDownload: async (TransferID) => invoke('Files:ShowDownload', TransferID),
   StartFileJob: async (UUID, Wish) => invoke('Files:StartJob', UUID, Wish),
   CancelFileJob: async (JobID) => invoke('Files:CancelJob', JobID),
-  GetFileJobs: async (UUID) => invoke('Files:Watch', UUID),
+  GetFileJobs: async () => invoke('Files:Watch'),
   OnFileJobChanged: (Callback) => subscribe('Files:JobChanged', Callback),
   PasteHere: async () => invoke('Files:Paste'),
   OpenMonitorLiveLevels: async (TargetID) => invoke('MonitorLiveLevels:Open', TargetID),

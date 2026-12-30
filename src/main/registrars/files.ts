@@ -121,12 +121,11 @@ function register(): void {
     return null;
   });
 
-  RPC.handle('Files:Watch', async (event: unknown, UUID: unknown): Promise<FileJobView[]> => {
+  RPC.handle('Files:Watch', async (event: unknown): Promise<FileJobView[]> => {
     const Sender = StreamSenderOf(event);
     if (!Sender) return [];
-    const Client = IPCValidation.UUID(UUID);
     Windows.Track(Sender);
-    return FilesManager.Watch(Client, StreamKeyOf(Sender), (View) => {
+    return FilesManager.Watch(StreamKeyOf(Sender), (View) => {
       if (Sender.isDestroyed()) throw new Error('Sender destroyed');
       Sender.send('Files:JobChanged', View);
     });

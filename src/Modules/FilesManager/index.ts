@@ -75,7 +75,7 @@ interface Job {
 }
 
 const Jobs = new Map<string, Job>();
-const Watchers = new Map<string, { UUIDs: Set<string>; Sink: JobSink }>();
+const Watchers = new Map<string, JobSink>();
 /** Where the files of a download are: for showing them once they are there. */
 const Downloads = new Map<string, PickedFolder>();
 
@@ -148,8 +148,7 @@ async function List(
 // --- Jobs ------------------------------------------------------------------------------
 
 function Tell(View: FileJobView): void {
-  for (const [Owner, { UUIDs, Sink }] of Watchers) {
-    if (!UUIDs.has(View.UUID)) continue;
+  for (const [Owner, Sink] of Watchers) {
     try {
       Sink(View);
     } catch {
@@ -389,13 +388,10 @@ export const Manager = {
       : { Path: First, IsFolder: false };
   },
 
-  /** Tell a window of every job on this client, until `Unwatch`. What there is now. */
-  Watch(UUID: string, Owner: string, Sink: JobSink): FileJobView[] {
-    const Watcher = Watchers.get(Owner) ?? { UUIDs: new Set<string>(), Sink };
-    Watcher.UUIDs.add(UUID);
-    Watcher.Sink = Sink;
-    Watchers.set(Owner, Watcher);
-    return [...Jobs.values()].filter(({ View }) => View.UUID === UUID).map(({ View }) => View);
+  /** Tell a window of every job, until `Unwatch`. What there is now. */
+  Watch(Owner: string, Sink: JobSink): FileJobView[] {
+    Watchers.set(Owner, Sink);
+    return [...Jobs.values()].map(({ View }) => View);
   },
 
   Unwatch(Owner: string): void {

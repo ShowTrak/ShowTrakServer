@@ -61,7 +61,7 @@ function rig(t, { client = {}, answer = () => ({ Ok: true }) } = {}) {
     '../Shared/audit-names': { AuditStep: async (Fn) => Fn() },
   });
   t.after(() => Manager._reset());
-  Manager.Watch(UUID, 'window-1', (View) => state.views.push(View));
+  Manager.Watch('window-1', (View) => state.views.push(View));
   const says = () => state.audit.map(({ Summary }) => Summary.map((Part) => Part.T).join(''));
   return { Manager, Client, broadcast, state, says };
 }
@@ -181,11 +181,7 @@ test('a job is followed until it is over, by its own client only', async (t) => 
   );
   await Manager.CloseAll();
   assert.deepEqual(says(), ['Copied one.wav on FOH']);
-  assert.equal(
-    Manager.Watch(UUID, 'window-2', () => {}).length,
-    1,
-    'a window opened later sees it'
-  );
+  assert.equal(Manager.Watch('window-2', () => {}).length, 1, 'a window opened later sees it');
 });
 
 test('a job the client refuses, or says nothing about, was never there', async (t) => {
@@ -196,7 +192,7 @@ test('a job the client refuses, or says nothing about, was never there', async (
   state.answer = () => new Error('timeout');
   assert.match((await Manager.StartJob(UUID, COPY))[0], /did not answer/);
   assert.deepEqual(
-    Manager.Watch(UUID, 'window-2', () => {}),
+    Manager.Watch('window-2', () => {}),
     []
   );
 });

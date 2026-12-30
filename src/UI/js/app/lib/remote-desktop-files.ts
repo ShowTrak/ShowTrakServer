@@ -5,7 +5,8 @@ import type { FileTransferView } from '@showtrak/protocol';
 import { HandleNonFatalError } from '@showtrak/protocol/ui/errors';
 import { DescribeTransfer, FormatFileSize } from '../../../../common/file-transfer';
 import type { RemoteDesktopClient } from './remote-desktop-model';
-import { IsJob, TransferBar } from './transfer-bar';
+import { IsJob } from './activities';
+import { TransferBar } from './transfer-bar';
 
 const DROP_HTML = `
   <div class="remote-desktop-drop d-none" data-rdf="drop" aria-hidden="true">

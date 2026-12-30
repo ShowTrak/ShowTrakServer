@@ -69,7 +69,7 @@ test('only a window of ShowTrak Server gets at the files of a client', async () 
     assert.match(Err, /only available in the ShowTrak Server window/);
     assert.equal(Value, null);
   }
-  assert.deepEqual(await handlers['Files:Watch'](null, UUID), []);
+  assert.deepEqual(await handlers['Files:Watch'](null), []);
   for (const Channel of ['Files:CancelJob', 'Files:ShowDownload', 'Files:Paste']) {
     assert.equal(await handlers[Channel](null, `j${Hex}`), null);
   }
@@ -162,9 +162,9 @@ test('a download is shown where it is, and a window hears of the jobs', async ()
   ]);
   await handlers['Files:Paste'](event);
   assert.equal(Sender.pasted, 1);
-  await handlers['Files:Watch'](event, UUID);
-  const [, Watched, Key, Sink] = calls.at(-1);
-  assert.deepEqual([Watched, Key], [UUID, 'desktop:7']);
+  await handlers['Files:Watch'](event);
+  const [, Key, Sink] = calls.at(-1);
+  assert.equal(Key, 'desktop:7');
   Sink({ JobID: 'j1' });
   assert.deepEqual(Sender.sent, [['Files:JobChanged', { JobID: 'j1' }]]);
   Sender.isDestroyed = () => true;

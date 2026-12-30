@@ -65,19 +65,15 @@ function register(): void {
     return null;
   });
 
-  RPC.handle(
-    'FileTransfer:Watch',
-    async (event: unknown, UUID: unknown): Promise<FileTransferView[]> => {
-      const Sender = StreamSenderOf(event);
-      if (!Sender) return [];
-      const Client = IPCValidation.UUID(UUID);
-      Windows.Track(Sender);
-      return FileTransferManager.Watch(Client, StreamKeyOf(Sender), (View) => {
-        if (Sender.isDestroyed()) throw new Error('Sender destroyed');
-        Sender.send('FileTransfer:Changed', View);
-      });
-    }
-  );
+  RPC.handle('FileTransfer:Watch', async (event: unknown): Promise<FileTransferView[]> => {
+    const Sender = StreamSenderOf(event);
+    if (!Sender) return [];
+    Windows.Track(Sender);
+    return FileTransferManager.Watch(StreamKeyOf(Sender), (View) => {
+      if (Sender.isDestroyed()) throw new Error('Sender destroyed');
+      Sender.send('FileTransfer:Changed', View);
+    });
+  });
 }
 
 export { register };

@@ -76,35 +76,40 @@
         </button>
       </div>
     </div>
-    <!-- Floating Software Update progress (wire-app-updates.ts) -->
-    <button
-      type="button"
-      id="APP_UPDATE_FLOAT"
-      class="d-none"
-      role="status"
-      aria-live="polite"
-      title="Open Software Update"
-    >
-      <span class="app-update-float-head">
-        <span class="app-update-float-title">
-          <i class="bi bi-cloud-arrow-down" aria-hidden="true"></i>
-          Software Update
-        </span>
-        <span id="APP_UPDATE_FLOAT_VERSION" class="app-update-float-version"></span>
-      </span>
-      <span
-        id="APP_UPDATE_FLOAT_TRACK"
-        class="app-update-float-track"
-        role="progressbar"
-        aria-label="Software update download progress"
-        aria-valuemin="0"
-        aria-valuemax="100"
-        aria-valuenow="0"
+    <!-- Bottom right: what goes on while the window it belongs to is closed -->
+    <div id="FLOAT_STACK">
+      <!-- Files on their way, or being worked with (activity-float.ts) -->
+      <div id="ACTIVITIES_FLOAT" class="d-none" role="list" aria-label="Files"></div>
+      <!-- Floating Software Update progress (wire-app-updates.ts) -->
+      <button
+        type="button"
+        id="APP_UPDATE_FLOAT"
+        class="d-none"
+        role="status"
+        aria-live="polite"
+        title="Open Software Update"
       >
-        <span id="APP_UPDATE_FLOAT_BAR" class="app-update-float-bar"></span>
-      </span>
-      <span id="APP_UPDATE_FLOAT_DETAIL" class="app-update-float-detail"></span>
-    </button>
+        <span class="app-update-float-head">
+          <span class="app-update-float-title">
+            <i class="bi bi-cloud-arrow-down" aria-hidden="true"></i>
+            Software Update
+          </span>
+          <span id="APP_UPDATE_FLOAT_VERSION" class="app-update-float-version"></span>
+        </span>
+        <span
+          id="APP_UPDATE_FLOAT_TRACK"
+          class="app-update-float-track"
+          role="progressbar"
+          aria-label="Software update download progress"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+        >
+          <span id="APP_UPDATE_FLOAT_BAR" class="app-update-float-bar"></span>
+        </span>
+        <span id="APP_UPDATE_FLOAT_DETAIL" class="app-update-float-detail"></span>
+      </button>
+    </div>
     <!-- Bottom Bar -->
     <div id="APP_BOTTOM_BAR">
       <div class="bar-content">

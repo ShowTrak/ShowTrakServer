@@ -113,7 +113,7 @@ const Offers = new Map<
 >();
 /** In the order they were made. */
 const Transfers = new Map<string, Entry>();
-const Watchers = new Map<string, { UUIDs: Set<string>; Sink: TransferSink }>();
+const Watchers = new Map<string, TransferSink>();
 const Tokens = CreateTokenStore();
 
 interface Entry {
@@ -129,8 +129,7 @@ interface Entry {
 }
 
 function Tell(View: FileTransferView): void {
-  for (const [Owner, { UUIDs, Sink }] of Watchers) {
-    if (!UUIDs.has(View.UUID) && !UUIDs.has(View.Between?.From.UUID ?? '')) continue;
+  for (const [Owner, Sink] of Watchers) {
     try {
       Sink(View);
     } catch {
@@ -475,14 +474,11 @@ export const Manager = {
     StopThose((Work) => Work.Purpose === Purpose, Why);
   },
 
-  /** Tell a window of every change with this client, until `Unwatch`. What there is now. */
-  Watch(UUID: string, Owner: string, Sink: TransferSink): FileTransferView[] {
-    const Watcher = Watchers.get(Owner) ?? { UUIDs: new Set<string>(), Sink };
-    Watcher.UUIDs.add(UUID);
-    Watcher.Sink = Sink;
-    Watchers.set(Owner, Watcher);
+  /** Tell a window of every change, until `Unwatch`. What there is now. */
+  Watch(Owner: string, Sink: TransferSink): FileTransferView[] {
+    Watchers.set(Owner, Sink);
     return [...Transfers.values()]
-      .filter(({ Work, Recorded }) => Work.Involves(UUID) && Recorded)
+      .filter(({ Recorded }) => Recorded)
       .map(({ Work }) => Work.View());
   },
 

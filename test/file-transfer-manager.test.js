@@ -110,7 +110,7 @@ function rig(t, { offer = OFFER, blocked = null } = {}) {
   };
   const socket = makeSocket();
   if (offer) Manager.SetAvailability(socket, offer);
-  Manager.Watch(UUID, 'window-1', (View) => state.views.push(View));
+  Manager.Watch('window-1', (View) => state.views.push(View));
   t.after(() => {
     Manager._reset();
     for (const End of Ends.values()) End.Stop('cancelled', 'Over');
@@ -162,7 +162,7 @@ test('a folder is counted, sent once it is confirmed, and written down', async (
   assert.equal(Ready.Name, 'show');
   assert.equal(H.state.asked.length, 0, 'the client hears nothing before it is confirmed');
   assert.deepEqual(
-    H.Manager.Watch(UUID, 'window-2', () => {}),
+    H.Manager.Watch('window-2', () => {}),
     [],
     'nor does another window'
   );
@@ -392,7 +392,7 @@ test('what ends them all: another show, the client removed, the feature switched
 test('a window that has gone is not told any more', async (t) => {
   const H = rig(t);
   let Told = 0;
-  H.Manager.Watch(UUID, 'gone', () => {
+  H.Manager.Watch('gone', () => {
     Told += 1;
     throw new Error('Sender destroyed');
   });
