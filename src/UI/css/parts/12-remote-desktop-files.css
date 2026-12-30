@@ -75,15 +75,18 @@
   margin-top: 0.75rem;
 }
 
-/* How far it is, floating over the bottom of the picture like the controls do at the top. */
+/* How far it is: an island at the bottom of the picture, like that of the controls at the
+   top. Half as wide as the picture, unless that is too little to read it. */
 .remote-desktop-transfer {
+  --island-pad: 0.375rem;
   position: absolute;
-  bottom: 0.75rem;
+  bottom: 0.5rem;
   left: 50%;
   z-index: var(--z-float);
-  width: min(36rem, calc(100% - 1.5rem));
-  padding: 0.375rem 0.5rem 0.625rem 0.75rem;
-  border-radius: var(--menu-r);
+  width: max(50%, min(22rem, 100% - 1rem));
+  padding: var(--island-pad);
+  overflow: hidden;
+  border-radius: calc(var(--ctl-r) + var(--island-pad));
   background: rgb(18 16 32 / 0.92);
   box-shadow:
     0 0 0 1px rgb(255 255 255 / 0.08),
@@ -93,7 +96,7 @@
 
 /* What is said over the picture is said above it. */
 .remote-desktop-screen:has(.remote-desktop-transfer:not(.d-none)) .remote-desktop-say {
-  bottom: 5rem;
+  bottom: 4.5rem;
 }
 
 .remote-desktop-transfer-line {
@@ -101,6 +104,7 @@
   align-items: center;
   gap: 0.75rem;
   min-width: 0;
+  padding-left: 0.375rem;
 }
 
 .remote-desktop-transfer-name,
@@ -145,16 +149,17 @@
   white-space: normal;
 }
 
-.remote-desktop-transfer .remote-desktop-icon {
-  --rd-size: 1.5rem;
-  font-size: var(--fs-md);
+.remote-desktop-transfer .remote-desktop-icon:not(:hover) {
+  background-color: transparent !important;
 }
 
+/* Along the bottom edge, so that it takes no more height than the controls do. */
 .remote-desktop-transfer-track {
-  height: 6px;
-  margin-top: 0.25rem;
-  overflow: hidden;
-  border-radius: 3px;
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 4px;
   background: rgb(255 255 255 / 0.12);
 }
 
