@@ -11991,8 +11991,23 @@ body.popout {
   line-height: 1;
 }
 
-.files-place.is-first-drive {
+.files-place.is-another-group {
   margin-top: 0.75rem;
+}
+
+/* A starred folder that is not there, or not for now. */
+.files-place.is-gone {
+  grid-template-columns: 1.1rem minmax(0, 1fr) auto;
+}
+
+.files-place.is-gone > :is(.bi, .files-place-name) {
+  opacity: 0.55;
+}
+
+.files-place-broken {
+  width: 1rem;
+  height: 1rem;
+  color: var(--warning);
 }
 
 .files-place-name {

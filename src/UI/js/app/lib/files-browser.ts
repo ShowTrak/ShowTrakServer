@@ -27,6 +27,8 @@ export interface BrowserHooks {
   Ask(Request: FileRequest): Promise<FileReply>;
   /** Something about it is different. */
   OnChange(): void;
+  /** The client said what drives and folders it has, as it does every so often. */
+  OnPlaces?(): void;
   /** Whether what is shown must stay as it is for now. */
   IsBusy(): boolean;
 }
@@ -138,6 +140,7 @@ export class FilesBrowser {
     }
     if (!('Drives' in Reply)) return;
     this.Places = Reply;
+    this.Hooks.OnPlaces?.();
     if (this.Here === null) {
       const First = Reply.Folders[0]?.Path ?? Reply.Drives[0]?.Path;
       if (First !== undefined) return this.MoveTo(First);

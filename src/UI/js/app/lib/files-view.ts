@@ -13,16 +13,15 @@ import {
   CrumbsOf,
   DescribeSelection,
   IsInside,
-  IsSamePath,
   JoinPath,
-  PlaceRows,
   SortItems,
   SystemWords,
   type FileItem,
   type SortKey,
   type SortOrder,
 } from './files-model';
-import { DrawPlaces, FilesPath } from './files-path';
+import { FilesPath } from './files-path';
+import { FilesPlaces } from './files-places';
 import { LabelIcons } from './remote-desktop-popover';
 import { TransferBar } from './transfer-bar';
 
@@ -78,6 +77,7 @@ export class FilesView {
   private readonly Menu: FilesMenu;
   private readonly Bar: TransferBar;
   private readonly Path: FilesPath;
+  private readonly Places: FilesPlaces;
   private readonly Drag: FilesDrag;
   private readonly Taste = StoredTaste();
   private Client: ClientView | null = null;
@@ -99,6 +99,7 @@ export class FilesView {
     this.Browser = new FilesBrowser({
       Ask: (Request) => this.Stage.Ask(Request),
       OnChange: () => this.Follow(),
+      OnPlaces: () => this.Places.Check(),
       IsBusy: () => this.List.IsBusy || this.Drag.IsActive,
     });
     this.List = new FilesList(
@@ -115,6 +116,14 @@ export class FilesView {
     );
     this.Actions = new FilesActions(this.Stage);
     this.Menu = new FilesMenu(Parts.Root, signal);
+    this.Places = new FilesPlaces(
+      Parts.Places,
+      this.Browser,
+      this.Menu,
+      (Request) => this.Stage.Ask(Request),
+      () => this.Focus(),
+      signal
+    );
     this.Path = new FilesPath(
       Parts.Path,
       (Path) => this.Browser.Go(Path),
@@ -198,6 +207,7 @@ export class FilesView {
     this.Client = Client;
     if (Another) {
       this.Bar.SetClient(Client.UUID);
+      this.Places.SetClient(Client.UUID);
       this.Browser.Here = LastFolder.get(Client.UUID) ?? null;
     }
     this.Refresh();
@@ -246,12 +256,7 @@ export class FilesView {
     Parts.Back.disabled = !Browser.CanGoBack;
     Parts.Forward.disabled = !Browser.CanGoForward;
     Parts.Up.disabled = Browser.Parent === null;
-    if (Browser.Places) {
-      const Here = Browser.Here ?? '';
-      DrawPlaces(Parts.Places, PlaceRows(Browser.Places), ({ Path }) =>
-        IsSamePath(Path, Here, Browser.Separator)
-      );
-    }
+    this.Places.Draw();
     const IsWaiting = !Browser.Folder && !Browser.Refused;
     if (this.SpinTimer) clearTimeout(this.SpinTimer);
     this.SpinTimer = null;
@@ -445,6 +450,7 @@ export class FilesView {
         Disabled: First.Unusable,
         Run: () => void Actions.OnClient('show', Path),
       },
+      IsOne && First.IsFolder && !First.Unusable && this.Places.StarRow(Path),
       '-',
       {
         Title: 'Download',
@@ -520,6 +526,7 @@ export class FilesView {
         // The folder itself, and not where it is.
         Run: () => void this.Actions.OnClient('open', Folder.Path),
       },
+      this.Places.StarRow(Folder.Path),
       { Title: 'Refresh', Icon: 'bi-arrow-clockwise', Run: () => this.Browser.Refresh() },
     ];
   }
@@ -570,15 +577,6 @@ export class FilesView {
       (Event) => {
         const Cell = (Event.target as Element).closest<HTMLElement>('[data-sort]');
         if (Cell) this.SortBy(Cell.dataset.sort as SortKey);
-      },
-      { signal }
-    );
-    Parts.Places.addEventListener(
-      'click',
-      (Event) => {
-        const Place = (Event.target as Element).closest<HTMLElement>('.files-place');
-        if (Place) Browser.Go(Place.dataset.drop!);
-        this.Focus();
       },
       { signal }
     );

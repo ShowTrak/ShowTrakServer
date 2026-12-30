@@ -11,6 +11,8 @@ const Model = require(`${Lib}/files-model.js`);
 const { FilesBrowser } = require(`${Lib}/files-browser.js`);
 const { TidyRows } = require(`${Lib}/files-menu.js`);
 const { ShortenCrumbs } = require(`${Lib}/files-path.js`);
+const { StarredFolders } = require(`${Lib}/files-places.js`);
+const Rows = require(`${Lib}/files-rows.js`);
 const Toasts = require(`${Lib}/toasts.js`);
 const { FilesActions } = require(`${Lib}/files-actions.js`);
 
@@ -102,8 +104,8 @@ test('a name nothing has, places, and what is chosen', () => {
     ],
   });
   assert.deepEqual(
-    [Home.IsDrive, Drive.Name, Drive.Used, Drive.Detail],
-    [false, '/', 0.75, '1 KB free']
+    [Home.Group, Drive.Name, Drive.Used, Drive.Detail],
+    ['folders', '/', 0.75, '1 KB free']
   );
   assert.deepEqual([Tape.Used, Tape.Detail], [null, '']);
   const Items = [item('a', 'f', 1024), item('b', 'f', 1024), item('c', 'd')];
@@ -446,4 +448,109 @@ test('what was copied last is what is pasted', async (t) => {
   It.Copy(true);
   assert.equal(It.Uncut(), true);
   assert.equal(It.Uncut(), false);
+});
+
+test('rows of a grid are as high as the longest name in them', () => {
+  const Heights = [78, 94, 94, 78, 78, 78, 94];
+  const Grid = Rows.RowsOf(Heights, 3, (Height) => Height, 8);
+  assert.deepEqual([Grid.Count, Grid.Height], [3, 94 + 8 + 78 + 8 + 94]);
+  assert.deepEqual([Grid.TopOf(1), Grid.HeightOf(1), Grid.TopOf(2)], [102, 78, 188]);
+  assert.deepEqual([-5, 0, 101, 102, 187, 188, 9999].map(Grid.RowAt), [0, 0, 0, 1, 1, 2, 2]);
+  // From within a gutter, the one above is not touched.
+  assert.deepEqual(Rows.RowsTouched(Grid, 97, 150), [1, 1]);
+  assert.deepEqual(Rows.RowsTouched(Grid, 90, 190), [0, 2]);
+  const None = Rows.RowsOf([], 3, (Height) => Height, 8);
+  assert.deepEqual([None.Count, None.Height, None.RowAt(50)], [0, 0, 0]);
+  const List = Rows.EvenRows(4, 30);
+  assert.deepEqual([List.Height, List.TopOf(2), List.RowAt(65), List.RowAt(999)], [120, 60, 2, 3]);
+});
+
+function starred(t, answer) {
+  const Kept = new Map();
+  const Before = globalThis.localStorage;
+  globalThis.localStorage = {
+    getItem: (Key) => Kept.get(Key) ?? null,
+    setItem: (Key, Value) => Kept.set(Key, Value),
+  };
+  t.after(() => (globalThis.localStorage = Before));
+  const state = { asked: [], changes: 0, answer, kept: Kept };
+  state.make = (UUID = 'a') => {
+    const Stars = new StarredFolders(
+      async (Request) => (state.asked.push(Request), state.answer(Request)),
+      () => (state.changes += 1)
+    );
+    Stars.SetClient(UUID);
+    return Stars;
+  };
+  return state;
+}
+const gone = (Stars) => Stars.Paths.filter((Path) => Stars.IsGone(Path));
+
+test('starred folders are kept for each client, and taken away again', (t) => {
+  const state = starred(t, () => ({ Ok: true, Names: [] }));
+  const Stars = state.make();
+  Stars.Toggle('C:\\Show', '\\');
+  Stars.Toggle('C:\\Media', '\\');
+  assert.ok(Stars.Has('c:\\show', '\\'));
+  assert.deepEqual(state.make().Paths, ['C:\\Show', 'C:\\Media']);
+  assert.deepEqual(state.make('b').Paths, []);
+  Stars.Toggle('c:\\SHOW', '\\');
+  assert.deepEqual(state.make().Paths, ['C:\\Media']);
+  Stars.Toggle('C:\\Media', '\\');
+  assert.deepEqual([...state.kept.values()], ['{}']);
+  for (const Broken of ['nonsense', 'null', '[]', '{"a":3}']) {
+    state.kept.set('showtrak.files.starred', Broken);
+    assert.deepEqual(state.make().Paths, []);
+  }
+});
+
+test('the client says which starred folders are gone', async (t) => {
+  const There = new Set(['Show', 'Media']);
+  const state = starred(t, ({ Folder, Names }) => {
+    if (Folder === '/mnt/stick') return { Ok: false, Code: 'missing', Error: 'gone' };
+    if (Folder === '/root') return { Ok: false, Code: 'denied', Error: 'no' };
+    return { Ok: true, Names: Names.filter((Name) => There.has(Name)) };
+  });
+  const Stars = state.make();
+  for (const Path of ['/a/Show', '/a/Media', '/mnt/stick/Act 1', '/root/x', '/etc']) {
+    Stars.Toggle(Path, '/');
+  }
+  state.changes = 0;
+  await Stars.Check('/');
+  assert.deepEqual(gone(Stars), ['/mnt/stick/Act 1', '/etc']);
+  assert.deepEqual([state.asked.length, state.changes], [4, 1], 'once for each folder');
+  There.delete('Show');
+  await Stars.Check('/');
+  assert.deepEqual(gone(Stars), ['/a/Show', '/mnt/stick/Act 1', '/etc']);
+  assert.equal(state.asked.length, 7, 'where it was refused is not asked about again');
+  // Without an answer nothing changes.
+  state.answer = () => ({ Ok: false, Code: 'failed', Error: 'offline' });
+  await Stars.Check('/');
+  assert.equal(gone(Stars).length, 3);
+  There.add('Show').add('etc');
+  state.answer = ({ Names }) => ({ Ok: true, Names });
+  await Stars.Check('/');
+  assert.deepEqual(gone(Stars), []);
+});
+
+test('the folder that is looked at says it at once', (t) => {
+  const Stars = starred(t).make();
+  for (const Path of ['/a/Show', '/a/Media/Act 1', '/b']) Stars.Toggle(Path, '/');
+  const look = (Path, Items) =>
+    Stars.Learn({
+      Here: Path,
+      Folder: Items && { Path, Items: Items.map((Name) => item(Name, 'd')) },
+      Refused: Items ? null : { Code: 'missing' },
+      Separator: '/',
+    });
+  look('/a', ['Media']);
+  assert.deepEqual(gone(Stars), ['/a/Show']);
+  look('/a', ['Show']);
+  assert.deepEqual(gone(Stars), ['/a/Media/Act 1'], 'one above it is gone');
+  look('/a', ['Show', 'Media']);
+  assert.deepEqual(gone(Stars), ['/a/Media/Act 1'], 'what is in that one is not known');
+  look('/a/Media/Act 1', []);
+  assert.deepEqual(gone(Stars), []);
+  look('/b', null);
+  assert.deepEqual(gone(Stars), ['/b']);
 });

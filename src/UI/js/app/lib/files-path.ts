@@ -1,7 +1,6 @@
-// The Files tab: the way to the folder that is shown, and the places at its side. Each of
-// them can be clicked, and things can be dropped on it. A click beside the way turns it
-// into a field to type a path in.
-import type { Crumb, PlaceRow } from './files-model';
+// The Files tab: the way to the folder that is shown. Each step can be clicked, and things
+// can be dropped on it. A click beside it turns it into a field to type a path in.
+import type { Crumb } from './files-model';
 
 /** Of a long way: the drive, and the last few folders. */
 const LAST_SHOWN = 4;
@@ -96,43 +95,4 @@ export class FilesPath {
     });
     Input.addEventListener('blur', End);
   }
-}
-
-/** The folders people look for first, and the drives. */
-export function DrawPlaces(
-  Host: HTMLElement,
-  Rows: readonly PlaceRow[],
-  IsCurrent: (Row: PlaceRow) => boolean
-): void {
-  Host.replaceChildren(
-    ...Rows.map((Row, At) => {
-      const Button = document.createElement('button');
-      Button.type = 'button';
-      Button.className = 'files-place';
-      Button.classList.toggle('is-current', IsCurrent(Row));
-      Button.classList.toggle('is-first-drive', Row.IsDrive && !Rows[At - 1]?.IsDrive && At > 0);
-      Button.dataset.drop = Row.Path;
-      Button.title = Row.Title;
-      const Icon = document.createElement('i');
-      Icon.className = `bi ${Row.Icon}`;
-      Icon.ariaHidden = 'true';
-      const Name = document.createElement('span');
-      Name.className = 'files-place-name';
-      Name.textContent = Row.Name;
-      Button.append(Icon, Name);
-      if (Row.Used !== null) {
-        const Free = document.createElement('span');
-        Free.className = 'files-place-free';
-        Free.textContent = Row.Detail;
-        const Track = document.createElement('span');
-        Track.className = 'files-place-track';
-        Track.classList.toggle('is-full', Row.Used > 0.9);
-        const Fill = document.createElement('span');
-        Fill.style.width = `${Math.round(Row.Used * 100)}%`;
-        Track.append(Fill);
-        Button.append(Free, Track);
-      }
-      return Button;
-    })
-  );
 }

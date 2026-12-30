@@ -153,12 +153,12 @@ export interface PlaceRow {
   Name: string;
   Path: string;
   Icon: string;
-  Title: string;
+  Group: 'starred' | 'folders' | 'drives';
   /** How much of it is used, 0 to 1. Null for a folder, and a drive that does not say. */
   Used: number | null;
   /** What is free of a drive. */
   Detail: string;
-  IsDrive: boolean;
+  IsGone: boolean;
 }
 
 export function PlaceRows({ Folders, Drives }: FilePlaces): PlaceRow[] {
@@ -167,19 +167,19 @@ export function PlaceRows({ Folders, Drives }: FilePlaces): PlaceRow[] {
       Name,
       Path,
       Icon: PLACE_ICONS[Kind] ?? 'bi-folder',
-      Title: Path,
+      Group: 'folders' as const,
       Used: null,
       Detail: '',
-      IsDrive: false,
+      IsGone: false,
     })),
     ...Drives.map(({ Kind, Name, Path, Total, Free }) => ({
       Name: Name || Path,
       Path,
       Icon: DRIVE_ICONS[Kind],
-      Title: Path,
+      Group: 'drives' as const,
       Used: Total && Free !== null ? 1 - Free / Total : null,
       Detail: Free !== null ? `${FormatFileSize(Free)} free` : '',
-      IsDrive: true,
+      IsGone: false,
     })),
   ];
 }
