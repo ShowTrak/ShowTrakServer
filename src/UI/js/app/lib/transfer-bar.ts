@@ -169,6 +169,7 @@ export class TransferBar {
   private readonly Young = new Set<string>();
   private readonly Timers = new Set<ReturnType<typeof setTimeout>>();
   private UUID: string | null = null;
+  private IsNarrow = false;
 
   constructor(
     After: HTMLElement,
@@ -190,7 +191,16 @@ export class TransferBar {
       window.API.OnFileTransferChanged((View) => this.Hear(View)),
       window.API.OnFileJobChanged((View) => this.Hear(View)),
     ];
+    // Another tab was shown, or the window is another size.
+    const Observer = new ResizeObserver(() => {
+      const IsNarrow = this.Root.clientWidth < NARROW_PX;
+      if (IsNarrow === this.IsNarrow) return;
+      this.IsNarrow = IsNarrow;
+      this.Draw();
+    });
+    Observer.observe(this.Root);
     signal.addEventListener('abort', () => {
+      Observer.disconnect();
       for (const Each of Unsubscribe) Each();
       for (const Timer of this.Timers) clearTimeout(Timer);
     });
@@ -294,11 +304,10 @@ export class TransferBar {
     ).length;
     const Words = DescribeProgress(View, Waiting, this.UUID);
     const IsBusy = Words.Kind === 'busy';
-    const IsNarrow = this.Root.clientWidth < NARROW_PX;
     this.Part('name').textContent = Words.Name;
     this.Part('name').title = `${Words.Name}${Words.Tail}`;
     this.Part('tail').textContent = Words.Tail;
-    this.Part('state').textContent = (IsNarrow && Words.Brief) || Words.State;
+    this.Part('state').textContent = (this.IsNarrow && Words.Brief) || Words.State;
     this.Part('state').title = View.Problems.map(({ Path, Error }) => `${Path}: ${Error}`).join(
       '\n'
     );

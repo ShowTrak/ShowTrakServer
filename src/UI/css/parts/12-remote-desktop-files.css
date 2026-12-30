@@ -31,7 +31,7 @@
   white-space: nowrap;
 }
 
-.remote-desktop.is-floating .remote-desktop-drop {
+.remote-desktop.is-whole .remote-desktop-drop {
   border-radius: 0;
 }
 

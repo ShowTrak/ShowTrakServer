@@ -69,19 +69,39 @@
   text-align: right;
 }
 
-/* What went wrong has a line of its own, and as many as it needs. */
+/* What went wrong is no longer than it is, and has a line of its own, or as many as it
+   needs. */
+.transfer-bar[data-kind='problem'] {
+  width: max-content;
+  min-width: min(22rem, 100% - 1rem);
+  max-width: min(34rem, 100% - 1rem);
+}
+
 .transfer-bar[data-kind='problem'] .transfer-bar-line {
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, max-content) fit-content(45%) 1fr auto auto;
   row-gap: 0;
 }
 
+.transfer-bar[data-kind='problem'] .transfer-bar-name {
+  min-width: 0;
+}
+
 .transfer-bar[data-kind='problem'] .transfer-bar-tail {
-  flex: 1 0 auto;
+  max-width: none;
+}
+
+.transfer-bar[data-kind='problem'] .transfer-bar-show {
+  grid-column: 4;
+}
+
+.transfer-bar[data-kind='problem'] .remote-desktop-icon {
+  grid-column: 5;
 }
 
 .transfer-bar[data-kind='problem'] .transfer-bar-state {
-  order: 1;
-  flex-basis: 100%;
+  grid-row: 2;
+  grid-column: 1 / -1;
   color: var(--warning-text);
   overflow-wrap: anywhere;
   text-align: left;

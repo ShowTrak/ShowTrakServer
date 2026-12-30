@@ -140,15 +140,13 @@ export function QualityLabel(
 
 export interface RemoteDesktopFigures {
   Fps: number;
-  Kbps: number;
   LatencyMs: number | null;
 }
 
-/** "28 fps · 1,240 kbit/s · 45 ms", or without the middle one where there is little room. */
-export function FormatFigures(Figures: RemoteDesktopFigures | null, Short = false): string {
+/** "28 fps · 45 ms" */
+export function FormatFigures(Figures: RemoteDesktopFigures | null): string {
   if (!Figures) return '';
   const Parts = [`${Math.round(Figures.Fps)} fps`];
-  if (!Short) Parts.push(`${Math.round(Figures.Kbps).toLocaleString('en-GB')} kbit/s`);
   if (Figures.LatencyMs !== null) Parts.push(`${Math.round(Figures.LatencyMs)} ms`);
   return Parts.join(' · ');
 }
@@ -190,9 +188,7 @@ export interface ViewerNote {
 export interface ViewerModel {
   /** Why no session can be opened, if none can. */
   Blocked: string | null;
-  /** The line under the picture. Empty without a session: the overlay says it all. */
-  Status: string;
-  /** In the floating controls, in place of the figures: only what has to be known there. */
+  /** In the controls, in place of the figures: only what has to be known there. */
   Note: ViewerNote | null;
   /** In place of the picture. */
   Overlay: ViewerOverlay | null;
@@ -258,17 +254,15 @@ function OverlayOf(Input: ViewerInput, Blocked: string | null): ViewerOverlay | 
   return { Kind: 'hidden-desktop', Text: `UAC prompt or lock screen. ${Need}`, Button: null };
 }
 
-function StatusOf(Input: ViewerInput, Block: string | null): string {
+/** What there is to know about having control, or being about to. */
+function DescribeControl(Input: ViewerInput): string {
   if (Input.Control === 'asked') return 'Asking for control...';
-  if (Input.Control === 'on') {
-    if (Input.Desktop?.elevated) {
-      return ServiceIsReady(Input)
-        ? 'The program in front runs as administrator. Reconnect to control it.'
-        : 'The program in front runs as administrator. Controlling it needs the desktop service.';
-    }
-    return `In control. ${Input.LetGoKeys} lets go.`;
+  if (Input.Desktop?.elevated) {
+    return ServiceIsReady(Input)
+      ? 'The program in front runs as administrator. Reconnect to control it.'
+      : 'The program in front runs as administrator. Controlling it needs the desktop service.';
   }
-  return Block ? `View only. ${Block}` : 'View only';
+  return `In control. ${Input.LetGoKeys} lets go.`;
 }
 
 const ServiceIsReady = (Input: ViewerInput): boolean =>
@@ -276,7 +270,11 @@ const ServiceIsReady = (Input: ViewerInput): boolean =>
 
 function NoteOf(Input: ViewerInput): ViewerNote | null {
   if (Input.State !== 'open' || Input.Control === 'off') return null;
-  const Note = (Text: string, Passing = false) => ({ Text, Title: StatusOf(Input, null), Passing });
+  const Note = (Text: string, Passing = false) => ({
+    Text,
+    Title: DescribeControl(Input),
+    Passing,
+  });
   if (Input.Control === 'asked') return Note('Asking for control...');
   if (Input.Desktop?.elevated) {
     const Then = ServiceIsReady(Input) ? 'Reconnect to control it' : 'Needs the desktop service';
@@ -299,7 +297,6 @@ export function BuildViewerModel(Input: ViewerInput): ViewerModel {
   const Secure: RemoteDesktopSecureDesktop | null = Report?.SecureDesktop ?? null;
   return {
     Blocked: Why,
-    Status: Input.State === 'open' ? StatusOf(Input, Block) : '',
     Note: NoteOf(Input),
     Overlay: OverlayOf(Input, Why),
     Elsewhere: IsElsewhere(Input),

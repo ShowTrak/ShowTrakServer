@@ -71,7 +71,15 @@ class Part extends EventTarget {
 }
 
 async function rig(t, { prepared, there = [], paths = (File) => File.path } = {}) {
-  const Saved = { document: globalThis.document, window: globalThis.window };
+  const Saved = {
+    document: globalThis.document,
+    window: globalThis.window,
+    ResizeObserver: globalThis.ResizeObserver,
+  };
+  globalThis.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const Page = { Parts: new Map(), activeElement: null };
   Page.make = (Html) => {

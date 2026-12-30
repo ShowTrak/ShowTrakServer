@@ -37,6 +37,9 @@ const PAGE_CLASS = 'is-showing-remote-desktop';
 let View: RemoteDesktopView | null = null;
 // The client the dialog is showing, as last rendered.
 let Shown: ClientView | null = null;
+// The tab was opened for a client that could not be shown yet: one that has only just come
+// online says a moment later what it can do.
+let Awaited = false;
 
 export function RemoteDesktopEnabled(): boolean {
   const Setting = Settings.find((Entry) => Entry && Entry.Key === REMOTE_DESKTOP_SETTING_KEY);
@@ -86,6 +89,7 @@ function Teardown(): void {
   View?.Dispose();
   View = null;
   Shown = null;
+  Awaited = false;
   Modal()?.classList.remove(TAB_CLASS, ENLARGED_CLASS);
   document.body.classList.remove(PAGE_CLASS);
 }
@@ -99,10 +103,17 @@ export function ShowRemoteDesktopWindow(UUID: string): void {
     .catch((Err: unknown) => HandleNonFatalError('RemoteDesktop:PopOut', Err));
 }
 
+function ConnectOnce(Viewer: RemoteDesktopView): void {
+  if (!Awaited || Viewer.IsBlocked) return;
+  Awaited = false;
+  Viewer.Connect();
+}
+
 function OnTabShown(Active: boolean): void {
   Modal()?.classList.toggle(TAB_CLASS, Active);
   document.body.classList.toggle(PAGE_CLASS, Active);
   if (!Active) {
+    Awaited = false;
     Modal()?.classList.remove(ENLARGED_CLASS);
     View?.Pause();
     return;
@@ -117,7 +128,8 @@ function OnTabShown(Active: boolean): void {
   }
   // Opening the tab is asking for the picture. A session that has ended waits
   // to be asked again, so a refused or closed one is not retried on its own.
-  if (!Viewer.IsBlocked && !Viewer.HasStarted) Viewer.Connect();
+  Awaited = !Viewer.HasStarted;
+  ConnectOnce(Viewer);
 }
 
 // The Info tab's line on what Remote Desktop can do here.
@@ -139,6 +151,7 @@ export function RenderClientInfoRemoteDesktop(Client: ClientView): void {
   // Opened straight onto this tab (the Remote Desktop menu item): the tab was
   // shown before there was a client to connect to.
   if (First && IsTabActive()) OnTabShown(true);
+  else if (View) ConnectOnce(View);
 }
 
 // A click beside the dialog, or Escape, while the client is being controlled:

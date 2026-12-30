@@ -3,7 +3,6 @@
 // ./files-actions'. This puts them together.
 import type { ClientView, FileRefusal } from '@showtrak/protocol';
 import { DescribeFilesBlock, GetFilesBlock } from '../../../../common/files';
-import { FormatFileSize } from '../../../../common/file-transfer';
 import { FilesActions, type FilesStage } from './files-actions';
 import { FilesBrowser, type Folder } from './files-browser';
 import { FilesDrag, PathsOfFiles } from './files-drag';
@@ -278,8 +277,6 @@ export class FilesView {
     if (IsAnother || !Folder) this.List.Reset();
     if (!IsSame) this.DrawItems();
     this.DrawOverlay();
-    Parts.Free.textContent =
-      Folder && Folder.Free !== null ? `${FormatFileSize(Folder.Free)} free` : '';
     Parts.Make.disabled = Parts.Upload.disabled = !Folder?.Writable;
     this.Arrive();
   }

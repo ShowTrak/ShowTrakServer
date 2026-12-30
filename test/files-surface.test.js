@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 // What a window and a client may say about the files of that client, and the words for it.
@@ -12,6 +14,8 @@ const Words = require(dist('common', 'files.js'));
 const UUID = '8b1f4d6e-2c3a-4f5b-9d7e-1a2b3c4d5e6f';
 const Hex = '0a'.repeat(16);
 const Here = path.resolve('/show/a.wav');
+const Home = fs.mkdtempSync(path.join(os.tmpdir(), 'st-home-'));
+test.after(() => fs.rmSync(Home, { recursive: true, force: true }));
 
 function load() {
   const handlers = {};
@@ -23,7 +27,7 @@ function load() {
   const There = { Path: '/downloads/a.wav', IsFolder: false };
   const { register } = loadWithMocks(dist('main', 'registrars', 'files.js'), {
     electron: {
-      app: { getPath: (Name) => `/${Name}` },
+      app: { getPath: (Name) => path.join(Home, Name) },
       BrowserWindow: { fromWebContents: () => null },
       dialog: { showOpenDialog: async () => Chosen },
       shell: { openPath: Record('openPath'), showItemInFolder: Record('showItemInFolder') },
@@ -108,11 +112,13 @@ test('files go up, come down, and are worked with there', async () => {
   assert.deepEqual(calls, [
     ['Upload', UUID, [Here], 'D:\\Show', 'replace'],
     ['Upload', UUID, [Here], 'D:\\Show', 'keep-both'],
-    ['Download', UUID, ['D:\\a'], '/downloads'],
+    ['Download', UUID, ['D:\\a'], path.join(Home, 'downloads')],
     ['Download', UUID, ['D:\\a'], '/chosen'],
     ['StartJob', UUID, { Action: 'delete', Paths: ['/a'], Forever: false }],
     ['StartJob', UUID, { Action: 'move', Paths: ['/a'], Folder: '/b', Conflicts: 'keep-both' }],
   ]);
+  // It was not there: a home folder may have none.
+  assert.ok(fs.statSync(path.join(Home, 'downloads')).isDirectory());
   calls.length = 0;
   for (const Wish of [null, { Action: 'run', Paths: ['/a'] }, { Action: 'copy', Paths: ['/a'] }]) {
     assert.ok((await handlers['Files:StartJob'](event, UUID, Wish))[0]);

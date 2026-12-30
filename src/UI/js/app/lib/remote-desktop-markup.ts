@@ -48,6 +48,7 @@ const VIEWER_HTML = `
           ${Icon('identify', 'bi-broadcast-pin', 'Identify')}
         </div>
         <div class="remote-desktop-group remote-desktop-end">
+          ${Icon('pin', '', '')}
           ${Icon('popout', 'bi-box-arrow-up-right', 'Pop Out')}
           ${Icon('enlarge', '', '')}
           ${Icon('fullscreen', '', '')}
@@ -57,7 +58,7 @@ const VIEWER_HTML = `
     </div>
     <div class="remote-desktop-note">
       <span class="remote-desktop-note-text" data-rd="note" role="status"></span>
-      <span class="remote-desktop-figures" data-rd="note-figures"></span>
+      <span class="remote-desktop-figures" data-rd="figures"></span>
     </div>
   </div>
   <div class="remote-desktop-handle" aria-hidden="true"></div>
@@ -75,10 +76,6 @@ const VIEWER_HTML = `
       </div>
       <div class="remote-desktop-say d-none" data-rd="say" role="status"></div>
     </div>
-  </div>
-  <div class="remote-desktop-foot">
-    <span class="remote-desktop-status" data-rd="status"></span>
-    <span class="remote-desktop-figures" data-rd="figures" title="Frame rate, data rate and delay"></span>
   </div>
   <div class="remote-desktop-popover d-none" data-rd="popover" role="tooltip"></div>`;
 
@@ -100,12 +97,13 @@ export interface ViewerParts {
   KeysMenu: HTMLElement;
   Paste: HTMLButtonElement;
   Identify: HTMLButtonElement;
+  Pin: HTMLButtonElement;
   PopOut: HTMLButtonElement;
   Enlarge: HTMLButtonElement;
   FullScreen: HTMLButtonElement;
   Disconnect: HTMLButtonElement;
   Note: HTMLElement;
-  NoteFigures: HTMLElement;
+  Figures: HTMLElement;
   Stage: HTMLElement;
   Pane: HTMLElement;
   /** The picture is in one of these two (lib/remote-desktop-picture). */
@@ -118,8 +116,6 @@ export interface ViewerParts {
   OverlayText: HTMLElement;
   Reconnect: HTMLButtonElement;
   Say: HTMLElement;
-  Status: HTMLElement;
-  Figures: HTMLElement;
 }
 
 export function CreateViewerParts(): ViewerParts {
@@ -143,12 +139,13 @@ export function CreateViewerParts(): ViewerParts {
     KeysMenu: Part('keys-menu'),
     Paste: Part('paste'),
     Identify: Part('identify'),
+    Pin: Part('pin'),
     PopOut: Part('popout'),
     Enlarge: Part('enlarge'),
     FullScreen: Part('fullscreen'),
     Disconnect: Part('disconnect'),
     Note: Part('note'),
-    NoteFigures: Part('note-figures'),
+    Figures: Part('figures'),
     Stage: Part('stage'),
     Pane: Part('pane'),
     Video: Part('video'),
@@ -159,26 +156,7 @@ export function CreateViewerParts(): ViewerParts {
     OverlayText: Part('overlay-text'),
     Reconnect: Part('reconnect'),
     Say: Part('say'),
-    Status: Part('status'),
-    Figures: Part('figures'),
   };
-}
-
-/**
- * A line saying whose screen this is and how things stand. Each part is cut off by
- * itself, so that a long name never hides which keys let go of control.
- */
-export function SetStatusLine(Line: HTMLElement, Name: string, Status: string): void {
-  const Part = (Class: string, Text: string): HTMLElement => {
-    const Span = document.createElement('span');
-    Span.className = Class;
-    Span.textContent = Text;
-    return Span;
-  };
-  const Parts: HTMLElement[] = [];
-  if (Name) Parts.push(Part('remote-desktop-whose', Name));
-  if (Status) Parts.push(Part('remote-desktop-words', Name ? ` - ${Status}` : Status));
-  Line.replaceChildren(...Parts);
 }
 
 /**

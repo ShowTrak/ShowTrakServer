@@ -1,7 +1,6 @@
-// Remote Desktop: the controls where the picture has all the room there is (full
-// screen, and a client's own window). They lie over it as a small island at the top,
-// and are out of sight until they are wanted. A thin bar at the edge shows where to rest
-// the pointer for them.
+// Remote Desktop: the controls. They lie over the picture as a small island at the top,
+// and are out of sight until they are wanted, unless they are pinned. A thin bar at the
+// edge shows where to rest the pointer for them.
 //
 // The top of the picture is also where a Mac has its menus and Windows its title bars,
 // so the island comes only to a pointer that rests at the very edge, near the middle.
@@ -56,7 +55,7 @@ function IsNearMiddle(X: number, Width: number, Part = MiddleOf(Width)): boolean
 type Timer = ReturnType<typeof setTimeout> | null;
 
 export class RemoteDesktopIsland {
-  private Floating = false;
+  private Pinned = false;
   private Shown = false;
   /** The pointer is on it, or still where it asked for it. */
   private Over = false;
@@ -81,27 +80,25 @@ export class RemoteDesktopIsland {
     Top.addEventListener(
       'mousedown',
       (Event) => {
-        if (this.Floating && !(Event.target as Element).closest('button')) Event.preventDefault();
+        if (!(Event.target as Element).closest('button')) Event.preventDefault();
       },
       { signal }
     );
     signal.addEventListener('abort', () => this.StopTimers());
   }
 
-  /** Over the picture, or in a place of its own above it. */
-  SetFloating(Floating: boolean): void {
-    if (Floating === this.Floating) return;
-    this.Floating = Floating;
-    this.Parts.Root.classList.toggle('is-floating', Floating);
-    this.Over = false;
-    this.HoldUntil = 0;
-    if (Floating) this.Reveal();
-    else this.Hide();
+  /** There for good, or only when it is wanted. */
+  SetPinned(Pinned: boolean): void {
+    if (Pinned === this.Pinned) return;
+    this.Pinned = Pinned;
+    this.Parts.Root.classList.toggle('is-pinned', Pinned);
+    // Let go of, it leaves as it does otherwise: not from under the pointer.
+    if (Pinned) this.Show();
+    else this.Reveal(LEAVE_MS);
   }
 
   /** Come by itself, for long enough to be noticed. */
   Reveal(ForMs = SHOW_FOR_MS): void {
-    if (!this.Floating) return;
     this.HoldUntil = performance.now() + ForMs;
     this.Show();
   }
@@ -111,13 +108,11 @@ export class RemoteDesktopIsland {
    * goes. Not for less: it is another width, and would move the buttons under the mouse.
    */
   TellHowToLetGo(): void {
-    if (!this.Floating) return;
     this.Parts.Root.classList.add('is-telling');
     this.Reveal(TELL_FOR_MS);
   }
 
   private Moved(Event: PointerEvent): void {
-    if (!this.Floating) return;
     // A drag on the client that reaches the edge is about the client.
     const Asking = Event.buttons === 0 && this.IsAsking(Event);
     if (this.Shown) {
@@ -164,7 +159,7 @@ export class RemoteDesktopIsland {
   private LeftViewer(Event: PointerEvent): void {
     this.Left();
     this.Dwell = Clear(this.Dwell);
-    if (!this.Floating || Event.buttons !== 0) return;
+    if (Event.buttons !== 0) return;
     if (this.Shown) {
       if (this.IsAsking(Event, false)) this.Reveal();
       return;
@@ -180,12 +175,11 @@ export class RemoteDesktopIsland {
   // A finger does not hover: it asks by touching the edge.
   private Worked(Event: PointerEvent): void {
     if (Event.pointerType === 'touch' && this.IsAsking(Event)) this.Reveal();
-    else this.Hide();
+    else if (!this.Pinned) this.Hide();
   }
 
   private Show(): void {
     this.Dwell = Clear(this.Dwell);
-    if (!this.Floating) return;
     if (!this.Shown) {
       this.Shown = true;
       this.Parts.Root.classList.add('has-island');
@@ -199,6 +193,8 @@ export class RemoteDesktopIsland {
     this.Leave = null;
     if (!this.Shown) return;
     if (this.IsWanted()) this.Show();
+    // Nothing more to look at: it stays, and what was told has been read.
+    else if (this.Pinned) this.Parts.Root.classList.remove('is-telling');
     else this.Hide();
   }
 

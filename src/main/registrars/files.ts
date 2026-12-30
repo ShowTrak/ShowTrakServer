@@ -2,6 +2,7 @@
 //
 // Desktop only, as file transfers are (./file-transfer): what is sent are files of this
 // machine, and what is fetched comes to it.
+import fs from 'fs/promises';
 import { app, BrowserWindow, dialog, shell, type WebContents } from 'electron';
 import type {
   FileJobView,
@@ -36,7 +37,12 @@ function Guarded<T>(Work: (...Args: unknown[]) => Promise<ResultTuple<T>>) {
 
 /** Where a download goes. Null when it was asked, and nobody chose. */
 async function DownloadFolder(event: unknown, Choose: boolean): Promise<string | null> {
-  if (!Choose) return app.getPath('downloads');
+  if (!Choose) {
+    const Downloads = app.getPath('downloads');
+    // It may have been removed. Where it cannot be made, the transfer says so.
+    await fs.mkdir(Downloads, { recursive: true }).catch(() => undefined);
+    return Downloads;
+  }
   const Window = BrowserWindow.fromWebContents((event as { sender: WebContents }).sender);
   const Options: Electron.OpenDialogOptions = {
     title: 'Download To',

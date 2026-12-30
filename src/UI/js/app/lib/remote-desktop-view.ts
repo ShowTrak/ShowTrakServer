@@ -26,7 +26,7 @@ import {
 import { RemoteDesktopControl } from './remote-desktop-control';
 import { RemoteDesktopFiles } from './remote-desktop-files';
 import type { Box } from './remote-desktop-geometry';
-import { DrawPicture, DrawStatus, PlacePicture } from './remote-desktop-draw';
+import { DrawNote, DrawPicture, PlacePicture } from './remote-desktop-draw';
 import { RemoteDesktopIsland } from './remote-desktop-island';
 import { DetectKeyPlatform, LetGoLabel } from './remote-desktop-keys';
 import { CreateViewerParts, SetText, type ViewerParts } from './remote-desktop-markup';
@@ -43,7 +43,15 @@ import {
   type RemoteDesktopSessionState,
   type ViewerModel,
 } from './remote-desktop-model';
-import { ReadPaste, StoredQuality, StoreQuality, ToggleFullScreen } from './remote-desktop-page';
+import {
+  IsAtTopOfScreen,
+  ReadPaste,
+  StoredPinned,
+  StoredQuality,
+  StorePinned,
+  StoreQuality,
+  ToggleFullScreen,
+} from './remote-desktop-page';
 import { RemoteDesktopPlayer } from './remote-desktop-player';
 import { CreateScreenPicker, type ScreenPicker } from './remote-desktop-screens';
 import { SECURE_ATTENTION, ShortcutsFor } from './remote-desktop-shortcuts';
@@ -93,6 +101,7 @@ export class RemoteDesktopView {
   private Notice: string | null = null;
   private Figures: RemoteDesktopFigures | null = null;
   private Quality = StoredQuality();
+  private Pinned = StoredPinned();
   private Preset: RemoteDesktopPreset | null = null;
   private Screen: number | null = null;
   /** The monitor that number stood for: it keeps being shown when the numbers change. */
@@ -121,8 +130,7 @@ export class RemoteDesktopView {
     this.Observer = new ResizeObserver((Entries) => {
       const Pixels = Entries[Entries.length - 1]?.devicePixelContentBoxSize?.[0];
       if (Pixels) this.Player?.Resize({ Width: Pixels.inlineSize, Height: Pixels.blockSize });
-      // The window has the whole screen, by its own button or by ours.
-      const IsUnderMenuBar = this.Platform === 'mac' && innerHeight === screen.height;
+      const IsUnderMenuBar = this.Platform === 'mac' && IsAtTopOfScreen(this.Parts.Root);
       this.Parts.Root.classList.toggle('is-below-menu-bar', IsUnderMenuBar);
       this.Layout();
     });
@@ -164,6 +172,7 @@ export class RemoteDesktopView {
       window.API.OnRemoteDesktopExit((Exit) => this.Arrive({ Exit }))
     );
     this.Render();
+    this.Island.Reveal();
   }
 
   // --- What the page asks ------------------------------------------------------
@@ -403,7 +412,7 @@ export class RemoteDesktopView {
       // Another choice's answer, when a new one has been made since.
       if (Event.Quality === this.Quality) this.Preset = Event.Preset;
     } else if (Event.Type === 'stats') {
-      this.Figures = { Fps: Event.Fps, Kbps: Event.Kbps, LatencyMs: Event.LatencyMs };
+      this.Figures = { Fps: Event.Fps, LatencyMs: Event.LatencyMs };
       // Once a second, and nothing else on the page depends on it.
       this.RenderFigures();
       return;
@@ -519,6 +528,11 @@ export class RemoteDesktopView {
       if (!Client) return;
       const Call = Client.Identifying ? 'StopIdentifyingClient' : 'IdentifyClient';
       this.Ask(window.API[Call](Client.UUID));
+    });
+    OnClick(Parts.Pin, () => {
+      this.Pinned = !this.Pinned;
+      StorePinned(this.Pinned);
+      this.Render();
     });
     OnClick(Parts.PopOut, () => void this.PopOut());
     OnClick(Parts.Enlarge, () => {
@@ -640,6 +654,7 @@ export class RemoteDesktopView {
   private FullScreenChanged(): void {
     this.Control.KeepSystemKeys();
     this.Refresh();
+    this.Island.Reveal();
     this.GiveKeyboardBack();
   }
 
@@ -705,6 +720,7 @@ export class RemoteDesktopView {
       CanEnlarge: !!this.Hooks.Enlarge,
       Enlarged: this.Hooks.Enlarge?.IsEnlarged() ?? false,
       FullScreen,
+      Pinned: this.Pinned,
       Asked: this.Control.State === 'asked',
       LetGoKeys: LetGoLabel(this.Platform),
     };
@@ -717,9 +733,11 @@ export class RemoteDesktopView {
       this.ToldControl = Controlling;
       this.Hooks.OnControl?.(Controlling);
     }
-    this.Island.SetFloating(FullScreen || this.Hooks.IsPopout === true);
+    // The picture has the whole window, or the whole screen.
+    this.Parts.Root.classList.toggle('is-whole', FullScreen || this.Hooks.IsPopout === true);
+    this.Island.SetPinned(this.Pinned);
     DrawPicture(this.Parts, Model, this.Picture !== null);
-    DrawStatus(this.Parts, Model, Extra, this.Client?.Nickname || this.Client?.Hostname || '');
+    DrawNote(this.Parts, Model, this.Client?.Nickname || this.Client?.Hostname || '');
     DrawToolbar(this.Parts, Model, Extra);
     this.Screens.Draw(Screens, Extra.Shown, Model.Blocked !== null);
     this.RenderFigures();
@@ -727,6 +745,5 @@ export class RemoteDesktopView {
 
   private RenderFigures(): void {
     SetText(this.Parts.Figures, FormatFigures(this.Figures));
-    SetText(this.Parts.NoteFigures, FormatFigures(this.Figures, true));
   }
 }

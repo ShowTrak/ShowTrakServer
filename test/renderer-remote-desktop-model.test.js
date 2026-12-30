@@ -125,25 +125,21 @@ test('every quality has a plain name, and Auto says what it settled on', () => {
 });
 
 test('the figures leave out a delay that is not known', () => {
-  assert.equal(
-    FormatFigures({ Fps: 29.6, Kbps: 1240.4, LatencyMs: 45.2 }),
-    '30 fps \u00b7 1,240 kbit/s \u00b7 45 ms'
-  );
-  assert.equal(FormatFigures({ Fps: 0, Kbps: 0, LatencyMs: null }), '0 fps \u00b7 0 kbit/s');
+  assert.equal(FormatFigures({ Fps: 29.6, LatencyMs: 45.2 }), '30 fps \u00b7 45 ms');
+  assert.equal(FormatFigures({ Fps: 0, LatencyMs: null }), '0 fps');
   assert.equal(FormatFigures(null), '');
-  assert.equal(FormatFigures({ Fps: 30, Kbps: 1240, LatencyMs: 45 }, true), '30 fps \u00b7 45 ms');
 });
 
 test('a session only shows the screen until the client grants control', () => {
   const Viewing = View();
-  assert.deepEqual([Viewing.Status, Viewing.InControl], ['View only', false]);
+  assert.equal(Viewing.InControl, false);
   assert.equal(Viewing.CanTakeControl, true);
   assert.equal(View({ Control: 'asked' }).InControl, false);
   const Holding = View({ Control: 'on' });
   assert.equal(Holding.InControl, true);
-  assert.equal(Holding.Status, 'In control. Ctrl+Alt+Shift+X lets go.');
+  assert.equal(Holding.Note.Title, 'In control. Ctrl+Alt+Shift+X lets go.');
   assert.match(Viewing.ControlHelp, /mouse and keyboard.*Ctrl\+Alt\+Shift\+X lets go/);
-  // The floating controls say only what somebody there has to know.
+  // The controls say only what somebody there has to know.
   const Note = (Changes) => View(Changes).Note;
   assert.equal(Viewing.Note, null);
   assert.equal(Note({ Control: 'asked' }).Text, 'Asking for control...');
@@ -170,7 +166,6 @@ test('why control is not available is said, not only shown', () => {
       Client: Client({ RemoteDesktop: Report({ Control: false, ControlReason }) }),
     });
     assert.equal(Model.CanTakeControl, false);
-    assert.match(Model.Status, Words);
     assert.match(Model.ControlHelp, Words);
   }
   // Refused only when it was asked for.
@@ -191,11 +186,11 @@ test('Ctrl+Alt+Del on Windows works in control with the desktop service', () => 
 test('a program running as administrator in front is said while in control', () => {
   const Desktop = { desktop: 'normal', visible: true, elevated: true };
   const Without = Client({ RemoteDesktop: Report({ SecureDesktop: 'not-installed' }) });
-  const { Status } = View({ Client: Without, Control: 'on', Desktop });
-  assert.match(Status, /runs as administrator/);
-  assert.match(Status, /needs the desktop service/);
-  assert.match(View({ Control: 'on', Desktop }).Status, /Reconnect to control it/);
-  assert.equal(View({ Client: Without, Desktop }).Status, 'View only');
+  const { Title } = View({ Client: Without, Control: 'on', Desktop }).Note;
+  assert.match(Title, /runs as administrator/);
+  assert.match(Title, /needs the desktop service/);
+  assert.match(View({ Control: 'on', Desktop }).Note.Title, /Reconnect to control it/);
+  assert.equal(View({ Client: Without, Desktop }).Note, null);
 });
 
 test('a UAC prompt that cannot be seen is said in place of the picture, with what would fix it', () => {
@@ -214,19 +209,19 @@ test('a UAC prompt that cannot be seen is said in place of the picture, with wha
 
 test('without a picture there is one line, and a button if there is something to press', () => {
   const Shown = (Input) => {
-    const { Overlay, Status, CanDisconnect } = View(Input);
-    return [Overlay.Kind, Overlay.Text, Overlay.Button?.Label ?? null, CanDisconnect, Status];
+    const { Overlay, CanDisconnect } = View(Input);
+    return [Overlay.Kind, Overlay.Text, Overlay.Button?.Label ?? null, CanDisconnect];
   };
   // It can be called off.
-  const Busy = ['busy', 'Connecting...', null, true, ''];
+  const Busy = ['busy', 'Connecting...', null, true];
   assert.deepEqual(Shown({ State: 'connecting' }), Busy);
   assert.deepEqual(Shown({ State: 'waiting' }), Busy);
   // What the operator did themselves needs no explaining.
-  const Over = ['ended', 'Disconnected', 'Connect', false, ''];
+  const Over = ['ended', 'Disconnected', 'Connect', false];
   assert.deepEqual(Shown({ State: 'idle' }), Over);
   assert.deepEqual(Shown({ State: 'ended' }), Over);
   const Notice = 'The client went offline.';
-  assert.deepEqual(Shown({ State: 'ended', Notice }), ['ended', Notice, 'Connect', false, '']);
+  assert.deepEqual(Shown({ State: 'ended', Notice }), ['ended', Notice, 'Connect', false]);
   assert.equal(View().Overlay, null);
 });
 
@@ -235,7 +230,7 @@ test('a client that cannot be shown says why, but an open session is left alone'
   const Notice = 'The client went offline.';
   const Ended = View({ Client: Offline, State: 'ended', Notice });
   assert.equal(Ended.Blocked, 'This client is offline.');
-  assert.deepEqual([Ended.Overlay.Text, Ended.Status], [Notice, '']);
+  assert.equal(Ended.Overlay.Text, Notice);
   assert.equal(Ended.Overlay.Button.Disabled, true);
   const Never = View({ Client: Offline, State: 'idle' });
   assert.deepEqual([Never.Overlay.Text, Never.Overlay.Button], ['This client is offline.', null]);

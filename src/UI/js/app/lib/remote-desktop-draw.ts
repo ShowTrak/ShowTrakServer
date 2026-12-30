@@ -1,7 +1,7 @@
 // Remote Desktop: puts what the model says on the page round the toolbar - the picture
-// and the frame round it, what stands in their place, and the lines about them.
+// and the frame round it, what stands in their place, and the words about them.
 import type { Box } from './remote-desktop-geometry';
-import { SetStatusLine, type ViewerParts } from './remote-desktop-markup';
+import type { ViewerParts } from './remote-desktop-markup';
 import type { ViewerModel } from './remote-desktop-model';
 
 /** The picture, and the frame round it, where the player says they belong. */
@@ -36,22 +36,10 @@ export function DrawPicture(Parts: ViewerParts, Model: ViewerModel, HasPicture: 
   Parts.Reconnect.disabled = Overlay.Button?.Disabled ?? false;
 }
 
-/**
- * The line under the picture, and what the floating controls say. With the whole window
- * to itself there is nothing else left to say whose screen this is; in full screen the
- * figures' tooltip does.
- */
-export function DrawStatus(
-  Parts: ViewerParts,
-  Model: ViewerModel,
-  { Enlarged }: { Enlarged: boolean },
-  Name: string
-): void {
-  SetStatusLine(Parts.Status, Enlarged ? Name : '', Model.Status);
-  Parts.Status.title = Parts.Status.textContent ?? '';
-  const { Note } = Model;
+/** What the controls say beside their buttons, and in a tooltip whose screen this is. */
+export function DrawNote(Parts: ViewerParts, { Note }: ViewerModel, Name: string): void {
   Parts.Note.textContent = Note?.Text ?? '';
   Parts.Note.title = Note?.Title ?? '';
   Parts.Note.classList.toggle('is-passing', Note?.Passing ?? false);
-  Parts.NoteFigures.title = Name ? `${Name} - frame rate and delay` : 'Frame rate and delay';
+  Parts.Figures.title = Name ? `${Name} - frame rate and delay` : 'Frame rate and delay';
 }

@@ -22,6 +22,8 @@ export interface ToolbarState {
   CanEnlarge: boolean;
   Enlarged: boolean;
   FullScreen: boolean;
+  /** The controls stay where they are. */
+  Pinned: boolean;
   /** Control was asked for, and the client has not answered yet. */
   Asked: boolean;
   /** What the keys that let go of control are called here. */
@@ -107,6 +109,8 @@ export function DrawToolbar(Parts: ViewerParts, Model: ViewerModel, Extra: Toolb
   Parts.Identify.classList.toggle('is-on', Extra.Identifying);
   Parts.Identify.disabled = !Extra.Online;
 
+  if (Extra.Pinned) SetIcon(Parts.Pin, 'bi-pin-angle-fill', 'Unpin');
+  else SetIcon(Parts.Pin, 'bi-pin-angle', 'Pin');
   Parts.PopOut.classList.toggle('d-none', !Extra.CanPopOut);
   Parts.PopOut.disabled = Model.Blocked !== null;
   Parts.Enlarge.classList.toggle('d-none', !Extra.CanEnlarge || Extra.FullScreen);

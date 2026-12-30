@@ -6,6 +6,9 @@ import { PASTE_LIMIT_CHARS } from './remote-desktop-input';
 import { ParseQuality } from './remote-desktop-model';
 
 const QUALITY_STORAGE_KEY = 'showtrak.ui.remoteDesktopQuality';
+/** About as high as that of a Mac. */
+const MENU_BAR_PX = 32;
+const PINNED_STORAGE_KEY = 'showtrak.ui.remoteDesktopPinned';
 
 export function StoredQuality(): RemoteDesktopQuality {
   try {
@@ -20,6 +23,23 @@ export function StoreQuality(Quality: RemoteDesktopQuality): void {
     localStorage.setItem(QUALITY_STORAGE_KEY, Quality);
   } catch {
     /* intentional: it is chosen for now, and not remembered */
+  }
+}
+
+/** Whether the controls stay where they are. */
+export function StoredPinned(): boolean {
+  try {
+    return localStorage.getItem(PINNED_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function StorePinned(Pinned: boolean): void {
+  try {
+    localStorage.setItem(PINNED_STORAGE_KEY, String(Pinned));
+  } catch {
+    /* intentional: it is so for now, and not remembered */
   }
 }
 
@@ -38,6 +58,10 @@ export function KeepSystemKeys(Keep: boolean): void {
   }
   Keyboard.lock().catch((Err: unknown) => HandleNonFatalError('RemoteDesktop:KeyLock', Err));
 }
+
+/** The window has the whole screen, by its own button or by ours, and this is at its top. */
+export const IsAtTopOfScreen = (Root: HTMLElement): boolean =>
+  innerHeight === screen.height && Root.getBoundingClientRect().top < MENU_BAR_PX;
 
 /** Into full screen, or out of it. False when the page may not. */
 export async function ToggleFullScreen(Root: HTMLElement): Promise<boolean> {

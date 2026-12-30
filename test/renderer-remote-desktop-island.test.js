@@ -84,9 +84,9 @@ function Rig(t, { InControl = false, TopAt = 8 } = {}) {
     shown: () => Classes.has('has-island'),
     telling: () => Classes.has('is-telling'),
   };
-  /** Floating, and what it shows of itself at first over. */
+  /** What it shows of itself at first is over. */
   rig.float = () => {
-    Island.SetFloating(true);
+    Island.Reveal();
     wait(SHOW_FOR_MS + GONE);
     assert.equal(rig.shown(), false);
   };
@@ -116,20 +116,45 @@ test('the edge is thin where a click there is for the client, and only near the 
   assert.equal(At({ X: 70, Width: 480 }), true);
 });
 
-test('it shows itself at first, and stays in its place when it does not float', (t) => {
-  const { Island, State, shown, wait, move } = Rig(t);
-  move(600, 0);
-  wait(DWELL);
-  assert.equal(shown(), false, 'the bar is not an island yet');
-  Island.SetFloating(true);
+test('it shows itself for a moment', (t) => {
+  const { Island, State, shown, wait } = Rig(t);
+  assert.equal(shown(), false);
+  Island.Reveal();
   assert.equal(shown(), true);
   wait(SHOW_FOR_MS - 100);
   assert.equal(shown(), true);
   wait(GONE);
   assert.equal(shown(), false);
   assert.equal(State.Hidden, 1);
-  Island.Reveal();
-  Island.SetFloating(false);
+});
+
+test('pinned it stays, whatever is done on the client, and nothing looks after it', (t) => {
+  const { Island, float, move, press, onIsland, shown, telling, wait } = Rig(t, {
+    InControl: true,
+  });
+  float();
+  Island.SetPinned(true);
+  assert.equal(shown(), true);
+  move(600, 300);
+  press(600, 300);
+  wait(10_000);
+  assert.equal(shown(), true);
+  const Looks = t.mock.method(performance, 'now').mock;
+  wait(5000);
+  assert.equal(Looks.callCount(), 0);
+  Looks.restore();
+  // What is told for a moment is.
+  Island.TellHowToLetGo();
+  assert.equal(telling(), true);
+  wait(TELL_FOR_MS + GONE);
+  assert.deepEqual([shown(), telling()], [true, false]);
+  // Let go of, it waits for the pointer that did it to leave.
+  onIsland();
+  Island.SetPinned(false);
+  wait(3000);
+  assert.equal(shown(), true);
+  move(600, 300);
+  wait(GONE);
   assert.equal(shown(), false);
 });
 
@@ -253,8 +278,6 @@ test('with the viewer gone nothing of it runs on', (t) => {
 
 test('how to let go is told for a moment when control is taken, and is over with it', (t) => {
   const rig = Rig(t, { InControl: true });
-  rig.Island.TellHowToLetGo();
-  assert.equal(rig.telling(), false, 'not where the line under the picture says it');
   rig.float();
   rig.Island.TellHowToLetGo();
   assert.deepEqual([rig.shown(), rig.telling()], [true, true]);

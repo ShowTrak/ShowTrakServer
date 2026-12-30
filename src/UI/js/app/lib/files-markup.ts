@@ -12,7 +12,10 @@ const HTML = `
       ${Icon('forward', 'bi-chevron-right', 'Forward')}
       ${Icon('up', 'bi-arrow-up', 'Up')}
     </div>
-    <div class="files-path" data-files="path"></div>
+    <div class="files-where">
+      <div class="files-path" data-files="path"></div>
+      <span class="files-count" data-files="count"></span>
+    </div>
     <div class="remote-desktop-group">
       ${Icon('make', 'bi-folder-plus', 'New Folder')}
       ${Icon('upload', 'bi-upload', 'Send Files')}
@@ -46,10 +49,6 @@ const HTML = `
       <div class="files-say d-none" data-files="say" role="status"></div>
     </div>
   </div>
-  <div class="files-foot">
-    <span class="files-count" data-files="count"></span>
-    <span class="files-free" data-files="free"></span>
-  </div>
   <input type="file" multiple class="d-none" data-files="picker" tabindex="-1" aria-hidden="true">
   <div class="files-blocked d-none" data-files="blocked" role="status"></div>
   <div class="remote-desktop-popover d-none" data-files="popover" role="tooltip"></div>`;
@@ -79,7 +78,6 @@ export interface FilesParts {
   Retry: HTMLButtonElement;
   Say: HTMLElement;
   Count: HTMLElement;
-  Free: HTMLElement;
   Picker: HTMLInputElement;
   /** Why there are no files to be had of this client at all. */
   Blocked: HTMLElement;
@@ -117,7 +115,6 @@ export function CreateFilesParts(): FilesParts {
     Retry: Part('retry'),
     Say: Part('say'),
     Count: Part('count'),
-    Free: Part('free'),
     Picker: Part('picker'),
     Blocked: Part('blocked'),
     Popover: Part('popover'),

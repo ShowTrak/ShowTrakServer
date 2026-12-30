@@ -10689,18 +10689,21 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
+  /* The controls leave through the top edge. */
+  overflow: hidden;
   text-align: left;
   font-size: var(--fs-md);
 }
 
 .remote-desktop-bar {
   display: flex;
+  flex: 0 1 auto;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 0.375rem 0.75rem;
   min-width: 0;
 }
@@ -10708,7 +10711,7 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
 /* The icons go to a second line together, where there is no room beside the sliders. */
 .remote-desktop-tools {
   display: flex;
-  flex: 1 0 auto;
+  flex: 0 0 auto;
   gap: 0.75rem;
 }
 
@@ -11031,88 +11034,35 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
   pointer-events: none;
 }
 
-/* --- Under it --------------------------------------------------------------------- */
-
-.remote-desktop-foot {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  min-width: 0;
-  min-height: 1.25rem;
-  color: var(--text-secondary);
-}
-
-/* Cut off rather than let push the figures out. */
-.remote-desktop-status {
-  display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.remote-desktop-whose,
-.remote-desktop-words {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: pre;
-}
-
-.remote-desktop-whose {
-  max-width: 40%;
-}
-
-.remote-desktop.is-in-control .remote-desktop-status {
-  color: var(--rd-control-text);
-  font-weight: 600;
-}
-
-.remote-desktop-figures {
-  flex: 0 0 auto;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
 /* --- Over the picture ------------------------------------------------------------------ */
 
-.remote-desktop-note {
-  display: none;
-}
-
 /* Shown in a window of its own: there is nothing here to work with. */
-.remote-desktop.is-elsewhere :is(.remote-desktop-top, .remote-desktop-foot) {
+.remote-desktop.is-elsewhere :is(.remote-desktop-top, .remote-desktop-handle) {
   display: none;
 }
 
-/* In full screen and in a client's own window the picture has all there is, and the
-   controls are an island that comes when it is wanted (lib/remote-desktop-island.ts). */
-.remote-desktop.is-floating {
-  gap: 0;
-  overflow: hidden;
+/* In full screen and in a client's own window the picture has all there is. */
+.remote-desktop.is-whole {
   background: #000;
 }
 
-.remote-desktop.is-floating .remote-desktop-screen {
+.remote-desktop.is-whole .remote-desktop-screen {
   min-height: 0;
 }
 
-.remote-desktop.is-floating .remote-desktop-stage {
+.remote-desktop.is-whole .remote-desktop-stage {
   border-radius: 0;
   background: #000;
 }
 
-.remote-desktop.is-floating .remote-desktop-pane {
+.remote-desktop.is-whole .remote-desktop-pane {
   inset: 0;
 }
 
-.remote-desktop.is-floating .remote-desktop-foot {
-  display: none;
-}
-
-/* Nothing of the picture is blurred behind it: that would be worked out again for
-   every frame. Out of sight it can still be reached by keyboard, which brings it. */
-.remote-desktop.is-floating .remote-desktop-top {
+/* The controls are an island that comes when it is wanted (lib/remote-desktop-island.ts).
+   Nothing of the picture is blurred behind it: that would be worked out again for every
+   frame. Out of sight it can still be reached by keyboard, which brings it. */
+.remote-desktop-top {
   --island-pad: 0.375rem;
   position: absolute;
   top: 0.5rem;
@@ -11140,7 +11090,7 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
     opacity 0.18s ease-in;
 }
 
-.remote-desktop.is-floating.has-island .remote-desktop-top {
+.remote-desktop.has-island .remote-desktop-top {
   opacity: 1;
   pointer-events: auto;
   transform: none;
@@ -11150,15 +11100,10 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
 /* Where to rest the pointer for the island, while that is away. Seen on any picture: light,
    with a dark edge. */
 .remote-desktop-handle {
-  display: none;
-}
-
-.remote-desktop.is-floating .remote-desktop-handle {
   position: absolute;
   top: 4px;
   left: 50%;
   z-index: var(--z-float);
-  display: block;
   width: 7.5rem;
   max-width: 40%;
   height: 4px;
@@ -11170,37 +11115,34 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
   transition: opacity 0.18s ease;
 }
 
-.remote-desktop.is-floating.has-island .remote-desktop-handle {
+.remote-desktop.has-island .remote-desktop-handle {
   opacity: 0;
 }
 
+/* While the controls are away this is what says so. */
+.remote-desktop.is-in-control .remote-desktop-handle {
+  background: var(--rd-control-text);
+}
+
 /* In full screen a Mac's menu bar, and a window's title bar under it, come down over the
-   picture for a pointer at the edge: the island waits below them. */
-.remote-desktop.is-floating.is-below-menu-bar .remote-desktop-top {
+   picture for a pointer at the edge: the island waits below them. One that is there
+   already is reached without going to the edge. */
+.remote-desktop.is-below-menu-bar:not(.is-pinned) .remote-desktop-top {
   top: 4.5rem;
 }
 
-.remote-desktop.is-floating.is-below-menu-bar:not(.has-island) .remote-desktop-top {
+.remote-desktop.is-below-menu-bar:not(.is-pinned, .has-island) .remote-desktop-top {
   transform: translateY(-1rem);
 }
 
-.remote-desktop.is-floating .remote-desktop-bar {
-  flex: 0 1 auto;
-  justify-content: center;
-}
-
-.remote-desktop.is-floating .remote-desktop-tools {
-  flex-grow: 0;
-}
-
-.remote-desktop.is-floating .remote-desktop-icon:not(:hover, [aria-expanded='true']) {
+.remote-desktop-top .remote-desktop-icon:not(:hover, [aria-expanded='true']) {
   background-color: transparent !important;
 }
 
 /* At the end of the same row: the figures, or in their place what has to be known. Both
    take their room, and the figures as much as they ever need, or the island would be
    another width every second. */
-.remote-desktop.is-floating .remote-desktop-note {
+.remote-desktop-note {
   display: grid;
   align-items: center;
   justify-items: start;
@@ -11208,6 +11150,12 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
   max-width: 100%;
   padding-inline: 0.25rem;
   font-size: var(--fs-sm);
+}
+
+.remote-desktop-figures {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .remote-desktop-note > * {
@@ -11236,14 +11184,14 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
 }
 
 /* No session, no figures: no room kept for them either. */
-.remote-desktop.is-floating:not(.has-picture) .remote-desktop-note {
+.remote-desktop:not(.has-picture) .remote-desktop-note {
   display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .remote-desktop-thumb,
-  .remote-desktop.is-floating .remote-desktop-handle,
-  .remote-desktop.is-floating .remote-desktop-top {
+  .remote-desktop-handle,
+  .remote-desktop-top {
     transition: none;
   }
 }
@@ -11616,7 +11564,7 @@ body.popout {
   white-space: nowrap;
 }
 
-.remote-desktop.is-floating .remote-desktop-drop {
+.remote-desktop.is-whole .remote-desktop-drop {
   border-radius: 0;
 }
 
@@ -11730,19 +11678,39 @@ body.popout {
   text-align: right;
 }
 
-/* What went wrong has a line of its own, and as many as it needs. */
+/* What went wrong is no longer than it is, and has a line of its own, or as many as it
+   needs. */
+.transfer-bar[data-kind='problem'] {
+  width: max-content;
+  min-width: min(22rem, 100% - 1rem);
+  max-width: min(34rem, 100% - 1rem);
+}
+
 .transfer-bar[data-kind='problem'] .transfer-bar-line {
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, max-content) fit-content(45%) 1fr auto auto;
   row-gap: 0;
 }
 
+.transfer-bar[data-kind='problem'] .transfer-bar-name {
+  min-width: 0;
+}
+
 .transfer-bar[data-kind='problem'] .transfer-bar-tail {
-  flex: 1 0 auto;
+  max-width: none;
+}
+
+.transfer-bar[data-kind='problem'] .transfer-bar-show {
+  grid-column: 4;
+}
+
+.transfer-bar[data-kind='problem'] .remote-desktop-icon {
+  grid-column: 5;
 }
 
 .transfer-bar[data-kind='problem'] .transfer-bar-state {
-  order: 1;
-  flex-basis: 100%;
+  grid-row: 2;
+  grid-column: 1 / -1;
   color: var(--warning-text);
   overflow-wrap: anywhere;
   text-align: left;
@@ -11886,17 +11854,36 @@ body.popout {
   opacity: 0.35;
 }
 
-.files-path {
+/* The way to the folder, and how much is in it. */
+.files-where {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
   height: var(--rd-size);
   min-width: 0;
-  padding-inline: 0.25rem;
   overflow: hidden;
   border-radius: var(--ctl-r);
   background: var(--field-bg);
+}
+
+.files-path {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  align-self: stretch;
+  min-width: 0;
+  padding-inline: 0.25rem;
+  overflow: hidden;
   cursor: text;
+}
+
+.files-count {
+  flex: 0 0 auto;
+  padding-inline: 0.5rem 0.65rem;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .files-crumb {
@@ -12061,7 +12048,7 @@ body.popout {
   top: 0;
   z-index: var(--z-sticky);
   display: grid;
-  grid-template-columns: var(--files-columns);
+  grid-template: 28px / var(--files-columns);
   height: 28px;
   background: var(--surface-3);
 }
@@ -12072,6 +12059,7 @@ body.popout {
   gap: 0.3rem;
   min-width: 0;
   padding: 0 0.6rem;
+  overflow: hidden;
   border: 0;
   background: transparent;
   color: var(--text-muted);
@@ -12379,28 +12367,6 @@ body.popout {
   bottom: 4rem;
 }
 
-/* --- The bottom -------------------------------------------------------------------- */
-
-.files-foot {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  min-height: 1.1rem;
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
-  font-variant-numeric: tabular-nums;
-}
-
-.files-count {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.files-free {
-  flex: 0 0 auto;
-}
-
 /* --- The menu ---------------------------------------------------------------------- */
 
 /* Like the app's own right-click menu (03-groups-navbar-menu.css). */
@@ -12480,6 +12446,11 @@ body.popout {
 /* --- With less room ------------------------------------------------------------------ */
 
 @container (max-width: 46rem) {
+  /* The folder's own name matters more. */
+  .files-count {
+    display: none;
+  }
+
   .files-places {
     flex-basis: 8rem;
   }
