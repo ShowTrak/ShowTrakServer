@@ -181,13 +181,21 @@ export interface ViewerOverlay {
   Button: { Label: string; Action: 'connect' | 'bring-back'; Disabled: boolean } | null;
 }
 
+export interface ViewerNote {
+  Text: string;
+  /** The whole sentence, where the text is a short one. */
+  Title: string;
+  /** Said once, for a moment: the figures are back after it. */
+  Passing: boolean;
+}
+
 export interface ViewerModel {
   /** Why no session can be opened, if none can. */
   Blocked: string | null;
   /** The line under the picture. Empty without a session: the overlay says it all. */
   Status: string;
-  /** The same for the floating controls: only what somebody there has to know. */
-  Note: string;
+  /** In the floating controls, in place of the figures: only what has to be known there. */
+  Note: ViewerNote | null;
   /** In place of the picture. */
   Overlay: ViewerOverlay | null;
   /** The client is shown in a window of its own: nothing to work with here. */
@@ -196,7 +204,7 @@ export interface ViewerModel {
   Live: boolean;
   InControl: boolean;
   CanTakeControl: boolean;
-  /** Why control cannot be taken, for the button's tooltip. */
+  /** For the button's tooltip: what it does and how to stop, or why it cannot be taken. */
   ControlHelp: string;
   /** Whether Ctrl+Alt+Del can be sent to a Windows client, and why not. */
   SecureAttention: { Enabled: boolean; Help: string };
@@ -256,8 +264,7 @@ function StatusOf(Input: ViewerInput, Block: string | null): string {
   if (Input.Control === 'asked') return 'Asking for control...';
   if (Input.Control === 'on') {
     if (Input.Desktop?.elevated) {
-      const Usable = Input.Client?.RemoteDesktop?.SecureDesktop === 'available';
-      return Usable
+      return ServiceIsReady(Input)
         ? 'The program in front runs as administrator. Reconnect to control it.'
         : 'The program in front runs as administrator. Controlling it needs the desktop service.';
     }
@@ -268,10 +275,19 @@ function StatusOf(Input: ViewerInput, Block: string | null): string {
   return Block ? `View only. ${Block}` : 'View only';
 }
 
-function NoteOf(Input: ViewerInput): string {
-  if (Input.State !== 'open' || Input.Control === 'off') return '';
-  if (Input.Control === 'asked' || Input.Desktop?.elevated) return StatusOf(Input, null);
-  return Input.HasKeyboard ? `${Input.LetGoKeys} lets go` : 'Click the picture to type';
+const ServiceIsReady = (Input: ViewerInput): boolean =>
+  Input.Client?.RemoteDesktop?.SecureDesktop === 'available';
+
+function NoteOf(Input: ViewerInput): ViewerNote | null {
+  if (Input.State !== 'open' || Input.Control === 'off') return null;
+  const Note = (Text: string, Passing = false) => ({ Text, Title: StatusOf(Input, null), Passing });
+  if (Input.Control === 'asked') return Note('Asking for control...');
+  if (Input.Desktop?.elevated) {
+    const Then = ServiceIsReady(Input) ? 'Reconnect to control it' : 'Needs the desktop service';
+    return Note(`Runs as administrator. ${Then}`);
+  }
+  if (!Input.HasKeyboard) return Note('Click the picture to type');
+  return Note(`${Input.LetGoKeys} lets go`, true);
 }
 
 export function BuildViewerModel(Input: ViewerInput): ViewerModel {
@@ -296,7 +312,7 @@ export function BuildViewerModel(Input: ViewerInput): ViewerModel {
     Live: Running,
     InControl,
     CanTakeControl: Input.State === 'open' && !Block,
-    ControlHelp: Block ?? 'Use your mouse and keyboard on this client',
+    ControlHelp: Block ?? `Use your mouse and keyboard on this client. ${Input.LetGoKeys} lets go.`,
     SecureAttention: {
       Enabled: InControl && Secure === 'available',
       Help:

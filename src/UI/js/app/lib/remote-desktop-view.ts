@@ -23,10 +23,10 @@ import {
   DescribeRemoteDesktopControlBlock,
   DescribeRemoteDesktopExit,
 } from '../../../../common/remote-desktop';
-import { CaptureInput, HasKeyboard } from './remote-desktop-capture';
+import { HasKeyboard } from './remote-desktop-capture';
+import { RemoteDesktopControl } from './remote-desktop-control';
 import type { Box } from './remote-desktop-geometry';
 import { DrawPicture, DrawStatus, PlacePicture } from './remote-desktop-draw';
-import { RemoteDesktopInput } from './remote-desktop-input';
 import { RemoteDesktopIsland } from './remote-desktop-island';
 import { DetectKeyPlatform, LetGoLabel } from './remote-desktop-keys';
 import { CreateViewerParts, type ViewerParts } from './remote-desktop-markup';
@@ -39,25 +39,17 @@ import {
   PickScreen,
   ScreenOptions,
   type RemoteDesktopClient,
-  type RemoteDesktopControlState,
   type RemoteDesktopFigures,
   type RemoteDesktopSessionState,
   type ViewerModel,
 } from './remote-desktop-model';
-import {
-  KeepSystemKeys,
-  ReadPaste,
-  StoredQuality,
-  StoreQuality,
-  ToggleFullScreen,
-} from './remote-desktop-page';
+import { ReadPaste, StoredQuality, StoreQuality, ToggleFullScreen } from './remote-desktop-page';
 import { RemoteDesktopPlayer } from './remote-desktop-player';
 import { CreateScreenPicker, type ScreenPicker } from './remote-desktop-screens';
 import { SECURE_ATTENTION, ShortcutsFor } from './remote-desktop-shortcuts';
 import { DrawToolbar, type ToolbarState } from './remote-desktop-toolbar';
 
 const SAY_MS = 5000;
-const CONTROL_ANSWER_MS = 6000;
 // How long a session goes on in a window nobody can see (minimised, or behind
 // another): long enough to look something up elsewhere and come back.
 const UNSEEN_MS = 30_000;
@@ -90,13 +82,12 @@ export class RemoteDesktopView {
   private readonly Observer: ResizeObserver;
   private readonly Platform = DetectKeyPlatform(navigator.userAgent);
   private readonly Island: RemoteDesktopIsland;
+  private readonly Control: RemoteDesktopControl;
   private readonly Screens: ScreenPicker;
 
   private Client: RemoteDesktopClient | null = null;
   private State: RemoteDesktopSessionState = 'idle';
   private SessionID: string | null = null;
-  private Control: RemoteDesktopControlState = 'off';
-  private Refused: RemoteDesktopControlBlock | null = null;
   private WasAllowed = false;
   private Desktop: RemoteDesktopStreamState | null = null;
   private Notice: string | null = null;
@@ -108,8 +99,6 @@ export class RemoteDesktopView {
   private ScreenID: string | null = null;
 
   private Player: RemoteDesktopPlayer | null = null;
-  private Input: RemoteDesktopInput | null = null;
-  private Release: (() => void) | null = null;
   private Picture: Box | null = null;
   // What arrives for a session between the server opening it and this window
   // learning its id.
@@ -120,7 +109,6 @@ export class RemoteDesktopView {
   /** Runs while the window cannot be seen; null once it has run out, too. */
   private UnseenTimer: ReturnType<typeof setTimeout> | null = null;
   private EndedUnseen = false;
-  private ControlTimer: ReturnType<typeof setTimeout> | null = null;
   private Rendered = '';
   private Disposed = false;
 
@@ -142,9 +130,20 @@ export class RemoteDesktopView {
       (Number, ByKeyboard) => this.PickScreen(Number, ByKeyboard),
       signal
     );
+    this.Control = new RemoteDesktopControl(this.Parts, this.Platform, {
+      Send: (Events) => {
+        if (this.SessionID) window.API.SendRemoteDesktopInput(this.SessionID, Events);
+      },
+      OnLetGo: () => this.LetGo(),
+      OnKeyboard: () => this.Render(),
+      OnNoAnswer: () => {
+        this.LetGo();
+        this.Say('The client did not answer.');
+      },
+    });
     this.Island = new RemoteDesktopIsland(
       this.Parts,
-      () => this.Control !== 'off',
+      () => this.Control.State !== 'off',
       () => this.Screens.HidePopover(),
       signal
     );
@@ -165,7 +164,7 @@ export class RemoteDesktopView {
     // Control was allowed again on the client: a refusal from before is over.
     // Kept apart, as the page changes the client it has rather than the object.
     const Allowed = Client.RemoteDesktop?.Control === true;
-    if (Allowed && !this.WasAllowed) this.Refused = null;
+    if (Allowed && !this.WasAllowed) this.Control.Refused = null;
     this.WasAllowed = Allowed;
     this.Client = Client;
     const Screens = ScreenOptions(Client.DisplayList);
@@ -182,7 +181,7 @@ export class RemoteDesktopView {
   }
 
   get IsInControl(): boolean {
-    return this.Control === 'on';
+    return this.Control.State === 'on';
   }
 
   /** Show a screen: the one given, the one shown last, or the primary one. */
@@ -194,9 +193,8 @@ export class RemoteDesktopView {
 
   /** Let go of control: the session goes on, showing the screen only. */
   LetGo(): void {
-    const Before = this.Control;
-    if (Before === 'off') return;
-    this.LeaveControl();
+    if (this.Control.State === 'off') return;
+    this.Control.Leave();
     if (this.SessionID) this.Ask(window.API.SetRemoteDesktopControl(this.SessionID, false));
     this.Render();
   }
@@ -241,7 +239,7 @@ export class RemoteDesktopView {
     if (this.Disposed) return;
     this.Disposed = true;
     this.Token += 1;
-    this.LeaveControl();
+    this.Control.Leave();
     if (this.SessionID) this.Ask(window.API.CloseRemoteDesktop(this.SessionID));
     this.SessionID = null;
     this.EarlyArrivals = [];
@@ -290,7 +288,7 @@ export class RemoteDesktopView {
     this.EndedUnseen = false;
     this.Rest('connecting', null);
     this.Remember(PickScreen(ScreenOptions(this.Client?.DisplayList), ScreenNumber));
-    this.Refused = null;
+    this.Control.Refused = null;
     this.Desktop = null;
     this.Preset = null;
     this.EarlyArrivals = [];
@@ -309,7 +307,7 @@ export class RemoteDesktopView {
       this.State = 'waiting';
       this.StartPlayer(Session.SessionID);
       // Taken over with control: it is confirmed by an event, as if asked for here.
-      if (Session.InControl) this.AwaitControl();
+      if (Session.InControl) this.Control.Await();
       this.Render();
       const Held = this.EarlyArrivals;
       this.EarlyArrivals = [];
@@ -402,7 +400,7 @@ export class RemoteDesktopView {
 
   private DesktopChanged(Desktop: RemoteDesktopStreamState): void {
     // What is typed goes nowhere from here on, and the island says why.
-    if (Desktop.elevated && !this.Desktop?.elevated && this.Control === 'on') this.Island.Reveal();
+    if (Desktop.elevated && !this.Desktop?.elevated && this.IsInControl) this.Island.Reveal();
     this.Desktop = Desktop;
   }
 
@@ -411,7 +409,7 @@ export class RemoteDesktopView {
    * what the operator asked for.
    */
   private Rest(State: 'idle' | 'connecting' | 'ended', Notice: string | null): void {
-    this.LeaveControl();
+    this.Control.Leave();
     this.SessionID = null;
     this.State = State;
     this.Notice = Notice;
@@ -423,72 +421,24 @@ export class RemoteDesktopView {
   // --- Control ---------------------------------------------------------------------
 
   private TakeControl(): void {
-    if (!this.SessionID || this.Control !== 'off' || !this.Model().CanTakeControl) return;
-    this.AwaitControl();
+    if (!this.SessionID || this.Control.State !== 'off' || !this.Model().CanTakeControl) return;
+    this.Control.Await();
     this.Ask(window.API.SetRemoteDesktopControl(this.SessionID, true), () => this.LetGo());
     this.Render();
   }
 
-  private AwaitControl(): void {
-    this.Control = 'asked';
-    this.ControlTimer = setTimeout(() => {
-      this.LetGo();
-      this.Say('The client did not answer.');
-    }, CONTROL_ANSWER_MS);
-  }
-
   private ControlAnswered(On: boolean, Reason: RemoteDesktopControlBlock | null): void {
+    const Before = this.Control.State;
     if (!On) {
-      const Before = this.Control;
-      this.LeaveControl();
-      this.Refused = Reason;
+      this.Control.Leave();
+      this.Control.Refused = Reason;
       if (Reason && Before !== 'off') this.Say(DescribeRemoteDesktopControlBlock(Reason));
       return;
     }
     // Let go of again before the answer came.
-    if (this.Control !== 'asked' || !this.SessionID) return;
-    this.StopControlTimer();
-    this.Control = 'on';
-    this.Refused = null;
-    const { SessionID } = this;
-    this.Input = new RemoteDesktopInput(
-      (Events) => window.API.SendRemoteDesktopInput(SessionID, Events),
-      this.Platform
-    );
-    this.Release = CaptureInput({
-      Stage: this.Parts.Stage,
-      Overlay: this.Parts.Overlay,
-      PictureBox: () => {
-        const { left, top, width, height } = this.Parts.Canvas.getBoundingClientRect();
-        return { X: left, Y: top, Width: width, Height: height };
-      },
-      Input: this.Input,
-      OnLetGo: () => this.LetGo(),
-      OnKeyboard: () => this.Render(),
-    });
-    this.GiveKeyboardBack();
-    this.KeepSystemKeys();
-    // Which keys let go is said there.
-    this.Island.Reveal();
-  }
-
-  /** Hand back mouse and keyboard, everything held down let go first. */
-  private LeaveControl(): void {
-    this.StopControlTimer();
-    this.Control = 'off';
-    this.Release?.();
-    this.Release = null;
-    this.Input = null;
-    this.KeepSystemKeys();
-  }
-
-  private StopControlTimer(): void {
-    if (this.ControlTimer) clearTimeout(this.ControlTimer);
-    this.ControlTimer = null;
-  }
-
-  private KeepSystemKeys(): void {
-    KeepSystemKeys(this.Control === 'on' && document.fullscreenElement === this.Parts.Root);
+    if (Before !== 'asked' || !this.SessionID) return;
+    this.Control.Take();
+    this.Island.TellHowToLetGo();
   }
 
   /** To the picture, which is where the operator is at work. */
@@ -497,19 +447,20 @@ export class RemoteDesktopView {
   }
 
   private SendKeys(Codes: string): void {
-    if (!this.SessionID || !this.Input) return;
+    const { Input } = this.Control;
+    if (!this.SessionID || !Input) return;
     this.GiveKeyboardBack();
     if (Codes === SECURE_ATTENTION) {
-      this.Input.LetGo();
+      Input.LetGo();
       this.Ask(window.API.SendRemoteDesktopSecureAttention(this.SessionID));
-    } else this.Input.Shortcut(Codes);
+    } else Input.Shortcut(Codes);
   }
 
   private async PasteAsText(): Promise<void> {
-    const { Input } = this;
+    const { Input } = this.Control;
     if (!Input) return;
     const Paste = await ReadPaste();
-    if (Input !== this.Input) return;
+    if (Input !== this.Control.Input) return;
     this.GiveKeyboardBack();
     if ('Text' in Paste) Input.Text(Paste.Text);
     else this.Say(Paste.Why);
@@ -527,7 +478,7 @@ export class RemoteDesktopView {
         'click',
         (Event) => {
           Run();
-          if (Event.detail > 0 || this.Control !== 'off') this.GiveKeyboardBack();
+          if (Event.detail > 0 || this.Control.State !== 'off') this.GiveKeyboardBack();
         },
         { signal }
       );
@@ -588,7 +539,7 @@ export class RemoteDesktopView {
     Parts.Root.addEventListener(
       'keydown',
       (Event) => {
-        if (this.Control !== 'off' && Event.key !== 'Escape') Event.stopPropagation();
+        if (this.Control.State !== 'off' && Event.key !== 'Escape') Event.stopPropagation();
       },
       { signal }
     );
@@ -622,9 +573,7 @@ export class RemoteDesktopView {
   private async PopOut(): Promise<void> {
     const { Client } = this;
     if (!Client) return;
-    this.Release?.();
-    this.Release = null;
-    this.Input = null;
+    this.Control.Detach();
     if (document.fullscreenElement) await document.exitFullscreen();
     const Err = ErrorOf(await window.API.PopOutRemoteDesktop(Client.UUID, this.Screen));
     if (!Err) return;
@@ -651,7 +600,7 @@ export class RemoteDesktopView {
   }
 
   private FullScreenChanged(): void {
-    this.KeepSystemKeys();
+    this.Control.KeepSystemKeys();
     this.Refresh();
     this.GiveKeyboardBack();
   }
@@ -688,12 +637,12 @@ export class RemoteDesktopView {
       Client: this.Client,
       FeatureEnabled: this.Hooks.FeatureEnabled(),
       State: this.State,
-      Control: this.Control,
-      Refused: this.Refused,
+      Control: this.Control.State,
+      Refused: this.Control.Refused,
       Desktop: this.Desktop,
       Notice: this.Notice,
       LetGoKeys: LetGoLabel(this.Platform),
-      HasKeyboard: this.Control === 'on' && HasKeyboard(this.Parts.Stage),
+      HasKeyboard: this.IsInControl && HasKeyboard(this.Parts.Stage),
       IsPopout: this.Hooks.IsPopout === true,
     });
   }
@@ -719,7 +668,7 @@ export class RemoteDesktopView {
       CanEnlarge: !!this.Hooks.Enlarge,
       Enlarged: this.Hooks.Enlarge?.IsEnlarged() ?? false,
       FullScreen,
-      Asked: this.Control === 'asked',
+      Asked: this.Control.State === 'asked',
       LetGoKeys: LetGoLabel(this.Platform),
     };
     // Every report about the client comes through here, once a second and more.

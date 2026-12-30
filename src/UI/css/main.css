@@ -10937,6 +10937,11 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
   right: 0.5rem;
   left: 0.5rem;
   z-index: var(--z-dropdown);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem 0.75rem;
   width: fit-content;
   margin-inline: auto;
   padding: var(--island-pad);
@@ -10961,6 +10966,7 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
 }
 
 .remote-desktop.is-floating .remote-desktop-bar {
+  flex: 0 1 auto;
   justify-content: center;
 }
 
@@ -10972,57 +10978,43 @@ body.macos-native-fullscreen #SHOWTRAK_CLIENT_INFO.is-remote-desktop-enlarged .m
   background-color: transparent !important;
 }
 
-/* Whose screen it is or how to let go, and the figures. */
+/* At the end of the same row: the figures, or in their place what has to be known. Both
+   take their room, and the figures as much as they ever need, or the island would be
+   another width every second. */
 .remote-desktop.is-floating .remote-desktop-note {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-  /* As wide as the controls above it, and never a reason to be wider. */
-  width: 0;
-  min-width: 100%;
-  min-height: 1.125rem;
-  margin-top: 0.25rem;
+  display: grid;
+  align-items: center;
+  justify-items: end;
+  min-width: 6.25rem;
+  max-width: 100%;
   padding-inline: 0.25rem;
-  color: var(--text-secondary);
   font-size: var(--fs-sm);
 }
 
-/* Nothing to say: the figures alone go beside the controls. As wide as they get, or the
-   island would be another width every second. */
-.remote-desktop.is-floating .remote-desktop-top:has(.remote-desktop-note-text:empty) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  column-gap: 0.75rem;
-}
-
-.remote-desktop.is-floating .remote-desktop-note:has(.remote-desktop-note-text:empty) {
-  justify-content: flex-end;
-  width: auto;
-  min-width: 6.25rem;
-  margin-top: 0;
-}
-
-/* No session, no figures: no room kept for them either. */
-.remote-desktop.is-floating:not(.has-picture)
-  .remote-desktop-note:has(.remote-desktop-note-text:empty) {
-  display: none;
+.remote-desktop-note > * {
+  grid-area: 1 / 1;
 }
 
 .remote-desktop-note-text {
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
+  color: var(--rd-control);
   text-overflow: ellipsis;
-}
-
-.remote-desktop.is-floating:not(.is-in-control) .remote-desktop-note-text {
   white-space: nowrap;
 }
 
-.remote-desktop.is-in-control .remote-desktop-note-text {
-  color: var(--rd-control);
+/* Which of the two it is. How to let go is said when control is taken; after that the
+   Control button's tooltip has it. */
+.remote-desktop:not(.is-telling) .remote-desktop-note-text.is-passing,
+.remote-desktop-note-text:not(:empty, .is-passing) + .remote-desktop-figures,
+.remote-desktop.is-telling .remote-desktop-note-text:not(:empty) + .remote-desktop-figures {
+  visibility: hidden;
+}
+
+/* No session, no figures: no room kept for them either. */
+.remote-desktop.is-floating:not(.has-picture) .remote-desktop-note {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -36,17 +36,21 @@ export function DrawPicture(Parts: ViewerParts, Model: ViewerModel, HasPicture: 
 }
 
 /**
- * With the whole window or screen to itself there is nothing else left to say whose
- * screen this is.
+ * The line under the picture, and what the floating controls say. With the whole window
+ * to itself there is nothing else left to say whose screen this is; in full screen the
+ * figures' tooltip does.
  */
 export function DrawStatus(
   Parts: ViewerParts,
   Model: ViewerModel,
-  { Enlarged, FullScreen }: { Enlarged: boolean; FullScreen: boolean },
+  { Enlarged }: { Enlarged: boolean },
   Name: string
 ): void {
   SetStatusLine(Parts.Status, Enlarged ? Name : '', Model.Status);
   Parts.Status.title = Parts.Status.textContent ?? '';
-  // How to let go matters more than the name, and there is not room for both.
-  Parts.Note.textContent = Model.Note || (FullScreen ? Name : '');
+  const { Note } = Model;
+  Parts.Note.textContent = Note?.Text ?? '';
+  Parts.Note.title = Note?.Title ?? '';
+  Parts.Note.classList.toggle('is-passing', Note?.Passing ?? false);
+  Parts.NoteFigures.title = Name ? `${Name} - frame rate and delay` : 'Frame rate and delay';
 }

@@ -22,6 +22,8 @@ const LEAVE_MS = 400;
 const LOOK_MS = 150;
 /** How long it stays when it comes by itself, to be noticed. */
 export const SHOW_FOR_MS = 2500;
+/** And when there is something to read on it. */
+export const TELL_FOR_MS = 4000;
 
 export interface EdgeInput {
   /** The pointer in the viewer, and how wide that is. */
@@ -53,6 +55,7 @@ export class RemoteDesktopIsland {
   private HoldUntil = 0;
   private Dwell: Timer = null;
   private Leave: Timer = null;
+  private Telling: Timer = null;
 
   constructor(
     private readonly Parts: { Root: HTMLElement; Top: HTMLElement; Stage: HTMLElement },
@@ -75,7 +78,10 @@ export class RemoteDesktopIsland {
       },
       { signal }
     );
-    signal.addEventListener('abort', () => this.StopTimers());
+    signal.addEventListener('abort', () => {
+      this.StopTimers();
+      this.Telling = Clear(this.Telling);
+    });
   }
 
   /** Over the picture, or in a place of its own above it. */
@@ -94,6 +100,16 @@ export class RemoteDesktopIsland {
     if (!this.Floating) return;
     this.HoldUntil = performance.now() + ForMs;
     this.Show();
+  }
+
+  /** Control was taken: which keys let go stands in place of the figures for a moment. */
+  TellHowToLetGo(): void {
+    if (!this.Floating) return;
+    const { classList: Classes } = this.Parts.Root;
+    Classes.add('is-telling');
+    if (this.Telling) clearTimeout(this.Telling);
+    this.Telling = setTimeout(() => Classes.remove('is-telling'), TELL_FOR_MS);
+    this.Reveal(TELL_FOR_MS);
   }
 
   private Moved(Event: PointerEvent): void {

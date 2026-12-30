@@ -9,6 +9,7 @@ const {
   IsAtEdge,
   RemoteDesktopIsland,
   SHOW_FOR_MS,
+  TELL_FOR_MS,
 } = require('../dist-test/UI/js/app/lib/remote-desktop-island.js');
 
 const WIDTH = 1200;
@@ -80,6 +81,7 @@ function Rig(t, { InControl = false } = {}) {
     onIsland: () => send(Root, 'pointermove', WIDTH / 2, 20, { on: Button }),
     focus: () => Top.dispatchEvent(new Event('focusin')),
     shown: () => Classes.has('has-island'),
+    telling: () => Classes.has('is-telling'),
   };
   /** Floating, and what it shows of itself at first over. */
   rig.float = () => {
@@ -217,4 +219,23 @@ test('with the viewer gone nothing of it runs on', (t) => {
   wait(DWELL);
   assert.equal(shown(), false);
   assert.ok(Island);
+});
+
+test('how to let go is told for a moment when control is taken, and is over with it', (t) => {
+  const rig = Rig(t, { InControl: true });
+  rig.Island.TellHowToLetGo();
+  assert.equal(rig.telling(), false, 'not where the line under the picture says it');
+  rig.float();
+  rig.Island.TellHowToLetGo();
+  assert.deepEqual([rig.shown(), rig.telling()], [true, true]);
+  // The pointer stays on it: the figures come back all the same.
+  rig.onIsland();
+  rig.wait(TELL_FOR_MS + 10);
+  assert.deepEqual([rig.shown(), rig.telling()], [true, false]);
+  // Taken again just before that would have run out.
+  rig.Island.TellHowToLetGo();
+  rig.wait(TELL_FOR_MS - 500);
+  rig.Island.TellHowToLetGo();
+  rig.wait(TELL_FOR_MS - 500);
+  assert.equal(rig.telling(), true);
 });

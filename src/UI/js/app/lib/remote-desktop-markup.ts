@@ -56,7 +56,7 @@ const VIEWER_HTML = `
       </div>
     </div>
     <div class="remote-desktop-note">
-      <span class="remote-desktop-note-text" data-rd="note"></span>
+      <span class="remote-desktop-note-text" data-rd="note" role="status"></span>
       <span class="remote-desktop-figures" data-rd="note-figures"></span>
     </div>
   </div>

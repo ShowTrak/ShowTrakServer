@@ -144,10 +144,21 @@ test('a session only shows the screen until the client grants control', () => {
   assert.equal(Holding.InControl, true);
   assert.equal(Holding.Status, 'In control. Ctrl+Alt+Shift+X lets go.');
   assert.match(View({ Control: 'on', HasKeyboard: false }).Status, /Click the picture to type/);
+  assert.match(Viewing.ControlHelp, /mouse and keyboard.*Ctrl\+Alt\+Shift\+X lets go/);
   // The floating controls say only what somebody there has to know.
-  assert.equal(Viewing.Note, '');
-  assert.equal(Holding.Note, 'Ctrl+Alt+Shift+X lets go');
-  assert.equal(View({ Control: 'on', HasKeyboard: false }).Note, 'Click the picture to type');
+  const Note = (Changes) => View(Changes).Note;
+  assert.equal(Viewing.Note, null);
+  assert.equal(Note({ Control: 'asked' }).Text, 'Asking for control...');
+  assert.deepEqual([Holding.Note.Text, Holding.Note.Passing], ['Ctrl+Alt+Shift+X lets go', true]);
+  const Clicked = Note({ Control: 'on', HasKeyboard: false });
+  assert.deepEqual([Clicked.Text, Clicked.Passing], ['Click the picture to type', false]);
+  const Elevated = Note({
+    Control: 'on',
+    Desktop: { desktop: 'normal', visible: true, elevated: true },
+  });
+  assert.match(Elevated.Text, /^Runs as administrator\. /);
+  assert.match(Elevated.Title, /^The program in front runs as administrator\. /);
+  assert.equal(Elevated.Passing, false);
   // Control needs a picture to work on.
   assert.equal(View({ State: 'waiting' }).CanTakeControl, false);
   assert.equal(View({ State: 'ended', Control: 'on' }).InControl, false);
