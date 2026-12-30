@@ -11146,6 +11146,15 @@ button.audit-entity:hover {
   background-color: transparent !important;
 }
 
+/* Never apart: the pin is always the last of them. */
+.remote-desktop-last {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+}
+
 /* At the end of the same row: the figures, or in their place what has to be known. Both
    take their room, and the figures as much as they ever need, or the island would be
    another width every second. */
@@ -12248,9 +12257,8 @@ body.popout {
   pointer-events: none;
 }
 
-/* As a grid: a picture, and the name under it. */
+/* As a grid: a picture, and the name under it. How high is in js/app/lib/files-list.ts. */
 .files-scroller.is-grid .files-item {
-  height: 112px;
   padding: 0.25rem;
   border-radius: var(--radius-md);
 }

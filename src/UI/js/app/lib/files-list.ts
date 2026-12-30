@@ -13,19 +13,21 @@ import {
   StemLength,
   type FileItem,
 } from './files-model';
+import { EvenRows, NameMeasure, RowsOf, RowsTouched, type FileRows } from './files-rows';
 
 export type FilesLook = 'list' | 'grid';
 
 const ROW_PX = 30;
 const HEAD_PX = 28;
-const CELL_PX = { Width: 108, Height: 112 };
+/** Of a grid: a cell with one line of name, what another adds, and what is beside the name. */
+const CELL_PX = { Width: 108, Height: 78, Line: 16, Beside: 23 };
 /** Between the cells of a grid, and around them (`.is-grid .files-body`). */
 const GUTTER_PX = 8;
 /** Entries beyond the edge that are there already when it is scrolled. */
 const SPARE_ROWS = 6;
 const LASSO_AFTER_PX = 5;
 
-/** The first and the last that a stretch touches, of things this far apart. */
+/** The first and the last column that a stretch touches, of columns this far apart. */
 function Touched(From: number, To: number, Step: number, Gutter: number): [number, number] {
   const First = Math.floor(From / Step) + (From % Step > Step - Gutter ? 1 : 0);
   return [First, Math.floor(To / Step)];
@@ -59,6 +61,12 @@ export const IsCommand = (Event: { metaKey: boolean; ctrlKey: boolean }): boolea
 export class FilesList {
   private Look: FilesLook = 'list';
   private Shown: readonly FileItem[] = [];
+  private Rows: FileRows = EvenRows(0, ROW_PX);
+  private readonly WidthOfName = NameMeasure(() => {
+    const { fontFamily } = getComputedStyle(this.Scroller);
+    const Size = getComputedStyle(document.documentElement).getPropertyValue('--fs-sm');
+    return `${Size.trim() || '12px'} ${fontFamily}`;
+  });
   private Index = new Map<string, number>();
   private Selected = new Set<string>();
   private Cut: ReadonlySet<string> = new Set();
@@ -162,9 +170,16 @@ export class FilesList {
     return this.Look === 'list' ? 0 : GUTTER_PX;
   }
 
-  /** From one row to the next. */
-  private get RowHeight(): number {
-    return this.Look === 'list' ? ROW_PX : CELL_PX.Height + GUTTER_PX;
+  /** After anything that changes which items there are, or how many fit beside each other. */
+  private PlaceRows(): void {
+    if (this.Look === 'list') {
+      this.Rows = EvenRows(this.Shown.length, ROW_PX);
+      return;
+    }
+    const Room = Math.floor(this.ColumnWidth - GUTTER_PX) - CELL_PX.Beside;
+    const HeightOf = ({ Name }: FileItem) =>
+      CELL_PX.Height + (this.WidthOfName(Name) > Room ? CELL_PX.Line : 0);
+    this.Rows = RowsOf(this.Shown, this.Columns, HeightOf, GUTTER_PX);
   }
 
   /** From one column to the next. */
@@ -177,11 +192,13 @@ export class FilesList {
   }
 
   private Place(Element: HTMLElement, At: number): void {
-    const { Columns, ColumnWidth, RowHeight, Gutter } = this;
+    const { Columns, ColumnWidth, Rows, Gutter } = this;
     const Left = Math.round((At % Columns) * ColumnWidth);
-    const Up = Math.floor(At / Columns) * RowHeight;
-    Element.style.transform = `translate(${Left}px, ${Up}px)`;
-    if (Gutter) Element.style.width = `${Math.floor(ColumnWidth - Gutter)}px`;
+    const Row = Math.floor(At / Columns);
+    Element.style.transform = `translate(${Left}px, ${Rows.TopOf(Row)}px)`;
+    if (!Gutter) return;
+    Element.style.width = `${Math.floor(ColumnWidth - Gutter)}px`;
+    Element.style.height = `${Rows.HeightOf(Row)}px`;
   }
 
   /**
@@ -189,7 +206,10 @@ export class FilesList {
    * the mouse between two clicks has to stay the same thing.
    */
   private Resize(): void {
-    if (this.Look === 'grid') for (const [At, Element] of this.Drawn) this.Place(Element, At);
+    if (this.Look === 'grid') {
+      this.PlaceRows();
+      for (const [At, Element] of this.Drawn) this.Place(Element, At);
+    }
     this.Draw();
   }
 
@@ -201,16 +221,16 @@ export class FilesList {
       this.Drawn.delete(At);
     }
     this.Head.classList.toggle('d-none', this.Look === 'grid');
+    this.PlaceRows();
     this.Draw();
   }
 
   private Draw(): void {
-    const { Columns, RowHeight, Gutter, Drawn, Scroller } = this;
-    const Rows = Math.ceil(this.Shown.length / Columns);
-    this.Body.style.height = `${Math.max(0, Rows * RowHeight - Gutter)}px`;
-    const From = Math.max(0, Math.floor(Scroller.scrollTop / RowHeight) - SPARE_ROWS) * Columns;
-    const Seen = Math.ceil(Scroller.clientHeight / RowHeight) + 2 * SPARE_ROWS;
-    const To = Math.min(this.Shown.length, From + Seen * Columns);
+    const { Columns, Rows, Drawn, Scroller } = this;
+    this.Body.style.height = `${Rows.Height}px`;
+    const { scrollTop: Above, clientHeight: Seen } = Scroller;
+    const From = Math.max(0, Rows.RowAt(Above) - SPARE_ROWS) * Columns;
+    const To = Math.min(this.Shown.length, (Rows.RowAt(Above + Seen) + 1 + SPARE_ROWS) * Columns);
     for (const [At, Element] of Drawn) {
       if (At >= From && At < To) continue;
       if (this.Renaming && Element.contains(this.Renaming.Input)) continue;
@@ -308,11 +328,13 @@ export class FilesList {
   Reveal(Name: string): void {
     const At = this.Index.get(Name);
     if (At === undefined) return;
-    const { RowHeight, Scroller } = this;
-    const Y = Math.floor(At / this.Columns) * RowHeight;
+    const { Rows, Scroller } = this;
+    const Row = Math.floor(At / this.Columns);
+    const Up = Rows.TopOf(Row);
+    const Down = Up + Rows.HeightOf(Row) + this.Gutter;
     const Room = Scroller.clientHeight - this.Top - this.Gutter;
-    if (Y < Scroller.scrollTop) Scroller.scrollTop = Y;
-    else if (Y + RowHeight > Scroller.scrollTop + Room) Scroller.scrollTop = Y + RowHeight - Room;
+    if (Up < Scroller.scrollTop) Scroller.scrollTop = Up;
+    else if (Down > Scroller.scrollTop + Room) Scroller.scrollTop = Down - Room;
     this.Draw();
   }
 
@@ -353,7 +375,9 @@ export class FilesList {
     if (Event.ctrlKey || Event.metaKey || Event.altKey) return false;
     const { Columns } = this;
     const Now = this.Focus === null ? -1 : (this.Index.get(this.Focus) ?? -1);
-    const Page = Math.max(1, Math.floor(this.Scroller.clientHeight / this.RowHeight) - 1) * Columns;
+    const { scrollTop: Above, clientHeight: Seen } = this.Scroller;
+    const Fit = this.Rows.RowAt(Above + Seen - this.Top) - this.Rows.RowAt(Above);
+    const Page = Math.max(1, Fit - 1) * Columns;
     const Last = this.Shown.length - 1;
     const Steps: Record<string, number> = {
       ArrowDown: Now + Columns,
@@ -506,10 +530,9 @@ export class FilesList {
     this.LassoBox.classList.remove('d-none');
     const Names = new Set(Band.Kept);
     const { Columns, Gutter } = this;
-    const [FirstRow, LastRow] = Touched(Up, Down, this.RowHeight, Gutter);
+    const [FirstRow, LastRow] = RowsTouched(this.Rows, Up, Down);
     const [FirstColumn, LastColumn] = Touched(Left, Right, this.ColumnWidth, Gutter);
-    const Ends = Math.min(LastRow, Math.ceil(this.Shown.length / Columns));
-    for (let Row = FirstRow; Row <= Ends; Row += 1) {
+    for (let Row = FirstRow; Row <= LastRow; Row += 1) {
       for (let Column = FirstColumn; Column <= Math.min(LastColumn, Columns - 1); Column += 1) {
         const Item = this.Shown[Row * Columns + Column];
         if (Item) Names.add(Item.Name);

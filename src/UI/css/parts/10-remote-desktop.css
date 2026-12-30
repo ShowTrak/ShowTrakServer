@@ -525,6 +525,15 @@
   background-color: transparent !important;
 }
 
+/* Never apart: the pin is always the last of them. */
+.remote-desktop-last {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+}
+
 /* At the end of the same row: the figures, or in their place what has to be known. Both
    take their room, and the figures as much as they ever need, or the island would be
    another width every second. */

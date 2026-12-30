@@ -50,16 +50,18 @@ const VIEWER_HTML = `
           ${Icon('identify', 'bi-broadcast-pin', 'Identify')}
         </div>
         <div class="remote-desktop-group remote-desktop-end">
-          ${Icon('pin', '', '')}
           ${Icon('popout', 'bi-box-arrow-up-right', 'Pop Out')}
           ${Icon('fullscreen', '', '')}
           ${Icon('disconnect', 'bi-x-circle', 'Disconnect')}
         </div>
       </div>
     </div>
-    <div class="remote-desktop-note">
-      <span class="remote-desktop-note-text" data-rd="note" role="status"></span>
-      <span class="remote-desktop-figures" data-rd="figures"></span>
+    <div class="remote-desktop-last">
+      <div class="remote-desktop-note">
+        <span class="remote-desktop-note-text" data-rd="note" role="status"></span>
+        <span class="remote-desktop-figures" data-rd="figures"></span>
+      </div>
+      ${Icon('pin', '', '')}
     </div>
   </div>
   <div class="remote-desktop-handle" aria-hidden="true"></div>

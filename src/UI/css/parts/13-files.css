@@ -468,9 +468,8 @@
   pointer-events: none;
 }
 
-/* As a grid: a picture, and the name under it. */
+/* As a grid: a picture, and the name under it. How high is in js/app/lib/files-list.ts. */
 .files-scroller.is-grid .files-item {
-  height: 112px;
   padding: 0.25rem;
   border-radius: var(--radius-md);
 }
