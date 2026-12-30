@@ -413,6 +413,36 @@ test('a window that cannot be seen is no reason to doubt the video element', asy
   assert.deepEqual([Log.First, Log.Errors], [1, 0]);
 });
 
+// CONFIG is 1920 wide.
+test('at less than half its size the picture is drawn on the canvas, and back', async (t) => {
+  const { Player, Decoder, Push, Screen, Log, State, Video, Canvas } = Rig(t, { Video: true });
+  Player.Configure(CONFIG);
+  await Push(1, true);
+  Decoder().Out();
+  State.Shown();
+  Player.Resize({ Width: 900, Height: 600 });
+  Player.Resize({ Width: 880, Height: 600 });
+  assert.equal(Log.Keys, 1, 'the picture may stand still: it is asked for, once');
+  assert.equal(Video.hidden, false, 'and seen until the canvas has it');
+  await Push(2, true);
+  Decoder().Out();
+  assert.equal(Video.hidden, false);
+  Screen();
+  assert.deepEqual([Video.hidden, Canvas.hidden, Log.Draws], [true, false, 1]);
+  assert.equal(State.Tracks[0].Stopped, true);
+  // One waits to be drawn as the pane grows again: it is accounted for all the same.
+  await Push(3);
+  Decoder().Out();
+  Player.Resize({ Width: 1200, Height: 800 });
+  await Push(4, true);
+  Decoder().Out();
+  assert.deepEqual([Video.hidden, Canvas.hidden], [false, false]);
+  State.Shown();
+  assert.deepEqual([Video.hidden, Canvas.hidden, Canvas.width], [false, true, 1]);
+  assert.deepEqual(Log.Acks, [1, 2, 3, 4]);
+  assert.deepEqual([Log.First, Log.Errors], [1, 0]);
+});
+
 // Last: the page remembers it, and so does this file.
 test('a video element that shows nothing gives way to the canvas, for good', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });

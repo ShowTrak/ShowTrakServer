@@ -6,11 +6,25 @@
 // being copied to a canvas, scaled there, and copied again. The element scales it by
 // itself, so nothing is drawn again when the pane changes size.
 //
-// Where that is not possible, or shows nothing, the frames are drawn on a canvas.
+// Where that is not possible, or shows nothing, the frames are drawn on a canvas. And
+// where the picture is shown at less than half its size: the display takes one point in
+// so many then, and letters lose their strokes. The canvas takes all of them, and what it
+// has to draw is small.
 import { FitPicture, type Box, type Size } from './remote-desktop-geometry';
 
 // The first picture is on the screen within this, or the video element is no good here.
 const FIRST_WITHIN_MS = 1500;
+// Of the picture's width, the least the display makes a good small picture of.
+const LEAST_FOR_VIDEO = 0.5;
+
+// Found out once, for every session of this page.
+let VideoIsUseless = false;
+
+/** One of the two has the picture, the other is not used. */
+export interface PictureElements {
+  Video: HTMLVideoElement;
+  Canvas: HTMLCanvasElement;
+}
 
 export interface PictureHooks {
   /** This frame is on its way to the screen, or (not `Drawn`) will never be. */
@@ -19,11 +33,17 @@ export interface PictureHooks {
   OnFirstPicture(): void;
   /** Where the picture now lies in the pane, in this screen's own pixels. */
   OnPlaced(Picture: Box): void;
-  /** Nothing comes of it here: another way has to be found. */
-  OnUseless(Err: unknown): void;
+  /** The picture has to come once more: it may be standing still. */
+  OnNeeded(): void;
+  OnError(Err: unknown): void;
 }
 
-export interface PictureOutput {
+type OutputHooks = Pick<PictureHooks, 'Settle' | 'OnFirstPicture' | 'OnPlaced'> & {
+  /** Nothing comes of it here: another way has to be found. */
+  OnUseless(Err: unknown): void;
+};
+
+interface PictureOutput {
   /** Shows a frame, and closes it when it is done with it. */
   Show(Frame: VideoFrame, Seq: number): void;
   /** The pane has this many of the screen's own pixels now. */
@@ -71,7 +91,7 @@ const SizeOf = (Frame: VideoFrame): Size => ({
   Height: Frame.displayHeight,
 });
 
-export class VideoOutput implements PictureOutput {
+class VideoOutput implements PictureOutput {
   private readonly Track: TrackGenerator;
   private readonly Writer: WritableStreamDefaultWriter<VideoFrame>;
   private readonly Place: Placement;
@@ -86,7 +106,7 @@ export class VideoOutput implements PictureOutput {
 
   constructor(
     private readonly Video: HTMLVideoElement,
-    private readonly Hooks: PictureHooks
+    private readonly Hooks: OutputHooks
   ) {
     this.Track = new MediaStreamTrackGenerator!({ kind: 'video' });
     this.Writer = this.Track.writable.getWriter();
@@ -147,7 +167,7 @@ export class VideoOutput implements PictureOutput {
  * At most once per frame of this screen; while none come, nothing runs. The last picture
  * is kept, so that a pane that changes size can be drawn again without asking the client.
  */
-export class CanvasOutput implements PictureOutput {
+class CanvasOutput implements PictureOutput {
   private readonly Context: CanvasRenderingContext2D | null;
   private readonly Place: Placement;
   private Held: { Frame: VideoFrame; Seq: number } | null = null;
@@ -156,7 +176,7 @@ export class CanvasOutput implements PictureOutput {
 
   constructor(
     private readonly Canvas: HTMLCanvasElement,
-    private readonly Hooks: PictureHooks
+    private readonly Hooks: OutputHooks
   ) {
     this.Context = Canvas.getContext('2d', { alpha: false });
     this.Place = new Placement((Picture) => Hooks.OnPlaced(Picture));
@@ -207,6 +227,7 @@ export class CanvasOutput implements PictureOutput {
       if (Canvas.width !== Width) Canvas.width = Width;
       if (Canvas.height !== Height) Canvas.height = Height;
       Context.imageSmoothingEnabled = Width !== Held.Frame.displayWidth;
+      Context.imageSmoothingQuality = 'high';
       Context.drawImage(Held.Frame, 0, 0, Width, Height);
       if (!this.Shown) {
         this.Shown = true;
@@ -214,5 +235,96 @@ export class CanvasOutput implements PictureOutput {
       }
     }
     this.Hooks.Settle(Held.Seq, true);
+  }
+}
+
+/** The picture on the page, in whichever of the two suits it best. */
+export class RemoteDesktopPicture {
+  private Output: PictureOutput;
+  private InVideo: boolean;
+  private Source: Size | null = null;
+  private Pane: Size = { Width: 0, Height: 0 };
+  /** Seen until the one after it has its first picture. */
+  private Former: PictureOutput | null = null;
+  private Asked = false;
+
+  constructor(
+    private readonly Elements: PictureElements,
+    private readonly Hooks: PictureHooks
+  ) {
+    this.InVideo = this.SuitsVideo();
+    this.Output = this.Begin();
+  }
+
+  Show(Frame: VideoFrame, Seq: number): void {
+    this.Source = SizeOf(Frame);
+    this.Asked = false;
+    if (this.SuitsVideo() !== this.InVideo) this.Change();
+    this.Output.Show(Frame, Seq);
+  }
+
+  Resize(Pane: Size): void {
+    this.Pane = Pane;
+    this.Output.Resize(Pane);
+    // The change is made with the next frame.
+    if (this.Asked || this.SuitsVideo() === this.InVideo) return;
+    this.Asked = true;
+    this.Hooks.OnNeeded();
+  }
+
+  Unseen(): void {
+    this.Output.Unseen();
+  }
+
+  Close(): void {
+    this.Former?.Close();
+    this.Former = null;
+    this.Output.Close();
+  }
+
+  private SuitsVideo(): boolean {
+    if (VideoIsUseless || !VideoOutput.IsPossible) return false;
+    const { Source, Pane } = this;
+    if (!Source || !Pane.Width || !Pane.Height) return true;
+    return FitPicture(Source, Pane).Width >= Source.Width * LEAST_FOR_VIDEO;
+  }
+
+  private Change(): void {
+    // What it still holds is accounted for: it will not be drawn any more.
+    this.Output.Unseen();
+    this.Former?.Close();
+    this.Former = this.Output;
+    this.InVideo = !this.InVideo;
+    this.Output = this.Begin();
+    this.Output.Resize(this.Pane);
+  }
+
+  /** Nothing of the other one is seen, or kept, any more. */
+  private Replaced(): void {
+    this.Former?.Close();
+    this.Former = null;
+    (this.InVideo ? this.Elements.Canvas : this.Elements.Video).hidden = true;
+  }
+
+  private Begin(): PictureOutput {
+    const { Video, Canvas } = this.Elements;
+    (this.InVideo ? Video : Canvas).hidden = false;
+    if (!this.Former) this.Replaced();
+    const Hooks: OutputHooks = {
+      Settle: (Seq, Drawn) => this.Hooks.Settle(Seq, Drawn),
+      OnPlaced: (Picture) => this.Hooks.OnPlaced(Picture),
+      OnFirstPicture: () => {
+        this.Replaced();
+        this.Hooks.OnFirstPicture();
+      },
+      OnUseless: (Err) => {
+        VideoIsUseless = true;
+        this.Hooks.OnError(Err);
+        if (this.InVideo) this.Change();
+        this.Replaced();
+        this.Hooks.OnNeeded();
+      },
+    };
+    return this.InVideo ? new VideoOutput(Video, Hooks) : new CanvasOutput(Canvas, Hooks);
   }
 }

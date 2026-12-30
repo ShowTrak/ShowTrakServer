@@ -6,12 +6,7 @@
 import type { RemoteDesktopFramePush, RemoteDesktopStreamConfig } from '@showtrak/protocol';
 import type { Box, Size } from './remote-desktop-geometry';
 import { DecoderChoice, FrameLedger } from './remote-desktop-frames';
-import {
-  CanvasOutput,
-  VideoOutput,
-  type PictureHooks,
-  type PictureOutput,
-} from './remote-desktop-picture';
+import { RemoteDesktopPicture, type PictureElements } from './remote-desktop-picture';
 
 // A decoder may hold frames back until it has seen more, and the client may be
 // waiting for just those frames to be acknowledged before it sends more. After
@@ -37,15 +32,6 @@ type Item =
   | { Config: RemoteDesktopStreamConfig }
   | { Frame: Pick<RemoteDesktopFramePush, 'Seq' | 'Key' | 'Data'> };
 
-/** What the player shows its pictures in: one of the two, the other is not used. */
-export interface PlayerElements {
-  Video: HTMLVideoElement;
-  Canvas: HTMLCanvasElement;
-}
-
-// Found out once, for every session of this page.
-let VideoIsUseless = false;
-
 export class RemoteDesktopPlayer {
   private readonly Ledger = new FrameLedger();
   private readonly Choice = new DecoderChoice();
@@ -62,17 +48,25 @@ export class RemoteDesktopPlayer {
   private InDecoder = new Set<number>();
   private OverdueTimer: ReturnType<typeof setTimeout> | null = null;
 
-  private Output: PictureOutput;
-  private Pane: Size = { Width: 0, Height: 0 };
+  private readonly Picture: RemoteDesktopPicture;
   private Shown = false;
   /** Nothing more goes in, and nothing is acknowledged. */
   private Closed = false;
 
   constructor(
-    private readonly Elements: PlayerElements,
+    Elements: PictureElements,
     private readonly Hooks: PlayerHooks
   ) {
-    this.Output = this.CreateOutput();
+    this.Picture = new RemoteDesktopPicture(Elements, {
+      Settle: (Seq, Drawn) => this.Settle(Seq, Drawn),
+      OnPlaced: (Picture) => Hooks.OnPlaced(Picture),
+      OnFirstPicture: () => {
+        if (!this.Shown) Hooks.OnFirstPicture();
+        this.Shown = true;
+      },
+      OnNeeded: () => Hooks.RequestKeyFrame(),
+      OnError: (Err) => Hooks.OnError?.(Err),
+    });
   }
 
   /** The stream, from its next frame on. */
@@ -88,13 +82,12 @@ export class RemoteDesktopPlayer {
 
   /** The pane has this many of the screen's own pixels now. */
   Resize(Pane: Size): void {
-    this.Pane = Pane;
-    if (!this.Closed) this.Output.Resize(Pane);
+    if (!this.Closed) this.Picture.Resize(Pane);
   }
 
   /** The window cannot be seen (any more). */
   Unseen(): void {
-    this.Output.Unseen();
+    this.Picture.Unseen();
   }
 
   /** Everything is let go: decoder, picture, timers and the frame request. */
@@ -106,7 +99,7 @@ export class RemoteDesktopPlayer {
     if (this.KeyFrameTimer) clearTimeout(this.KeyFrameTimer);
     this.KeyFrameTimer = null;
     this.CloseDecoder();
-    this.Output.Close();
+    this.Picture.Close();
   }
 
   // --- In ------------------------------------------------------------------
@@ -218,35 +211,7 @@ export class RemoteDesktopPlayer {
     // is not coming.
     for (const Each of this.InDecoder) if (Each < Seq) this.LeftDecoder(Each);
     this.InDecoder.delete(Seq);
-    this.Output.Show(Frame, Seq);
-  }
-
-  private CreateOutput(): PictureOutput {
-    const Hooks: PictureHooks = {
-      Settle: (Seq, Drawn) => this.Settle(Seq, Drawn),
-      OnPlaced: (Picture) => this.Hooks.OnPlaced(Picture),
-      OnFirstPicture: () => {
-        if (!this.Shown) this.Hooks.OnFirstPicture();
-        this.Shown = true;
-      },
-      OnUseless: (Err) => this.UseCanvas(Err),
-    };
-    const { Video, Canvas } = this.Elements;
-    const UseVideo = VideoOutput.IsPossible && !VideoIsUseless;
-    Video.hidden = !UseVideo;
-    Canvas.hidden = UseVideo;
-    return UseVideo ? new VideoOutput(Video, Hooks) : new CanvasOutput(Canvas, Hooks);
-  }
-
-  private UseCanvas(Err: unknown): void {
-    if (this.Closed) return;
-    VideoIsUseless = true;
-    this.Hooks.OnError?.(Err);
-    this.Output.Close();
-    this.Output = this.CreateOutput();
-    this.Output.Resize(this.Pane);
-    // The picture may be standing still: this brings it once more.
-    this.Hooks.RequestKeyFrame();
+    this.Picture.Show(Frame, Seq);
   }
 
   // --- Accounting ------------------------------------------------------------
