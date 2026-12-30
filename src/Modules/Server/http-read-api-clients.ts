@@ -250,6 +250,7 @@ const REMOTE_HISTORY: Record<string, string> = {
   Audio: 'GetClientAudioHistory',
   Network: 'GetClientNetworkHistory',
   Storage: 'GetClientStorageHistory',
+  Services: 'GetClientServiceHistory',
   SystemChecks: 'GetClientSystemCheckHistory',
 };
 

@@ -104,6 +104,8 @@ const HEALTH_TRIGGERS: ReadonlySet<string> = new Set([
   TRIGGERS.CRITICAL_APPLICATION_MULTIPLE_INSTANCES,
   TRIGGERS.FOREGROUND_APPLICATION_CHANGED,
   TRIGGERS.CRITICAL_APPLICATION_LOST_FOREGROUND,
+  TRIGGERS.CRITICAL_SERVICE_FAULT,
+  TRIGGERS.CRITICAL_SERVICE_RECOVERED,
   TRIGGERS.DISPLAY_CONNECTED,
   TRIGGERS.DISPLAY_DISCONNECTED,
   TRIGGERS.CRITICAL_DISPLAY_CONNECTED,
@@ -320,6 +322,19 @@ function describeInterface(Context: AlertContext): string {
   return typeof I.Name === 'string' && I.Name ? I.Name : 'A network interface';
 }
 
+// The issue is worded where the service is judged (see ClientManager/services).
+function describeService(Context: AlertContext, Client: string): string {
+  const S = (
+    Context.Service && typeof Context.Service === 'object' ? Context.Service : {}
+  ) as Record<string, unknown>;
+  const Name = String(S.DisplayName || S.Name || 'A monitored service');
+  if (Context.TriggerType === TRIGGERS.CRITICAL_SERVICE_RECOVERED) {
+    return `${Client}: ${Name} is ${S.Expected === 'stopped' ? 'stopped' : 'running'} again`;
+  }
+  const Issue = Array.isArray(S.Issues) && S.Issues.length ? String(S.Issues[0]) : null;
+  return `${Client}: ${Issue || `${Name} is not in its expected state`}`;
+}
+
 function describeDuration(Seconds: unknown): string {
   const n = Number(Seconds);
   if (!Number.isFinite(n) || n < 0) return '';
@@ -388,6 +403,9 @@ function describeHealthContext(Context: AlertContext): string | null {
         typeof Context.Foreground === 'string' && Context.Foreground ? Context.Foreground : null;
       return `${App} (monitored) lost the foreground on ${Client}${Front ? ` to ${Front}` : ''}`;
     }
+    case TRIGGERS.CRITICAL_SERVICE_FAULT:
+    case TRIGGERS.CRITICAL_SERVICE_RECOVERED:
+      return describeService(Context, Client);
     case TRIGGERS.DISPLAY_CONNECTED:
       return `${describeDisplay(Context.Display)} connected to ${Client}`;
     case TRIGGERS.CRITICAL_DISPLAY_CONNECTED:

@@ -358,6 +358,24 @@ Schema.push({
     )',
 });
 
+// Monitored services: one row per (client, service) the operator monitors, with
+// what it should be doing ('running' or 'stopped'). The key is the scope and the
+// lower-case name; Name keeps the system's spelling. Created here rather than by
+// a migration, for the same reason as CriticalAudioDevices.
+Schema.push({
+  Name: 'CriticalServices',
+  SQL: "CREATE TABLE IF NOT EXISTS `CriticalServices` ( \
+            UUID TEXT NOT NULL, \
+            ServiceKey TEXT NOT NULL, \
+            Name TEXT NOT NULL, \
+            Scope TEXT NOT NULL, \
+            DisplayName TEXT, \
+            Expected TEXT NOT NULL DEFAULT 'running', \
+            Timestamp BIGINT(11) NOT NULL, \
+            PRIMARY KEY (UUID, ServiceKey) \
+    )",
+});
+
 // Monitored system checks: one row per (client, check) the operator monitors
 // (CPU, memory, uptime, power or thermal), holding the conditions it must keep.
 // Only the columns of the row's own check are used; a NULL condition is not

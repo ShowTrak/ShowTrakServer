@@ -2,9 +2,11 @@
 import type {
   AudioDevicesView,
   ClientDuplicateIdentityView,
+  ClientElevationView,
   ClientEncryptionBlock,
   ClientView,
   NetworkStatusView,
+  ServiceStatusView,
   StorageStatusView,
   USBCapabilities,
   GroupView,
@@ -47,6 +49,7 @@ interface PublicClientSource {
   DuplicateIdentity?: ClientDuplicateIdentityView | null;
   EncryptionKeyChange?: ClientKeyChangeView | null;
   NewEncryptionKey?: ClientNewKeyView | null;
+  Elevation?: ClientElevationView | null;
   // Accepted loosely (like the array telemetry below): the internal Client holds
   // either a full heartbeat Vitals or, before the first heartbeat, empty
   // placeholder objects. The projection re-narrows to the wire shape on output.
@@ -86,6 +89,8 @@ interface PublicClientSource {
   CriticalNetworkInterfaces?: unknown;
   StorageStatus?: unknown;
   CriticalStorageVolumes?: unknown;
+  ServiceStatus?: unknown;
+  CriticalServices?: unknown;
 }
 
 function IsIntegratedClient(c: PublicClientSource): boolean {
@@ -147,6 +152,8 @@ const ToPublicClient = (c: PublicClientSource): PublicClient => ({
   DuplicateIdentity: c.DuplicateIdentity ?? null,
   EncryptionKeyChange: c.EncryptionKeyChange ?? null,
   NewEncryptionKey: c.NewEncryptionKey ?? null,
+  // What the Web UI goes by before it offers what takes administrator rights.
+  Elevation: c.Elevation ?? null,
   Vitals: (c.Vitals ?? null) as Vitals | null,
   BootTime: typeof c.BootTime === 'number' ? c.BootTime : null,
   PowerStatus: (c.PowerStatus ?? null) as PowerStatusSnapshot | null,
@@ -211,6 +218,8 @@ const ToPublicClient = (c: PublicClientSource): PublicClient => ({
       ? (c.StorageStatus as StorageStatusView)
       : EMPTY_STORAGE_VIEW,
   CriticalStorageVolumes: Array.isArray(c.CriticalStorageVolumes) ? c.CriticalStorageVolumes : NONE,
+  ServiceStatus: (c.ServiceStatus ?? null) as ServiceStatusView | null,
+  CriticalServices: Array.isArray(c.CriticalServices) ? c.CriticalServices : NONE,
 });
 
 // The group as the desktop renderer receives it (the group entity's own

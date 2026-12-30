@@ -39,6 +39,7 @@ export type ClientInfoTabKey =
   | 'audio'
   | 'network'
   | 'apps'
+  | 'services'
   | 'usage'
   | 'power'
   | 'actions'
@@ -92,6 +93,7 @@ const CLIENT_INFO_TABS_BY_KIND: Readonly<Record<ClientInfoKind, readonly ClientI
     { Key: 'audio', Title: 'Audio' },
     { Key: 'network', Title: 'Network' },
     { Key: 'apps', Title: 'Applications' },
+    { Key: 'services', Title: 'Services' },
     { Key: 'usage', Title: 'Usage' },
     { Key: 'power', Title: 'Power & Thermal' },
     CLIENT_ACTIONS_TAB,

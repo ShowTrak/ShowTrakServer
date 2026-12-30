@@ -11,6 +11,7 @@ import * as SlugService from '../Slug';
 import { Ok, Fail } from '../Utils';
 import type { Result } from '@showtrak/protocol';
 import { Client } from './client';
+import { ForgetServices } from './client-services';
 import { RecordEdit } from '../AuditLog/edits';
 import { Device, Entity, Line } from '../AuditLog/message';
 import { ClientDisplayName } from '../AuditLog/status';
@@ -141,8 +142,9 @@ export async function ReplaceClient(
   SecureTransport.ForgetClientKey(NewUUID);
 
   ExistingClient.UUID = NewUUID;
-  // What the old machine reported about its scripts says nothing about the new one.
+  // What the old machine reported about its scripts and services says nothing about the new one.
   ExistingClient.SetScriptsFingerprint(null);
+  ForgetServices(ExistingClient);
   // The transaction above already cleared the column; mirror it in the cached
   // entity so the slot stops rendering as unassigned without waiting for a
   // restart to re-hydrate from the row.

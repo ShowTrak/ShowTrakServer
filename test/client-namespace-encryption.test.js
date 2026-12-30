@@ -19,6 +19,7 @@ test('Preferred: a plain client is offered the certificate, and is otherwise unt
     Terminal: true,
     Elevation: true,
     RemoteDesktop: true,
+    Services: true,
     Secure: OFFER,
   });
   assert.equal(socket.Blocked, false);
@@ -39,6 +40,7 @@ test('Off: the capability reply is exactly what it was before encryption existed
     Terminal: true,
     Elevation: true,
     RemoteDesktop: true,
+    Services: true,
   });
 });
 

@@ -18,6 +18,8 @@ import {
   NETWORK_WORDS,
   NetworkItems,
   Rows,
+  SERVICE_WORDS,
+  ServiceItems,
   STORAGE_WORDS,
   StorageItems,
   StringList,
@@ -47,12 +49,14 @@ export interface ClientStatusLike {
   HasAudioTelemetry?: unknown;
   HasNetworkTelemetry?: unknown;
   HasStorageTelemetry?: unknown;
+  HasServiceTelemetry?: unknown;
   HasApplicationTelemetry?: unknown;
   USBDeviceList?: unknown;
   DisplayList?: unknown;
   AudioDevices?: { Endpoints?: unknown } | null;
   NetworkStatus?: { Interfaces?: unknown } | null;
   StorageStatus?: { Volumes?: unknown } | null;
+  ServiceStatus?: { Monitored?: unknown } | null;
   RunningApplications?: { Items?: unknown; Status?: { State?: unknown } | null } | null;
   ResourceAlarms?: unknown;
   Encrypted?: unknown;
@@ -61,7 +65,7 @@ export interface ClientStatusLike {
   EncryptionKeyChange?: { Addresses?: unknown } | null;
 }
 
-type ClientDomain = 'usb' | 'display' | 'audio' | 'network' | 'storage' | 'apps';
+type ClientDomain = 'usb' | 'display' | 'audio' | 'network' | 'storage' | 'services' | 'apps';
 
 export interface ClientAuditState {
   Online: boolean;
@@ -160,6 +164,13 @@ const MONITORED_DOMAINS: readonly MonitoredDomain[] = [
     Source: (Client) => Client.StorageStatus && Client.StorageStatus.Volumes,
     Read: StorageItems,
     Words: STORAGE_WORDS,
+  },
+  {
+    Domain: 'services',
+    Trusted: (Client) => !!Client.HasServiceTelemetry,
+    Source: (Client) => Client.ServiceStatus && Client.ServiceStatus.Monitored,
+    Read: ServiceItems,
+    Words: SERVICE_WORDS,
   },
   {
     Domain: 'apps',

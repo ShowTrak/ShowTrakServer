@@ -3847,19 +3847,33 @@ button.btn:focus {
   background-color: rgb(var(--condition-failing-rgb) / 0.28);
 }
 
-/* Show mode: what is monitored is not changed. One that is missing or failing
-   stays as bright as ever. */
 .SHOWTRAK_TOGGLE_CRITICAL_USB:disabled {
   cursor: not-allowed;
   opacity: 0.5;
 }
-.SHOWTRAK_TOGGLE_CRITICAL_USB:disabled:is(
+
+/* Show mode: what is monitored is not changed, and a popover says so
+   (monitoring-lock.ts). One that is missing or failing stays as bright as ever. */
+.SHOWTRAK_TOGGLE_CRITICAL_USB[data-mode-locked] {
+  cursor: default;
+  opacity: 0.5;
+}
+.SHOWTRAK_TOGGLE_CRITICAL_USB[data-mode-locked]:is(
     .is-disconnected-critical,
     .is-mismatch-critical,
     .st-condition-failing
   ) {
-  cursor: not-allowed;
+  cursor: default;
   opacity: 1;
+}
+.SHOWTRAK_AUDIO_CONDITIONS :is(input, select)[data-mode-locked] {
+  cursor: default;
+}
+.SHOWTRAK_AUDIO_CONDITIONS :is(.form-check-input, select)[data-mode-locked] {
+  opacity: 0.45;
+}
+.SHOWTRAK_AUDIO_CONDITIONS :is(input:not(.form-check-input), select)[data-mode-locked]:not(:focus) {
+  background-color: var(--field-bg-disabled);
 }
 
 .SHOWTRAK_TOGGLE_CRITICAL_USB.is-unavailable,
@@ -4079,14 +4093,15 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
   color: var(--text-secondary);
 }
 
+/* The value ends next to its tick, whatever kind it is. */
 .SHOWTRAK_AUDIO_CONDITIONS td {
+  text-align: right;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 .SHOWTRAK_AUDIO_CONDITIONS .SHOWTRAK_AUDIO_COND_CHECK {
   width: 1%;
-  text-align: right;
 }
 
 .SHOWTRAK_AUDIO_CONDITIONS .form-check-input {
@@ -4168,6 +4183,7 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.3rem;
+  justify-content: flex-end;
 }
 
 .SHOWTRAK_NET_COND_ADDRESS input {
@@ -4202,17 +4218,28 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
 }
 
 .SHOWTRAK_SYSTEM_COND_SELECT select {
-  padding: 0.1rem 0.4rem;
   border: 0;
   border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.06);
+  background-color: rgba(255, 255, 255, 0.06);
   color: #ffffff;
   font-weight: 700;
 }
 
+/* Their own arrow, as .form-select has: the system's sits against the edge of a
+   select without a border on macOS. */
+.SHOWTRAK_AUDIO_COND_BOUND:is(.SHOWTRAK_SYSTEM_COND_SELECT, .fk-cond-rule) select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding: 0.2rem 1.75rem 0.2rem 0.6rem;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='%23ffffff' viewBox='0 0 16 16'><path d='M1.5 5.5 8 12l6.5-6.5-1-1L8 10 2.5 4.5z'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 0.6rem center;
+  background-size: 0.7rem;
+}
+
 .SHOWTRAK_SYSTEM_COND_SELECT select:focus {
   outline: none;
-  background: rgba(255, 255, 255, 0.12);
+  background-color: rgba(255, 255, 255, 0.12);
 }
 
 .SHOWTRAK_SYSTEM_COND_SELECT option {
@@ -4267,6 +4294,21 @@ input[type='range'].SHOWTRAK_AUDIO_LEVEL {
   border-right-color: var(--surface-0);
   border-top-color: var(--surface-0);
   border-bottom-color: var(--surface-0);
+}
+
+/* Why a monitoring switch is locked in Show mode, or why a button cannot be
+   pressed (monitoring-lock.ts), which can be a few sentences. It never
+   takes the pointer, so it cannot come between the mouse and its control. */
+#MONITORING_LOCK_POPOVER {
+  position: fixed;
+  width: max-content;
+  max-width: min(300px, calc(100vw - 12px));
+  pointer-events: none;
+}
+#MONITORING_LOCK_POPOVER .popover-arrow::before,
+#MONITORING_LOCK_POPOVER .popover-arrow::after {
+  border-left-color: transparent;
+  border-right-color: transparent;
 }
 
 .no-drag {
@@ -5679,6 +5721,133 @@ body.is-showing-remote-desktop .SHOWTRAK_PC .progress-bar[data-type='RAM'] {
 
 .SHOWTRAK_PC.IDLE {
   background-color: var(--status-idle) !important;
+}
+/* --- Services and applications (client info modal) ----------------------- */
+/* Hundreds of services: those out of sight are not laid out until scrolled to. */
+.SHOWTRAK_SERVICE_CARD {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 3.4rem;
+}
+
+.SHOWTRAK_SERVICE_CARD,
+.SHOWTRAK_APP_CARD {
+  container-type: inline-size;
+}
+
+/* Start, stop, force stop and restart: quiet until pointed at, as there are many. */
+.SHOWTRAK_CARD_CONTROLS {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.15rem;
+  /* Room for two, so that the name does not wrap anew when one takes their place. */
+  min-width: calc(60px + 0.15rem);
+}
+
+.SHOWTRAK_APP_CARD .SHOWTRAK_CARD_CONTROLS {
+  min-width: calc(90px + 0.3rem);
+}
+
+.SHOWTRAK_CARD_CONTROL {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ctl-r);
+  background: transparent;
+  color: rgba(220, 220, 220, 0.6);
+  font-size: 1.05rem;
+  line-height: 1;
+  transition:
+    color 120ms ease,
+    background-color 120ms ease;
+}
+
+.SHOWTRAK_CARD_CONTROL:hover,
+.SHOWTRAK_CARD_CONTROL:focus-visible {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-strong);
+}
+
+/* It says why in a popover (monitoring-lock.ts), or is on its way. */
+.SHOWTRAK_CARD_CONTROL[aria-disabled='true'] {
+  background: transparent;
+  color: rgba(220, 220, 220, 0.6);
+  cursor: default;
+}
+
+.SHOWTRAK_CARD_CONTROL[data-blocked-reason] {
+  opacity: 0.5;
+}
+
+/* It was pressed and did not work: it says why in the same popover. */
+.SHOWTRAK_CARD_CONTROL[data-failed-reason],
+.SHOWTRAK_CARD_CONTROL[data-failed-reason]:hover {
+  color: var(--danger-text);
+}
+
+/* The one condition ends below the Monitored button. It is never ticked, so the
+   column for that goes. */
+.SHOWTRAK_SERVICE_CARD .SHOWTRAK_AUDIO_COND_CHECK {
+  display: none;
+}
+
+.SHOWTRAK_SERVICE_CARD .SHOWTRAK_AUDIO_CONDITIONS td {
+  padding-right: 0;
+}
+
+/* On a phone the name takes the whole row and the buttons go below it. */
+@container (max-width: 22rem) {
+  :is(.SHOWTRAK_SERVICE_CARD, .SHOWTRAK_APP_CARD) > .SHOWTRAK_AUDIO_CARD_HEADER {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.25rem;
+  }
+
+  :is(.SHOWTRAK_SERVICE_CARD, .SHOWTRAK_APP_CARD)
+    > .SHOWTRAK_AUDIO_CARD_HEADER
+    > .SHOWTRAK_AUDIO_TITLE {
+    flex-basis: 100%;
+  }
+
+  .SHOWTRAK_AUDIO_CARD :is(.SHOWTRAK_TOGGLE_CRITICAL_SERVICE, .SHOWTRAK_TOGGLE_CRITICAL_APP) {
+    min-width: 0;
+    padding: 0 0.5rem;
+  }
+
+  .SHOWTRAK_AUDIO_CARD :is(.SHOWTRAK_TOGGLE_CRITICAL_SERVICE, .SHOWTRAK_TOGGLE_CRITICAL_APP) .bi {
+    display: none;
+  }
+}
+
+/* The parts that are often empty leave no gap behind. */
+#CLIENT_INFO_SERVICES_SECTION > :empty {
+  display: none !important;
+}
+
+.SHOWTRAK_SERVICES_TOOLBAR {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.SHOWTRAK_SERVICES_TOOLBAR > input {
+  flex: 1 1 12rem;
+  width: auto;
+  min-width: 0;
+}
+
+.SHOWTRAK_SERVICES_TOOLBAR > .form-switch {
+  flex-wrap: nowrap;
+}
+
+.SHOWTRAK_SERVICES_TOOLBAR .form-check-label {
+  flex: 0 1 auto;
+  text-align: left;
+  font-size: var(--fs-sm);
 }
 /* Monitoring target above its DegradedThresholdMs setting. Listed after ONLINE
  * so it wins when both classes are toggled mid-update. */
@@ -8927,6 +9096,7 @@ body:not(.compact-mode):not(.list-mode)
 }
 
 .FREEKIOSK_CONDITIONS .fk-cond-reading {
+  text-align: left;
   overflow-wrap: anywhere;
 }
 
@@ -8934,10 +9104,6 @@ body:not(.compact-mode):not(.list-mode)
    row rather than leaving a gap where the conditions would be. */
 .FREEKIOSK_CONDITIONS.is-readings-only th {
   width: 45%;
-}
-
-.FREEKIOSK_CONDITIONS .fk-cond-rule-cell {
-  text-align: right;
 }
 
 .fk-cond-rule {
@@ -9015,6 +9181,7 @@ body:not(.compact-mode):not(.list-mode)
 
 /* An armed reading's history sits directly under its row, as one unit. */
 .FREEKIOSK_CONDITIONS tr.fk-cond-chart > td {
+  text-align: left;
   border-top: 0;
   padding-top: 0;
 }

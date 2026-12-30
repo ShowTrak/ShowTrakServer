@@ -48,7 +48,9 @@ export function EffectiveFreeKioskSettings(
  * and redraws once the field loses focus.
  */
 export function HoldFreeKioskModalRender(): boolean {
-  if (!$(HOST).find(`.FREEKIOSK_CONDITIONS ${TYPED}`).filter(':focus').length) {
+  if (
+    !$(HOST).find(`.FREEKIOSK_CONDITIONS ${TYPED}`).filter(':focus:not([data-mode-locked])').length
+  ) {
     Pending = false;
     return false;
   }

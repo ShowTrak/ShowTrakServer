@@ -41,6 +41,7 @@ import {
   USBDevice,
   USBDeviceList,
 } from './inventory-payloads';
+import { ServiceDelta, Services } from './service-payloads';
 import { AudioDevices, PowerStatus, StorageVolumes, Temperatures } from './telemetry-payloads';
 import {
   ElevationAvailability,
@@ -250,6 +251,8 @@ export type ValidatedAudioDevices = ReturnType<typeof AudioDevices>;
 export type ValidatedPowerStatus = ReturnType<typeof PowerStatus>;
 export type ValidatedTemperatures = ReturnType<typeof Temperatures>;
 export type ValidatedStorageVolumes = ReturnType<typeof StorageVolumes>;
+export type ValidatedServices = ReturnType<typeof Services>;
+export type ValidatedServiceDelta = ReturnType<typeof ServiceDelta>;
 
 export const Manager = {
   Ack,
@@ -266,6 +269,8 @@ export const Manager = {
   PowerStatus,
   Temperatures,
   StorageVolumes,
+  Services,
+  ServiceDelta,
   NetworkInterfaceDelta,
   DisplayDelta,
   ApplicationDelta,

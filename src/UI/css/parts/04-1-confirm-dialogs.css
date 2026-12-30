@@ -31,6 +31,21 @@
   border-bottom-color: var(--surface-0);
 }
 
+/* Why a monitoring switch is locked in Show mode, or why a button cannot be
+   pressed (monitoring-lock.ts), which can be a few sentences. It never
+   takes the pointer, so it cannot come between the mouse and its control. */
+#MONITORING_LOCK_POPOVER {
+  position: fixed;
+  width: max-content;
+  max-width: min(300px, calc(100vw - 12px));
+  pointer-events: none;
+}
+#MONITORING_LOCK_POPOVER .popover-arrow::before,
+#MONITORING_LOCK_POPOVER .popover-arrow::after {
+  border-left-color: transparent;
+  border-right-color: transparent;
+}
+
 .no-drag {
   -webkit-app-region: no-drag;
 }

@@ -23,6 +23,7 @@ import {
   getClientDisplayHistorySamples,
   getClientNetworkHistorySamples,
   getClientStorageHistorySamples,
+  getClientServiceHistorySamples,
   getClientSystemCheckHistorySamples,
   getClientUSBHistorySamples,
   getStatusHistoryOverviewSamples,
@@ -63,6 +64,7 @@ const ITEM_STORES: ReadonlyArray<{
   { Prefix: 'audio', Read: getClientAudioHistorySamples, KeyField: 'EndpointID' },
   { Prefix: 'net', Read: getClientNetworkHistorySamples, KeyField: 'InterfaceName' },
   { Prefix: 'storage', Read: getClientStorageHistorySamples, KeyField: 'MountPoint' },
+  { Prefix: 'service', Read: getClientServiceHistorySamples, KeyField: 'Key' },
 ];
 
 /** UUIDs to gather items for: strings only, deduplicated, capped. */

@@ -19,6 +19,7 @@ import {
   extractCriticalAudioStates,
   extractCriticalNetworkStates,
   extractCriticalStorageStates,
+  extractCriticalServiceStates,
   extractSystemCheckStates,
 } from './monitoring-history-extractors';
 import type {
@@ -393,6 +394,7 @@ function createNamedHistoryStore<KeyField extends string>(
         reported++;
       }
       if (state.name) entry.Name = state.name;
+      if (state.unjudged) continue;
       // Collapse a repeat of the same reading (see absorbRepeatSample). The
       // degraded comparison is a no-op for domains that never set it (USB /
       // applications), and correctly separates matched/mismatched display bars.
@@ -500,6 +502,12 @@ const recordClientStorageHistorySamples = ClientStorageHistory.record;
 const syncClientStorageHistoryStore = ClientStorageHistory.sync;
 const getClientStorageHistorySamples = ClientStorageHistory.get;
 
+const ClientServiceHistory = createNamedHistoryStore(extractCriticalServiceStates, 'Key');
+
+const recordClientServiceHistorySamples = ClientServiceHistory.record;
+const syncClientServiceHistoryStore = ClientServiceHistory.sync;
+const getClientServiceHistorySamples = ClientServiceHistory.get;
+
 const ClientSystemCheckHistory = createNamedHistoryStore(extractSystemCheckStates, 'CheckKey');
 
 const recordClientSystemCheckHistorySamples = ClientSystemCheckHistory.record;
@@ -543,4 +551,7 @@ export {
   recordClientStorageHistorySamples,
   syncClientStorageHistoryStore,
   getClientStorageHistorySamples,
+  recordClientServiceHistorySamples,
+  syncClientServiceHistoryStore,
+  getClientServiceHistorySamples,
 };

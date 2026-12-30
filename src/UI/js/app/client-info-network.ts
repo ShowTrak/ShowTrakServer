@@ -157,7 +157,7 @@ export function BuildNetworkSectionHtml(
 /** Render both sections, each rebuilt only when what it shows changes. */
 export function RenderClientInfoNetwork(Client: ClientView): void {
   // Never rebuild under the operator's typing; catch up when they leave the field.
-  if ($(ALL_LISTS).find('input[type="text"]:focus').length) {
+  if ($(ALL_LISTS).find('input[type="text"]:focus:not([data-mode-locked])').length) {
     Pending = Client;
     return;
   }
@@ -278,7 +278,11 @@ export function BindClientInfoNetworkHandlers(
       // Apply a rebuild that was held back while this field had focus, after
       // the `change` that fires first has had its chance to save.
       setTimeout(() => {
-        if (!Pending || $(ALL_LISTS).find('input[type="text"]:focus').length) return;
+        if (
+          !Pending ||
+          $(ALL_LISTS).find('input[type="text"]:focus:not([data-mode-locked])').length
+        )
+          return;
         RenderClientInfoNetwork(Pending);
       }, 0);
     });

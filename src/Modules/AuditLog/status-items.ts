@@ -1,10 +1,11 @@
 // Monitored items for the status diffs (pure): the defensive readers every
 // diff shares, one domain's monitored items as the audit log sees them (USB
-// devices, displays, audio endpoints, network interfaces, storage volumes and
-// applications), and how two readings of one domain are compared.
+// devices, displays, audio endpoints, network interfaces, storage volumes,
+// services and applications), and how two readings of one domain are compared.
 import type { AuditRecordInput } from './index';
 import { Device, Line, Value } from './message';
 import type { SummaryPart } from './message';
+import { ServiceEnding } from '../ClientManager/services';
 import { DescribeUSBLocation } from '../ClientManager/usb';
 import { IsArray, IsObject } from '@showtrak/protocol/common';
 
@@ -158,6 +159,13 @@ export const STORAGE_WORDS: DomainWords = {
   Up: 'Remounted',
   Down: 'Unmounted',
   Absent: 'Not Mounted',
+  Moved: () => ({ Parts: [' changed'], Details: [] }),
+};
+
+export const SERVICE_WORDS: DomainWords = {
+  Up: 'Service Started',
+  Down: 'Service Stopped',
+  Absent: 'Service Not Running',
   Moved: () => ({ Parts: [' changed'], Details: [] }),
 };
 
@@ -333,6 +341,42 @@ export function StorageItems(List: unknown): ItemMap {
       Position: null,
       Issues: StorageIssuePhrases(Entry.Issues, Critical),
       Note: null,
+    });
+  }
+  return Items;
+}
+
+// Why a service that should be running is not, beyond having been stopped.
+function ServiceNote(Entry: Row): string | null {
+  if (Entry.Missing) return 'No longer installed';
+  if (Entry.State === 'paused') return 'Paused';
+  if (Entry.State === 'starting' || Entry.State === 'stopping') return `Still ${Entry.State}`;
+  if (Entry.State !== 'failed') return null;
+  return typeof Entry.ExitCode === 'number' && Entry.ExitCode
+    ? `Failed (${ServiceEnding(Entry.ExitCode)})`
+    : 'Failed';
+}
+
+// A service that should be running counts as connected while nothing is wrong
+// with it; one that should be stopped only ever has or has not an issue. The key
+// carries which of the two, so that changing it does not read as a start or stop.
+export function ServiceItems(List: unknown): ItemMap {
+  const Items: ItemMap = new Map();
+  for (const Entry of Rows(List)) {
+    const Key = Text(Entry.Key);
+    // One that cannot be read has nothing to say.
+    if (!Entry.IsCritical || !Key || (Entry.State === 'unknown' && !Entry.Missing)) continue;
+    const Faulty = StringList(Entry.Issues).length > 0;
+    const ShouldRun = Entry.Expected !== 'stopped';
+    Items.set(`${ShouldRun ? 'running' : 'stopped'}:${Key}`, {
+      Name: Text(Entry.DisplayName) || Text(Entry.Name) || Key,
+      Connected: !ShouldRun || !Faulty,
+      Position: null,
+      Issues:
+        Faulty && !ShouldRun
+          ? [Entry.State === 'running' ? 'Running and should be stopped' : 'Not stopped']
+          : [],
+      Note: Faulty ? ServiceNote(Entry) : null,
     });
   }
   return Items;

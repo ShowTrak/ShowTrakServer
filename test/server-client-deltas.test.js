@@ -86,6 +86,7 @@ test('the server advertises delta support to a client that asks', async () => {
     Terminal: true,
     Elevation: true,
     RemoteDesktop: true,
+    Services: true,
   });
 });
 

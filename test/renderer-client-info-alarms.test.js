@@ -72,6 +72,19 @@ test('a client marks Status and each warning tab once', () => {
   );
 });
 
+test('a monitored service that is not as it should be marks Services, whatever its warning says', () => {
+  const Service = { Issues: ['Print Spooler is stopped'] };
+  const Client = { Degraded: true, DegradedWarnings: Service.Issues };
+  assert.deepEqual(ClientAlarmTabs({ ...Client, ServiceStatus: { Monitored: [Service] } }), [
+    'status',
+    'services',
+  ]);
+  assert.deepEqual(ClientAlarmTabs({ ...Client, ServiceStatus: { Monitored: [{ Issues: [] }] } }), [
+    'status',
+  ]);
+  assert.deepEqual(ClientAlarmTabs({ ...Client, ServiceStatus: null }), ['status']);
+});
+
 test('an unknown warning (an SDK client reason) marks Status only', () => {
   assert.deepEqual(ClientAlarmTabs({ Degraded: true, DegradedWarnings: ['Projector lamp'] }), [
     'status',

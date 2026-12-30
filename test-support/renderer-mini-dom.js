@@ -1,7 +1,7 @@
 // A small element tree for renderer tests that need real parts of a page:
 // markup parsed into elements, elements moved and removed, and a focus that is
 // lost when the focused element leaves the page, as a browser does it. It
-// answers only the calls the monitor view's redraw makes (no jsdom, by decision).
+// answers only the calls the redraws under test make (no jsdom, by decision).
 
 const { chainable, fakeElement } = require('../test/helpers/renderer-stubs');
 
@@ -84,6 +84,10 @@ class MiniElement extends MiniNode {
   }
   get firstElementChild() {
     return this.children[0] || null;
+  }
+  get nextElementSibling() {
+    const Siblings = this.parentElement ? this.parentElement.children : [];
+    return Siblings[Siblings.indexOf(this) + 1] || null;
   }
   get textContent() {
     return this.childNodes.map((Node) => Node.textContent).join('');
@@ -235,6 +239,9 @@ function installMiniDom(HostID) {
   };
   global.window = { addEventListener() {}, innerWidth: 1000, innerHeight: 800 };
   global.Element = MiniElement;
+  MiniElement.prototype.focus = function () {
+    Focused = this;
+  };
   global.HTMLInputElement = class {
     static [Symbol.hasInstance](Node) {
       return Node.tagName === 'INPUT';

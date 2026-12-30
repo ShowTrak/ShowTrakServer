@@ -7,6 +7,7 @@ import type {
   CriticalAudioDevice,
   CriticalDisplay,
   CriticalNetworkInterface,
+  CriticalService,
   CriticalStorageVolume,
   CriticalUSBDevice,
   CriticalUSBName,
@@ -24,6 +25,8 @@ import {
 import { USB_NAME_KIND, USB_SERIAL_KIND } from './usb';
 import { NETWORK_KIND } from './network';
 import { STORAGE_KIND } from './storage';
+import { SERVICE_KIND } from './services';
+import { RebuildServiceView } from './client-services';
 import type { Client } from './client';
 
 export interface ClientCriticalList<Entry> {
@@ -94,6 +97,15 @@ export const STORAGE_VOLUMES: ClientCriticalList<CriticalStorageVolume> = {
     Target.CriticalStorageVolumes = List;
   },
   Rebuild: (Target) => Target._rebuildStorageView(),
+};
+
+export const SERVICES: ClientCriticalList<CriticalService> = {
+  Kind: SERVICE_KIND,
+  Get: (Target) => Target.CriticalServices,
+  Set: (Target, List) => {
+    Target.CriticalServices = List;
+  },
+  Rebuild: (Target) => void RebuildServiceView(Target),
 };
 
 /** Replace the whole list (on load). */

@@ -57,6 +57,18 @@ function registerClientRecords(): void {
     return Client;
   });
 
+  // The whole list, asked for while it is being looked at.
+  RPC.handle('GetClientServices', async (_Event: unknown, UUID: unknown) => {
+    let ValidUUID: string;
+    try {
+      ValidUUID = IPCValidation.UUID(UUID);
+    } catch {
+      return null;
+    }
+    const [Err, Services] = await ClientManager.GetServices(ValidUUID);
+    return Err ? null : Services;
+  });
+
   RPC.handle(
     'UpdateClient',
     createTupleHandler<[string, Record<string, unknown>], unknown>(
@@ -185,6 +197,22 @@ function registerCriticalEntities(): void {
   );
 
   RPC.handle(
+    'MarkClientServiceCritical',
+    ClientArgHandler(
+      (Service) => IPCValidation.CriticalServicePayload(Service),
+      (UUID, Service) => ClientManager.MarkServiceCritical(UUID, Service)
+    )
+  );
+
+  RPC.handle(
+    'RemoveClientServiceCritical',
+    ClientArgHandler(
+      (Key) => IPCValidation.ServiceKey(Key),
+      (UUID, Key) => ClientManager.RemoveServiceCritical(UUID, Key)
+    )
+  );
+
+  RPC.handle(
     'MarkClientSystemCheck',
     ClientArgHandler(
       (Check) => IPCValidation.ClientSystemCheckPayload(Check),
@@ -201,8 +229,8 @@ function registerCriticalEntities(): void {
   );
 }
 
-// Actions on one client that leave its adoption alone: audio level, MAC
-// addresses, identify mode and its encryption key.
+// Actions on one client that leave its adoption alone: audio level, services,
+// applications, MAC addresses, identify mode and its encryption key.
 function registerClientControls(): void {
   // Change a live machine's audio level or mute. Not a management mutation: it
   // works in SHOW mode, and remote surfaces gate it with the script permission.
@@ -211,6 +239,24 @@ function registerClientControls(): void {
     ClientArgHandler(
       (Request) => IPCValidation.AudioLevelRequest(Request),
       (UUID, Request) => ServerManager.SetClientAudioLevel(UUID, Request)
+    )
+  );
+
+  // Start, stop or restart one of a machine's services: the same kind of action.
+  RPC.handle(
+    'ControlClientService',
+    ClientArgHandler(
+      (Request) => IPCValidation.ServiceControlRequest(Request),
+      (UUID, Request) => ServerManager.ControlClientService(UUID, Request)
+    )
+  );
+
+  // And one of its applications.
+  RPC.handle(
+    'ControlClientApplication',
+    ClientArgHandler(
+      (Request) => IPCValidation.ApplicationControlRequest(Request),
+      (UUID, Request) => ServerManager.ControlClientApplication(UUID, Request)
     )
   );
 

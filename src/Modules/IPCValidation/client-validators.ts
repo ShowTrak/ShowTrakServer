@@ -11,6 +11,7 @@ import {
   registerAudioConditionValidators,
   registerDeviceConditionValidators,
   registerNetworkConditionValidators,
+  registerServiceConditionValidators,
   registerStorageConditionValidators,
   registerSystemCheckValidators,
 } from './client-condition-validators';
@@ -270,6 +271,7 @@ export = function registerClientValidators(Manager: IPCValidationManager): void 
   registerAudioConditionValidators(Manager);
   registerNetworkConditionValidators(Manager);
   registerStorageConditionValidators(Manager);
+  registerServiceConditionValidators(Manager);
   registerSystemCheckValidators(Manager);
   registerClientUpdateValidator(Manager);
 };

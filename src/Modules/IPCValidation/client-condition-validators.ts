@@ -18,6 +18,8 @@ import type {
   AudioLevelRequest,
   CriticalAudioDevicePayload,
   CriticalNetworkInterfacePayload,
+  CriticalServicePayload,
+  ServiceControlRequest,
   CriticalStorageVolumePayload,
   CriticalDisplayPayload,
   CriticalUSBConditionOptions,
@@ -126,6 +128,21 @@ export function registerDeviceConditionValidators(Manager: IPCValidationManager)
       }),
       ...Conditions,
     };
+  };
+
+  Manager.ApplicationControlRequest = (value: unknown) => {
+    if (!isPlainObject(value)) fail('Application request must be an object');
+    const { Action } = value;
+    if (
+      Action !== 'start' &&
+      Action !== 'stop' &&
+      Action !== 'force-stop' &&
+      Action !== 'restart'
+    ) {
+      fail('Action must be "start", "stop", "force-stop" or "restart"');
+    }
+    const Name = normalizeNonEmptyString(value.Name, 'Name', { minLength: 1, maxLength: 256 });
+    return { Name, Action };
   };
 
   Manager.DisplayID = (value: unknown, fieldName = 'DisplayID') => {
@@ -306,6 +323,46 @@ export function registerStorageConditionValidators(Manager: IPCValidationManager
     if (hasValue(value, 'MinFreeGB')) out.MinFreeGB = StorageLimit(value, 'MinFreeGB', MAX_FREE_GB);
     copyBooleanConditions(value, STORAGE_CONDITION_KEYS, out);
     return out;
+  };
+}
+
+// --- Services -------------------------------------------------------------------
+
+function ServiceIdentity(
+  value: Record<string, unknown>
+): Pick<ServiceControlRequest, 'Name' | 'Scope'> {
+  const Name = normalizeNonEmptyString(value.Name, 'Name', { minLength: 1, maxLength: 512 });
+  if (value.Scope !== 'system' && value.Scope !== 'user') {
+    fail('Scope must be "system" or "user"');
+  }
+  return { Name, Scope: value.Scope };
+}
+
+export function registerServiceConditionValidators(Manager: IPCValidationManager): void {
+  // CriticalService.Key: the scope and the name, so a little longer than a name.
+  Manager.ServiceKey = (value: unknown, fieldName = 'Service') => {
+    return normalizeNonEmptyString(value, fieldName, { minLength: 1, maxLength: 520 });
+  };
+
+  Manager.CriticalServicePayload = (value: unknown) => {
+    if (!isPlainObject(value)) fail('Monitored service payload must be an object');
+    const out: CriticalServicePayload = ServiceIdentity(value);
+    if (hasValue(value, 'Expected')) {
+      if (value.Expected !== 'running' && value.Expected !== 'stopped') {
+        fail('Expected must be "running" or "stopped"');
+      }
+      out.Expected = value.Expected;
+    }
+    return out;
+  };
+
+  Manager.ServiceControlRequest = (value: unknown) => {
+    if (!isPlainObject(value)) fail('Service request must be an object');
+    const { Action } = value;
+    if (Action !== 'start' && Action !== 'stop' && Action !== 'restart') {
+      fail('Action must be "start", "stop" or "restart"');
+    }
+    return { ...ServiceIdentity(value), Action };
   };
 }
 

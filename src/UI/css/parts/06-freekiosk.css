@@ -180,6 +180,7 @@
 }
 
 .FREEKIOSK_CONDITIONS .fk-cond-reading {
+  text-align: left;
   overflow-wrap: anywhere;
 }
 
@@ -187,10 +188,6 @@
    row rather than leaving a gap where the conditions would be. */
 .FREEKIOSK_CONDITIONS.is-readings-only th {
   width: 45%;
-}
-
-.FREEKIOSK_CONDITIONS .fk-cond-rule-cell {
-  text-align: right;
 }
 
 .fk-cond-rule {
@@ -268,6 +265,7 @@
 
 /* An armed reading's history sits directly under its row, as one unit. */
 .FREEKIOSK_CONDITIONS tr.fk-cond-chart > td {
+  text-align: left;
   border-top: 0;
   padding-top: 0;
 }

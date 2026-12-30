@@ -4,7 +4,21 @@
 // a conditions table: running, responding, in the foreground. A condition this
 // client cannot detect reads "Unsupported" in its row. The markup lives in
 // ../client-info-applications.
-import type { ClientView, RunningApplicationViewItem } from '@showtrak/protocol';
+import type {
+  ApplicationAction,
+  ApplicationControlResult,
+  ClientView,
+  RunningApplicationViewItem,
+} from '@showtrak/protocol';
+import { GetApplicationControlBlock } from '../../../../common/application-control';
+import {
+  CONTROL_WORDS,
+  ControlledClientName,
+  LayOutControls,
+  type ControlButton,
+  type ControlFailure,
+  type ControlState,
+} from './control-buttons';
 
 export type ApplicationConditionField =
   'RequireRunning' | 'RequireResponding' | 'RequireForeground';
@@ -114,6 +128,81 @@ export function ApplicationBadge(
     Label: 'Monitored',
     Icon: 'bi-check-circle',
     Title: 'Stop monitoring',
+  };
+}
+
+// --- Start, stop, force stop and restart ------------------------------------------
+
+/**
+ * Whether anything can be asked of this client's applications. One that says
+ * nothing of it is older and would not know the request; one that cannot read its
+ * applications at the moment leaves nothing to go by.
+ */
+export function CanControlApplications(Client: ClientView): boolean {
+  const View = Client.RunningApplications;
+  return !!Client.Online && !!View?.Capabilities?.Control && View.Status?.State === 'ok';
+}
+
+const FOR_RUNNING: ApplicationAction[] = ['restart', 'stop', 'force-stop'];
+
+/** What can be asked of an application as it is now. */
+export function ApplicationActions(App: RunningApplicationViewItem): ApplicationAction[] {
+  return App.IsRunning === false ? ['start'] : FOR_RUNNING;
+}
+
+/**
+ * The buttons an application's card offers. The ones there when it was asked for
+ * stay until its answer is in, whatever the application does meanwhile. One that
+ * cannot be carried out stays too, and says why.
+ */
+export function ApplicationControls(
+  Client: ClientView,
+  App: RunningApplicationViewItem,
+  State: ControlState<ApplicationAction> = { Pending: null, Failed: null }
+): ControlButton<ApplicationAction>[] {
+  if (!CanControlApplications(Client)) return [];
+  let Actions = ApplicationActions(App);
+  if (State.Pending) Actions = State.Pending === 'start' ? ['start'] : FOR_RUNNING;
+  return LayOutControls(Actions, State, App.Name, () => GetApplicationControlBlock(Client, App));
+}
+
+/** What is asked before it is done, or null for what needs no question. */
+export function ApplicationControlQuestion(
+  Client: ClientView,
+  App: RunningApplicationViewItem,
+  Action: ApplicationAction
+): { Message: string; ConfirmLabel: string } | null {
+  if (Action === 'start') return null;
+  const { Verb } = CONTROL_WORDS[Action];
+  const Count = Number(App.Count);
+  const What = Count > 1 ? `all ${Count} instances of "${App.Name}"` : `"${App.Name}"`;
+  const Parts = [`${Verb} ${What} on "${ControlledClientName(Client)}"?`];
+  if (Action === 'restart' && Count > 1) Parts.push('Only one is started again.');
+  if (Action === 'force-stop') Parts.push('Unsaved work in it is lost.');
+  if (App.IsCritical) {
+    Parts.push(
+      `It is monitored, so ${Action === 'restart' ? 'restarting' : 'stopping'} it raises an alert.`
+    );
+  }
+  return {
+    Message: Parts.join(' '),
+    ConfirmLabel: Action === 'force-stop' ? Verb : `${Verb} Application`,
+  };
+}
+
+/** What the button says of an answer that is not a success. */
+export function ApplicationControlProblem(
+  Name: string,
+  Action: ApplicationAction,
+  Result: ApplicationControlResult
+): Omit<ControlFailure<ApplicationAction>, 'Action'> {
+  if (!Result.StillRunning) return { Reason: Result.Error || 'The client did not say why' };
+  // The client says what it saw: that it may be asking something, or hangs.
+  const Told = (Result.Error || `${Name} did not stop`).replace(/\.$/, '');
+  const Restart = Action === 'restart' ? ' It was not restarted.' : '';
+  return {
+    Reason: `${Told}.${Restart} Force Stop closes it anyway.`,
+    StillRunning: true,
   };
 }
 

@@ -53,7 +53,18 @@ Each ShowTrak Client reports, and the server judges:
   mute) and network interfaces (addresses, router).
 - **Applications:** what is running, which instances are hung ("Not
   Responding", Windows only), and which application holds the foreground
-  (Windows, macOS, and Linux with `xdotool` on X11).
+  (Windows, macOS, and Linux with `xdotool` on X11). They can be started, stopped,
+  force stopped and restarted from here (`src/Modules/Server/application-control.ts`)
+  on the same terms as services, below. Only the application's name is sent, and an
+  application that has not closed 10 seconds after a stop is left open.
+- **Services:** Windows services, systemd units and launchd jobs, with their state
+  and start type. The full list stays on the server and is asked for when it is
+  looked at; the client's view carries only the monitored ones.
+  Services can be started, stopped and restarted from here, in Show mode too
+  (`src/Modules/Server/service-control.ts`). What needs administrator rights (every
+  service on Windows, the machine's own on Linux and macOS) goes only to a client
+  that can run a script as administrator. In the Web UI it takes the script
+  permission.
 - **Power:** battery charge, mains or battery power, and sleep/wake.
 - **Temperatures:** CPU/GPU/system sensors where the platform exposes them
   (Windows via LibreHardwareMonitor/OpenHardwareMonitor or ACPI thermal zones,
@@ -68,6 +79,9 @@ A client reads **degraded** when any of the following holds:
 - a monitored item breaks one of its conditions: a USB device, display, audio
   endpoint, network interface or application. Monitored applications can also be
   required to stay responding and to hold the foreground.
+- a monitored service is not in the state it should be in (running, or stopped).
+  One that is starting or stopping has a minute to get there, and one that cannot
+  be read is not judged.
 - a threshold is breached:
   - CPU or memory usage stays at or above its threshold for the sustain time
     (default 90% for 60 s);
@@ -125,6 +139,7 @@ and fire on any of their selected triggers:
 - **Applications:** started/stopped (any, monitored, unmonitored), not responding
   (any, monitored), responding again, monitored application running more than
   once, foreground application changed, monitored application lost the foreground
+- **Services:** monitored service fault, monitored service recovered
 - **Displays:** connected/disconnected (any, monitored), configuration changed
 - **Network:** interface up, interface down (any, monitored), address changed,
   router changed

@@ -41,6 +41,7 @@ import { InitOfflineIndicators } from './offline-indicators';
 import { InitLogConsole } from './log-console';
 import { InitClientInfoTerminal } from './client-info-terminal';
 import { InitClientInfoRemoteDesktop } from './client-info-remote-desktop';
+import { InitClientInfoServices } from './client-info-services';
 import { InitRainbowMode } from './rainbow-mode';
 import { InitAuditLog } from './audit-log';
 import { InitNumberSteppers } from './number-steppers';
@@ -81,6 +82,7 @@ InitOfflineIndicators();
 InitLogConsole();
 InitClientInfoTerminal();
 InitClientInfoRemoteDesktop();
+InitClientInfoServices();
 InitRainbowMode();
 InitAuditLog();
 // The metric registry and command map are static for the session and every

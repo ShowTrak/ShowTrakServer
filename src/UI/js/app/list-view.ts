@@ -19,8 +19,8 @@
 //
 // A ShowTrak client or a FreeKiosk terminal (an item "owner") can likewise be
 // expanded into one row per monitored item: a client's system checks,
-// applications, USB devices, displays, audio endpoints, network interfaces and
-// volumes; a terminal's armed readings. Each has its own history. Those rows
+// applications, services, USB devices, displays, audio endpoints, network
+// interfaces and volumes; a terminal's armed readings. Each has its own history. Those rows
 // are rendered here, only in the list, and are read-only: not selectable, not
 // draggable, no menu of their own (a right-click is the owner's). Their
 // history is gathered by the same overview read, for the expanded owners only.

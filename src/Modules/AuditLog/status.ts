@@ -3,8 +3,8 @@
 // What is logged is deliberately narrow: each entity's top-level state
 // (connected/online, offline, degraded, recovered), and the things an operator
 // has chosen to monitor on it: monitored USB devices, displays, audio
-// endpoints, network interfaces, storage volumes and applications, system checks, FreeKiosk
-// metric alarms and a monitor's checks. Unmonitored hardware coming and going
+// endpoints, network interfaces, storage volumes, services and applications,
+// system checks, FreeKiosk metric alarms and a monitor's checks. Unmonitored hardware coming and going
 // is not, and neither is a heartbeat.
 //
 // Every function here compares a fresh snapshot with what was seen last time

@@ -12,6 +12,8 @@ import {
   LastGoodAudio,
   ReportSignatures,
 } from './client-working-state';
+import { RetireApplicationControl } from './client-applications';
+import { RetireServices } from './client-services';
 import type { Client } from './client';
 
 const Logger = CreateLogger('ClientManager');
@@ -38,6 +40,7 @@ export function ApplyOnline(Target: Client, Online: boolean) {
     Target.HasApplicationTelemetry = false;
     ApplicationListReceived.delete(Target);
     LastGoodApplications.delete(Target);
+    RetireApplicationControl(Target);
     LastGoodAudio.delete(Target);
     Target.HasPowerTelemetry = false;
     Target.HasTemperatureTelemetry = false;
@@ -49,6 +52,7 @@ export function ApplyOnline(Target: Client, Online: boolean) {
     Target._rebuildNetworkView(false);
     Target.HasStorageTelemetry = false;
     Target._rebuildStorageView(false);
+    RetireServices(Target);
     // A threshold says nothing about a machine that is not reporting, so the
     // alarms stand down rather than ride out the outage. The next session
     // re-proves them: a CPU still pegged after a reconnect re-raises once it

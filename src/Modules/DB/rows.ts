@@ -235,6 +235,16 @@ export interface CriticalStorageVolumeRow {
   Timestamp: number;
 }
 
+export interface CriticalServiceRow {
+  UUID: string;
+  ServiceKey: string; // '<scope>:<name in lower case>'
+  Name: string;
+  Scope: string; // 'system' | 'user'
+  DisplayName: string | null;
+  Expected: string; // 'running' | 'stopped'
+  Timestamp: number;
+}
+
 // One monitored system check of one client (see ClientManager/system-checks).
 // Only the columns of its own check are meaningful; a NULL condition is not
 // guarded.

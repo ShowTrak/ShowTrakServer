@@ -33,7 +33,18 @@ import { ProvenRoom } from './client-namespace-context';
 import { SetupWebUiNamespace } from './webui-namespace';
 import { SetupSdkNamespace } from './sdk-namespace';
 import { SendAudioLevel, type AudioControlIO } from './audio-control';
-import type { AudioLevelRequest } from '@showtrak/protocol';
+import { SendApplicationControl, type ApplicationControlIO } from './application-control';
+import { SendServiceControl, type ServiceControlIO } from './service-control';
+import type { Client } from '../ClientManager/client';
+import { ViewedApplication } from '../ClientManager/client-applications';
+import { ReportedService } from '../ClientManager/client-services';
+import { ServiceKey } from '../ClientManager/services';
+import type {
+  ApplicationControlRequest,
+  ApplicationControlResult,
+  AudioLevelRequest,
+  ServiceControlRequest,
+} from '@showtrak/protocol';
 import { Manager as IdentifyManager } from '../IdentifyManager';
 import { Manager as RemoteDesktopManager } from '../RemoteDesktopManager';
 import { RunWithAuditSource } from '../AuditLog/source';
@@ -365,6 +376,12 @@ interface ServerManagerType {
   SendMessageByGroup(Group: string, Message: string, Data?: unknown): Promise<boolean>;
   // Change one audio endpoint's level/mute on a client; Ok once the client confirms.
   SetClientAudioLevel(UUID: string, Request: AudioLevelRequest): Promise<Result<boolean>>;
+  ControlClientService(UUID: string, Request: ServiceControlRequest): Promise<Result<boolean>>;
+  // Ok with how it ended once it was sent, else why it was not.
+  ControlClientApplication(
+    UUID: string,
+    Request: ApplicationControlRequest
+  ): Promise<Result<ApplicationControlResult>>;
 }
 
 // socket.io binds emit() to the ServerToClientEvents union; the two dispatchers
@@ -578,6 +595,32 @@ Manager.SetClientAudioLevel = (UUID: string, Request: AudioLevelRequest) =>
       // generic machinery that cannot express it.
       io: io as unknown as AudioControlIO,
       GetClient: (ID: string) => ClientManager.Get(ID),
+    },
+    UUID,
+    Request
+  );
+
+Manager.ControlClientService = (UUID: string, Request: ServiceControlRequest) =>
+  SendServiceControl(
+    {
+      // As above.
+      io: io as unknown as ServiceControlIO,
+      GetClient: (ID: string) => ClientManager.Get(ID),
+      GetService: (Target, Wanted) => ReportedService(Target as Client, ServiceKey(Wanted)),
+      ProvenRoom,
+    },
+    UUID,
+    Request
+  );
+
+Manager.ControlClientApplication = (UUID: string, Request: ApplicationControlRequest) =>
+  SendApplicationControl(
+    {
+      // As above.
+      io: io as unknown as ApplicationControlIO,
+      GetClient: (ID: string) => ClientManager.Get(ID),
+      GetApplication: (Target, Name) => ViewedApplication(Target as Client, Name),
+      ProvenRoom,
     },
     UUID,
     Request

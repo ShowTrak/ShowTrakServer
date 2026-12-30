@@ -16,6 +16,7 @@ interface ClientHardwareTelemetryLike {
   AudioDevices?: unknown;
   NetworkStatus?: unknown;
   StorageStatus?: unknown;
+  ServiceStatus?: unknown;
   SystemChecks?: unknown;
   ResourceAlarms?: unknown;
   PowerStatus?: unknown;
@@ -31,6 +32,8 @@ interface NamedEntityState {
   name: string;
   online: boolean;
   degraded: boolean;
+  /** Still monitored, with nothing to say right now: its history stays and gets no sample. */
+  unjudged?: boolean;
 }
 
 // Resolve the current running/not-running state for every critical application
@@ -280,6 +283,33 @@ function extractCriticalStorageStates(
   return states;
 }
 
+// Resolve the current state for every monitored service on a client: one that is
+// as it should be is "online", one that should be running and is not is
+// "offline", and one that should be stopped and is not is "online but degraded".
+// While the services are not being read this leaves a gap, and so does a single
+// one that cannot be.
+function extractCriticalServiceStates(
+  client: ClientHardwareTelemetryLike | null | undefined
+): NamedEntityState[] | null {
+  if (!client || !client.Online) return null;
+  const status = IsObject(client.ServiceStatus) ? client.ServiceStatus : null;
+  if (!status || status.SampledAt === null || !collectorReporting(status)) return null;
+  const states: NamedEntityState[] = [];
+  for (const service of IsArray(status.Monitored) ? status.Monitored : []) {
+    if (!IsObject(service) || typeof service.Key !== 'string' || !service.Key) continue;
+    const faulty = IsArray(service.Issues) && service.Issues.length > 0;
+    const shouldStop = service.Expected === 'stopped';
+    states.push({
+      key: service.Key,
+      name: String(service.DisplayName || service.Name || service.Key),
+      online: !faulty || shouldStop,
+      degraded: faulty && shouldStop,
+      unjudged: service.State === 'unknown' && !service.Missing,
+    });
+  }
+  return states;
+}
+
 // Resolve each monitored system check (CPU, memory, uptime, power, thermal) to
 // healthy or failing. A check with nothing to judge (the client offline, or a
 // power/thermal collector that has not reported or cannot) leaves a gap, so a
@@ -343,6 +373,7 @@ export {
   extractCriticalAudioStates,
   extractCriticalNetworkStates,
   extractCriticalStorageStates,
+  extractCriticalServiceStates,
   extractSystemCheckStates,
 };
 export type { ClientHardwareTelemetryLike, NamedEntityState };

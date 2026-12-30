@@ -182,13 +182,17 @@ function RunningApplicationsStatus(value: unknown) {
   };
 }
 
-// Hung-app and foreground support, as the client declares it. Absent on older
+// Hung-app, foreground and control support, as the client declares it. Absent on older
 // clients, and kept absent so the server can tell "cannot say" from "no".
 function ApplicationCapabilities(
   value: unknown
-): { Responding: boolean; Foreground: boolean } | undefined {
+): { Responding: boolean; Foreground: boolean; Control?: true } | undefined {
   if (!isPlainObject(value)) return undefined;
-  return { Responding: value.Responding === true, Foreground: value.Foreground === true };
+  return {
+    Responding: value.Responding === true,
+    Foreground: value.Foreground === true,
+    ...(value.Control === true ? { Control: true } : {}),
+  };
 }
 
 // The focused application: absent (cannot say), a name, or null (none/unknown).
@@ -199,10 +203,18 @@ function ApplicationForeground(value: Record<string, unknown>, fieldName: string
   };
 }
 
-// An application's responsiveness: absent when the client cannot tell.
-function ApplicationResponding(item: Record<string, unknown>) {
-  if (item.Responding === undefined) return {};
-  return { Responding: typeof item.Responding === 'boolean' ? item.Responding : null };
+// An application's responsiveness, absent when the client cannot tell, and
+// whether closing it takes administrator rights, absent when it does not.
+function ApplicationFlags(item: Record<string, unknown>): {
+  Responding?: boolean | null;
+  Administrator?: true;
+} {
+  const flags: ReturnType<typeof ApplicationFlags> = {};
+  if (item.Responding !== undefined) {
+    flags.Responding = typeof item.Responding === 'boolean' ? item.Responding : null;
+  }
+  if (item.Administrator === true) flags.Administrator = true;
+  return flags;
 }
 
 // --- Incremental telemetry -------------------------------------------------
@@ -250,7 +262,7 @@ export function ApplicationDelta(value: unknown) {
       if (!Name) return [];
       const Count = normalizeOptionalFiniteNumber(item.Count, `${fieldName}[${index}].Count`);
       return [
-        { Name, Count: Count && Count > 0 ? Math.floor(Count) : 1, ...ApplicationResponding(item) },
+        { Name, Count: Count && Count > 0 ? Math.floor(Count) : 1, ...ApplicationFlags(item) },
       ];
     });
   };
@@ -271,7 +283,7 @@ export function ApplicationDelta(value: unknown) {
 
 export function RunningApplications(value: unknown) {
   if (!isPlainObject(value)) fail('RunningApplications payload must be an object');
-  let Items: Array<{ Name: string; Count: number; Responding?: boolean | null }> = [];
+  let Items: Array<{ Name: string; Count: number } & ReturnType<typeof ApplicationFlags>> = [];
   if (value.Items !== undefined && value.Items !== null) {
     const list = normalizeBoundedArray(value.Items, 'Items', {
       maxItems: MAX_RUNNING_APPLICATIONS,
@@ -281,7 +293,7 @@ export function RunningApplications(value: unknown) {
       const Name = normalizeOptionalString(item.Name, `Items[${index}].Name`);
       if (!Name) return [];
       const Count = normalizeOptionalFiniteNumber(item.Count, `Items[${index}].Count`);
-      return [{ Name, Count: Count === null ? 1 : Count, ...ApplicationResponding(item) }];
+      return [{ Name, Count: Count === null ? 1 : Count, ...ApplicationFlags(item) }];
     });
   }
   const Status = RunningApplicationsStatus(value.Status);

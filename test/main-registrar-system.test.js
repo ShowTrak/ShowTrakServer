@@ -400,12 +400,14 @@ test('GetProjectDependencies reads the real package.json, sorted', async () => {
     Names,
     [...Names].sort((a, b) => a.localeCompare(b))
   );
-  // ...and exactly the app's runtime dependencies: nothing is hidden, and
-  // nothing from devDependencies is listed.
+  // ...and exactly the app's runtime dependencies, without ShowTrak's own shared
+  // code: nothing else is hidden, and nothing from devDependencies is listed.
   const Package = require(path.join(REPO_ROOT, 'package.json'));
   assert.deepEqual(
     Names,
-    Object.keys(Package.dependencies).sort((a, b) => a.localeCompare(b))
+    Object.keys(Package.dependencies)
+      .filter((Name) => Name !== '@showtrak/protocol')
+      .sort((a, b) => a.localeCompare(b))
   );
   assert.ok(Names.includes('socket.io'));
   assert.ok(!Names.includes('electron'));
