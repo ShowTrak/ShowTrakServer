@@ -317,7 +317,9 @@ export class FilesView {
     const Waited = performance.now() - (Browser.WaitingSince ?? performance.now());
     const IsAsking = Browser.Places?.Platform === 'macos' && Waited >= HINT_AFTER_MS;
     Parts.OverlayText.textContent = Refused
-      ? Refused.Error
+      ? Refused.Code === 'missing'
+        ? 'This folder does not exist'
+        : Refused.Error
       : IsEmpty
         ? 'This folder is empty'
         : IsAsking

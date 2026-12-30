@@ -42,6 +42,7 @@ function rig(t, { offer = OFFER, blocked = null } = {}) {
     '../Broadcast': { Manager: broadcast },
     '../ClientManager': {
       Manager: {
+        SetFiles: async () => [null, true],
         Get: async (ID) => (ID === UUID ? [null, { UUID, Nickname: 'FOH' }] : [null, null]),
       },
     },

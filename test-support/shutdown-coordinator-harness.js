@@ -51,6 +51,7 @@ function noCalls() {
     dummyShutdown: 0,
     terminalCloseAll: 0,
     fileTransferCloseAll: 0,
+    filesCloseAll: 0,
     remoteDesktopCloseAll: 0,
     dbShutdown: [],
   };
@@ -245,6 +246,10 @@ function moduleMocks({
           },
         },
       },
+    },
+    {
+      match: matchesModule('/Modules/FilesManager'),
+      value: { Manager: { CloseAll: async () => void getCalls().filesCloseAll++ } },
     },
     {
       match: matchesModule('/Modules/FileTransferManager'),

@@ -26,6 +26,8 @@ test('a ShowTrak Client install gets every tab, Status first and Logs last', () 
     'terminal',
     // Remote Desktop, below that.
     'remote-desktop',
+    // Files, below that.
+    'files',
     'variables',
     'wol',
     'usb',
@@ -46,19 +48,22 @@ test('a ShowTrak Client install gets every tab, Status first and Logs last', () 
 test('the Web UI leaves client Actions off the rail, and keeps everything else', () => {
   const Desktop = AvailableClientInfoTabs('client');
   const Web = AvailableClientInfoTabs('client', 'web');
-  // ...nor the Live Terminal and Remote Desktop, which only the ShowTrak Server
+  // ...nor the Live Terminal, Remote Desktop and Files, which only the ShowTrak Server
   // window can open.
   assert.deepEqual(
     Web,
-    Desktop.filter((Key) => !['actions', 'terminal', 'remote-desktop'].includes(Key))
+    Desktop.filter((Key) => !['actions', 'terminal', 'remote-desktop', 'files'].includes(Key))
   );
   assert.equal(ResolveClientInfoTab('terminal', 'client', 'web'), 'status');
   assert.equal(ResolveClientInfoTab('terminal', 'client'), 'terminal');
   assert.equal(ResolveClientInfoTab('remote-desktop', 'client', 'web'), 'status');
   assert.equal(ResolveClientInfoTab('remote-desktop', 'client'), 'remote-desktop');
+  assert.equal(ResolveClientInfoTab('files', 'client', 'web'), 'status');
+  assert.equal(ResolveClientInfoTab('files', 'client'), 'files');
   for (const Kind of KINDS.filter((Kind) => Kind !== 'client')) {
     assert.ok(!AvailableClientInfoTabs(Kind).includes('terminal'), Kind);
     assert.ok(!AvailableClientInfoTabs(Kind).includes('remote-desktop'), Kind);
+    assert.ok(!AvailableClientInfoTabs(Kind).includes('files'), Kind);
   }
   // A monitoring target's Actions are not client editing: the web keeps them.
   assert.deepEqual(AvailableClientInfoTabs('target', 'web'), [

@@ -22,19 +22,16 @@ const Windows = CreateStreamTracker((Key) => FilesManager.Unwatch(Key));
 
 const Message = (Err: unknown): string => (Err instanceof Error ? Err.message : 'Not possible.');
 
-/** Run it for a window of this machine, and answer with what was thrown. */
-function Handle<T>(
-  Channel: Parameters<typeof RPC.handle>[0],
-  Work: (...Args: unknown[]) => Promise<ResultTuple<T>>
-): void {
-  RPC.handle(Channel, async (event: unknown, ...Args: unknown[]): Promise<ResultTuple<T>> => {
+/** For a window of this machine only, and answered with what was thrown. */
+function Guarded<T>(Work: (...Args: unknown[]) => Promise<ResultTuple<T>>) {
+  return async (event: unknown, ...Args: unknown[]): Promise<ResultTuple<T>> => {
     if (!StreamSenderOf(event)) return [DESKTOP_ONLY, null];
     try {
       return await Work(event, ...Args);
     } catch (Err) {
       return [Message(Err), null];
     }
-  });
+  };
 }
 
 /** Where a download goes. Null when it was asked, and nobody chose. */
@@ -69,21 +66,27 @@ function register(): void {
     }
   );
 
-  Handle<FileTransferView>('Files:Upload', (_event, UUID, Paths, Folder, Conflicts) =>
-    FilesManager.Upload(
-      IPCValidation.UUID(UUID),
-      IPCValidation.FileTransferPaths(Paths),
-      IPCValidation.ClientFolder(Folder),
-      IPCValidation.FileConflicts(Conflicts)
+  RPC.handle(
+    'Files:Upload',
+    Guarded<FileTransferView>((_event, UUID, Paths, Folder, Conflicts) =>
+      FilesManager.Upload(
+        IPCValidation.UUID(UUID),
+        IPCValidation.FileTransferPaths(Paths),
+        IPCValidation.ClientFolder(Folder),
+        IPCValidation.FileConflicts(Conflicts)
+      )
     )
   );
 
-  Handle<FileTransferView | null>('Files:Download', async (event, UUID, Paths, Choose) => {
-    const Client = IPCValidation.UUID(UUID);
-    const Wanted = IPCValidation.ClientFilePaths(Paths);
-    const Folder = await DownloadFolder(event, Choose === true);
-    return Folder ? await FilesManager.Download(Client, Wanted, Folder) : [null, null];
-  });
+  RPC.handle(
+    'Files:Download',
+    Guarded<FileTransferView | null>(async (event, UUID, Paths, Choose) => {
+      const Client = IPCValidation.UUID(UUID);
+      const Wanted = IPCValidation.ClientFilePaths(Paths);
+      const Folder = await DownloadFolder(event, Choose === true);
+      return Folder ? await FilesManager.Download(Client, Wanted, Folder) : [null, null];
+    })
+  );
 
   RPC.handle('Files:ShowDownload', async (event: unknown, TransferID: unknown) => {
     if (!StreamSenderOf(event)) return null;
@@ -93,8 +96,11 @@ function register(): void {
     return null;
   });
 
-  Handle<FileJobView>('Files:StartJob', (_event, UUID, Wish) =>
-    FilesManager.StartJob(IPCValidation.UUID(UUID), IPCValidation.FileJobWish(Wish))
+  RPC.handle(
+    'Files:StartJob',
+    Guarded<FileJobView>((_event, UUID, Wish) =>
+      FilesManager.StartJob(IPCValidation.UUID(UUID), IPCValidation.FileJobWish(Wish))
+    )
   );
 
   RPC.handle('Files:CancelJob', async (event: unknown, JobID: unknown) => {

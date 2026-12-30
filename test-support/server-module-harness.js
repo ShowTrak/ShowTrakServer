@@ -64,6 +64,9 @@ function loadWithMocks(modulePath, mocks, options) {
   if (Clients && typeof Clients.SetTransport !== 'function') {
     Clients.SetTransport = async () => [null, true];
   }
+  // Likewise what a connection says about the client's files.
+  if (Clients && typeof Clients.SetFiles !== 'function')
+    Clients.SetFiles = async () => [null, true];
   return baseLoadWithMocks(modulePath, { ...ENCRYPTION_OFF, ...NO_TERMINAL, ...mocks }, options);
 }
 

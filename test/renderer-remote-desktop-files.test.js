@@ -1,12 +1,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-// Covers src/UI/js/app/lib/remote-desktop-files.ts: files dropped on the viewer, the
-// card that asks, and what the bar says of a transfer. The page is a stand-in that knows
-// only the parts the module names.
+// Covers src/UI/js/app/lib/remote-desktop-files.ts: files dropped on the viewer and the
+// card that asks; and transfer-bar.ts, which says how far it is there and in the Files
+// tab. The page is a stand-in that knows only the parts the modules name.
 //
 // Loaded from dist-test/ (see test/renderer-utils.test.js for why).
 const Files = require('../dist-test/UI/js/app/lib/remote-desktop-files.js');
+const Bar = require('../dist-test/UI/js/app/lib/transfer-bar.js');
 
 const MB = 1024 * 1024;
 const FOH = { UUID: 'client-1', Nickname: 'FOH' };
@@ -45,7 +46,7 @@ class Part extends EventTarget {
     for (const Name of Names.split(' ')) this.Has.add(Name);
   }
   set innerHTML(Html) {
-    this.Page.make(Html);
+    this.Own = this.Page.make(Html);
   }
   insertAdjacentHTML(_Where, Html) {
     this.Page.make(Html);
@@ -59,7 +60,7 @@ class Part extends EventTarget {
     return new Part(this.Page);
   }
   querySelectorAll() {
-    return this.Page.Root === this ? [...this.Page.Parts.values()] : [];
+    return this.Page.Root === this ? [...this.Page.Parts.values()] : (this.Own ?? []);
   }
   focus() {
     this.Page.activeElement = this;
@@ -74,24 +75,36 @@ async function rig(t, { prepared, there = [], paths = (File) => File.path } = {}
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const Page = { Parts: new Map(), activeElement: null };
   Page.make = (Html) => {
+    const All = [];
     for (const [Tag, Name] of Html.matchAll(/<[^>]*data-rdf="([^"]+)"[^>]*>/g)) {
       const Made = new Part(Page, Tag.includes('d-none') ? ['d-none'] : []);
       Made.dataset.rdf = Name;
       Page.Parts.set(Name, Made);
+      All.push(Made);
     }
+    return All;
   };
-  Page.createElement = () => (Page.Bar = new Part(Page));
+  Page.createElement = () => {
+    const Made = new Part(Page);
+    Page.Bar ??= Made;
+    return Made;
+  };
   Page.Root = new Part(Page);
   globalThis.document = Page;
   const Calls = [];
   const Said = [];
   let Tell;
+  let TellJob;
   let Next = prepared;
   globalThis.window = {
     API: {
       PathOfDroppedFile: paths,
       OnFileTransferChanged: (Fn) => ((Tell = Fn), () => Calls.push(['Unsubscribed'])),
+      OnFileJobChanged: (Fn) => ((TellJob = Fn), () => Calls.push(['Unsubscribed'])),
       GetFileTransfers: async () => there,
+      GetFileJobs: async () => [],
+      CancelFileJob: async (...Args) => void Calls.push(['CancelJob', ...Args]),
+      ShowDownload: async (...Args) => void Calls.push(['Show', ...Args]),
       PrepareFileTransfer: async (...Args) => (Calls.push(['Prepare', ...Args]), Next),
       StartFileTransfer: async (...Args) => (Calls.push(['Start', ...Args]), [null, {}]),
       CancelFileTransfer: async (...Args) => void Calls.push(['Cancel', ...Args]),
@@ -138,6 +151,7 @@ async function rig(t, { prepared, there = [], paths = (File) => File.path } = {}
     press,
     settle,
     tell: (View) => Tell(View),
+    tellJob: (View) => TellJob(View),
   };
 }
 
@@ -190,7 +204,7 @@ test('a card that is dismissed, replaced or closed with its viewer forgets the f
     [First, Second, Third].map(({ TransferID }) => TransferID)
   );
   assert.equal(H.Calls.filter(([Name]) => Name === 'Start').length, 0);
-  assert.equal(H.Calls.filter(([Name]) => Name === 'Unsubscribed').length, 1);
+  assert.equal(H.Calls.filter(([Name]) => Name === 'Unsubscribed').length, 2);
 });
 
 test('why something cannot be sent is said', async (t) => {
@@ -248,7 +262,7 @@ test('the bar follows a transfer from any window, and goes when it is done', asy
 
 test('what the bar and the card say', () => {
   const says = (State, More, Waiting = 0) => {
-    const { Name, State: Text, Percent, Kind } = Files.DescribeProgress(view(State, More), Waiting);
+    const { Name, State: Text, Percent, Kind } = Bar.DescribeProgress(view(State, More), Waiting);
     return [Name, Text, Percent, Kind];
   };
   assert.deepEqual(says('connecting'), ['Sending show.wav', 'Connecting...', 0, 'busy']);
@@ -275,11 +289,65 @@ test('what the bar and the card say', () => {
   ]);
   assert.deepEqual(says('failed', { Error: null }).slice(0, 2), [
     'show.wav not sent',
-    'The transfer failed',
+    'It did not work',
   ]);
   assert.equal(
     Files.DescribeOffer(view('ready', { ...Folder, Failed: 2 })),
     '9 files, 1 MB, 2 cannot be read'
   );
-  assert.equal(Files.PickTransfer([view('ready')]), null, 'not what is only being asked about');
+  assert.equal(Bar.PickActivity([view('ready')]), null, 'not what is only being asked about');
+});
+
+const job = (State, More = {}) => ({
+  JobID: `j${++Count}`,
+  UUID: 'client-1',
+  Action: 'copy',
+  Name: null,
+  Count: 3,
+  State,
+  Total: { Files: 0, Folders: 0, Bytes: 0 },
+  DoneBytes: 0,
+  DoneFiles: 0,
+  Failed: 0,
+  Problems: [],
+  Error: null,
+  ...More,
+});
+
+test('what is done on the client is in the bar too, once it takes a moment', async (t) => {
+  const H = await rig(t);
+  const Quick = job('running');
+  H.tellJob(Quick);
+  H.tellJob({ ...Quick, State: 'done' });
+  t.mock.timers.tick(1000);
+  assert.equal(H.Bar.isShown, false, 'over before it was worth a word');
+  const Slow = job('running');
+  H.tellJob(Slow);
+  assert.equal(H.Bar.isShown, false);
+  t.mock.timers.tick(500);
+  assert.equal(H.part('name').textContent, 'Copying 3 items');
+  H.tellJob({ ...Slow, Total: { Files: 9, Folders: 0, Bytes: 10 * MB }, DoneBytes: 5 * MB });
+  assert.equal(H.part('state').textContent, '5 MB of 10 MB');
+  await H.press('stop');
+  assert.deepEqual(H.Calls, [['CancelJob', Slow.JobID]]);
+  H.tellJob({ ...Slow, State: 'failed', Cancelled: true, Error: 'It was cancelled' });
+  assert.equal(H.Bar.isShown, false);
+  // What went wrong is said however quick it was.
+  const Problems = [{ Path: 'a.wav', Error: 'No permission' }];
+  H.tellJob(job('done', { Action: 'delete', Failed: 1, DoneFiles: 2, Problems }));
+  assert.equal(H.part('name').textContent, 'Deleted 3 items, except 1');
+  assert.equal(H.part('state').textContent, 'a.wav: No permission');
+});
+
+test('what was downloaded can be shown', async (t) => {
+  const Down = view('running', { Purpose: 'files', Direction: 'to-server' });
+  const H = await rig(t, { there: [Down] });
+  assert.equal(H.part('name').textContent, 'Downloading show.wav');
+  assert.equal(H.part('show').isShown, false);
+  H.tell({ ...Down, State: 'done', DoneFiles: 1 });
+  assert.equal(H.part('name').textContent, 'Downloaded show.wav');
+  assert.equal(H.part('show').isShown, true);
+  await H.press('show');
+  assert.deepEqual(H.Calls, [['Show', Down.TransferID]]);
+  assert.equal(H.Bar.isShown, false);
 });
