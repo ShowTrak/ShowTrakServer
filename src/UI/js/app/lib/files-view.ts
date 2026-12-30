@@ -493,6 +493,13 @@ export class FilesView {
         Danger: true,
         Run: () => void Actions.Delete(false),
       },
+      {
+        Title: 'Delete Permanently',
+        Icon: 'bi-x-octagon',
+        Keys: Keys('⌥⌘⌫', 'Shift+Del'),
+        Danger: true,
+        Run: () => void Actions.Delete(true),
+      },
     ];
   }
 
