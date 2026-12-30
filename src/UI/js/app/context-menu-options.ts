@@ -86,7 +86,7 @@ const IsIntegratedClient = (Client: ClientView) =>
  *
  * A client's Actions tab passes just that client and leaves out the rows that
  * manage the selection itself (Clear Selection, Select All), which mean nothing
- * there, and Live Terminal, Remote Desktop and Files, which are tabs next to it.
+ * there, and Remote Desktop, Live Terminal and Files, which are tabs next to it.
  */
 export async function BuildContextMenuOptions(
   Selection: readonly string[] = Selected,
@@ -315,15 +315,15 @@ function PushScriptOptions(ClientOptions: ContextMenuOption[], RemoteClients: Cl
   }
 }
 
-// Live Terminal, Remote Desktop and Files: one client at a time, in the desktop
-// window only, whenever the feature is on.
+// Remote Desktop, Live Terminal and Files, in the order of their tabs: one client at a
+// time, in the desktop window only, whenever the feature is on.
 async function PushLiveOptions(ClientOptions: ContextMenuOption[], Client: ClientView) {
   if (Capabilities.isWeb) return;
   const IsOn = async (Key: string) => (await GetSettingValue(Key)) !== false;
+  if (await IsOn(REMOTE_DESKTOP_SETTING_KEY)) ClientOptions.push(RemoteDesktopOption(Client));
   // A client that cannot have a terminal right now (offline, too old, not
   // encrypted) says why on the tab this opens. The others are greyed out with it.
   if (await IsOn(TERMINAL_SETTING_KEY)) ClientOptions.push(LiveTerminalOption(Client.UUID));
-  if (await IsOn(REMOTE_DESKTOP_SETTING_KEY)) ClientOptions.push(RemoteDesktopOption(Client));
   if (await IsOn(FILES_SETTING_KEY)) ClientOptions.push(FilesOption(Client));
 }
 
