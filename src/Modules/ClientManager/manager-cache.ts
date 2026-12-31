@@ -44,6 +44,10 @@ export function CachedClients(): Client[] {
   return ClientList;
 }
 
+export function IsOutdated(UUID: string): boolean {
+  return ClientIndex.get(UUID)?.Outdated === true;
+}
+
 // Whether the cache is known to hold every client row. True once Init has
 // loaded the table; every later insert (Create, CreateUnassigned, Replace) goes
 // through the cache too. False before that and between ClearCache and the next

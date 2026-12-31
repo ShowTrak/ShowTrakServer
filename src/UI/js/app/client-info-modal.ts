@@ -34,7 +34,8 @@ import {
   RenderMonitoringHistoryModal,
 } from './monitoring';
 import { CloseAllModals } from './modals';
-import { IsVersionAtLeast, MINIMUM_DISPLAY_MONITORING_VERSION, Notify } from './selection-init';
+import { Notify } from './selection-init';
+import { ClearClientInfoOutdated, RenderClientInfoOutdated } from './client-info-outdated';
 import {
   BindClientInfoAudioHandlers,
   ClearClientInfoAudio,
@@ -185,6 +186,7 @@ export async function OpenClientInfo(UUID: string, Options: { Tab?: ClientInfoTa
     const $modal = $('#SHOWTRAK_CLIENT_INFO');
     $modal.off('hidden.bs.modal.clientinfo').on('hidden.bs.modal.clientinfo', function () {
       setClientInfoOpenUUID(null);
+      ClearClientInfoOutdated();
       if (ClientInfoRefreshTimer) {
         clearInterval(ClientInfoRefreshTimer);
         setClientInfoRefreshTimer(null);
@@ -292,6 +294,8 @@ const CLIENT_ONLY_SECTIONS = [
 ].join(', ');
 
 export function RenderClientInfoDetails(Client: ClientView) {
+  if (RenderClientInfoOutdated(Client)) return;
+
   const IsIntegrated = IsIntegratedClientEntity(Client);
 
   try {
@@ -379,10 +383,7 @@ export function RenderClientInfoDetails(Client: ClientView) {
 
   // Displays
   try {
-    RenderClientInfoDisplays(
-      Client,
-      IsVersionAtLeast(Client && Client.Version, MINIMUM_DISPLAY_MONITORING_VERSION)
-    );
+    RenderClientInfoDisplays(Client);
   } catch (err) {
     HandleNonFatalError('ClientInfo:RenderDisplays', err);
   }

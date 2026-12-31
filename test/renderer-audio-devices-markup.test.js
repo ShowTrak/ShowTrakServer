@@ -22,18 +22,6 @@ const {
 global.$ = () => ({});
 const Audio = require('../dist-test/UI/js/app/client-info-audio.js');
 
-test('an outdated client gets one "unsupported" card per section and nothing else', () => {
-  const outdated = client({ Version: '3.20.0' });
-  const inputs = Audio.BuildAudioSectionHtml(outdated, 'outdated', 'input');
-  const outputs = Audio.BuildAudioSectionHtml(outdated, 'outdated', 'output');
-  assert.match(inputs, /Audio Inputs Unsupported/);
-  assert.match(outputs, /Audio Outputs Unsupported/);
-  for (const html of [inputs, outputs]) {
-    assert.match(html, /3\.21\.0 or later/);
-    assert.doesNotMatch(html, /SHOWTRAK_AUDIO_CARD|SHOWTRAK_AUDIO_LEVEL/);
-  }
-});
-
 test('waiting and unsupported states render their message alone, in each section', () => {
   assert.match(
     Audio.BuildAudioSectionHtml(client(), 'waiting', 'input'),

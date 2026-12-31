@@ -6,6 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+const { OUTDATED_CLIENT_MESSAGE } = require('../dist/common/client-support');
 const {
   loadWithMocks,
   flushDispatch,
@@ -64,7 +65,8 @@ function dispatchTestMocks({ emits, queue, routes }) {
             { UUID: 'r2', GroupID: 2, OperatingSystem: 'Linux', Online: false, Degraded: false },
           ],
         ],
-        Get: async (uuid) => [null, { UUID: uuid, Online: true }],
+        Get: async (uuid) => [null, { UUID: uuid, Online: true, Outdated: uuid === 'old' }],
+        IsOutdated: (uuid) => uuid === 'old',
       },
     },
     '../MonitoringTargetManager': {
@@ -121,6 +123,7 @@ function dispatchTestMocks({ emits, queue, routes }) {
         },
         GetExecution: async () => null,
         AddInternalTaskToQueue: async (uuid, name) => `req-${uuid}-${name}`,
+        Complete: async (requestId, error) => queue.push([requestId, error]),
       },
       SetDispatchHandler: (fn) => {
         dispatchHandler = fn;
@@ -237,6 +240,32 @@ test('Server Manager dispatches scripts, bulk requests, and group messages', asy
   emits.length = 0;
   await Manager.ExecuteBulkRequest('WOL', ['a'], 'Wake on LAN');
   assert.ok(emits.some((e) => e.room === 'a' && e.event === 'WOL'));
+
+  // An outdated client is sent an update, either way, and nothing else.
+  emits.length = 0;
+  queue.length = 0;
+  for (const Action of [
+    'UpdateSoftware',
+    'UpdateSoftwareFromLAN',
+    'UpdateScripts',
+    'DeleteScripts',
+  ])
+    await Manager.ExecuteBulkRequest(Action, ['old'], Action, { payload: { Action } });
+  assert.deepEqual(
+    emits.map((e) => [e.room, e.event, e.args[1]]),
+    [
+      ['old', 'UpdateSoftware', { Action: 'UpdateSoftware' }],
+      ['old', 'UpdateSoftwareFromLAN', { Action: 'UpdateSoftwareFromLAN' }],
+    ]
+  );
+  const refused = queue.filter(Array.isArray);
+  assert.deepEqual(
+    refused.map(([id]) => id),
+    ['req-old-UpdateScripts', 'req-old-DeleteScripts']
+  );
+  for (const [, error] of refused) assert.equal(error, OUTDATED_CLIENT_MESSAGE);
+  for (const Control of ['SetClientAudioLevel', 'ControlClientService', 'ControlClientApplication'])
+    assert.deepEqual(await Manager[Control]('old', {}), [OUTDATED_CLIENT_MESSAGE, null]);
 
   emits.length = 0;
   await Manager.SendMessageByGroup('group-1', 'Notify', { text: 'hi' });
@@ -596,7 +625,10 @@ test('Server Manager sends an audio level change to the client room and waits fo
     '../AppData': { Manager: { GetScriptsDirectory: () => __dirname } },
     '../ScriptExecutionManager': { Manager: {}, SetDispatchHandler: () => {} },
     '../ClientManager': {
-      Manager: { Get: async (uuid) => [null, uuid === 'foh' ? client : null] },
+      Manager: {
+        Get: async (uuid) => [null, uuid === 'foh' ? client : null],
+        IsOutdated: () => false,
+      },
     },
     '../UpdateManager': { Manager: { RegisterRoutes: () => {} } },
     '../ScriptWhitelistManager': { Manager: { GetScope: async () => null } },

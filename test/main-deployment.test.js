@@ -39,8 +39,11 @@ const state = {
 };
 
 /** Register a client the deployment resolver will see. */
-function client(UUID, { Online = true, ScriptsFingerprint = 'fp-old', Integrated = false } = {}) {
-  state.clients.set(UUID, { UUID, Online, ScriptsFingerprint, Integrated });
+function client(
+  UUID,
+  { Online = true, ScriptsFingerprint = 'fp-old', Integrated = false, Outdated = false } = {}
+) {
+  state.clients.set(UUID, { UUID, Online, ScriptsFingerprint, Integrated, Outdated });
   return UUID;
 }
 
@@ -155,6 +158,17 @@ test('integrated clients never receive a script deployment', async () => {
 
   await D.TriggerScriptDeployment(['sdk-flag', 'sdk-os', 'real-pc']);
   assert.deepEqual(dispatches()[0][1], ['real-pc']);
+});
+
+test('an outdated client gets no scripts, not even when an operator asks', async () => {
+  const { TriggerScriptDeployment } = freshDeployment();
+  client('old', { Outdated: true });
+  client('current');
+  await TriggerScriptDeployment(['old', 'current'], 'manual-request');
+  assert.deepEqual(
+    dispatches().map((Args) => Args[1]),
+    [['current']]
+  );
 });
 
 test('a deployment is skipped entirely when nothing is out of date', async () => {

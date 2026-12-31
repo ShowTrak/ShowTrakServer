@@ -2,16 +2,14 @@
 //
 // Kept apart from Server/index.ts (which binds a port at load) so it can be
 // exercised with a fake Socket.IO server. Every refusal the server can work out
-// for itself is made HERE, before anything is sent: an outdated client, an
-// offline one, an endpoint it never reported, or a control its platform does not
+// for itself is made HERE, before anything is sent: an offline client, an endpoint it never reported, or a control its platform does not
 // offer. The client re-checks all of it (it is the authority on its own
 // hardware), but an operator should hear "macOS can only change the default
 // output" at once, not after a round trip.
 import type { AudioLevelResult, AudioLevelRequest, Result } from '@showtrak/protocol';
-import { AUDIO_LEVEL_TIMEOUT_MS, MINIMUM_AUDIO_MONITORING_VERSION } from '../Config/constants';
+import { AUDIO_LEVEL_TIMEOUT_MS } from '../Config/constants';
 import {
   AudioPlatformLabel,
-  IsClientVersionAtLeast,
   audioControlRefusal,
   type ObservedAudio,
 } from '../ClientManager/audio';
@@ -22,7 +20,6 @@ export interface AudioControlClient {
   UUID: string;
   Online: boolean;
   Integrated: boolean;
-  Version: string | null;
   ObservedAudio: ObservedAudio;
 }
 
@@ -49,8 +46,6 @@ export interface AudioControlDeps {
   TimeoutMs?: number;
 }
 
-export const MINIMUM_AUDIO_VERSION_LABEL = MINIMUM_AUDIO_MONITORING_VERSION.join('.');
-
 export async function SendAudioLevel(
   Deps: AudioControlDeps,
   UUID: string,
@@ -59,12 +54,6 @@ export async function SendAudioLevel(
   const [Err, Client] = await Deps.GetClient(UUID);
   if (Err || !Client) return Fail(Err ? String(Err) : 'Client not found');
   if (Client.Integrated) return Fail('Audio control is not available for SDK clients');
-  if (!IsClientVersionAtLeast(Client.Version, MINIMUM_AUDIO_MONITORING_VERSION)) {
-    return Fail(
-      `Audio control needs ShowTrak Client ${MINIMUM_AUDIO_VERSION_LABEL} or later` +
-        (Client.Version ? ` (this client runs ${Client.Version})` : '')
-    );
-  }
   if (!Client.Online) return Fail('Client is not online');
 
   const Audio = Client.ObservedAudio;

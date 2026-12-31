@@ -12,7 +12,7 @@ import { RecordAction } from '../AuditLog/edits';
 import { Entity, Line } from '../AuditLog/message';
 import { ClientDisplayName } from '../AuditLog/status';
 import { AuditStep } from '../Shared/audit-names';
-import { IsVersionAtLeast, MINIMUM_IDENTIFY_VERSION } from '../../common/client-version';
+import { IsSupportedClientVersion, OUTDATED_CLIENT_MESSAGE } from '../../common/client-support';
 
 const Logger = CreateLogger('IdentifyManager');
 
@@ -118,9 +118,7 @@ const Manager = {
       if (IsIntegratedClient(Client)) {
         return Fail('Integrated clients cannot be identified.');
       }
-      if (!IsVersionAtLeast(Client.Version, MINIMUM_IDENTIFY_VERSION)) {
-        return Fail('Identify requires client version 3.7.0 or newer.');
-      }
+      if (!IsSupportedClientVersion(Client.Version)) return Fail(OUTDATED_CLIENT_MESSAGE);
       if (!Client.Online) return Fail('Client is offline.');
       // Only surface a nickname when it meaningfully differs from the hostname.
       if (Client.Nickname && Client.Nickname !== Client.Hostname) {
@@ -129,9 +127,7 @@ const Manager = {
     } else {
       const Pending = AdoptionManager.GetClientsPendingAdoption().find((d) => d && d.UUID === UUID);
       if (!Pending) return Fail('Client not found.');
-      if (!IsVersionAtLeast(Pending.Version, MINIMUM_IDENTIFY_VERSION)) {
-        return Fail('Identify requires client version 3.7.0 or newer.');
-      }
+      if (!IsSupportedClientVersion(Pending.Version)) return Fail(OUTDATED_CLIENT_MESSAGE);
     }
 
     if (IsAdopted) {

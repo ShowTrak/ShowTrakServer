@@ -37,8 +37,6 @@ export {
   GetTemperatureSectionState,
   HealthSectionMessage,
   IsAlarmActive,
-  MINIMUM_SYSTEM_HEALTH_VERSION,
-  MINIMUM_SYSTEM_HEALTH_VERSION_LABEL,
   PowerDetailRows,
   ResourceAlarmText,
   TemperatureRows,
@@ -397,7 +395,7 @@ function PowerCard(Client: ClientView): SystemCheckCard {
     Title: CHECK_TITLES.power,
     Summary: Power ? PowerSummary(Power) : '',
     Monitored: !!Check,
-    CanMonitor: !!Check || (State !== 'outdated' && State !== 'unsupported'),
+    CanMonitor: !!Check || State !== 'unsupported',
     Badge: Badge('power', !!Check, Alarms.length > 0),
     Issues: Alarms.map((Alarm) => ResourceAlarmText(Alarm)),
     Rows: Check
@@ -437,7 +435,7 @@ function ThermalCard(Client: ClientView): SystemCheckCard {
     Title: CHECK_TITLES.thermal,
     Summary: Snapshot ? ThermalSummary(Snapshot) : '',
     Monitored: !!Check,
-    CanMonitor: !!Check || (State !== 'outdated' && State !== 'unsupported'),
+    CanMonitor: !!Check || State !== 'unsupported',
     Badge: Badge('thermal', !!Check, Alarms.length > 0),
     Issues: Alarms.map((Alarm) => ResourceAlarmText(Alarm)),
     Rows: Check

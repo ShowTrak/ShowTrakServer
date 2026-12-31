@@ -7,19 +7,13 @@ import type { ClientDisplayView, ClientView, CriticalDisplay } from '@showtrak/p
 
 /**
  * Which overall message the section shows:
- *  - `outdated`: the client predates display monitoring: no list, no controls;
  *  - `offline`: nothing live to show beyond the critical baselines;
  *  - `ok`: render the displays.
  */
-export type DisplaySectionState = 'outdated' | 'offline' | 'ok';
+export type DisplaySectionState = 'offline' | 'ok';
 
-export function GetDisplaySectionState(
-  Client: ClientView,
-  Supported: boolean
-): DisplaySectionState {
-  if (!Supported) return 'outdated';
-  if (!Client.Online) return 'offline';
-  return 'ok';
+export function GetDisplaySectionState(Client: ClientView): DisplaySectionState {
+  return Client.Online ? 'ok' : 'offline';
 }
 
 /** The displays the section lists: offline, only the critical ones' baselines. */
@@ -27,7 +21,6 @@ export function VisibleDisplays(
   Client: ClientView,
   State: DisplaySectionState
 ): ClientDisplayView[] {
-  if (State === 'outdated') return [];
   const List = Array.isArray(Client.DisplayList) ? Client.DisplayList : [];
   return State === 'offline' ? List.filter((Display) => Display.IsCritical) : List;
 }
@@ -286,7 +279,6 @@ export function DisplayConditionRows(Display: ClientDisplayView): DisplayConditi
 /** Rebuild the list only when something it shows changes. */
 export function DisplayRenderKey(Client: ClientView, State: DisplaySectionState): string {
   const Prefix = `${Client.UUID}::${State}`;
-  if (State === 'outdated') return Prefix;
   const Displays = VisibleDisplays(Client, State).map((Display) =>
     [
       DisplayKey(Display),

@@ -74,6 +74,7 @@ interface PublicClientSource {
   MissingCriticalUSBNames?: unknown;
   USBCapabilities?: unknown;
   DegradedWarnings?: unknown;
+  Outdated?: unknown;
   NetworkInterfaces?: unknown;
   IntegratedActions?: unknown;
   CriticalApplications?: unknown;
@@ -177,6 +178,7 @@ const ToPublicClient = (c: PublicClientSource): PublicClient => ({
   USBCapabilities: (c.USBCapabilities ?? null) as USBCapabilities | null,
   Degraded: !!c.Degraded,
   DegradedWarnings: Array.isArray(c.DegradedWarnings) ? c.DegradedWarnings : NONE,
+  Outdated: !!c.Outdated,
   Initialising: !!c.Initialising,
   NetworkInterfaces: Array.isArray(c.NetworkInterfaces) ? c.NetworkInterfaces : NONE,
   Integrated: !!c.Integrated,

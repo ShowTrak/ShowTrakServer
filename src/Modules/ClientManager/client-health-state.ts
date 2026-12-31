@@ -1,6 +1,7 @@
 // The health verdict of a Client (./client): Degraded, its warnings and the
 // start-up window inside which inferred faults are held rather than published.
 // The Client's methods are thin wrappers over these.
+import { OUTDATED_CLIENT_WARNING } from '../../common/client-support';
 import { Manager as BroadcastManager } from '../Broadcast';
 import { CLIENT_STARTUP_GRACE_MS } from '../Config/constants';
 import { APPLICATION_NOT_FOREGROUND_WARNING, APPLICATION_NOT_RESPONDING_WARNING } from './health';
@@ -17,6 +18,17 @@ function SameStrings(A: readonly string[], B: readonly string[]): boolean {
 }
 
 export function RefreshClientHealthState(Target: Client): void {
+  // Nothing an outdated client reports is used, so that is all there is to say
+  // about it. Amber, on every surface that knows what degraded is.
+  if (Target.Outdated) {
+    Target.Initialising = false;
+    Target.Degraded = !!Target.Online;
+    const Said = Target.Degraded ? [OUTDATED_CLIENT_WARNING] : [];
+    if (!SameStrings(Target.DegradedWarnings, Said)) Target.DegradedWarnings = Said;
+    Target._clearStartupGraceTimer();
+    return;
+  }
+
   // Each domain is only judged once the client has reported it on this
   // connection. Until then its "missing" list is an artefact of having no
   // data rather than a fault; see HasUSBTelemetry in ./client.

@@ -4,6 +4,7 @@
 // client heartbeats every second, so these stay exactly as lean as they were
 // inline in the connection handler.
 import type { USBDevice } from '@showtrak/protocol';
+import { IsClientVersionBefore, MINIMUM_CLIENT_VERSION } from '../../common/client-support';
 import { CreateLogger } from '../Logger';
 import { Manager as AdoptionManager } from '../AdoptionManager';
 import { Manager as ClientManager } from '../ClientManager';
@@ -51,6 +52,7 @@ function RegisterHeartbeatHandlers({ socket, GuardedOn, WarnVitals }: ClientConn
     (Data) => [SocketValidation.Heartbeat(Data, WarnVitals)],
     async (Data) => {
       LastHeartbeatVersion = Data.Version;
+      socket.Outdated = IsClientVersionBefore(Data.Version, MINIMUM_CLIENT_VERSION);
       const [Err] = await ClientManager.Heartbeat(socket.UUID, Data, socket.IP);
       if (!Err) {
         // Two machines connected as this one client both keep doing this.

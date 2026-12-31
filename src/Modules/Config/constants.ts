@@ -70,13 +70,6 @@ export const ONLINE_DEPLOY_COOLDOWN_MS = 10000;
 // genuine fault and is reported as one.
 export const CLIENT_STARTUP_GRACE_MS = 20000;
 
-// The first ShowTrak Client releases with audio monitoring and system health:
-// shared with the renderer through src/common.
-export {
-  MINIMUM_AUDIO_MONITORING_VERSION,
-  MINIMUM_SYSTEM_HEALTH_VERSION,
-} from '../../common/client-version';
-
 // How long the server waits for a client to apply a level change and say so. The
 // client re-samples before acknowledging (~0.4s on macOS), so this is generous.
 export const AUDIO_LEVEL_TIMEOUT_MS = 10000;

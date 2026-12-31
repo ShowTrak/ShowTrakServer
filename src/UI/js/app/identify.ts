@@ -6,15 +6,7 @@ import { AllClients, IsIntegratedClientEntity, PendingAdoption } from './state';
 import { HandleNonFatalError } from './utils';
 import { RenderFullClientAndMonitorList } from './client-list';
 import { Notify } from './lib/toasts';
-import {
-  ParseVersionTuple,
-  IsVersionAtLeast,
-  MINIMUM_IDENTIFY_VERSION,
-} from '../../../common/client-version';
-
-export const MINIMUM_DISPLAY_MONITORING_VERSION = [3, 8, 0];
-
-export { ParseVersionTuple as ParseSemverTuple, IsVersionAtLeast, MINIMUM_IDENTIFY_VERSION };
+import { IsSupportedClientVersion } from '../../../common/client-support';
 
 export function GetIdentifyTargetByUUID(UUID: string) {
   const AdoptedTarget = Array.isArray(AllClients)
@@ -28,7 +20,7 @@ export function GetIdentifyTargetByUUID(UUID: string) {
     const Eligible =
       !IsIntegratedClientEntity(AdoptedTarget) &&
       !!AdoptedTarget.Online &&
-      IsVersionAtLeast(AdoptedTarget.Version, MINIMUM_IDENTIFY_VERSION);
+      IsSupportedClientVersion(AdoptedTarget.Version);
     return {
       UUID,
       Eligible,
@@ -39,7 +31,7 @@ export function GetIdentifyTargetByUUID(UUID: string) {
   if (PendingTarget) {
     return {
       UUID,
-      Eligible: IsVersionAtLeast(PendingTarget.Version, MINIMUM_IDENTIFY_VERSION),
+      Eligible: IsSupportedClientVersion(PendingTarget.Version),
       IsIdentifying: !!PendingTarget.Identifying,
     };
   }

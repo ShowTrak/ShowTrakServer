@@ -37,10 +37,6 @@ export {
   ApplyIdentifyStateLocally,
   GetIdentifyingUUIDs,
   GetIdentifyTargetByUUID,
-  IsVersionAtLeast,
-  MINIMUM_DISPLAY_MONITORING_VERSION,
-  MINIMUM_IDENTIFY_VERSION,
-  ParseSemverTuple,
   StopIdentifyingForUUIDs,
   UpdateIdentifyStatusBanner,
 } from './identify';

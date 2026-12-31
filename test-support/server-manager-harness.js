@@ -69,7 +69,7 @@ function serverBootMocks({ io, routes }) {
     },
     '../UpdateManager': { Manager: { RegisterRoutes: () => {} } },
     '../FreeKioskManager': { Manager: { GetAll: async () => [null, []] } },
-    '../Utils': { Wait: async () => {} },
+    '../Utils': { ...require('../dist/Modules/Utils'), Wait: async () => {} },
     './client-namespace': { SetupClientNamespace: () => {} },
     './webui-namespace': { SetupWebUiNamespace: () => {} },
   };

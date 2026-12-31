@@ -11,6 +11,7 @@ export interface AlertEntityLike {
   IP?: string | null;
   Online?: boolean;
   Degraded?: boolean;
+  Outdated?: boolean;
   Unassigned?: boolean;
   [key: string]: unknown;
 }

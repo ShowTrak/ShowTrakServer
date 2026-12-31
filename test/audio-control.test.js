@@ -9,10 +9,9 @@ const path = require('node:path');
 // so it would never answer, and the operator would sit through a timeout to
 // learn something the server already knew from the version it reported.
 
-const { SendAudioLevel, MINIMUM_AUDIO_VERSION_LABEL } = require(
+const { SendAudioLevel } = require(
   path.join(__dirname, '..', 'dist', 'Modules', 'Server', 'audio-control.js')
 );
-const { MINIMUM_AUDIO_MONITORING_VERSION } = require('../dist/Modules/Config/constants');
 
 const CAPS = {
   DefaultDevice: true,
@@ -96,31 +95,12 @@ function deps(Client, answer = (cb) => cb(null, [{ Success: true, Error: null }]
   };
 }
 
-test('the version gate matches the first client release with audio monitoring', () => {
-  assert.equal(MINIMUM_AUDIO_VERSION_LABEL, MINIMUM_AUDIO_MONITORING_VERSION.join('.'));
-});
-
 test('a confirmed change is sent to the client room with the request as given', async () => {
   const { io, deps: d } = deps(client());
   assert.deepEqual(await SendAudioLevel(d, 'c1', { EndpointID: 'spk', Volume: 30 }), [null, true]);
   assert.deepEqual(io.sent, [
     { room: 'c1', ms: 25, event: 'SetAudioLevel', request: { EndpointID: 'spk', Volume: 30 } },
   ]);
-});
-
-test('an outdated client is refused up front, naming both versions', async () => {
-  for (const Version of ['3.20.0', '2.9.1', null, 'test']) {
-    const { io, deps: d } = deps(client({ Version }));
-    const [error] = await SendAudioLevel(d, 'c1', { EndpointID: 'spk', Volume: 30 });
-    assert.match(
-      error,
-      new RegExp(
-        `needs ShowTrak Client ${MINIMUM_AUDIO_VERSION_LABEL.replace(/\./g, '\\.')} or later`
-      )
-    );
-    if (Version) assert.match(error, new RegExp(`runs ${Version}`));
-    assert.equal(io.sent.length, 0, `nothing sent to ${Version}`);
-  }
 });
 
 test('missing, SDK and offline clients are refused before sending', async () => {

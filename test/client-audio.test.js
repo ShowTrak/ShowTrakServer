@@ -183,19 +183,6 @@ test('FormatSampleRate, AudioPlatformLabel and the empty shapes', () => {
   assert.equal(Audio.EmptyObservedAudio().Status.State, 'unknown');
 });
 
-test('IsClientVersionAtLeast gates the feature on the client release, failing closed', () => {
-  const min = [3, 21, 0];
-  assert.equal(Audio.IsClientVersionAtLeast('3.21.0', min), true);
-  assert.equal(Audio.IsClientVersionAtLeast('v3.22.4', min), true);
-  assert.equal(Audio.IsClientVersionAtLeast('4.0.0', min), true);
-  assert.equal(Audio.IsClientVersionAtLeast('3.21.0-beta.1', min), true);
-  assert.equal(Audio.IsClientVersionAtLeast('3.20.9', min), false);
-  assert.equal(Audio.IsClientVersionAtLeast('2.99.99', min), false);
-  for (const junk of [null, undefined, '', 'test', '3.21']) {
-    assert.equal(Audio.IsClientVersionAtLeast(junk, min), false, String(junk));
-  }
-});
-
 // --- evaluation ------------------------------------------------------------
 
 test('evaluateAudioIssues reports a missing endpoint by its baseline name', () => {

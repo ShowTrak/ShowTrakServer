@@ -201,6 +201,14 @@ test('auto-deployment does not fire for a client that stays offline', async () =
   assert.deepEqual(deployments.trigger, []);
 });
 
+test('an outdated client gets its scripts when it is updated, even if it never went offline', async () => {
+  // Its restart may be over within the offline grace period.
+  await emit('ClientUpdated', { UUID: 'old-1', Online: true, Outdated: true });
+  assert.deepEqual(deployments.trigger, []);
+  await emit('ClientUpdated', { UUID: 'old-1', Online: true, Outdated: false });
+  assert.deepEqual(deployments.trigger, [[['old-1'], 'client-online']]);
+});
+
 test('auto-deployment is rate-limited across a flapping connection', async () => {
   // A client flapping on a bad switch port must not re-deploy on every bounce.
   await emit('ClientUpdated', { UUID: 'flap-1', Online: true });

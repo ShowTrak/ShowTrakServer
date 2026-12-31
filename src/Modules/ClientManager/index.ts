@@ -199,6 +199,12 @@ export interface ClientManagerType {
   // Resolve a real client by its slug (case-insensitive), for OSC/API addressing.
   GetBySlug(Slug: string): Promise<Client | null>;
   GetAll(): Promise<Result<Client[]>>;
+  // The clients in memory, at once: for a caller that cannot wait and runs again
+  // when the list changes.
+  Loaded(): readonly Client[];
+  // Whether a client runs a version older than this server supports. False for
+  // one that is not known here.
+  IsOutdated(UUID: string): boolean;
   // Assign generated unique slugs to any client row still missing one. Returns
   // how many were back-filled. Idempotent.
   BackfillSlugs(): Promise<number>;
@@ -289,6 +295,8 @@ Manager.BackfillSlugs = ManagerCache.BackfillSlugs;
 Manager.Initialized = false;
 Manager.Init = ManagerCache.Init;
 Manager.GetAll = ManagerCache.GetAll;
+Manager.Loaded = ManagerCache.CachedClients;
+Manager.IsOutdated = ManagerCache.IsOutdated;
 Manager.GetClientsInGroup = ManagerGroups.GetClientsInGroup;
 Manager.MoveGroupToNoGroup = ManagerGroups.MoveGroupToNoGroup;
 Manager.ReconcileOrphanedGroups = ManagerGroups.ReconcileOrphanedGroups;

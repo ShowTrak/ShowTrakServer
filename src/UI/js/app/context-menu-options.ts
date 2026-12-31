@@ -5,7 +5,15 @@
 // OFFERS for a selection lives here: one section per kind of selected entity,
 // each action running against the compatible subset of the selection.
 import type { ClientView, IntegratedAction } from '@showtrak/protocol';
-import { AllClients, MonitoringTargets, ScriptList, Selected, Tags, setScriptList } from './state';
+import {
+  AllClients,
+  AppMode,
+  MonitoringTargets,
+  ScriptList,
+  Selected,
+  Tags,
+  setScriptList,
+} from './state';
 import { GetSettingValue } from './settings';
 import { Capabilities } from './state/capabilities';
 import { HandleNonFatalError } from './utils';
@@ -32,6 +40,7 @@ import {
   MonitorOptions,
   ResetDummyClientsOption,
 } from './context-menu-target-options';
+import { GetUpdateCheckBlock } from './lib/outdated-client';
 import { IsArray } from '@showtrak/protocol/common';
 import { TERMINAL_SETTING_KEY } from '../../../common/terminal';
 import { DescribeFilesBlock, FILES_SETTING_KEY, GetFilesBlock } from '../../../common/files';
@@ -140,16 +149,27 @@ export async function BuildContextMenuOptions(
     };
 
     // --- ShowTrak Clients (remote clients) -------------------------------
-    // Scripts, then Identify and Wake on LAN.
+    // Scripts, then Identify and Wake on LAN. For an outdated client the ways to
+    // update it, and Wake on LAN.
     const ClientOptions: ContextMenuOption[] = [];
 
     // A script is offered if it is compatible with ANY selected remote client;
     // running it targets only the remote clients whose OS it supports.
     if (RemoteClients.length > 0) PushScriptOptions(ClientOptions, RemoteClients);
 
-    if (IncludeTerminalRow && Selection.length === 1 && RemoteClients[0]) {
+    if (
+      IncludeTerminalRow &&
+      Selection.length === 1 &&
+      RemoteClients[0] &&
+      !RemoteClients[0].Outdated
+    ) {
       await PushLiveOptions(ClientOptions, RemoteClients[0]);
     }
+
+    PushOutdatedOptions(
+      ClientOptions,
+      RemoteClients.filter((Client) => Client.Outdated)
+    );
 
     PushIdentifyOptions(ClientOptions, Selection);
 
@@ -379,6 +399,39 @@ function FilesOption(Client: ClientView): ContextMenuOption {
       await OpenClientInfo(Client.UUID, { Tab: 'files' });
     },
   };
+}
+
+// What there is for outdated clients in the server's own window: a browser may
+// not update clients.
+function PushOutdatedOptions(ClientOptions: ContextMenuOption[], Clients: ClientView[]) {
+  if (Capabilities.isWeb || Clients.length === 0) return;
+  const Blocks = Clients.map((Client) => GetUpdateCheckBlock(Client, AppMode));
+  const Ready = Clients.filter((_Client, Index) => Blocks[Index] === null);
+  ClientOptions.push({
+    Type: 'Action',
+    Title: 'Check for Updates',
+    Class: 'text-light',
+    Icon: 'bi-cloud-arrow-down',
+    IconColour: '#3498db',
+    ActsOnSelection: true,
+    ...(Ready.length === 0 ? { Disabled: Blocks[0]! } : {}),
+    Action: async function () {
+      if (Ready.length === 0) return false;
+      for (const Client of Ready) await window.API.CheckForUpdatesOnClient(Client.UUID);
+      ShowExecutionToastIfActive();
+    },
+  });
+  ClientOptions.push({
+    Type: 'Action',
+    Title: 'Update Manager',
+    Class: 'text-light',
+    Icon: 'bi-hdd-network',
+    IconColour: '#3498db',
+    Action: async function () {
+      const { OpenUpdateManagerModal } = await import('./update-manager');
+      await OpenUpdateManagerModal();
+    },
+  });
 }
 
 function PushIdentifyOptions(ClientOptions: ContextMenuOption[], Selection: readonly string[]) {

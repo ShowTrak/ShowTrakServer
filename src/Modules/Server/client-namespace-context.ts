@@ -9,6 +9,7 @@ import type {
   ServerToClientEvents,
 } from '@showtrak/protocol';
 import { CreateLogger } from '../Logger';
+import { Manager as ClientManager } from '../ClientManager';
 import { IsAdministratorRun, IsRunAnswer } from './administrator-runs';
 import type { RejectionBackoff } from './rejection-backoff';
 import type { ReportedServices } from '../ClientManager/services';
@@ -51,6 +52,8 @@ declare module 'socket.io' {
     SecureHandoffAt: number;
     /** The client has said whether it can run things as administrator (3.32.0 and newer do). */
     SaidElevation?: boolean;
+    /** This connection's last heartbeat came from a client older than this server supports. */
+    Outdated?: boolean;
   }
 }
 
@@ -75,6 +78,41 @@ type AckPayloadOf<Event extends keyof ClientToServerEvents> =
 type ClientNamespaceServer = Server<ClientToServerEvents, ServerToClientEvents>;
 
 const Logger = CreateLogger('WebServer');
+
+// All an outdated client is heard with: what keeps it listed and lets it be
+// updated. The rest of what it says is about a machine this server no longer
+// monitors through it, in a form it need no longer understand.
+const HEARD_FROM_OUTDATED: ReadonlySet<string> = new Set<keyof ClientToServerEvents | 'disconnect'>(
+  [
+    'Heartbeat',
+    'SystemInfo',
+    'AdoptionHeartbeat',
+    'SecureHandoff',
+    'GetServerCapabilities',
+    // Its own requests, which wait for an answer.
+    'GetScripts',
+    'GetVariables',
+    'GetLaunchConfig',
+    // How far an update is.
+    'ScriptExecutionProgress',
+    'ScriptExecutionResponse',
+    // An SDK app says what it is with these, after its first heartbeat.
+    'RegisterActions',
+    'SetIntegratedState',
+    'disconnect',
+  ]
+);
+
+// Goes by this connection's own heartbeat, not only by the client's entry: a
+// client that was just updated reports everything as it connects, before its
+// first heartbeat has said that it is no longer outdated.
+function IsUnheardOutdated(socket: ClientSocket, event: string): boolean {
+  return (
+    socket.Outdated === true &&
+    !HEARD_FROM_OUTDATED.has(event) &&
+    ClientManager.IsOutdated(socket.UUID)
+  );
+}
 
 // Log the first few validation failures per event per socket, then sample, so
 // a misbehaving client cannot flood the log.
@@ -143,6 +181,7 @@ function makeGuardedOn(
       listener: (...args: unknown[]) => void
     ) => void;
     register(event, async (...args: unknown[]) => {
+      if (IsUnheardOutdated(socket, event)) return;
       let normalized: unknown[] = args;
       if (validate) {
         try {

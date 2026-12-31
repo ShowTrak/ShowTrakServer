@@ -6,6 +6,7 @@
 import { INTEGRATED_EVENT_PREFIX } from '../ScriptExecutionManager/retry';
 import path from 'path';
 import type { Request, Response, NextFunction } from 'express';
+import { OUTDATED_CLIENT_MESSAGE } from '../../common/client-support';
 import { CreateLogger } from '../Logger';
 import { Config } from '../Config';
 import {
@@ -27,7 +28,7 @@ import { Manager as ScriptWhitelistManager } from '../ScriptWhitelistManager';
 import { Manager as TagManager } from '../TagManager';
 import { Manager as UpdateManager } from '../UpdateManager';
 import { OSC } from '../OSC';
-import { Wait } from '../Utils';
+import { Fail, Wait } from '../Utils';
 import { SetupClientNamespace } from './client-namespace';
 import { ProvenRoom } from './client-namespace-context';
 import { SetupWebUiNamespace } from './webui-namespace';
@@ -326,13 +327,14 @@ BroadcastManager.on('ClientVariablesChanged', (UUID?: string | null) => {
   void (async () => {
     try {
       if (UUID) {
+        if (ClientManager.IsOutdated(String(UUID))) return;
         io.to(String(UUID)).emit('SetVariables', await VariableManager.GetPayload(String(UUID)));
         return;
       }
       const [Err, Clients] = await ClientManager.GetAll();
       if (Err || !Clients) return;
       for (const Client of Clients) {
-        if (!Client || !Client.UUID || Client.Integrated === true) continue;
+        if (!Client || !Client.UUID || Client.Integrated === true || Client.Outdated) continue;
         io.to(Client.UUID).emit('SetVariables', await VariableManager.GetPayload(Client.UUID));
       }
     } catch (Err) {
@@ -536,6 +538,10 @@ Manager.TriggerIntegratedEvent = async (EventID: string, Targets: string[]) => {
   return Summary;
 };
 
+// The updates: from the client's own internet connection, and from this server.
+// All that an outdated client is still sent, and what every client understands.
+const SENT_TO_OUTDATED = new Set(['UpdateSoftware', 'UpdateSoftwareFromLAN']);
+
 // Emit an arbitrary action to many clients with a user-friendly name for the queue UI
 Manager.ExecuteBulkRequest = async (
   Action: string,
@@ -573,6 +579,11 @@ Manager.ExecuteBulkRequest = async (
       continue;
     }
 
+    if (Client.Outdated && !SENT_TO_OUTDATED.has(Action)) {
+      await ScriptExecutionManager.Complete(RequestID, OUTDATED_CLIENT_MESSAGE);
+      continue;
+    }
+
     Logger.log('ExecuteBulkRequest dispatch', { Action, ReadableName, UUID, RequestID });
     (io.to(UUID) as unknown as DynamicEmitter).emit(Action, RequestID, Payload);
   }
@@ -590,6 +601,12 @@ Manager.SendMessageByGroup = async (Group: string, Message: string, Data?: unkno
   return Sent;
 };
 
+// A client to change something on. An outdated one is only ever sent an update.
+async function GetControllableClient(UUID: string): Promise<Result<Client>> {
+  if (ClientManager.IsOutdated(UUID)) return Fail(OUTDATED_CLIENT_MESSAGE);
+  return ClientManager.Get(UUID);
+}
+
 Manager.SetClientAudioLevel = (UUID: string, Request: AudioLevelRequest) =>
   SendAudioLevel(
     {
@@ -597,7 +614,7 @@ Manager.SetClientAudioLevel = (UUID: string, Request: AudioLevelRequest) =>
       // answer; the structural type here states exactly that, without the
       // generic machinery that cannot express it.
       io: io as unknown as AudioControlIO,
-      GetClient: (ID: string) => ClientManager.Get(ID),
+      GetClient: GetControllableClient,
     },
     UUID,
     Request
@@ -608,7 +625,7 @@ Manager.ControlClientService = (UUID: string, Request: ServiceControlRequest) =>
     {
       // As above.
       io: io as unknown as ServiceControlIO,
-      GetClient: (ID: string) => ClientManager.Get(ID),
+      GetClient: GetControllableClient,
       GetService: (Target, Wanted) => ReportedService(Target as Client, ServiceKey(Wanted)),
       ProvenRoom,
     },
@@ -621,7 +638,7 @@ Manager.ControlClientApplication = (UUID: string, Request: ApplicationControlReq
     {
       // As above.
       io: io as unknown as ApplicationControlIO,
-      GetClient: (ID: string) => ClientManager.Get(ID),
+      GetClient: GetControllableClient,
       GetApplication: (Target, Name) => ViewedApplication(Target as Client, Name),
       ProvenRoom,
     },

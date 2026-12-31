@@ -63,6 +63,7 @@ import {
   RenderFogMacButton,
   RenderMacList,
 } from './client-info-edit-wol';
+import { RefreshClientInfoOutdated } from './client-info-outdated';
 import {
   RenderActions,
   ResetActionRows,
@@ -154,6 +155,7 @@ export function UnmountClientInfoEditor(): void {
  * the read-only view must show what is saved, not what was half-typed.
  */
 export function ApplyClientInfoEditMode(): void {
+  RefreshClientInfoOutdated();
   // Nothing mounted: the modal is showing something else, which owns the class.
   if (!Mounted) return;
   const Next = CanEdit();

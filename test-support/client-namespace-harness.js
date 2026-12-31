@@ -129,6 +129,7 @@ async function setup({
   fileTransfer,
   elevation,
   executions,
+  clients = { IsOutdated: () => false },
   loaded = Promise.resolve(),
 } = {}) {
   const state = { mode, lookupFails: false, token: 'server-token-1', keysUnreadable: false };
@@ -207,15 +208,14 @@ async function setup({
           SetIntegratedState: async (...said) => [calls.integrated.push(['state', ...said])],
           NoteHeartbeatSource: () => {},
           ForgetHeartbeatSource: () => {},
-          Disconnected: async (uuid, options) => {
-            calls.disconnected.push([uuid, options]);
-          },
+          Disconnected: async (...said) => void calls.disconnected.push(said),
           NoteNewEncryptionKey: async (...said) => [null, !!calls.newKey.push(said)],
           SetEncryptionKeyChange: async (...said) => [null, !!calls.keyChange.push(said)],
+          ...clients,
         },
       },
       '../IdentifyManager': { Manager: { HandleDisconnect: async () => {} } },
-      '../ScriptManager': { Manager: { GetScripts: async () => [] } },
+      '../ScriptManager': { Manager: { GetScriptsForClients: async () => [] } },
       '../ScriptExecutionManager': { Manager: executions || {} },
       '../ServerIdentity': { Manager: { GetIdentityToken: () => state.token } },
     },

@@ -123,7 +123,9 @@ export async function HandleClientUpdated(Client: AlertEntityLike) {
   await settleDegradedState(
     Key,
     Current,
-    !!Client.Degraded,
+    // An outdated client is amber until it is updated. That is no fault of its
+    // machine, and not one to be alerted to with every start of the server.
+    !!Client.Degraded && !Client.Outdated,
     () => ({
       ...ClientBase(),
       TriggerType: TRIGGERS.CLIENT_DEGRADED,

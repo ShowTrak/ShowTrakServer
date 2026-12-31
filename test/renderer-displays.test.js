@@ -56,10 +56,9 @@ function client(overrides = {}) {
   return { UUID: 'c1', Online: true, Version: '3.21.0', DisplayList: [view()], ...overrides };
 }
 
-test('section state: outdated, offline, ok', () => {
-  assert.equal(Lib.GetDisplaySectionState(client(), false), 'outdated');
-  assert.equal(Lib.GetDisplaySectionState(client({ Online: false }), true), 'offline');
-  assert.equal(Lib.GetDisplaySectionState(client(), true), 'ok');
+test('section state: offline, ok', () => {
+  assert.equal(Lib.GetDisplaySectionState(client({ Online: false })), 'offline');
+  assert.equal(Lib.GetDisplaySectionState(client()), 'ok');
   // Offline, only the critical baselines are listed.
   const offline = client({
     Online: false,
@@ -254,11 +253,7 @@ test('a critical card carries its conditions table and issues', () => {
   assert.match(html, /is-mismatch-critical/);
 });
 
-test('messages: outdated, offline, none reported', () => {
-  assert.match(
-    Displays.BuildDisplaySectionHtml(client(), 'outdated'),
-    /Display Monitoring Unavailable/
-  );
+test('messages: offline, none reported', () => {
   assert.match(
     Displays.BuildDisplaySectionHtml(client({ Online: false }), 'offline'),
     /Client Offline/

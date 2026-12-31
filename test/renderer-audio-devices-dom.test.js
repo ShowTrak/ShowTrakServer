@@ -70,16 +70,16 @@ test('RenderClientInfoAudio rebuilds on a structural change and patches levels o
   assert.match(inputs.htmlValue, /SHOWTRAK_AUDIO_CARD/);
 });
 
-test('an outdated client shows an unsupported message in both sections', () => {
+test('a client that has not reported yet says so in both sections, until they are cleared', () => {
   const outputs = node();
   const inputs = node();
   installDom({
     '#SHOWTRAK_CLIENT_INFO_AUDIO_OUTPUTS': outputs,
     '#SHOWTRAK_CLIENT_INFO_AUDIO_INPUTS': inputs,
   });
-  Audio.RenderClientInfoAudio(client({ Version: '3.20.0' }));
-  assert.match(inputs.htmlValue, /Audio Inputs Unsupported/);
-  assert.match(outputs.htmlValue, /Audio Outputs Unsupported/);
+  Audio.RenderClientInfoAudio(client({ AudioDevices: null }));
+  assert.match(inputs.htmlValue, /Waiting for Audio Inputs/);
+  assert.match(outputs.htmlValue, /Waiting for Audio Outputs/);
 
   Audio.ClearClientInfoAudio();
   for (const list of [inputs, outputs]) {

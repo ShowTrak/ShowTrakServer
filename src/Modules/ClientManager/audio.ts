@@ -25,7 +25,6 @@ import type {
 } from '@showtrak/protocol';
 import { AsRecord } from './normalizers';
 import type { CriticalKind } from './critical-kind';
-import { IsVersionAtLeast } from '../../common/client-version';
 
 /** DegradedWarnings entries, one per kind of fault (several kinds share one). */
 export const AUDIO_WARNINGS: Record<AudioIssueKind, string> = {
@@ -553,12 +552,6 @@ export function AudioPlatformLabel(Platform: string | null | undefined): string 
   if (Platform === 'linux') return 'Linux';
   return Platform || 'this operating system';
 }
-
-/**
- * Whether a reported client version is at least `Minimum`. An unparseable version
- * is treated as too old (see src/common/client-version).
- */
-export const IsClientVersionAtLeast = IsVersionAtLeast;
 
 /** Audio endpoints monitored by endpoint id (see ./critical-kind). */
 export const AUDIO_KIND: CriticalKind<CriticalAudioDevice> = {

@@ -55,14 +55,9 @@ function client(overrides = {}) {
   };
 }
 
-test('section state: an old client that never reported is unsupported; one that did is shown', () => {
+test('section state: what was reported, or why there is nothing', () => {
   assert.equal(Lib.GetStorageSectionState(client()), 'ok');
-  assert.equal(
-    Lib.GetStorageSectionState(client({ Version: '3.27.1', StorageStatus: undefined })),
-    'outdated'
-  );
-  // A development build reporting an older version number is still believed.
-  assert.equal(Lib.GetStorageSectionState(client({ Version: '3.27.1' })), 'ok');
+  assert.equal(Lib.GetStorageSectionState(client({ StorageStatus: undefined })), 'waiting');
   assert.equal(
     Lib.GetStorageSectionState(
       client({ StorageStatus: { SampledAt: null, Status: null, Volumes: [] } })
@@ -79,10 +74,6 @@ test('section state: an old client that never reported is unsupported; one that 
   });
   assert.equal(Lib.GetStorageSectionState(Unsupported), 'unsupported');
   assert.equal(Lib.StorageSectionMessage('unsupported', Unsupported).Body, 'Nope');
-  assert.match(
-    Lib.StorageSectionMessage('outdated', client({ Version: '3.27.1' })).Body,
-    /needs ShowTrak Client 3\.28\.0 or later \(this client runs 3\.27\.1\)/
-  );
 });
 
 test('card wording: label as title, mount point and details as subtitle, usage as a bar', () => {

@@ -13,34 +13,17 @@ import type {
   AudioTransport,
   ClientView,
 } from '@showtrak/protocol';
-import {
-  IsVersionAtLeast,
-  MINIMUM_AUDIO_MONITORING_VERSION,
-} from '../../../../common/client-version';
-
-/**
- * The first ShowTrak Client release with audio monitoring. Older clients have no
- * audio monitor at all, so their section reads as unsupported.
- */
-export { MINIMUM_AUDIO_MONITORING_VERSION };
-export const MINIMUM_AUDIO_VERSION_LABEL = MINIMUM_AUDIO_MONITORING_VERSION.join('.');
-
-/** Whether `Version` (e.g. "3.21.0", "v3.22.1-beta") is at least `Minimum`. */
-export { IsVersionAtLeast };
 
 /**
  * Which overall message the section shows:
- *  - `outdated`: the client predates audio monitoring; the whole section is
- *    unsupported, no lists, no controls;
- *  - `waiting`: a capable client that has not reported yet (just connected);
+ *  - `waiting`: a client that has not reported yet (just connected);
  *  - `offline`: nothing live to show beyond the critical baselines;
  *  - `unsupported` / `error`: the client tried and its platform said no;
  *  - `ok`: render the endpoints.
  */
-export type AudioSectionState = 'outdated' | 'waiting' | 'offline' | 'unsupported' | 'error' | 'ok';
+export type AudioSectionState = 'waiting' | 'offline' | 'unsupported' | 'error' | 'ok';
 
 export function GetAudioSectionState(Client: ClientView): AudioSectionState {
-  if (!IsVersionAtLeast(Client.Version, MINIMUM_AUDIO_MONITORING_VERSION)) return 'outdated';
   if (!Client.Online) return 'offline';
   const View = Client.AudioDevices;
   if (!View || View.SampledAt === null || View.SampledAt === undefined) return 'waiting';
@@ -85,13 +68,6 @@ export function AudioSectionMessage(
   const Title = AudioDirectionTitle(Direction);
   const Plural = `${Direction}s`;
   switch (State) {
-    case 'outdated':
-      return {
-        Title: `${Title} Unsupported`,
-        Body: `Audio monitoring needs ShowTrak Client ${MINIMUM_AUDIO_VERSION_LABEL} or later${
-          Client.Version ? ` (this client runs ${Client.Version})` : ''
-        }. Update the client to monitor and control its audio ${Plural}.`,
-      };
     case 'waiting':
       return {
         Title: `Waiting for ${Title}`,

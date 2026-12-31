@@ -1,4 +1,3 @@
-// Client
 // In-memory representation of a connected ShowTrak client.
 import type {
   ClientDuplicateIdentityView,
@@ -55,6 +54,7 @@ import type {
   RunningApplicationItem,
 } from '@showtrak/protocol';
 import type { ClientKeyChangeView, ClientNewKeyView } from '../../common/key-change';
+import { IsOutdatedClient } from '../../common/client-support';
 import { EmptyAudioView, EmptyObservedAudio, type ObservedAudio } from './audio';
 import type { DisplayViewEntry } from './display';
 import type { CriticalApplicationEntry } from './applications';
@@ -141,6 +141,8 @@ class Client {
   ResourceAlarms: ClientResourceAlarm[] = [];
   Degraded: boolean = false;
   DegradedWarnings: string[] = [];
+  // Older than this server supports (common/client-support); known while offline too.
+  Outdated: boolean = false;
   // Online, inside the start-up window, and holding at least one inferred fault
   // (see CLIENT_STARTUP_GRACE_MS). Distinct from Degraded on purpose: the tile
   // reads "Starting Up" rather than claiming either health or a fault.
@@ -152,14 +154,11 @@ class Client {
 
   // Telemetry evidence gates (RAM-only).
   //
-  // Every critical-hardware guard works by comparing what the client HAS
-  // reported against what it is expected to have. A client reports nothing at
-  // the instant it connects: its heartbeat lands first and the USB, display and
-  // application reports follow one second apart (see the client's on-connect
-  // sequence). Treating that gap as "the devices are gone" marked every client
-  // degraded for the first few seconds of every connection, and at server
-  // start, with the whole rig connecting at once, that arrived as a wave of
-  // alerts for faults that never existed.
+  // Every critical-hardware guard compares what the client HAS reported with
+  // what it is expected to have. A client reports nothing at the instant it
+  // connects: its heartbeat lands first, the USB, display and application
+  // reports follow one second apart. Treating that gap as "the devices are
+  // gone" would mark every client degraded at the start of every connection.
   //
   // These flags record whether each domain was observed on THIS connection (they
   // reset on disconnect), so an unreported one is skipped rather than assumed
@@ -323,6 +322,7 @@ class Client {
     this.Timestamp = Data.Timestamp;
 
     this.LastSeen = Date.now();
+    this.Outdated = IsOutdatedClient(this);
   }
 
   // RAM-only fields and notifications

@@ -113,8 +113,6 @@ export function BuildStorageSectionHtml(Client: ClientView, State: StorageSectio
     const Message = StorageSectionMessage(State, Client);
     Html.push(MessageCard(Message.Title, Message.Body));
   }
-  // An old client has nothing to list and nothing can be monitored on it.
-  if (State === 'outdated') return Html.join('');
   const Volumes = StorageVolumesOf(Client);
   if (State === 'ok' && !Volumes.length) {
     Html.push(MessageCard('No Volumes', 'This client reports no mounted volumes.'));

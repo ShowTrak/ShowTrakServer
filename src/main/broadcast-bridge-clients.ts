@@ -295,7 +295,9 @@ async function ClientUpdated(Client: BroadcastClient): Promise<void> {
   recordClientServiceHistorySamples(Client);
 
   const UUID = Client && Client.UUID ? Client.UUID : null;
-  const IsOnline = !!(Client && Client.Online);
+  // An outdated client gets no scripts until it is updated, so that is when it
+  // comes online as far as they are concerned.
+  const IsOnline = !!(Client && Client.Online && !Client.Outdated);
   if (UUID) {
     const WasOnline = LastOnlineStateByUUID.get(UUID);
     LastOnlineStateByUUID.set(UUID, IsOnline);

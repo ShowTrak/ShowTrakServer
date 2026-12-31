@@ -222,6 +222,73 @@
   display: none !important;
 }
 
+/* An outdated client: only the ways to update it, in a window as high as they
+   are (see client-info-outdated.ts). */
+#SHOWTRAK_CLIENT_INFO .modal-body.is-tabbed.is-outdated {
+  height: auto;
+}
+
+.modal-body.is-outdated > .client-info-layout,
+.modal-body.is-outdated > #CLIENT_INFO_SAVE {
+  display: none !important;
+}
+
+.client-info-outdated {
+  display: grid;
+  gap: 8px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.client-info-outdated.d-none {
+  display: none;
+}
+
+.client-info-outdated-hero,
+.client-info-outdated-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: var(--inner-r);
+  background: var(--surface-ghost);
+}
+
+.client-info-outdated-hero {
+  background: rgb(var(--warning-soft-rgb) / 0.12);
+}
+
+.client-info-outdated-hero > .bi {
+  flex: 0 0 auto;
+  font-size: 1.6rem;
+  color: rgb(var(--warning-soft-rgb));
+}
+
+.client-info-outdated-title,
+.client-info-outdated-row-label {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.client-info-outdated-text,
+.client-info-outdated-row-detail,
+.client-info-outdated-hint {
+  font-size: var(--fs-md);
+  color: var(--text-soft);
+}
+
+.client-info-outdated-row-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.client-info-outdated-row > .btn {
+  flex: 0 0 auto;
+}
+
+.client-info-outdated-hint {
+  text-align: center;
+}
+
 /* Two machines connected as this one client. Shaped like the read-only fields
    around it (borderless, the same corners and padding, a small label over
    the value), tinted with the warning colour. Said in full and

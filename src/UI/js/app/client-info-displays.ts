@@ -96,14 +96,8 @@ function DisplayCard(Display: ClientDisplayView): string {
     </div>`;
 }
 
-/** The section markup for a client. Pure: a function of the client and its support. */
+/** The section markup for a client. Pure: a function of the client and its state. */
 export function BuildDisplaySectionHtml(Client: ClientView, State: DisplaySectionState): string {
-  if (State === 'outdated') {
-    return MessageCard(
-      'Display Monitoring Unavailable',
-      'Display monitoring is only available in ShowTrak Client 3.8.0 and above.'
-    );
-  }
   const Html: string[] = [];
   const Displays = VisibleDisplays(Client, State);
   if (State === 'offline') {
@@ -120,9 +114,9 @@ export function BuildDisplaySectionHtml(Client: ClientView, State: DisplaySectio
 }
 
 /** Render the section, rebuilt only when what it shows changes. */
-export function RenderClientInfoDisplays(Client: ClientView, Supported: boolean): void {
+export function RenderClientInfoDisplays(Client: ClientView): void {
   const $List = $(DISPLAY_LIST);
-  const State = GetDisplaySectionState(Client, Supported);
+  const State = GetDisplaySectionState(Client);
   const Key = DisplayRenderKey(Client, State);
   if (($List.attr('data-render-key') || '') === Key) return;
   $List.html(BuildDisplaySectionHtml(Client, State));

@@ -54,11 +54,15 @@ type TargetableScript = {
   Elevated?: boolean;
 };
 
+/** A client as the targeting rules read it. */
+type TargetableClient = Pick<ClientView, 'UUID' | 'GroupID' | 'OperatingSystem' | 'Outdated'>;
+
 /**
  * Whether a script can run on this client at all: it must be enabled, its OS
- * must be supported AND the whitelist must admit it.
+ * must be supported AND the whitelist must admit it. An outdated client is sent
+ * no scripts until it is updated.
  *
- * All three are required. Dropping any produces a menu entry the author has
+ * All of them are required. Dropping any produces a menu entry the author has
  * switched off, one that fails on execution (wrong OS), or one that runs
  * somewhere it was explicitly restricted away from. The catalog always sets
  * isEnabled (false for a script whose Script.json failed to parse), so only an
@@ -66,11 +70,11 @@ type TargetableScript = {
  */
 export function IsScriptTargetable(
   Script: TargetableScript,
-  Client: Pick<ClientView, 'UUID' | 'GroupID' | 'OperatingSystem'> | null | undefined,
+  Client: TargetableClient | null | undefined,
   Tags?: TagView[] | null
 ): boolean {
   if (Script && Script.isEnabled === false) return false;
-  if (!Client || !Client.OperatingSystem) return false;
+  if (!Client || !Client.OperatingSystem || Client.Outdated) return false;
   const Compatible = Array.isArray(Script && Script.CompatiblePlatforms)
     ? (Script.CompatiblePlatforms as string[])
     : [];
@@ -86,7 +90,7 @@ export function IsScriptTargetable(
  */
 export function ResolveScriptTargets(
   Script: TargetableScript,
-  Clients: Array<Pick<ClientView, 'UUID' | 'GroupID' | 'OperatingSystem'>> | null | undefined,
+  Clients: TargetableClient[] | null | undefined,
   Tags?: TagView[] | null
 ): string[] {
   return (Array.isArray(Clients) ? Clients : [])
@@ -98,6 +102,7 @@ export function ResolveScriptTargets(
 export type ScriptSkipReason =
   | 'Disabled'
   | 'Unsupported'
+  | 'Outdated'
   | 'Offline'
   | 'Client too old'
   | 'No admin helper'
@@ -118,8 +123,7 @@ const ELEVATION_SKIP_WORDS: Record<ElevationBlockReason, ScriptSkipReason> = {
 };
 
 /** A client as the skip rules read it. */
-type SkippableClient = Pick<ClientView, 'UUID' | 'GroupID' | 'OperatingSystem' | 'Online'> &
-  ElevationSubject;
+type SkippableClient = TargetableClient & Pick<ClientView, 'Online'> & ElevationSubject;
 
 /**
  * Why a script won't run on a client, or null when it will.
@@ -143,6 +147,7 @@ export function GetScriptSkipReason(
     return 'Unsupported';
   }
   if (!IsClientWhitelisted(Script && Script.Whitelist, Client, Tags)) return 'Disabled';
+  if (Client.Outdated) return 'Outdated';
   if (!Client.Online) return 'Offline';
   if (Script && Script.Elevated === true) {
     const Block = GetElevationBlockReason(Client);

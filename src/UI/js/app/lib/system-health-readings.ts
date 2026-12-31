@@ -13,15 +13,7 @@ import type {
   TemperaturesSnapshot,
   ThermalState,
 } from '@showtrak/protocol';
-import { AudioPlatformLabel, IsVersionAtLeast } from './audio-devices';
-import { MINIMUM_SYSTEM_HEALTH_VERSION } from '../../../../common/client-version';
-
-/**
- * The first ShowTrak Client release that reports battery/mains, sleep and
- * resume, temperatures, hung applications and the foreground application.
- */
-export { MINIMUM_SYSTEM_HEALTH_VERSION };
-export const MINIMUM_SYSTEM_HEALTH_VERSION_LABEL = MINIMUM_SYSTEM_HEALTH_VERSION.join('.');
+import { AudioPlatformLabel } from './audio-devices';
 
 // --- Uptime ---------------------------------------------------------------------
 
@@ -152,17 +144,15 @@ export function IsAlarmActive(Client: ClientView, Key: ClientResourceAlarmKey): 
 
 /**
  * Which overall message a power or temperature section shows, on the audio
- * section's rules: `outdated` (client predates it), `waiting`, `offline`,
+ * section's rules: `waiting`, `offline`,
  * `unsupported` / `error` (the client tried and its platform said no), `ok`.
  */
-export type HealthSectionState =
-  'outdated' | 'waiting' | 'offline' | 'unsupported' | 'error' | 'ok';
+export type HealthSectionState = 'waiting' | 'offline' | 'unsupported' | 'error' | 'ok';
 
 function SectionState(
   Client: ClientView,
   Snapshot: PowerStatusSnapshot | TemperaturesSnapshot | null | undefined
 ): HealthSectionState {
-  if (!IsVersionAtLeast(Client.Version, MINIMUM_SYSTEM_HEALTH_VERSION)) return 'outdated';
   if (!Client.Online) return 'offline';
   if (!Snapshot) return 'waiting';
   if (Snapshot.Status.State === 'unsupported') return 'unsupported';
@@ -189,13 +179,6 @@ export function HealthSectionMessage(
   const Noun = Domain === 'power' ? 'Power' : 'Temperatures';
   const What = Domain === 'power' ? 'battery, mains power and sleep' : 'temperatures';
   switch (State) {
-    case 'outdated':
-      return {
-        Title: `${Noun} Unsupported`,
-        Body: `Monitoring ${What} needs ShowTrak Client ${MINIMUM_SYSTEM_HEALTH_VERSION_LABEL} or later${
-          Client.Version ? ` (this client runs ${Client.Version})` : ''
-        }. Update the client to monitor it.`,
-      };
     case 'waiting':
       return {
         Title: `Waiting for ${Noun}`,

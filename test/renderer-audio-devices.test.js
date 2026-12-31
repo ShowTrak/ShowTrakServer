@@ -28,30 +28,6 @@ const {
 
 // --- lib/audio-devices.ts -------------------------------------------------------
 
-test('an outdated client reads as unsupported, whatever else it carries', () => {
-  for (const Version of ['3.20.0', '3.20.99', '2.0.0', null, '', 'dev']) {
-    assert.equal(Lib.GetAudioSectionState(client({ Version })), 'outdated', String(Version));
-  }
-  // Even offline: the version is what decides, not whether it is connected.
-  assert.equal(Lib.GetAudioSectionState(client({ Version: '3.19.0', Online: false })), 'outdated');
-  const message = Lib.AudioSectionMessage('outdated', client({ Version: '3.20.0' }), 'input');
-  assert.equal(message.Title, 'Audio Inputs Unsupported');
-  assert.match(
-    message.Body,
-    /needs ShowTrak Client 3\.21\.0 or later \(this client runs 3\.20\.0\)/
-  );
-  assert.match(message.Body, /control its audio inputs\.$/);
-  assert.equal(
-    Lib.AudioSectionMessage('outdated', client({ Version: '3.20.0' }), 'output').Title,
-    'Audio Outputs Unsupported'
-  );
-  assert.doesNotMatch(
-    Lib.AudioSectionMessage('outdated', client({ Version: null }), 'input').Body,
-    /runs/
-  );
-  assert.equal(Lib.MINIMUM_AUDIO_VERSION_LABEL, '3.21.0');
-});
-
 test('the section state follows the client and its last report', () => {
   assert.equal(Lib.GetAudioSectionState(client()), 'ok');
   assert.equal(Lib.GetAudioSectionState(client({ Version: 'v4.0.1' })), 'ok');
@@ -357,11 +333,4 @@ test('timeline live state never paints what was not observed', () => {
     live({ Issues: [{ Message: 'Muted' }, { Message: '2 channels (expected 64)' }] }),
     { State: 'DEGRADED', Label: 'Muted; 2 channels (expected 64)' }
   );
-});
-
-test('IsVersionAtLeast compares numerically and fails closed', () => {
-  assert.equal(Lib.IsVersionAtLeast('3.21.0', [3, 21, 0]), true);
-  assert.equal(Lib.IsVersionAtLeast('3.100.0', [3, 21, 0]), true);
-  assert.equal(Lib.IsVersionAtLeast('3.9.9', [3, 21, 0]), false);
-  assert.equal(Lib.IsVersionAtLeast(undefined, [3, 21, 0]), false);
 });

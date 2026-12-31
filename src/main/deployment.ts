@@ -127,6 +127,8 @@ async function ResolveOutOfDateDeploymentTargets(TargetUUIDs: string[], Force: b
       SkippedIntegratedTargets.push(UUID);
       continue;
     }
+    // Gets them once it is updated: see ClientUpdated in ./broadcast-bridge-clients.
+    if (Client.Outdated) continue;
 
     const ClientFingerprint =
       typeof Client.ScriptsFingerprint === 'string' ? Client.ScriptsFingerprint.trim() : '';

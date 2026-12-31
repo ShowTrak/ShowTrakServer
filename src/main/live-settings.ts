@@ -84,7 +84,7 @@ function StartKeepAwake(): void {
   Logger.log('Keeping the server and display awake.');
 }
 
-// Background check-and-download of app updates; installs on the next restart.
+// Background checks for app updates. They only tell: the operator starts the download.
 async function ApplyAutomaticUpdates(): Promise<void> {
   const Enabled = await SettingsManager.GetValue('SYSTEM_AUTO_UPDATE_ENABLED');
   AppUpdater.SetUpdateChannel(await SettingsManager.GetValue('SYSTEM_UPDATE_CHANNEL'));

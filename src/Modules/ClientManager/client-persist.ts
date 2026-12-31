@@ -8,6 +8,7 @@ import { Manager as BroadcastManager } from '../Broadcast';
 import { Ok, Fail } from '../Utils';
 import { TRIGGERS } from '../AlertsManager/triggers';
 import type { Client } from './client';
+import { RefreshOutdated } from './client-connection';
 
 const Logger = CreateLogger('ClientManager');
 
@@ -32,6 +33,9 @@ type PersistedField =
   | 'RunOnLaunchScriptID'
   | 'RunOnLaunchDelaySeconds'
   | 'OfflineGraceSeconds';
+
+// What a client is judged to be outdated by (common/client-support).
+const DECIDES_SUPPORT = new Set<PersistedField>(['Version', 'OperatingSystem']);
 
 // Persist one column, translating the DB tuple to a manager Result. A failed
 // write returns Fail so the calling setter can roll back its RAM mutation and
@@ -67,9 +71,12 @@ export async function SetPersistedField<Field extends PersistedField>(
   if (Target[Field] === Value) return Ok<void>();
   const Previous = Target[Field];
   Target[Field] = Value;
+  // At once: what a new version means must not wait for the disk.
+  if (DECIDES_SUPPORT.has(Field)) RefreshOutdated(Target);
   const [Err] = await Target._persistColumn(Field, Value, Options);
   if (Err) {
     Target[Field] = Previous;
+    if (DECIDES_SUPPORT.has(Field)) RefreshOutdated(Target);
     Logger.error(`Failed to update client ${Noun}`);
     return Fail(Err);
   }

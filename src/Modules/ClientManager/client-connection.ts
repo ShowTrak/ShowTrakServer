@@ -4,6 +4,7 @@
 // client's own state and actions. The Client's methods are thin wrappers over
 // these.
 import type { ClientEncryptionBlock, IntegratedAction } from '@showtrak/protocol';
+import { IsOutdatedClient } from '../../common/client-support';
 import { CreateLogger } from '../Logger';
 import { Manager as BroadcastManager } from '../Broadcast';
 import {
@@ -18,6 +19,52 @@ import type { Client } from './client';
 
 const Logger = CreateLogger('ClientManager');
 
+// Forget what the client reported about its machine: that connection has ended, or
+// it turned out to be a client whose reports are not used (RefreshOutdated).
+function RetireEvidence(Target: Client): void {
+  ReportSignatures.delete(Target);
+  Target._clearStartupGraceTimer();
+  Target.HasUSBTelemetry = false;
+  Target._rebuildUSBDeviceView(false);
+  Target.HasDisplayTelemetry = false;
+  Target._rebuildDisplayView(false);
+  Target.HasApplicationTelemetry = false;
+  ApplicationListReceived.delete(Target);
+  LastGoodApplications.delete(Target);
+  RetireApplicationControl(Target);
+  LastGoodAudio.delete(Target);
+  Target.HasPowerTelemetry = false;
+  Target.HasTemperatureTelemetry = false;
+  Target.HasAudioTelemetry = false;
+  // Rebuild so a critical endpoint stops reading as "missing" now that the
+  // evidence for it has gone; it reads as not reported until the next session.
+  Target._rebuildAudioView(false);
+  Target.HasNetworkTelemetry = false;
+  Target._rebuildNetworkView(false);
+  Target.HasStorageTelemetry = false;
+  Target._rebuildStorageView(false);
+  RetireServices(Target);
+  // A threshold says nothing about a machine that is not reporting, so the
+  // alarms stand down rather than ride out the outage. The next session
+  // re-proves them: a CPU still pegged after a reconnect re-raises once it
+  // has been over for the sustain window again.
+  Target._resetResourceAlarms();
+}
+
+/**
+ * Whether the client is older than this server supports, judged again: its
+ * version, or what it is (an SDK app says so after its first heartbeat), was
+ * just set. What it reported before that was known is forgotten.
+ */
+export function RefreshOutdated(Target: Client): void {
+  const Outdated = IsOutdatedClient(Target);
+  if (Target.Outdated === Outdated) return;
+  Target.Outdated = Outdated;
+  if (Outdated) RetireEvidence(Target);
+  Target._refreshClientHealthState();
+  if (Target.Online) BroadcastManager.emit('ClientUpdated', Target);
+}
+
 export function ApplyOnline(Target: Client, Online: boolean) {
   if (Target.Online === Online) return;
   Target.Online = Online;
@@ -31,33 +78,7 @@ export function ApplyOnline(Target: Client, Online: boolean) {
     Target.OnlineSince = null;
     // Its next connection says which scripts it holds. Until then it is not known.
     Target.ScriptsFingerprint = null;
-    ReportSignatures.delete(Target);
-    Target._clearStartupGraceTimer();
-    Target.HasUSBTelemetry = false;
-    Target._rebuildUSBDeviceView(false);
-    Target.HasDisplayTelemetry = false;
-    Target._rebuildDisplayView(false);
-    Target.HasApplicationTelemetry = false;
-    ApplicationListReceived.delete(Target);
-    LastGoodApplications.delete(Target);
-    RetireApplicationControl(Target);
-    LastGoodAudio.delete(Target);
-    Target.HasPowerTelemetry = false;
-    Target.HasTemperatureTelemetry = false;
-    Target.HasAudioTelemetry = false;
-    // Rebuild so a critical endpoint stops reading as "missing" now that the
-    // evidence for it has gone; it reads as not reported until the next session.
-    Target._rebuildAudioView(false);
-    Target.HasNetworkTelemetry = false;
-    Target._rebuildNetworkView(false);
-    Target.HasStorageTelemetry = false;
-    Target._rebuildStorageView(false);
-    RetireServices(Target);
-    // A threshold says nothing about a machine that is not reporting, so the
-    // alarms stand down rather than ride out the outage. The next session
-    // re-proves them: a CPU still pegged after a reconnect re-raises once it
-    // has been over for the sustain window again.
-    Target._resetResourceAlarms();
+    RetireEvidence(Target);
   }
   Target._refreshClientHealthState();
   Logger.debug(`Client ${Target.UUID} Online updated to ${Online}`);
@@ -137,5 +158,6 @@ export function ApplyScriptsFingerprint(Target: Client, ScriptsFingerprint: unkn
 export function ApplyIntegratedActions(Target: Client, Actions: IntegratedAction[]) {
   Target.Integrated = true;
   Target.IntegratedActions = Array.isArray(Actions) ? Actions : [];
+  RefreshOutdated(Target);
   BroadcastManager.emit('ClientUpdated', Target);
 }

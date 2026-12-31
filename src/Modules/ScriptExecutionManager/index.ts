@@ -1,6 +1,7 @@
 // ScriptExecutionManager
 // - Tracks execution requests (internal tasks or client scripts)
 // - Provides queue semantics with timeouts and progress updates
+import { OUTDATED_CLIENT_MESSAGE } from '../../common/client-support';
 import { CreateLogger } from '../Logger';
 import type { Client } from '../ClientManager/client';
 import {
@@ -93,9 +94,7 @@ function LogOf(Request: ScriptExecution): ExecutionLog {
 // and a Node timer handle (TimeoutHandle); neither survives Electron's
 // structured-clone IPC (or the Web UI socket), so anything pushed to a renderer
 // MUST go through this plain-object projection instead of the raw entry.
-//
-// Project a live execution to its renderer-safe shape. Reads defensively because
-// the value arrives at the push boundary through the untyped broadcast bus.
+// Reads defensively: the value arrives here through the untyped broadcast bus.
 function ToPublicScriptExecution(Exec: ScriptExecution): ScriptExecutionView {
   const C = Exec.Client;
   return {
@@ -130,6 +129,7 @@ function NormalizeClientPlatformKey(Client: Client): string | null {
 }
 
 function ResolveDispatchBlockReason(Script: DispatchableScript, Client: Client): string | null {
+  if (Client.Outdated) return OUTDATED_CLIENT_MESSAGE;
   // The client may still hold the last version that worked. That is not the one asked for.
   const Broken = DescribeBrokenScript(Script);
   if (Broken) return `Not started: ${Broken}`;

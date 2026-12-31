@@ -49,6 +49,7 @@ interface SettingRow {
 export function GetClientStatusDisplayText(Client: Partial<ClientView> | null | undefined): string {
   if (Client && Client.Identifying) return 'Identifying';
   if (Client && Client.Online) {
+    if (Client.Outdated) return 'Outdated';
     if (Client.Degraded) return 'Degraded';
     return Client.Initialising ? 'Starting Up' : 'Online';
   }
@@ -220,6 +221,7 @@ export function GetClientCompactStatusLabel(
 ): string {
   if (Client && Client.Identifying) return 'Identifying';
   if (Client && Client.Online) {
+    if (Client.Outdated) return 'Outdated';
     if (Client.Degraded) return 'Degraded';
     // A machine that connected seconds ago with its show software still
     // launching is neither healthy nor faulty yet, and saying "Online" would

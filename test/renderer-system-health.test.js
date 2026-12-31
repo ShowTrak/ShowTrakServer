@@ -80,7 +80,6 @@ test('an alarm reads as what, how much, against what, and for how long', () => {
 });
 
 test('power and temperature sections say why there is nothing to show', () => {
-  assert.equal(Lib.GetPowerSectionState(client({ Version: '3.21.0' })), 'outdated');
   assert.equal(Lib.GetPowerSectionState(client({ Online: false })), 'offline');
   assert.equal(Lib.GetPowerSectionState(client()), 'waiting');
   const Unsupported = client({
@@ -96,10 +95,6 @@ test('power and temperature sections say why there is nothing to show', () => {
     Title: 'Temperatures Not Available',
     Body: 'Monitoring temperatures is not available on Windows.',
   });
-  assert.match(
-    Lib.HealthSectionMessage('outdated', client({ Version: '3.21.0' }), 'power').Body,
-    /needs ShowTrak Client 3\.22\.0 or later \(this client runs 3\.21\.0\)/
-  );
 });
 
 test('the power details add time remaining and sleep/wake to what the conditions show', () => {
@@ -237,12 +232,6 @@ test('power conditions the machine cannot report read as unsupported', () => {
       ['ChargingBelowPercent', false, 'Unsupported'],
     ]
   );
-});
-
-test('an old client cannot be monitored on power, and says why', () => {
-  const Card = Lib.SystemCheckCardFor(client({ Version: '3.21.0' }), 'power');
-  assert.equal(Card.CanMonitor, false);
-  assert.match(Card.Note.Body, /needs ShowTrak Client 3\.22\.0/);
 });
 
 test('the thermal card offers a thermal-state picker on a Mac', () => {

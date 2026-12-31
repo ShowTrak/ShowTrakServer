@@ -15,7 +15,7 @@ import type {
 } from '@showtrak/protocol';
 import { ArrayOrEmpty } from '@showtrak/protocol/common';
 import { GetServiceControlBlock } from '../../../../common/service-control';
-import { IsVersionAtLeast } from './audio-devices';
+import { IsVersionAtLeast } from '../../../../common/client-version';
 import {
   CONTROL_WORDS,
   ControlledClientName,

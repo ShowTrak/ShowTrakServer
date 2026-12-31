@@ -168,8 +168,8 @@ test('ListReleases normalizes each release to the option shape', async () => {
     statusCode: 200,
     body: JSON.stringify([
       {
-        tag_name: 'v3.14.0',
-        name: 'Release 3.14.0',
+        tag_name: 'v3.31.0',
+        name: 'Release 3.31.0',
         published_at: '2026-07-01T00:00:00Z',
         prerelease: false,
       },
@@ -178,8 +178,8 @@ test('ListReleases normalizes each release to the option shape', async () => {
 
   assert.deepEqual(await UpdateManager.ListReleases(), [
     {
-      tag: 'v3.14.0',
-      name: 'Release 3.14.0',
+      tag: 'v3.31.0',
+      name: 'Release 3.31.0',
       publishedAt: '2026-07-01T00:00:00Z',
       prerelease: false,
       selectable: true,
@@ -188,27 +188,27 @@ test('ListReleases normalizes each release to the option shape', async () => {
 });
 
 test('ListReleases drops drafts, tagless entries and builds below the minimum', async () => {
-  // Clients older than 3.4.0 cannot LAN-update, so offering those builds would
-  // give the operator a deployment that silently does nothing.
+  // A build older than this server supports would leave the client it is
+  // installed on outdated.
   routes.set(RELEASES_URL, {
     statusCode: 200,
     body: JSON.stringify([
-      { tag_name: 'v3.14.0' },
-      { tag_name: 'v3.4.0' }, // exactly the minimum: kept
-      { tag_name: 'v3.3.9' }, // below: dropped
+      { tag_name: 'v3.31.0' },
+      { tag_name: 'v3.30.0' }, // exactly the minimum: kept
+      { tag_name: 'v3.29.9' }, // below: dropped
       { tag_name: 'v2.9.9' }, // below: dropped
-      { tag_name: 'v3.15.0', draft: true }, // draft: dropped
+      { tag_name: 'v3.32.0', draft: true }, // draft: dropped
       { tag_name: '' }, // tagless: dropped
       { name: 'no tag at all' }, // tagless: dropped
       { tag_name: 'not-a-version' }, // unparseable: dropped
-      { tag_name: 'v3.14' }, // not a full triple: dropped
+      { tag_name: 'v3.31' }, // not a full triple: dropped
       null,
     ]),
   });
 
   assert.deepEqual(
     (await UpdateManager.ListReleases()).map((R) => R.tag),
-    ['v3.14.0', 'v3.4.0']
+    ['v3.31.0', 'v3.30.0']
   );
 });
 
@@ -216,20 +216,20 @@ test('ListReleases keeps pre-releases, flags them and sorts newest version first
   routes.set(RELEASES_URL, {
     statusCode: 200,
     body: JSON.stringify([
-      { tag_name: 'v3.14.0' },
-      { tag_name: 'v3.15.0-beta.1' }, // a pre-release by its version
-      { tag_name: 'v3.15.0-beta.2', prerelease: true },
-      { tag_name: 'v3.14.1', prerelease: true }, // a pre-release by GitHub's flag
+      { tag_name: 'v3.31.0' },
+      { tag_name: 'v3.32.0-beta.1' }, // a pre-release by its version
+      { tag_name: 'v3.32.0-beta.2', prerelease: true },
+      { tag_name: 'v3.31.1', prerelease: true }, // a pre-release by GitHub's flag
     ]),
   });
   const Stable = await UpdateManager.ListReleases();
   assert.deepEqual(
     Stable.map((R) => [R.tag, R.prerelease, R.selectable]),
     [
-      ['v3.15.0-beta.2', true, false],
-      ['v3.15.0-beta.1', true, false],
-      ['v3.14.1', true, false],
-      ['v3.14.0', false, true],
+      ['v3.32.0-beta.2', true, false],
+      ['v3.32.0-beta.1', true, false],
+      ['v3.31.1', true, false],
+      ['v3.31.0', false, true],
     ]
   );
   // On the beta channel every release can be chosen.

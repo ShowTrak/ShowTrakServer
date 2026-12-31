@@ -31,7 +31,8 @@ import { ResourceAlarmStates } from './client-working-state';
 import type { Client } from './client';
 
 export function ApplyVitals(Target: Client, Vitals: unknown): void {
-  const Source = AsRecord(Vitals);
+  // Nothing an outdated client reports is used (RefreshOutdated in ./client-connection).
+  const Source = Target.Outdated ? {} : AsRecord(Vitals);
   Target.Vitals = {
     CPU: AsRecord(Source.CPU),
     Ram: AsRecord(Source.Ram),

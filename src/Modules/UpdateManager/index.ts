@@ -4,6 +4,8 @@ import http from 'http';
 import https from 'https';
 import { URL } from 'url';
 
+import { MINIMUM_CLIENT_VERSION } from '../../common/client-support';
+import { IsVersionAtLeast, ParseVersionTuple } from '../../common/client-version';
 import { CreateLogger } from '../Logger';
 import {
   ChannelAllowsRelease,
@@ -112,7 +114,8 @@ const GITHUB_RELEASE_BY_TAG_API =
   'https://api.github.com/repos/ShowTrak/ShowTrakClient/releases/tags/';
 const PUBLIC_BASE_PATH = '/updates/client/latest';
 const DOWNLOAD_TIMEOUT_MS = 45000;
-const MINIMUM_LISTED_RELEASE = [3, 4, 0];
+// An older one would leave the client it is installed on outdated.
+const MINIMUM_LISTED_RELEASE = ParseVersionTuple(MINIMUM_CLIENT_VERSION) || [];
 
 const UpdateCacheDirectory = path.join(AppDataManager.GetStorageDirectory(), 'ClientUpdateCache');
 // Where a release is downloaded before it replaces the one being served.
@@ -371,15 +374,7 @@ function parseSemverTag(tag: unknown): number[] | null {
 }
 
 function isAtLeastMinimumRelease(tag: unknown): boolean {
-  const parsed = parseSemverTag(tag);
-  if (!parsed) return false;
-  for (let i = 0; i < MINIMUM_LISTED_RELEASE.length; i++) {
-    const current = parsed[i] || 0;
-    const minimum = MINIMUM_LISTED_RELEASE[i] || 0;
-    if (current > minimum) return true;
-    if (current < minimum) return false;
-  }
-  return true;
+  return parseSemverTag(tag) !== null && IsVersionAtLeast(tag, MINIMUM_LISTED_RELEASE);
 }
 
 // Every listable release, newest version first, each marked with whether the

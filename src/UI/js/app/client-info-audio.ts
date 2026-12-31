@@ -133,7 +133,7 @@ export function BuildAudioSectionHtml(
   State: AudioSectionState,
   Direction: AudioDirection
 ): string {
-  if (State === 'outdated' || State === 'waiting' || State === 'unsupported') {
+  if (State === 'waiting' || State === 'unsupported') {
     const Message = AudioSectionMessage(State, Client, Direction);
     return MessageCard(Message.Title, Message.Body);
   }

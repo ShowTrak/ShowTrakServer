@@ -8,7 +8,7 @@ import type {
   CriticalStorageVolumePayload,
   StorageVolumeView,
 } from '@showtrak/protocol';
-import { AudioPlatformLabel, IsVersionAtLeast } from './audio-devices';
+import { AudioPlatformLabel } from './audio-devices';
 import {
   BYTES_PER_GB,
   STORAGE_DEFAULT_MIN_FREE_PERCENT,
@@ -19,11 +19,6 @@ import {
 } from '../../../../common/storage-volumes';
 
 export { BYTES_PER_GB, FreePercentOf, FormatStorageBytes };
-
-/** The first ShowTrak Client release that reports its volumes. */
-export const MINIMUM_STORAGE_MONITORING_VERSION = [3, 28, 0] as const;
-export const MINIMUM_STORAGE_MONITORING_VERSION_LABEL =
-  MINIMUM_STORAGE_MONITORING_VERSION.join('.');
 
 /** The limits the server accepts. */
 export const STORAGE_LIMITS = {
@@ -36,22 +31,15 @@ export const DEFAULT_MIN_FREE_PERCENT = String(STORAGE_DEFAULT_MIN_FREE_PERCENT)
 
 /**
  * Which overall message the section shows, on the power section's rules:
- *  - `outdated`: the client predates storage reporting and has not sent any;
  *  - `waiting`: online, but its volumes have not been reported yet;
  *  - `offline`: nothing live, so the list is the last one seen;
  *  - `unsupported` / `error`: the client tried and its platform said no;
  *  - `ok`: render the volumes.
  */
-export type StorageSectionState =
-  'outdated' | 'waiting' | 'offline' | 'unsupported' | 'error' | 'ok';
+export type StorageSectionState = 'waiting' | 'offline' | 'unsupported' | 'error' | 'ok';
 
 export function GetStorageSectionState(Client: ClientView): StorageSectionState {
   const View = Client.StorageStatus;
-  const Reported = !!View && !!View.Status;
-  // A client that has reported is evidently new enough, whatever it says it is.
-  if (!Reported && !IsVersionAtLeast(Client.Version, MINIMUM_STORAGE_MONITORING_VERSION)) {
-    return 'outdated';
-  }
   if (!Client.Online) return 'offline';
   if (!View || !View.Status || View.SampledAt === null || View.SampledAt === undefined) {
     return 'waiting';
@@ -69,13 +57,6 @@ export function StorageSectionMessage(
 ): { Title: string; Body: string } {
   const Status = Client.StorageStatus?.Status ?? null;
   switch (State) {
-    case 'outdated':
-      return {
-        Title: 'Storage Unsupported',
-        Body: `Monitoring storage needs ShowTrak Client ${MINIMUM_STORAGE_MONITORING_VERSION_LABEL} or later${
-          Client.Version ? ` (this client runs ${Client.Version})` : ''
-        }. Update the client to monitor it.`,
-      };
     case 'waiting':
       return {
         Title: 'Waiting for Storage',

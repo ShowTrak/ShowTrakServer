@@ -42,7 +42,7 @@ const updates = (events) => events.filter((e) => e[0] === 'ClientUpdated').lengt
 
 function heartbeat(cpu = 10) {
   return {
-    Version: '3.28.2',
+    Version: '3.32.0',
     ScriptsFingerprint: null,
     Vitals: {
       CPU: { UsagePercentage: cpu },

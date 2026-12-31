@@ -255,6 +255,25 @@ test('ScriptExecutionManager fails early when no script exists for client OS', a
   assert.match(entry.Error, /(not sent|no\s+macos\s+script\s+is\s+configured)/i);
 });
 
+test('a script asked for on an outdated client is not sent, and says why', async () => {
+  const { Manager } = load(
+    baseMocks({
+      '../ClientManager': {
+        Manager: {
+          Get: async (uuid) => [
+            null,
+            { UUID: uuid, OperatingSystem: 'Windows', Online: true, Outdated: true },
+          ],
+        },
+      },
+    })
+  );
+  const id = await Manager.AddToQueue('old-1', 'script-1');
+  const entry = (await Manager.GetAllExecutions()).find((e) => e.RequestID === id);
+  assert.equal(entry.Status, 'Failed');
+  assert.match(entry.Error, /outdated\. Update it to \d+\.\d+ or newer first/);
+});
+
 // Regression: pushing raw executions to a renderer crashed with "Failed to
 // serialize arguments" because each entry carries a Client CLASS INSTANCE (has
 // methods) and a live Node timer handle; neither survives structured clone.

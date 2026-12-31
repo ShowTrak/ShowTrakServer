@@ -545,7 +545,9 @@ const NO_ITEM_PARTS: ItemParts = { Toggle: '', Rows: '', Shape: '', Expanded: fa
  * added when it is entered.
  */
 export function RenderClientItemParts(Client: ClientView): ItemParts {
-  return ViewMode === 'list' ? RenderOwnerItemParts(ClientOwner(Client)) : NO_ITEM_PARTS;
+  // An outdated client reports nothing about what is monitored on it.
+  if (ViewMode !== 'list' || Client.Outdated) return NO_ITEM_PARTS;
+  return RenderOwnerItemParts(ClientOwner(Client));
 }
 
 /** A FreeKiosk tile's monitored-item parts, as RenderClientItemParts. */

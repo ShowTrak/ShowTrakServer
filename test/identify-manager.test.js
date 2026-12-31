@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { loadWithMocks } = require('../test-support/load-with-mocks');
+const { OUTDATED_CLIENT_MESSAGE } = require('../dist/common/client-support');
 
 function createLoggerStub() {
   const logger = {
@@ -63,7 +64,7 @@ test('Identify starts on an adopted online client and emits Identify with nickna
         Online: true,
         Integrated: false,
         OperatingSystem: 'Windows',
-        Version: '3.7.0',
+        Version: '3.30.0',
         Hostname: 'HOST-1',
         Nickname: 'FrontDesk',
       },
@@ -114,7 +115,7 @@ test('Identify allows multiple clients to identify concurrently', async () => {
         Online: true,
         Integrated: false,
         OperatingSystem: 'macOS',
-        Version: '3.7.1',
+        Version: '3.30.1',
         Hostname: uuid.toUpperCase(),
         Nickname: uuid.toUpperCase(),
       },
@@ -144,7 +145,7 @@ test('Identify works for pending-adoption devices', async () => {
   const pendingCalls = [];
   const { Manager, ioEmits } = loadIdentifyManager({
     exists: async () => false,
-    pending: [{ UUID: 'p1', Hostname: 'Pending-1', IP: '10.0.0.5', Version: '3.7.2' }],
+    pending: [{ UUID: 'p1', Hostname: 'Pending-1', IP: '10.0.0.5', Version: '3.31.0' }],
     setPendingIdentifying: (uuid, flag) => {
       pendingCalls.push({ uuid, flag });
       return true;
@@ -180,7 +181,7 @@ test('Identify rejects adopted clients below minimum supported version', async (
   });
 
   const [Err, Ok] = await Manager.Identify('legacy-1');
-  assert.equal(Err, 'Identify requires client version 3.7.0 or newer.');
+  assert.equal(Err, OUTDATED_CLIENT_MESSAGE);
   assert.equal(Ok, null);
   assert.deepEqual(setCalls, []);
   assert.equal(ioEmits.length, 0);
@@ -198,7 +199,7 @@ test('Identify rejects pending devices below minimum supported version', async (
   });
 
   const [Err, Ok] = await Manager.Identify('legacy-p');
-  assert.equal(Err, 'Identify requires client version 3.7.0 or newer.');
+  assert.equal(Err, OUTDATED_CLIENT_MESSAGE);
   assert.equal(Ok, null);
   assert.deepEqual(pendingCalls, []);
   assert.equal(ioEmits.length, 0);
