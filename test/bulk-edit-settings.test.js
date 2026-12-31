@@ -159,6 +159,17 @@ test('the title counts what was selected, and there is none for a single thing',
   assert.equal(Title('a', 'gone', 'check:99'), null, 'what no longer exists does not count');
 });
 
+test('an outdated client is left out: it can only be updated', () => {
+  const Clients = [client('a'), client('b'), client('old', { Outdated: true })];
+  const Of = (...Keys) => ResolveBulkTargets(Keys, { ...SHOW, Clients }, EDITOR);
+  assert.equal(BulkEditTitle(Of('a', 'b', 'old')), 'Edit 2 Targets');
+  assert.deepEqual(
+    Of('a', 'b', 'old').Clients.map((Client) => Client.UUID),
+    ['a', 'b']
+  );
+  assert.equal(BulkEditTitle(Of('a', 'old')), null, 'one editable client is not a bulk edit');
+});
+
 test('what this surface may not manage is left out', () => {
   const All = ['a', 'b', 'monitor:1', 'dummy:d1', 'kiosk:k1'];
   const Viewer = targets(All, { canManageClients: false, canManageMonitoring: false });

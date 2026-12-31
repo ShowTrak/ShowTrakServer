@@ -190,6 +190,7 @@ async function menuFor(Selected, { isWeb = false, AppMode = 'EDIT' } = {}) {
       ShowExecutionToastIfActive: () => {},
     },
     './selection': {},
+    './bulk-edit': {},
     './context-menu-target-options': {},
   });
   const Rows = await Menu.BuildContextMenuOptions(

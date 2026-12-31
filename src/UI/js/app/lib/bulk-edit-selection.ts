@@ -61,7 +61,8 @@ export function BulkCheckName({ Monitor, Check }: BulkCheck): string {
 
 /**
  * Look up a selection. Keys that name nothing (deleted meanwhile, or a device
- * waiting for adoption) are left out, as is whatever this surface may not edit.
+ * waiting for adoption) are left out, as is whatever this surface may not edit,
+ * and an outdated client: that can only be updated.
  */
 export function ResolveBulkTargets(
   Selection: readonly string[],
@@ -80,7 +81,7 @@ export function ResolveBulkTargets(
   const Keys = new Set(Selection.map(String));
   if (Permissions.canManageClients) {
     for (const Client of Sources.Clients) {
-      if (!Client || !Keys.has(String(Client.UUID))) continue;
+      if (!Client || !Keys.has(String(Client.UUID)) || Client.Outdated) continue;
       (IsIntegratedClientEntity(Client) ? Out.SdkClients : Out.Clients).push(Client);
       Out.Count += 1;
     }

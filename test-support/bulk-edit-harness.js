@@ -156,7 +156,7 @@ async function rig() {
     await Manager.Create(UUID);
     Known.push(UUID);
     const [, Client] = await Manager.Get(UUID);
-    // Older ones cannot report power or temperatures.
+    // Without one it counts as outdated, and those can only be updated.
     Client.Version = '3.32.1';
     markStarted(Client);
     const Feed = [
