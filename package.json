@@ -29,7 +29,7 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier \"**/*.{js,mjs,cjs,ts,css,md,json,html}\" --write",
     "format:check": "prettier \"**/*.{js,mjs,cjs,ts,css,md,json,html}\" --check",
-    "pretest": "npm run build && npm run build:test-renderer",
+    "pretest": "install-electron && npm run build && npm run build:test-renderer",
     "test": "node scripts/run-isolated-tests.js",
     "pretest:coverage": "npm run build && npm run build:test-renderer",
     "test:coverage": "c8 --all --include=dist/Modules/**/*.js --include=dist/main/**/*.js --include=dist/common/**/*.js --include=dist-test/UI/js/app/**/*.js --reporter=text --reporter=text-summary --reporter=lcov node scripts/run-isolated-tests.js",
