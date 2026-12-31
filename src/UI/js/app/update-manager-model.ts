@@ -5,7 +5,7 @@
 import { Safe } from './utils';
 import { FormatClientVersionLabel, UpdateManagerClientProgress } from './state';
 import type { ClientView, ScriptExecutionView } from '@showtrak/protocol';
-import { ArrayOrEmpty } from '@showtrak/protocol/common';
+import { ArrayOrEmpty, CompareLooseVersions } from '@showtrak/protocol/common';
 import {
   IsManualUpdatePlatform,
   MANUAL_UPDATE_PLATFORM_MESSAGE,
@@ -120,6 +120,28 @@ export function IsClientEligibleForSelectedRelease(
   return { eligible: true, reason: 'Ready to deploy' };
 }
 
+/** Whether the selected release would take a client back to an older version. */
+export function IsClientNewerThanRelease(Client: ClientView, SelectedTag: string): boolean {
+  if (!Client?.Version || !SelectedTag) return false;
+  return CompareLooseVersions(Client.Version, SelectedTag) > 0;
+}
+
+/**
+ * The clients ticked when a release is picked: every one it is an update for. A
+ * newer one can be taken back to it (rolling back is a real operation), but only
+ * by ticking it.
+ */
+export function ListDefaultUpdateTargets(
+  Clients: readonly ClientView[],
+  SelectedTag: string
+): string[] {
+  return Clients.filter(
+    (Client) =>
+      IsClientEligibleForSelectedRelease(Client, SelectedTag).eligible &&
+      !IsClientNewerThanRelease(Client, SelectedTag)
+  ).map((Client) => Client.UUID);
+}
+
 export function GetUpdateVersionHint(
   Client: ClientView,
   SelectedTag: string,
@@ -162,6 +184,13 @@ export function GetUpdateVersionHint(
   }
 
   if (Eligibility && Eligibility.eligible) {
+    if (IsClientNewerThanRelease(Client, SelectedTag)) {
+      return {
+        text: 'Newer',
+        className: 'MUTED',
+        title: 'Client is newer than the selected release. Tick it to go back to that one.',
+      };
+    }
     return { text: 'Ready', className: 'INFO', title: 'Client can receive the selected release' };
   }
 

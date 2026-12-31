@@ -27,6 +27,8 @@ const {
   ParseSemverTuple,
   IsVersionAtLeast,
   IsClientEligibleForSelectedRelease,
+  IsClientNewerThanRelease,
+  ListDefaultUpdateTargets,
   GetUpdateVersionHint,
   GetUpdateProgressPercent,
   GetUpdateStatusText,
@@ -154,6 +156,36 @@ test('a downgrade is allowed, because rolling back is a real operation', () => {
   // release picker is for.
   const Result = IsClientEligibleForSelectedRelease(client({ Version: '3.14.0' }), 'v3.13.0');
   assert.equal(Result.eligible, true);
+});
+
+test('picking a release ticks the clients it is an update for, and none that are newer', () => {
+  const Clients = [
+    client({ UUID: 'older', Version: '3.28.2' }),
+    client({ UUID: 'same', Version: '3.31.0' }),
+    client({ UUID: 'newer', Version: '3.32.0' }),
+    client({ UUID: 'newer-pre-release', Version: '3.32.0-beta.1' }),
+    client({ UUID: 'pre-release-of-it', Version: '3.31.0-beta.2' }),
+    client({ UUID: 'offline', Version: '3.28.2', Online: false }),
+    client({ UUID: 'linux', Version: '3.28.2', OperatingSystem: 'Linux' }),
+  ];
+  assert.deepEqual(ListDefaultUpdateTargets(Clients, 'v3.31.0'), ['older', 'pre-release-of-it']);
+  assert.deepEqual(ListDefaultUpdateTargets(Clients, ''), []);
+});
+
+test('a client that says no version, or no release picked, is not called newer', () => {
+  assert.equal(IsClientNewerThanRelease(client({ Version: null }), 'v3.31.0'), false);
+  assert.equal(IsClientNewerThanRelease(client({ Version: '3.32.0' }), ''), false);
+});
+
+test('a client newer than the release says so instead of "Ready"', () => {
+  const Newer = client({ Version: '3.32.0' });
+  const Hint = GetUpdateVersionHint(
+    Newer,
+    'v3.31.0',
+    IsClientEligibleForSelectedRelease(Newer, 'v3.31.0')
+  );
+  assert.equal(Hint.text, 'Newer');
+  assert.match(Hint.title, /tick it to go back/i);
 });
 
 test('a malformed client is refused rather than crashing the list render', () => {

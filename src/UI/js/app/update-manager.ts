@@ -37,6 +37,7 @@ import type { ClientView, ScriptExecutionView } from '@showtrak/protocol';
 import {
   BuildUpdateManagerListModel,
   IsClientEligibleForSelectedRelease,
+  ListDefaultUpdateTargets,
   PlanUpdateManagerListPatch,
   UpdateManagerRenderedFrom,
   UpdateManagerRowHtml,
@@ -59,6 +60,8 @@ export {
   IsVersionAtLeast,
   MINIMUM_REMOTE_UPDATE_VERSION,
   IsClientEligibleForSelectedRelease,
+  IsClientNewerThanRelease,
+  ListDefaultUpdateTargets,
   GetUpdateVersionHint,
   UpdateManagerRowHtml,
   BuildUpdateManagerListModel,
@@ -77,16 +80,7 @@ export type {
 export function ResetUpdateManagerClientSelectionDefaults() {
   const selectedTag = GetSelectedUpdateManagerReleaseTag();
   const Clients = Array.isArray(__LastClients) ? __LastClients : [];
-  const next = new Set();
-
-  for (const Client of Clients) {
-    const eligibility = IsClientEligibleForSelectedRelease(Client, selectedTag);
-    if (eligibility.eligible) {
-      next.add(Client.UUID);
-    }
-  }
-
-  setUpdateManagerSelectedClients(next);
+  setUpdateManagerSelectedClients(new Set(ListDefaultUpdateTargets(Clients, selectedTag)));
 }
 
 export function GetSelectedUpdateManagerDeployTargets() {
