@@ -1,7 +1,7 @@
 // The Monitor button of a bulk edit's cards: on for all of them, some, or none.
 import type { MonitorState } from './bulk-edit-monitoring';
 
-const LABELS: Record<MonitorState, string> = { on: 'Monitored', some: 'Some', off: 'Monitor' };
+const LABELS: Record<MonitorState, string> = { on: 'Monitored', some: 'Mixed', off: 'Monitor' };
 const ICONS: Record<MonitorState, string> = {
   on: 'bi-check-circle-fill',
   some: 'bi-dash-circle',
