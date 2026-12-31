@@ -101,13 +101,13 @@
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
-    "globals": "^17.15.0",
+    "globals": "^17.15.1",
     "husky": "^9.1.7",
     "jiti": "^2.7.0",
     "prettier": "^3.10.3",
     "tsx": "^4.23.16",
     "typescript": "~5.7",
-    "typescript-eslint": "^8.76.0"
+    "typescript-eslint": "^8.77.0"
   },
   "dependencies": {
     "@showtrak/protocol": "file:./shared",
