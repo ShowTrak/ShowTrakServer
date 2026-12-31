@@ -80,8 +80,7 @@ Each ShowTrak Client reports, and the server judges:
   Linux via sysfs, NVIDIA GPUs via `nvidia-smi`), and macOS thermal pressure.
 
 Anything a platform cannot report is shown as "not available on <OS>" rather
-than treated as a fault, and clients older than 3.27.0 are told which version
-they need.
+than treated as a fault.
 
 A client reads **degraded** when any of the following holds:
 
@@ -102,6 +101,34 @@ A client reads **degraded** when any of the following holds:
 Every threshold is set server-wide in Preferences → Monitoring. CPU, memory and
 temperature can also be overridden per client in the client editor, where "Off"
 turns that check off for one machine.
+
+### Supported Client Versions
+
+This Server supports the newest minor version of ShowTrak Client and the two
+before it. An older client shows as **Outdated**, in amber: nothing it reports is
+used and nothing is sent to it, except an update. The rule, and the part of the
+protocol that must never change for it, are in `docs/client-support.md` in
+ShowTrak-Protocol.
+
+- The oldest supported version is in `update-requirements.json`, which is
+  published with every release, and in `src/common/client-support.ts`. A test
+  checks that they agree
+- Do not write code for a client older than that. A feature that needs a newer
+  one than the minimum is still gated on what the client reports or on its
+  version (`src/common/client-version.ts`)
+- SDK apps and Companion modules are not covered: those keep working, whatever
+  their age. So do show files and databases from older Servers
+
+### Updating the Server
+
+A check downloads nothing. It shows the new version, its changelog and what the
+update needs, one row with a checkbox each (`src/main/update-criteria.ts`), and
+waits for **Update**. The one row there is so far comes from the release's
+`update-requirements.json`: no connected client may be older than the new Server
+supports. Offline ones are named and do not hold it back. With "Automatic Update
+Checks" on, the operator is told of an update, and nothing more.
+
+In a development run the check is simulated, with the real clients.
 
 ### Monitoring Targets
 
@@ -470,6 +497,9 @@ What it does:
   (`3.39.0-beta01`, up to `3.39.0-beta99`), or that does not come after the
   earlier ones of its version: on Windows the shortcuts would keep starting the
   old one. A version that began as `beta.1` keeps that spelling, up to `beta.9`
+- Refuses a release whose `update-requirements.json` does not say what the
+  support rule asks for (see Supported Client Versions), and says which version
+  to write
 - Builds on Ubuntu, macOS, and Windows. The ARM64 Linux packages (Raspberry Pi)
   are built in an Ubuntu 22.04 container, so they run on Raspberry Pi OS 12
 - Runs the cross-repo end-to-end checks from ShowTrak-Protocol: a pre-release

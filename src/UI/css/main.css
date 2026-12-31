@@ -2275,6 +2275,73 @@ input[type='number']::-webkit-inner-spin-button {
   display: none !important;
 }
 
+/* An outdated client: only the ways to update it, in a window as high as they
+   are (see client-info-outdated.ts). */
+#SHOWTRAK_CLIENT_INFO .modal-body.is-tabbed.is-outdated {
+  height: auto;
+}
+
+.modal-body.is-outdated > .client-info-layout,
+.modal-body.is-outdated > #CLIENT_INFO_SAVE {
+  display: none !important;
+}
+
+.client-info-outdated {
+  display: grid;
+  gap: 8px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.client-info-outdated.d-none {
+  display: none;
+}
+
+.client-info-outdated-hero,
+.client-info-outdated-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: var(--inner-r);
+  background: var(--surface-ghost);
+}
+
+.client-info-outdated-hero {
+  background: rgb(var(--warning-soft-rgb) / 0.12);
+}
+
+.client-info-outdated-hero > .bi {
+  flex: 0 0 auto;
+  font-size: 1.6rem;
+  color: rgb(var(--warning-soft-rgb));
+}
+
+.client-info-outdated-title,
+.client-info-outdated-row-label {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.client-info-outdated-text,
+.client-info-outdated-row-detail,
+.client-info-outdated-hint {
+  font-size: var(--fs-md);
+  color: var(--text-soft);
+}
+
+.client-info-outdated-row-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.client-info-outdated-row > .btn {
+  flex: 0 0 auto;
+}
+
+.client-info-outdated-hint {
+  text-align: center;
+}
+
 /* Two machines connected as this one client. Shaped like the read-only fields
    around it (borderless, the same corners and padding, a small label over
    the value), tinted with the warning colour. Said in full and
@@ -3170,6 +3237,53 @@ body.is-showing-remote-desktop .modal-backdrop {
 
 .SHOWTRAK_APP_UPDATE_SPIN {
   animation: spin 1.4s linear infinite;
+}
+
+/* What an update needs before it can be installed: a row with a checkbox each,
+   ticked once it is in order. */
+.SHOWTRAK_APP_UPDATE_CRITERIA {
+  display: grid;
+  gap: var(--item-gap, 6px);
+}
+
+.app-update-criterion {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: var(--inner-r);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.app-update-criterion-check {
+  flex: 0 0 auto;
+  font-size: 1.2rem;
+  line-height: 1;
+  color: rgb(var(--warning-soft-rgb));
+}
+
+.app-update-criterion.is-met .app-update-criterion-check {
+  color: var(--success-text);
+}
+
+.app-update-criterion-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.app-update-criterion-label {
+  font-weight: 700;
+}
+
+.app-update-criterion-detail {
+  font-size: var(--fs-md);
+  color: var(--text-soft);
+  white-space: pre-line;
+}
+
+.app-update-criterion-action {
+  flex: 0 0 auto;
 }
 
 /* What goes on while the window it belongs to is closed, one card under the other.

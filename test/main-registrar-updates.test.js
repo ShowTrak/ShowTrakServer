@@ -16,6 +16,7 @@ const { installModuleMocks, matchesModule, recordingManager } = require('./helpe
 // test, so stubbing it would hollow out the interesting case.
 
 const pushes = [];
+let followed = 0;
 
 const state = {
   status: { Ready: true, ReleaseVersion: 'v3.14.0', FeedPath: '/feed/3.14.0' },
@@ -75,7 +76,10 @@ const restore = installModuleMocks([
     match: matchesModule('../app-window'),
     value: { getMainWindow: () => ({}), hasMainWindow: () => state.hasWindow },
   },
-  { match: matchesModule('../app-updater'), value: { Manager: appUpdater } },
+  {
+    match: matchesModule('../app-updater'),
+    value: { Manager: appUpdater, FollowClients: () => void (followed += 1) },
+  },
   { match: matchesModule('/Modules/UpdateManager'), value: { Manager: updateMgr } },
   { match: matchesModule('/Modules/ClientManager'), value: { Manager: clientMgr } },
   { match: matchesModule('/Modules/Server'), value: { Manager: serverMgr } },
@@ -110,6 +114,7 @@ test.beforeEach(() => {
 
 test('wires the AppUpdater module and registers every updates channel', () => {
   assert.equal(appUpdater.__callsTo('Register').length, 1);
+  assert.equal(followed, 1, 'and keeps its rows as the clients are');
   for (const Channel of [
     'CheckForUpdatesOnClient',
     'UpdateManager:GetStatus',

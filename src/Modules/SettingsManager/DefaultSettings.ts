@@ -63,9 +63,9 @@ export const DefaultSettings: SettingDefinition[] = [
   {
     Group: 'Machine',
     Key: 'SYSTEM_AUTO_UPDATE_ENABLED',
-    Title: 'Automatic Updates',
+    Title: 'Automatic Update Checks',
     Description:
-      'Download new releases in the background. They install the next time ShowTrak restarts.',
+      'Look for new releases in the background and say when there is one. Nothing is downloaded until you press Update.',
     Type: 'BOOLEAN',
     DefaultValue: false,
     OnUpdateEvent: 'AutoUpdateSettingsChanged',

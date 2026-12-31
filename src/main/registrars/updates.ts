@@ -8,7 +8,7 @@ import { validationErrorTuple } from '../ipc/create-handler';
 import { PushToRenderers } from '../renderer-bus';
 import { getMainWindow, hasMainWindow } from '../app-window';
 import { normalizeVersionToken } from '../local-scripts';
-import { Manager as AppUpdater } from '../app-updater';
+import { FollowClients, Manager as AppUpdater } from '../app-updater';
 import { Manager as UpdateManager } from '../../Modules/UpdateManager';
 import { Manager as ModeManager } from '../../Modules/ModeManager';
 import { Manager as SettingsManager } from '../../Modules/SettingsManager';
@@ -257,6 +257,7 @@ function register(): void {
   // App self-update flows (dev simulation, Squirrel, electron-updater) are
   // encapsulated in the AppUpdater module.
   AppUpdater.Register(RPC, { getMainWindow });
+  FollowClients();
 
   registerClientUpdateCheck();
   registerClientReleases();

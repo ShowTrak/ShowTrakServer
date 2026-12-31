@@ -189,6 +189,7 @@ const INVOKE_CHANNELS = [
 
   // Application self-update
   'AppUpdate:Check',
+  'AppUpdate:Download',
   'AppUpdate:Install',
 
   // Monitoring targets

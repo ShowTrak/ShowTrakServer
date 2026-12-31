@@ -229,6 +229,53 @@ body.is-showing-remote-desktop .modal-backdrop {
   animation: spin 1.4s linear infinite;
 }
 
+/* What an update needs before it can be installed: a row with a checkbox each,
+   ticked once it is in order. */
+.SHOWTRAK_APP_UPDATE_CRITERIA {
+  display: grid;
+  gap: var(--item-gap, 6px);
+}
+
+.app-update-criterion {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: var(--inner-r);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.app-update-criterion-check {
+  flex: 0 0 auto;
+  font-size: 1.2rem;
+  line-height: 1;
+  color: rgb(var(--warning-soft-rgb));
+}
+
+.app-update-criterion.is-met .app-update-criterion-check {
+  color: var(--success-text);
+}
+
+.app-update-criterion-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.app-update-criterion-label {
+  font-weight: 700;
+}
+
+.app-update-criterion-detail {
+  font-size: var(--fs-md);
+  color: var(--text-soft);
+  white-space: pre-line;
+}
+
+.app-update-criterion-action {
+  flex: 0 0 auto;
+}
+
 /* What goes on while the window it belongs to is closed, one card under the other.
    Bottom-right so it stays clear of the centred identify banner and confirmation
    toast. The trays open over it. */

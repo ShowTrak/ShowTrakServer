@@ -878,11 +878,17 @@ Loading licence...</pre>
               ></div>
             </div>
 
+            <!-- What the update needs first, a row with a checkbox each -->
+            <div id="APP_UPDATE_CRITERIA" class="SHOWTRAK_APP_UPDATE_CRITERIA d-none mb-2"></div>
+
             <div class="d-flex gap-2">
               <button type="button" class="btn btn-light" id="APP_UPDATE_CHECK_BTN">
                 <i class="bi bi-arrow-clockwise me-1"></i> Check Again
               </button>
               <div class="flex-grow-1"></div>
+              <button type="button" class="btn btn-success d-none" id="APP_UPDATE_DOWNLOAD_BTN">
+                Update
+              </button>
               <button type="button" class="btn btn-success d-none" id="APP_UPDATE_INSTALL_BTN">
                 Install &amp; Restart
               </button>
@@ -2989,6 +2995,10 @@ Loading licence...</pre>
         <div class="modal-content">
           <div class="modal-body text-center">
             <div id="CLIENT_INFO_HEADER" class="mb-2"></div>
+
+            <!-- All there is to an outdated client: the ways to update it
+                 (client-info-outdated.ts). Takes the place of everything below. -->
+            <div id="CLIENT_INFO_OUTDATED" class="client-info-outdated d-none"></div>
 
             <!-- Every entity gets a left-hand tab rail (one pane visible at a
                  time); which tabs it offers depends on its kind (see

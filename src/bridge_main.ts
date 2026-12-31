@@ -137,6 +137,7 @@ const INVOKE_CHANNEL_LIST = [
   'Scripts:OpenFile',
   'Scripts:RunLocalFile',
   'AppUpdate:Check',
+  'AppUpdate:Download',
   'AppUpdate:Install',
   'GetMonitoringMethods',
   'GetAllMonitoringTargets',
@@ -559,10 +560,9 @@ const API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI = {
     invoke('Scripts:CreateFromTemplate', SampleID, DesiredID),
   OpenScriptFolder: async (ID) => invoke('Scripts:OpenFolder', ID),
   OpenScriptFile: async (ID, RelativeFilePath) => invoke('Scripts:OpenFile', ID, RelativeFilePath),
-  RunScriptFileLocal: async (ID, RelativeFilePath) =>
-    invoke('Scripts:RunLocalFile', ID, RelativeFilePath),
-  // App update APIs
+  RunScriptFileLocal: async (ID, File) => invoke('Scripts:RunLocalFile', ID, File),
   CheckForAppUpdates: async () => invoke('AppUpdate:Check'),
+  DownloadAppUpdate: async () => invoke('AppUpdate:Download'),
   InstallAppUpdate: async () => invoke('AppUpdate:Install'),
   OnAppUpdateStatus: (cb) => subscribe('AppUpdate:Status', cb),
   // Monitoring Targets

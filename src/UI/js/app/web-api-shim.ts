@@ -433,6 +433,7 @@ function pushAndScriptMethods(rpc: Rpc, sub: Sub) {
 
     // ---- App update (desktop-only) ---------------------------------------
     CheckForAppUpdates: nullTuple,
+    DownloadAppUpdate: nullTuple,
     InstallAppUpdate: nullTuple,
     OnAppUpdateStatus: noSub,
   } satisfies Partial<RendererAPI>;
