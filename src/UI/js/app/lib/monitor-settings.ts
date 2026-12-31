@@ -1,5 +1,5 @@
 // The pure half of a monitor's Settings tab (../monitor-info-edit.ts): the
-// UpdateMonitoringTarget payload it autosaves, and reordering its checks.
+// UpdateMonitoringTarget payload it saves as it is edited, and reordering its checks.
 //
 // The server reconciles a monitor's checks against the list it is sent: checks
 // keep their CheckID, take their order (Weight) from their position, and any
@@ -100,6 +100,21 @@ export function ReorderChecks<T extends { CheckID: number }>(
     if (ById.has(Number(Check.CheckID))) Result.push(Check);
   }
   return Result;
+}
+
+/** What the form's controls hold for a monitor as it is saved. */
+export function MonitorFormValues(Target: {
+  Nickname?: string | null;
+  Slug?: string | null;
+  Interval?: number | null;
+  FailureThreshold?: number | null;
+}): Record<string, string> {
+  return {
+    Nickname: Target.Nickname || '',
+    Slug: Target.Slug || '',
+    Interval: String(ParseMonitorInterval(Target.Interval)),
+    FailureThreshold: Target.FailureThreshold == null ? '' : String(Target.FailureThreshold),
+  };
 }
 
 /** Whether two CheckID orders differ. */

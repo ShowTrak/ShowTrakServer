@@ -7,34 +7,35 @@
 // Monitor to Settings, and to Checks dragging checks into a new order, opening a
 // check's edit view and Add Check.
 //
-// The save model is the monitor editor's: edits autosave half a second after
-// they stop, tags apply as they are clicked. There is no Save button. A check
+// There is no Save button: each field saves as it is changed, a text box on Enter
+// or when it is left (lib/autosave-form.ts); tags apply as they are clicked. A check
 // itself is still edited in the monitor editor's check view, whose Back returns
 // here.
 import type { MonitoringCheckView, MonitoringTargetView } from '@showtrak/protocol';
 import { AppMode, Capabilities, MonitoringMethodsCache, MonitoringTargets } from './state';
-import { ErrorMessage, HandleNonFatalError, Safe } from './utils';
+import { ErrorMessage, Safe } from './utils';
 import { ConfirmationDialog, Notify } from './selection-init';
 import { ClearTagPicker, RenderReadOnlyTagChips, RenderTagPicker } from './tag-picker';
 import type { TagPickerMount } from './tag-picker';
 import { CloseAllModals } from './modals';
+import { CreateAutosaveForm } from './lib/autosave-form';
+import type { AutosaveForm, FormValues } from './lib/autosave-form';
 import { FormatInterval } from './lib/monitor-format';
 import { IsClientInfoEditable } from './lib/client-info-edit';
 import {
   BuildMonitorUpdatePayload,
   ChangedMonitorSettings,
   CheckOrderChanged,
+  MonitorFormValues,
   ParseMonitorInterval,
   ReorderChecks,
 } from './lib/monitor-settings';
-import type { MonitorSettingsEdits } from './lib/monitor-settings';
 
 type MonitoringEditorModule = typeof import('./monitoring-editor');
 
 const MODAL_ID = 'SHOWTRAK_CLIENT_INFO';
 // Shared with client-info-edit.ts: whichever entity is mounted owns it.
 const EDITING_CLASS = 'is-editing';
-const AUTOSAVE_DELAY_MS = 500;
 
 const MONITOR_INFO_TAG_PICKER: TagPickerMount = {
   WrapperSelector: '#MONITOR_INFO_TAG_PICKER_WRAPPER',
@@ -52,8 +53,6 @@ const MONITOR_INFO_TAG_PICKER: TagPickerMount = {
 interface MountedMonitor {
   TargetID: number;
   Target: MonitoringTargetView;
-  /** The fields as they were filled or last saved. */
-  Baseline: MonitorSettingsEdits | null;
   /** The server-wide failure threshold a monitor with no override inherits. */
   GlobalThreshold: number;
 }
@@ -62,10 +61,7 @@ let Mounted: MountedMonitor | null = null;
 let Editing = false;
 let Bound = false;
 let MountToken = 0;
-let SaveTimer: ReturnType<typeof setTimeout> | null = null;
-// Saves run one after another, so a reorder can never land before (and be
-// overwritten by) a field edit made just ahead of it.
-let SaveChain: Promise<void> = Promise.resolve();
+let Autosave: AutosaveForm | null = null;
 // The check row being dragged; live pushes leave the list alone meanwhile.
 let DraggedRow: HTMLElement | null = null;
 // The editor module is loaded on first use: importing it statically would pull
@@ -104,7 +100,8 @@ export async function MountMonitorInfoEditor(TargetID: number): Promise<void> {
   const GlobalThreshold = await Module.LoadGlobalFailureThreshold();
   if (Token !== MountToken) return;
 
-  Mounted = { TargetID: Number(TargetID), Target, Baseline: null, GlobalThreshold };
+  Mounted = { TargetID: Number(TargetID), Target, GlobalThreshold };
+  Autosave = CreateMonitorAutosave(Mounted.TargetID);
   Editing = CanEdit();
   $(`#${MODAL_ID}`).toggleClass(EDITING_CLASS, Editing);
   PopulateFields();
@@ -113,10 +110,11 @@ export async function MountMonitorInfoEditor(TargetID: number): Promise<void> {
   RenderCheckList();
 }
 
-/** Forget the mounted monitor, saving anything still waiting to autosave. */
+/** Forget the mounted monitor, saving a box still being typed in. */
 export function UnmountMonitorInfoEditor(): void {
   if (!Mounted) return;
-  FlushPendingSave();
+  void Autosave?.Commit();
+  Autosave = null;
   MountToken++;
   ClearTagPicker();
   Mounted = null;
@@ -130,8 +128,7 @@ export function ApplyMonitorInfoEditMode(): void {
   if (!Mounted) return;
   const Next = CanEdit();
   if (Next === Editing) return;
-  // Autosave means nothing is ever discarded: whatever is waiting goes now.
-  if (!Next) FlushPendingSave();
+  if (!Next) void Autosave?.Commit();
   Editing = Next;
   $(`#${MODAL_ID}`).toggleClass(EDITING_CLASS, Editing);
   PopulateFields();
@@ -165,13 +162,10 @@ function EnsureBound(): void {
     if (Event.target === $Modal[0]) UnmountMonitorInfoEditor();
   });
 
-  $('#MONITOR_INFO_SETTINGS_SECTION').on('input change', '.mi-draft', function (this: HTMLElement) {
-    if (!Editing) return;
-    if (this.id === 'MONITOR_INFO_INTERVAL') {
-      $('#MONITOR_INFO_INTERVAL_LABEL').text(FormatInterval(ParseMonitorInterval($(this).val())));
-    }
-    ScheduleSave();
+  $('#MONITOR_INFO_INTERVAL').on('input', function () {
+    $('#MONITOR_INFO_INTERVAL_LABEL').text(FormatInterval(ParseMonitorInterval($(this).val())));
   });
+  $('#MONITOR_INFO_SETTINGS_SECTION').on('change', '.mi-draft', () => void Autosave?.Commit());
 
   const $List = $('#MONITOR_INFO_CHECK_LIST');
   $List.on('click', '.monitor-settings-check', function (this: HTMLElement) {
@@ -198,21 +192,17 @@ function EnsureBound(): void {
 function PopulateFields(): void {
   if (!Mounted || !Editor) return;
   const { Target, GlobalThreshold } = Mounted;
-  $('#MONITOR_INFO_SLUG').val(Target.Slug || '');
-  $('#MONITOR_INFO_NICKNAME').val(Target.Nickname || '');
   $('#MONITOR_INFO_SLUG, #MONITOR_INFO_NICKNAME')
     .prop('disabled', !Editing)
     .toggleClass('disabled', !Editing);
-  const Interval = ParseMonitorInterval(Target.Interval);
-  $('#MONITOR_INFO_INTERVAL').val(String(Interval));
-  $('#MONITOR_INFO_INTERVAL_LABEL').text(FormatInterval(Interval));
   Editor.RenderFailureThresholdSelect(
     '#MONITOR_INFO_FAILURE_THRESHOLD',
     'Default',
     GlobalThreshold,
     Target.FailureThreshold ?? null
   );
-  Mounted.Baseline = CollectEdits();
+  WriteFields(MonitorFormValues(Target));
+  Autosave?.Reset();
 }
 
 function RenderReadOnlyFields(): void {
@@ -226,71 +216,100 @@ function RenderReadOnlyFields(): void {
   );
 }
 
-function CollectEdits(): MonitorSettingsEdits {
-  return {
-    Nickname: String($('#MONITOR_INFO_NICKNAME').val() || ''),
-    Slug: String($('#MONITOR_INFO_SLUG').val() || ''),
-    Interval: ParseMonitorInterval($('#MONITOR_INFO_INTERVAL').val()),
-    FailureThreshold: Editor
-      ? Editor.ParseFailureThreshold($('#MONITOR_INFO_FAILURE_THRESHOLD').val())
-      : null,
-  };
+const FIELD_CONTROLS = {
+  Nickname: '#MONITOR_INFO_NICKNAME',
+  Slug: '#MONITOR_INFO_SLUG',
+  Interval: '#MONITOR_INFO_INTERVAL',
+  FailureThreshold: '#MONITOR_INFO_FAILURE_THRESHOLD',
+} as const;
+
+function ReadFields(): FormValues {
+  return Object.fromEntries(
+    Object.entries(FIELD_CONTROLS).map(([Name, Selector]) => [
+      Name,
+      String($(Selector).val() ?? ''),
+    ])
+  );
+}
+
+function WriteFields(Values: FormValues): void {
+  for (const [Name, Value] of Object.entries(Values)) {
+    $(FIELD_CONTROLS[Name as keyof typeof FIELD_CONTROLS]).val(Value);
+  }
+  if ('Interval' in Values) {
+    $('#MONITOR_INFO_INTERVAL_LABEL').text(FormatInterval(ParseMonitorInterval(Values.Interval)));
+  }
 }
 
 // --- Saving ------------------------------------------------------------------
 
-function ScheduleSave(): void {
-  if (SaveTimer) clearTimeout(SaveTimer);
-  SaveTimer = setTimeout(() => {
-    SaveTimer = null;
-    QueueSave(null);
-  }, AUTOSAVE_DELAY_MS);
-}
-
-function FlushPendingSave(): void {
-  if (!SaveTimer) return;
-  clearTimeout(SaveTimer);
-  SaveTimer = null;
-  QueueSave(null);
-}
-
-/**
- * Save the fields changed here as they stand (read now, not when the save runs),
- * and the checks in `Order` if given. Returns once this save has settled.
- */
-function QueueSave(Order: number[] | null): Promise<void> {
-  if (!Mounted || !Editing) return SaveChain;
-  const Monitor = Mounted;
-  const Edits = CollectEdits();
-  SaveChain = SaveChain.then(() => SaveNow(Monitor, Edits, Order)).catch((err) => {
-    HandleNonFatalError('MonitorInfoEdit:Save', err);
-    void Notify(ErrorMessage(err, 'Failed to save'), 'error');
+function CreateMonitorAutosave(TargetID: number): AutosaveForm {
+  const IsMounted = () => !!Mounted && Mounted.TargetID === TargetID;
+  const EditsOf = (Values: FormValues) => ({
+    Nickname: Values.Nickname || '',
+    Slug: Values.Slug || '',
+    Interval: ParseMonitorInterval(Values.Interval),
+    FailureThreshold: Editor!.ParseFailureThreshold(Values.FailureThreshold),
   });
-  return SaveChain;
+  return CreateAutosaveForm(
+    {
+      IsMounted,
+      IsEditing: () => Editing,
+      Read: ReadFields,
+      Write: WriteFields,
+      Changes(Before, After) {
+        const Edits = EditsOf(After);
+        const Whole = BuildMonitorUpdatePayload({ GroupID: null, Slug: null }, Edits);
+        if (!Whole) return { Payload: null, Error: 'A monitor needs a name.' };
+        // Only what changed: a setting changed elsewhere meanwhile is left alone.
+        return { Payload: { ...ChangedMonitorSettings(Whole, EditsOf(Before), Edits, false) } };
+      },
+      async Send(Payload) {
+        const [Err] = await window.API.UpdateMonitoringTarget(TargetID, Payload);
+        return Err ? String(Err) : null;
+      },
+      async Reload() {
+        const Fresh = await window.API.GetMonitoringTarget(String(TargetID));
+        if (!Fresh || !IsMounted()) return null;
+        // The live copy has what the stored one lacks: the state of each check.
+        Mounted!.Target = {
+          ...Mounted!.Target,
+          Slug: Fresh.Slug,
+          Nickname: Fresh.Nickname,
+          Interval: Fresh.Interval,
+          FailureThreshold: Fresh.FailureThreshold,
+        };
+        RenderReadOnlyFields();
+        return MonitorFormValues(Fresh);
+      },
+      Refill: PopulateFields,
+      ReportError: (Message) => void Notify(Message, 'error'),
+    },
+    (Err) => ErrorMessage(Err, 'Failed to save')
+  );
 }
 
-async function SaveNow(
-  Monitor: MountedMonitor,
-  Edits: MonitorSettingsEdits,
-  Order: number[] | null
-): Promise<void> {
-  const { TargetID, Baseline } = Monitor;
-  if (!Baseline) return;
-  // The full monitor, not the cached list entry: a new order sends every check,
-  // with all of its settings, or the save would delete or blank it.
-  const Full = await window.API.GetMonitoringTarget(String(TargetID));
-  if (!Full) return;
-  const Whole = BuildMonitorUpdatePayload(Full, Edits, Order);
-  if (!Whole) {
-    await Notify('Enter a name to save this monitor.', 'info');
-    return;
-  }
-  // A setting changed elsewhere while this tab was open is left alone.
-  const Payload = ChangedMonitorSettings(Whole, Baseline, Edits, !!Order);
-  if (!Object.keys(Payload).length) return;
-  const [Err] = await window.API.UpdateMonitoringTarget(TargetID, Payload);
-  if (Err) await Notify(String(Err), 'error');
-  else Monitor.Baseline = Edits;
+// After the fields saved ahead of it, never before: both rewrite the monitor.
+function SaveCheckOrder(Order: number[]): void {
+  if (!Mounted || !Autosave) return;
+  const { TargetID } = Mounted;
+  void Autosave.Queue(async () => {
+    // The full monitor, not the cached list entry: a new order sends every check,
+    // with all of its settings, or the save would delete or blank it.
+    const Full = await window.API.GetMonitoringTarget(String(TargetID));
+    if (!Full) return null;
+    const Whole = BuildMonitorUpdatePayload(Full, { ...Full, Slug: '' }, Order);
+    if (!Whole) return null;
+    const [Err] = await window.API.UpdateMonitoringTarget(TargetID, { Checks: Whole.Checks });
+    if (!Err) return null;
+    // The rows were moved ahead of the save: back to the order that stands.
+    const Live = LiveTarget(TargetID);
+    if (Live && Mounted?.TargetID === TargetID) {
+      Mounted.Target = Live;
+      RenderCheckList();
+    }
+    return String(Err);
+  });
 }
 
 // --- Tags ----------------------------------------------------------------------
@@ -418,11 +437,7 @@ function BindCheckDragging($List: JQuery<HTMLElement>): void {
       ...Mounted.Target,
       Checks: ReorderChecks(Mounted.Target.Checks || [], After),
     };
-    if (SaveTimer) {
-      clearTimeout(SaveTimer);
-      SaveTimer = null;
-    }
-    void QueueSave(After);
+    SaveCheckOrder(After);
   });
 }
 
@@ -430,9 +445,8 @@ function BindCheckDragging($List: JQuery<HTMLElement>): void {
 async function OpenCheck(Check: { CheckID: number } | 'new'): Promise<void> {
   if (!Mounted || !Editing) return;
   const TargetID = Mounted.TargetID;
-  FlushPendingSave();
   // The editor loads the monitor fresh, so it must see what was just typed.
-  await SaveChain;
+  await Autosave?.Commit();
   const Module = await LoadEditor();
   await Module.OpenMonitoringTargetEditor(TargetID, null, { Check });
 }
@@ -444,12 +458,7 @@ async function DeleteMonitor(): Promise<void> {
     ConfirmLabel: 'Delete Monitor',
   });
   if (!Confirmed) return;
-  // Nothing may autosave a monitor that is about to stop existing.
-  if (SaveTimer) {
-    clearTimeout(SaveTimer);
-    SaveTimer = null;
-  }
-  await SaveChain;
+  await Autosave?.Settled();
   const [Err] = await window.API.DeleteMonitoringTarget(TargetID);
   if (Err) return Notify(Err, 'error');
   await CloseAllModals();

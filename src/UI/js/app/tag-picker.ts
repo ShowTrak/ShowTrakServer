@@ -21,15 +21,12 @@
 // the editor it came from, on the same tab, so creating a tag mid-edit does not
 // lose the operator's place.
 //
-// Applying immediately rather than on the editor's Save mirrors the MAC address
-// list in the same client-editor modal, which also writes as you click; it also
-// sidesteps the fact that the three editors do not agree on a save model (the
-// monitoring editor autosaves, the other two have a Save button).
+// It writes as you click, as everything else in those editors saves as it changes.
 
 import type { TagView } from '@showtrak/protocol';
 import { Capabilities, Tags } from './state';
 import { HandleNonFatalError, Safe } from './utils';
-import { ConfirmationDialog, Notify } from './selection-init';
+import { Notify } from './selection-init';
 import { ScriptColourHex } from './lib/script-colours';
 import { GetTagMembershipKind, ResolveEntityTags, TagBadgeLabel } from './lib/tag-badges';
 import type { TagBadgeEntity, TagMembershipKind } from './lib/tag-badges';
@@ -44,8 +41,6 @@ export interface TagPickerMount {
   Namespace: string;
   /** Reopen this entity's editor when the Tag Manager opened from here closes. */
   ReturnTo?: (ScopedID: string) => unknown;
-  /** Unsaved edits in the editor, which opening the Tag Manager would discard. */
-  HasUnsavedChanges?: () => boolean;
 }
 
 interface ActiveTagPicker {
@@ -159,13 +154,6 @@ function RenderManageButton(Mount: TagPickerMount, Entity: TagBadgeEntity): void
 }
 
 async function OpenTagManagerFrom(Mount: TagPickerMount, ScopedID: string): Promise<void> {
-  if (Mount.HasUnsavedChanges && Mount.HasUnsavedChanges()) {
-    const Confirmed = await ConfirmationDialog(
-      'Opening the Tag Manager discards your unsaved changes here. Continue?',
-      { ConfirmLabel: 'Discard and Open' }
-    );
-    if (!Confirmed) return;
-  }
   // Lazy: the Tag Manager pulls in the script manager and the pickers, none of
   // which an editor needs until this button is pressed.
   const { OpenTagManager } = await import('./tag-manager');

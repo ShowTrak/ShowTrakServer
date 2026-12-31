@@ -12,7 +12,6 @@ import type {
 import { Capabilities } from './state';
 import { HandleNonFatalError } from './utils';
 import { IsFogAvailable } from './fog';
-import type { ClientSettingsDraft } from './lib/client-info-edit';
 
 export interface FogState {
   Available: boolean;
@@ -40,8 +39,6 @@ export interface MountedClient {
   InheritedGrace: number | null;
   Variables: ClientVariableView[];
   Fog: FogState;
-  /** The form as it was last populated; Save is offered once it differs. */
-  Baseline: ClientSettingsDraft | null;
 }
 
 export let Mounted: MountedClient | null = null;

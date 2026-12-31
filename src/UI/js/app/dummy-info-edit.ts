@@ -6,22 +6,22 @@
 // tags read-only. Edit mode makes them editable in place, flipping live when
 // the mode changes, and adds Delete Dummy Client.
 //
-// The save model is the old dummy editor's: the fields commit together on the
-// footer Save, which lights up once something has changed; tags apply as they
-// are clicked. Leaving Edit mode with unsaved changes discards them, so the
-// read-only view always shows what is saved.
+// There is no Save button: each field saves as it is changed, a text box on Enter
+// or when it is left (lib/autosave-form.ts); tags apply as they are clicked.
 import type { DummyClientView, GroupView } from '@showtrak/protocol';
 import { AppMode, Capabilities, DummyClients } from './state';
-import { HandleNonFatalError, Safe } from './utils';
+import { ErrorMessage, HandleNonFatalError, Safe } from './utils';
 import { ConfirmationDialog, Notify } from './selection-init';
 import { ClearTagPicker, RenderReadOnlyTagChips, RenderTagPicker } from './tag-picker';
 import type { TagPickerMount } from './tag-picker';
 import { CloseAllModals } from './modals';
 import { FormatInterval } from './lib/monitor-format';
 import { IsClientInfoEditable } from './lib/client-info-edit';
-import { BuildDummyPayload, DummySettingsDraftChanged } from './lib/dummy-settings';
+import { BuildDummyPayload, DummyDraftOf } from './lib/dummy-settings';
 import type { DummySettingsDraft } from './lib/dummy-settings';
 import { ChangedFields } from './lib/changed-fields';
+import { CreateAutosaveForm } from './lib/autosave-form';
+import type { AutosaveForm } from './lib/autosave-form';
 
 const MODAL_ID = 'SHOWTRAK_CLIENT_INFO';
 // Shared with the other view-modal editors: whichever entity is mounted owns it.
@@ -36,20 +36,18 @@ const DUMMY_INFO_TAG_PICKER: TagPickerMount = {
     const { OpenDummyClientHistory } = await import('./monitoring-history-modal');
     await OpenDummyClientHistory(UUID, { Tab: 'settings' });
   },
-  HasUnsavedChanges: () => HasUnsavedChanges(),
 };
 
 interface MountedDummy {
   UUID: string;
   Dummy: DummyClientView;
   Groups: GroupView[];
-  /** The form as it was last populated; Save is offered once it differs. */
-  Baseline: DummySettingsDraft | null;
 }
 
 let Mounted: MountedDummy | null = null;
 let Editing = false;
 let Bound = false;
+let Autosave: AutosaveForm | null = null;
 let MountToken = 0;
 
 function CanEdit(): boolean {
@@ -84,24 +82,25 @@ export async function MountDummyInfoEditor(UUID: string): Promise<void> {
   }
   if (Token !== MountToken) return;
 
-  Mounted = { UUID: String(UUID), Dummy, Groups, Baseline: null };
+  Mounted = { UUID: String(UUID), Dummy, Groups };
+  Autosave = CreateDummyAutosave(Mounted.UUID);
   Editing = CanEdit();
   $(`#${MODAL_ID}`).toggleClass(EDITING_CLASS, Editing);
-  $('#CLIENT_INFO_SAVE').removeClass('d-none');
   PopulateForm();
   RenderReadOnlyFields();
   RenderTags();
 }
 
-/** Forget the mounted dummy; the modal reverts to plain read-only. */
+/** Forget the mounted dummy, saving a box still being typed in; the modal reverts to plain read-only. */
 export function UnmountDummyInfoEditor(): void {
   if (!Mounted) return;
+  void Autosave?.Commit();
+  Autosave = null;
   MountToken++;
   ClearTagPicker();
   Mounted = null;
   Editing = false;
   $(`#${MODAL_ID}`).removeClass(EDITING_CLASS);
-  $('#CLIENT_INFO_SAVE').prop('disabled', true).addClass('d-none');
 }
 
 /** Re-evaluate Show/Edit on a mode change; the tab flips in place. */
@@ -109,9 +108,7 @@ export function ApplyDummyInfoEditMode(): void {
   if (!Mounted) return;
   const Next = CanEdit();
   if (Next === Editing) return;
-  if (!Next && HasUnsavedChanges()) {
-    void Notify('Discarded unsaved changes to this dummy client.', 'warning');
-  }
+  if (!Next) void Autosave?.Commit();
   Editing = Next;
   $(`#${MODAL_ID}`).toggleClass(EDITING_CLASS, Editing);
   PopulateForm();
@@ -143,19 +140,14 @@ function EnsureBound(): void {
     if (Event.target === $Modal[0]) UnmountDummyInfoEditor();
   });
 
-  $('#DUMMY_INFO_SETTINGS_SECTION').on('input change', '.di-draft', function (this: HTMLElement) {
-    if (this.id === 'DUMMY_INFO_INTERVAL') {
-      $('#DUMMY_INFO_INTERVAL_LABEL').text(FormatInterval($(this).val()));
-    }
-    UpdateSaveButton();
+  $('#DUMMY_INFO_INTERVAL').on('input', function () {
+    $('#DUMMY_INFO_INTERVAL_LABEL').text(FormatInterval($(this).val()));
   });
+  $('#DUMMY_INFO_SETTINGS_SECTION').on('change', '.di-draft', () => void Autosave?.Commit());
   // Moving the dummy to another group changes which tags it inherits, so the
-  // picker re-derives from the selection rather than waiting for Save.
+  // picker re-derives from the selection rather than waiting for the save.
   $('#DUMMY_INFO_GROUP_SELECT').on('change', () => RenderTags());
 
-  // The footer Save is shared with a client's Info tab; each editor answers it
-  // only while its own entity is mounted.
-  $('#CLIENT_INFO_SAVE').on('click.dummyInfoEdit', () => void SaveDummySettings());
   $('#DUMMY_INFO_DELETE').on('click', () => void DeleteDummy());
 }
 
@@ -164,26 +156,19 @@ function EnsureBound(): void {
 function PopulateForm(): void {
   if (!Mounted) return;
   const { Dummy, Groups } = Mounted;
-  $('#DUMMY_INFO_ID').val(Dummy.DummyID || '');
-  $('#DUMMY_INFO_TITLE').val(Dummy.Nickname || '');
   $('#DUMMY_INFO_ID, #DUMMY_INFO_TITLE')
     .prop('disabled', !Editing)
     .toggleClass('disabled', !Editing);
 
   let Options = '';
   for (const Group of Groups) {
-    const Selected = Dummy.GroupID === Group.GroupID ? 'selected' : '';
-    Options += `<option value="${Safe(Group.GroupID)}" ${Selected}>${Safe(Group.Title)}</option>`;
+    Options += `<option value="${Safe(Group.GroupID)}">${Safe(Group.Title)}</option>`;
   }
-  Options += `<option value="null" ${Dummy.GroupID == null ? 'selected' : ''}>No Group</option>`;
+  Options += '<option value="null">No Group</option>';
   $('#DUMMY_INFO_GROUP_SELECT').html(Options);
 
-  const Interval = IntervalOf(Dummy);
-  $('#DUMMY_INFO_INTERVAL').val(String(Interval));
-  $('#DUMMY_INFO_INTERVAL_LABEL').text(FormatInterval(Interval));
-
-  Mounted.Baseline = CollectDraft();
-  UpdateSaveButton();
+  WriteDraft({ ...DummyDraftOf(Dummy, IntervalOf(Dummy)) });
+  Autosave?.Reset();
 }
 
 function RenderReadOnlyFields(): void {
@@ -194,6 +179,13 @@ function RenderReadOnlyFields(): void {
   $('#DUMMY_INFO_INTERVAL_VIEW').val(FormatInterval(IntervalOf(Dummy)));
 }
 
+const DRAFT_CONTROLS: Record<keyof DummySettingsDraft, string> = {
+  DummyID: '#DUMMY_INFO_ID',
+  Nickname: '#DUMMY_INFO_TITLE',
+  GroupID: '#DUMMY_INFO_GROUP_SELECT',
+  Interval: '#DUMMY_INFO_INTERVAL',
+};
+
 function CollectDraft(): DummySettingsDraft {
   return {
     DummyID: String($('#DUMMY_INFO_ID').val() || ''),
@@ -203,39 +195,57 @@ function CollectDraft(): DummySettingsDraft {
   };
 }
 
-function HasUnsavedChanges(): boolean {
-  return !!Mounted && Editing && DummySettingsDraftChanged(Mounted.Baseline, CollectDraft());
+function WriteDraft(Values: Record<string, string>): void {
+  for (const [Name, Value] of Object.entries(Values)) {
+    $(DRAFT_CONTROLS[Name as keyof DummySettingsDraft]).val(Value);
+  }
+  if ('Interval' in Values) $('#DUMMY_INFO_INTERVAL_LABEL').text(FormatInterval(Values.Interval));
+  if ('GroupID' in Values) {
+    // A group that has since been deleted shows as "No Group".
+    const $Group = $('#DUMMY_INFO_GROUP_SELECT');
+    if ($Group.val() == null) $Group.val('null');
+  }
 }
 
-function UpdateSaveButton(): void {
-  if (!Mounted) return;
-  $('#CLIENT_INFO_SAVE').prop('disabled', !HasUnsavedChanges());
-}
+// --- Saving --------------------------------------------------------------------
 
-async function SaveDummySettings(): Promise<void> {
-  if (!Mounted || !Editing) return;
-  const UUID = Mounted.UUID;
-  const { Payload: Full, Error } = BuildDummyPayload(CollectDraft());
-  if (!Full) {
-    await Notify(Error, 'error');
-    return;
-  }
-  // Only what was changed here, so a change made elsewhere meanwhile stands.
-  const Before = Mounted.Baseline && BuildDummyPayload(Mounted.Baseline).Payload;
-  const Payload = Before ? ChangedFields(Before, Full) : Full;
-  $('#CLIENT_INFO_SAVE').prop('disabled', true);
-  const [Err, Updated] = await window.API.UpdateDummyClient(UUID, Payload);
-  if (Err) {
-    // The form keeps everything typed, so the operator can correct and retry.
-    await Notify(Err, 'error');
-    UpdateSaveButton();
-    return;
-  }
-  await Notify('Dummy client updated.', 'success');
-  if (!Mounted || Mounted.UUID !== UUID) return;
-  if (Updated) Mounted.Dummy = Updated;
-  PopulateForm();
-  RenderReadOnlyFields();
+function CreateDummyAutosave(UUID: string): AutosaveForm {
+  const IsMounted = () => !!Mounted && Mounted.UUID === UUID;
+  return CreateAutosaveForm(
+    {
+      IsMounted,
+      IsEditing: () => Editing,
+      Read: () => ({ ...CollectDraft() }),
+      Write(Values) {
+        WriteDraft(Values);
+        if ('GroupID' in Values) RenderTags();
+      },
+      Changes(Before, After) {
+        const Next = BuildDummyPayload(After as unknown as DummySettingsDraft);
+        if (!Next.Payload) return Next;
+        const Previous = BuildDummyPayload(Before as unknown as DummySettingsDraft).Payload;
+        return {
+          Payload: Previous ? ChangedFields({ ...Previous }, { ...Next.Payload }) : Next.Payload,
+        } as { Payload: Record<string, unknown> };
+      },
+      async Send(Payload) {
+        const [Err, Updated] = await window.API.UpdateDummyClient(UUID, Payload);
+        if (Updated && IsMounted()) Mounted!.Dummy = Updated;
+        return Err ? String(Err) : null;
+      },
+      async Reload() {
+        RenderReadOnlyFields();
+        const { Dummy } = Mounted!;
+        return { ...DummyDraftOf(Dummy, IntervalOf(Dummy)) };
+      },
+      Refill() {
+        PopulateForm();
+        RenderTags();
+      },
+      ReportError: (Message) => void Notify(Message, 'error'),
+    },
+    (Err) => ErrorMessage(Err, 'Failed to update the dummy client')
+  );
 }
 
 // --- Tags ----------------------------------------------------------------------

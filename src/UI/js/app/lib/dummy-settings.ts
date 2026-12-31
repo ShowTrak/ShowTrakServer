@@ -53,11 +53,15 @@ export function BuildDummyPayload(
   };
 }
 
-/** Whether the form differs from what it was populated with. */
-export function DummySettingsDraftChanged(
-  Baseline: DummySettingsDraft | null,
-  Current: DummySettingsDraft | null
-): boolean {
-  if (!Baseline || !Current) return false;
-  return JSON.stringify(Baseline) !== JSON.stringify(Current);
+/** What the form holds for a dummy as it is saved. */
+export function DummyDraftOf(
+  Dummy: { DummyID?: string | null; Nickname?: string | null; GroupID?: number | null },
+  Interval: number
+): DummySettingsDraft {
+  return {
+    DummyID: Dummy.DummyID || '',
+    Nickname: Dummy.Nickname || '',
+    GroupID: Dummy.GroupID == null ? 'null' : String(Dummy.GroupID),
+    Interval: String(Interval),
+  };
 }

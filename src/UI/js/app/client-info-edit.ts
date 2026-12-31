@@ -15,17 +15,17 @@
 //              Updates (not for an SDK client), Schedule FOG Task, Replace
 //              Client and Delete Client.
 //
-// Save models are the ones the old client editor had: the Info and Variables
-// fields commit together on Save; MACs, tags and the FOG link apply as they
-// change.
+// There is no Save button: each field saves as it is changed, a text box on Enter
+// or when it is left (lib/autosave-form.ts). MACs, tags and the FOG link, which
+// have calls of their own, apply as they change too.
 //
 // The whole modal carries `.is-editing` while editable, which the CSS
 // uses to swap each `.ci-view-only` element for its `.ci-edit-only` twin.
 import type { ClientView } from '@showtrak/protocol';
 import { AppMode, Capabilities, ScriptList } from './state';
 import { IsIntegratedClientEntity } from './state/client-labels';
-import { Safe } from './utils';
-import { ConfirmationDialog, Notify } from './selection-init';
+import { ErrorMessage, Safe } from './utils';
+import { Notify } from './selection-init';
 import { ClearTagPicker, RenderReadOnlyTagChips, RenderTagPicker } from './tag-picker';
 import type { TagPickerMount } from './tag-picker';
 import {
@@ -47,14 +47,18 @@ import { GetActiveClientInfoTab, OnClientInfoTabShown } from './client-info-nav'
 import {
   BuildClientUpdatePayload,
   ChangedClientFields,
-  ClientSettingsDraftChanged,
+  ClientDraftOf,
+  FlattenClientDraft,
   IsClientInfoEditable,
   MAX_OFFLINE_GRACE_SECONDS,
   MIN_LAUNCH_DELAY_SECONDS,
   OfflineGraceLabel,
   OfflineGraceSummary,
+  UnflattenClientDraft,
 } from './lib/client-info-edit';
 import type { ClientSettingsDraft } from './lib/client-info-edit';
+import { CreateAutosaveForm } from './lib/autosave-form';
+import type { AutosaveForm, FormValues } from './lib/autosave-form';
 import {
   AddMacsFromClient,
   AddMacsFromFog,
@@ -63,6 +67,12 @@ import {
   RenderFogMacButton,
   RenderMacList,
 } from './client-info-edit-wol';
+import {
+  RenderVariables,
+  ResetVariable,
+  SyncResetButton,
+  SyncVariableRows,
+} from './client-info-edit-variables';
 import { RefreshClientInfoOutdated } from './client-info-outdated';
 import {
   RenderActions,
@@ -84,10 +94,10 @@ const CLIENT_INFO_TAG_PICKER: TagPickerMount = {
     const { OpenClientInfo } = await import('./client-info-modal');
     await OpenClientInfo(UUID, { Tab: 'info' });
   },
-  HasUnsavedChanges: () => HasUnsavedChanges(),
 };
 
 let Bound = false;
+let Autosave: AutosaveForm | null = null;
 
 function CanEdit(): boolean {
   return (
@@ -121,14 +131,13 @@ export async function MountClientInfoEditor(Client: ClientView): Promise<void> {
   ]);
   if (Token !== MountToken) return;
 
-  setMounted({ UUID, Client, Integrated, Groups, InheritedGrace, Variables, Fog, Baseline: null });
+  setMounted({ UUID, Client, Integrated, Groups, InheritedGrace, Variables, Fog });
+  Autosave = CreateClientAutosave(UUID);
   setEditing(CanEdit());
   setBusy(false);
   ResetActionsSignature();
   $('#CLIENT_INFO_MAC_INPUT').val('');
   $(`#${MODAL_ID}`).toggleClass(EDITING_CLASS, Editing);
-  // Monitors autosave, so the Save button belongs to a mounted client alone.
-  $('#CLIENT_INFO_SAVE').removeClass('d-none');
   PopulateForm();
   RenderReadOnlyFields();
   RenderMacList();
@@ -137,8 +146,11 @@ export async function MountClientInfoEditor(Client: ClientView): Promise<void> {
   await RenderActions();
 }
 
-/** Forget the mounted client; the modal reverts to plain read-only. */
+/** Forget the mounted client, saving a box that was still being typed in; the
+ *  modal reverts to plain read-only. */
 export function UnmountClientInfoEditor(): void {
+  void Autosave?.Commit();
+  Autosave = null;
   NextMountToken();
   if (Mounted) ClearTagPicker();
   setMounted(null);
@@ -146,13 +158,12 @@ export function UnmountClientInfoEditor(): void {
   setBusy(false);
   ResetActionRows();
   $(`#${MODAL_ID}`).removeClass(EDITING_CLASS);
-  $('#CLIENT_INFO_SAVE').prop('disabled', true).addClass('d-none');
 }
 
 /**
  * Re-evaluate Show/Edit for the open modal. Called on every mode change, so the
- * panes flip in place. Leaving Edit mode with unsaved changes discards them;
- * the read-only view must show what is saved, not what was half-typed.
+ * panes flip in place. A box still being typed in is saved first; the read-only
+ * view is filled again once that has settled.
  */
 export function ApplyClientInfoEditMode(): void {
   RefreshClientInfoOutdated();
@@ -160,9 +171,7 @@ export function ApplyClientInfoEditMode(): void {
   if (!Mounted) return;
   const Next = CanEdit();
   if (Next === Editing) return;
-  if (!Next && HasUnsavedChanges()) {
-    void Notify('Discarded unsaved changes to this client.', 'warning');
-  }
+  if (!Next) void Autosave?.Commit();
   setEditing(Next);
   $(`#${MODAL_ID}`).toggleClass(EDITING_CLASS, Editing);
   PopulateForm();
@@ -197,19 +206,27 @@ export function RefreshClientInfoTags(): void {
 }
 
 /**
- * After a variable push (a variable added, renamed or deleted elsewhere): redraw
- * the rows. Anything typed into them is dropped; the row it belonged to may be
- * gone, and half of a stale form is worse than the current truth.
+ * After a variable push (a value saved here or elsewhere, a variable added,
+ * renamed or deleted): bring the rows up to date around whatever is being typed.
  */
 export async function RefreshClientInfoVariables(): Promise<void> {
   if (!Mounted || Mounted.Integrated) return;
   const UUID = Mounted.UUID;
-  const Variables = await LoadVariables(UUID);
-  if (!Mounted || Mounted.UUID !== UUID) return;
+  let Variables;
+  do {
+    // A save here reads everything back itself; go after it, not through it.
+    await Autosave?.Settled();
+    Variables = await LoadVariables(UUID);
+    if (!Mounted || Mounted.UUID !== UUID) return;
+  } while (Autosave?.IsBusy());
   Mounted.Variables = Variables;
-  RenderVariables();
-  if (Mounted.Baseline) Mounted.Baseline.Variables = CollectDraft().Variables;
-  UpdateSaveButton();
+  if (!Editing) {
+    RenderVariables();
+    Autosave?.Reset();
+    return;
+  }
+  SyncVariableRows();
+  Autosave?.Sync(SavedValues());
 }
 
 function EnsureBound(): void {
@@ -224,8 +241,7 @@ function EnsureBound(): void {
     if (Event.target === $Modal[0]) UnmountClientInfoEditor();
   });
 
-  $Modal.on('input.clientInfoEdit change.clientInfoEdit', '.ci-draft', () => UpdateSaveButton());
-  $('#CLIENT_INFO_SAVE').on('click', () => void SaveClientSettings());
+  $Modal.on('change.clientInfoEdit', '.ci-draft', () => void Autosave?.Commit());
   // Variables are managed only on the desktop; the Web UI can only fill them in.
   $('#CLIENT_INFO_OPEN_VARIABLE_MANAGER')
     .toggleClass('d-none', !!Capabilities.isWeb)
@@ -239,7 +255,7 @@ function EnsureBound(): void {
     });
 
   // Moving the client to another group changes which tags it inherits, so the
-  // picker re-derives from the selection rather than waiting for Save.
+  // picker re-derives from the selection rather than waiting for the save.
   $('#CLIENT_INFO_GROUP_SELECT').on('change', () => RenderTags());
   $('#CLIENT_INFO_RUNONLAUNCH_SCRIPT').on('change', () => SyncLaunchDelayInput());
 
@@ -281,8 +297,8 @@ async function ReloadFog(): Promise<void> {
 
 // --- Info + Variables form ----------------------------------------------------
 
-// Fill every editable control from the saved client and take that as the
-// baseline. In Show mode the same controls (or their read-only twins) display it.
+// Fill every editable control from the saved client and take that as what is
+// saved. In Show mode the same controls (or their read-only twins) display it.
 function PopulateForm(): void {
   if (!Mounted) return;
   const { Client, Groups, InheritedGrace } = Mounted;
@@ -329,9 +345,7 @@ function PopulateForm(): void {
 
   RenderFogField();
   RenderVariables();
-
-  Mounted.Baseline = CollectDraft();
-  UpdateSaveButton();
+  Autosave?.Reset();
 }
 
 // A delay only means something with a script to delay.
@@ -364,6 +378,15 @@ function RenderReadOnlyFields(): void {
   );
 }
 
+const DRAFT_CONTROLS = {
+  Slug: '#CLIENT_INFO_SLUG',
+  Nickname: '#CLIENT_INFO_NICKNAME',
+  GroupID: '#CLIENT_INFO_GROUP_SELECT',
+  OfflineGraceSeconds: '#CLIENT_INFO_OFFLINE_GRACE',
+  RunOnLaunchScriptID: '#CLIENT_INFO_RUNONLAUNCH_SCRIPT',
+  RunOnLaunchDelaySeconds: '#CLIENT_INFO_RUNONLAUNCH_DELAY',
+} as const;
+
 function CollectDraft(): ClientSettingsDraft {
   let Variables: Record<string, string> | null = null;
   const Inputs = document.querySelectorAll<HTMLInputElement>(
@@ -387,25 +410,95 @@ function CollectDraft(): ClientSettingsDraft {
   };
 }
 
-function HasUnsavedChanges(): boolean {
-  return !!Mounted && Editing && ClientSettingsDraftChanged(Mounted.Baseline, CollectDraft());
+// --- Saving ------------------------------------------------------------------
+
+// What the form holds for the client as it was last loaded.
+function SavedValues(): FormValues {
+  if (!Mounted) return {};
+  return FlattenClientDraft(
+    ClientDraftOf(Mounted.Client, Mounted.Integrated ? null : Mounted.Variables)
+  );
 }
 
-function UpdateSaveButton(): void {
-  $('#CLIENT_INFO_SAVE').prop('disabled', !HasUnsavedChanges());
+// The control behind one of the form's values.
+function DraftControl(Name: string): JQuery<HTMLElement> {
+  const VariableID = Name.startsWith('Variable:') ? Name.slice('Variable:'.length) : null;
+  return VariableID === null
+    ? $(DRAFT_CONTROLS[Name as keyof typeof DRAFT_CONTROLS])
+    : $(`#CLIENT_INFO_VARIABLE_${VariableID}`);
+}
+
+function WriteDraft(Values: FormValues): void {
+  for (const [Name, Value] of Object.entries(Values)) {
+    const $Control = DraftControl(Name);
+    $Control.val(Value);
+    const Element = $Control[0];
+    // A script or group that is no longer offered shows as "None" / "No Group".
+    if (Element instanceof HTMLSelectElement && Element.selectedIndex < 0) {
+      $Control.val(Name === 'GroupID' ? 'null' : '');
+    }
+    if (Element instanceof HTMLInputElement && Name.startsWith('Variable:')) {
+      SyncResetButton(Element);
+    }
+  }
+  if ('RunOnLaunchScriptID' in Values) SyncLaunchDelayInput();
+  // The tags it inherits follow the group shown.
+  if ('GroupID' in Values) RenderTags();
+}
+
+function CreateClientAutosave(UUID: string): AutosaveForm {
+  const IsMounted = () => !!Mounted && Mounted.UUID === UUID;
+  return CreateAutosaveForm(
+    {
+      IsMounted,
+      IsEditing: () => Editing,
+      Read: () => FlattenClientDraft(CollectDraft()),
+      Write: WriteDraft,
+      Changes(Before, After) {
+        const Original = {
+          Slug: null,
+          Hostname: Mounted!.Client.Hostname,
+          Integrated: Mounted!.Integrated,
+        };
+        return {
+          Payload: ChangedClientFields(
+            BuildClientUpdatePayload(UnflattenClientDraft(Before), Original),
+            BuildClientUpdatePayload(UnflattenClientDraft(After), Original)
+          ),
+        };
+      },
+      async Send(Payload) {
+        const [Err] = await window.API.UpdateClient(UUID, Payload);
+        return Err ? `Failed to update client: ${Err}` : null;
+      },
+      async Reload() {
+        const Integrated = !!Mounted?.Integrated;
+        const [Fresh, Variables] = await Promise.all([
+          ReloadClient(),
+          Integrated ? Promise.resolve([]) : LoadVariables(UUID),
+        ]);
+        if (!Fresh || !Mounted || Mounted.UUID !== UUID) return null;
+        Mounted.Variables = Variables;
+        RenderReadOnlyFields();
+        if (Editing) SyncVariableRows();
+        return SavedValues();
+      },
+      Refill() {
+        PopulateForm();
+        RenderTags();
+      },
+      ReportError: (Message) => void Notify(Message, 'error'),
+    },
+    (Err) => `Failed to update client: ${ErrorMessage(Err, 'unknown error')}`
+  );
 }
 
 // Into the Variable Manager; closing it returns to this client's Variables tab.
 async function OpenVariableManagerFromClient(): Promise<void> {
   if (!Mounted) return;
   const { UUID } = Mounted;
-  if (HasUnsavedChanges()) {
-    const Confirmed = await ConfirmationDialog(
-      'Opening the Variable Manager discards your unsaved changes here. Continue?',
-      { ConfirmLabel: 'Discard and Open' }
-    );
-    if (!Confirmed) return;
-  }
+  // It comes back to this client as saved, so a value still on its way goes first.
+  await Autosave?.Commit();
   // Lazy, like the Tag Manager: nothing here needs it until this is pressed.
   const { OpenVariableManager } = await import('./variable-manager');
   await OpenVariableManager({
@@ -414,126 +507,6 @@ async function OpenVariableManagerFromClient(): Promise<void> {
       await OpenClientInfo(UUID, { Tab: 'variables' });
     },
   });
-}
-
-async function SaveClientSettings(): Promise<void> {
-  if (!Mounted || !Editing) return;
-  const { UUID, Client, Integrated, Baseline } = Mounted;
-  if (!Baseline) return;
-  // Against the form as it was filled, not the client as it is now: a rename
-  // made elsewhere meanwhile must not be undone by the old name in the box.
-  const Original = { Slug: null, Hostname: Client.Hostname, Integrated };
-  const Payload = ChangedClientFields(
-    BuildClientUpdatePayload(Baseline, Original),
-    BuildClientUpdatePayload(CollectDraft(), Original)
-  );
-
-  const $Save = $('#CLIENT_INFO_SAVE').prop('disabled', true);
-  const [Err] = Object.keys(Payload).length ? await window.API.UpdateClient(UUID, Payload) : [null];
-  if (Err) {
-    // The form keeps everything typed, so the operator can correct and retry.
-    await Notify(`Failed to update client: ${Err}`, 'error');
-    UpdateSaveButton();
-    return;
-  }
-  await Notify('Client updated.', 'success');
-  if (!Mounted || Mounted.UUID !== UUID) return;
-  const [Fresh, Variables] = await Promise.all([
-    ReloadClient(),
-    Integrated ? Promise.resolve([]) : LoadVariables(UUID),
-  ]);
-  if (!Mounted || Mounted.UUID !== UUID) return;
-  if (!Fresh) {
-    $Save.prop('disabled', false);
-    return;
-  }
-  Mounted.Variables = Variables;
-  PopulateForm();
-  RenderReadOnlyFields();
-}
-
-/**
- * One row per variable defined in the show. Editable rows hold this client's own
- * value; empty means "use the default", and the default is named underneath so
- * an empty box never reads as an unexplained blank. Read-only rows show the
- * value the client's scripts actually get.
- */
-function RenderVariables(): void {
-  const List = document.getElementById('CLIENT_INFO_VARIABLES_LIST');
-  if (!List || !Mounted) return;
-  const Variables = Mounted.Variables;
-
-  $('#CLIENT_INFO_VARIABLES_HINT').text(
-    !Variables.length
-      ? 'No variables are defined. Create them in the Variable Manager.'
-      : Editing
-        ? 'Leave a field empty to use the default.'
-        : "Available to this client's scripts."
-  );
-
-  List.innerHTML = '';
-  for (const Variable of Variables) {
-    const ID = String(Variable.VariableID);
-    const Inherited = Variable.Value == null;
-    const Default = Variable.DefaultValue || '';
-    const Row = document.createElement('div');
-    Row.className = 'client-info-variable';
-    // Edit mode floats a reset button where the Info fields carry their copy
-    // button: it empties the field, which is what "use the default" means.
-    Row.innerHTML = `
-      <div class="form-floating ${Editing ? 'has-copy' : ''}">
-        <input
-          type="text"
-          class="form-control ${Editing ? 'ci-draft ci-variable' : 'disabled'}"
-          id="CLIENT_INFO_VARIABLE_${Safe(ID)}"
-          data-variableid="${Safe(ID)}"
-          autocomplete="off"
-          spellcheck="false"
-          ${Editing ? '' : 'disabled'}
-        />
-        <label for="CLIENT_INFO_VARIABLE_${Safe(ID)}">${Safe(Variable.EnvironmentKey)}</label>
-        ${
-          Editing
-            ? `<button type="button" class="field-reset-btn" data-target="#CLIENT_INFO_VARIABLE_${Safe(ID)}" title="Reset to Default" aria-label="Reset ${Safe(Variable.EnvironmentKey)} to default"><i class="bi bi-arrow-counterclockwise"></i></button>`
-            : ''
-        }
-      </div>
-      <div class="client-info-variable-note"></div>`;
-    const Input = Row.querySelector('input') as HTMLInputElement;
-    const Note = Row.querySelector('.client-info-variable-note') as HTMLElement;
-    // Values go in through properties, never the markup, so quotes in a value
-    // cannot break out of an attribute.
-    if (Editing) {
-      Input.value = Inherited ? '' : String(Variable.Value);
-      Input.placeholder = Default;
-      Note.textContent = Default ? `Default: ${Default}` : 'No default value';
-      SyncResetButton(Input);
-    } else {
-      Input.value = Inherited ? Default : String(Variable.Value);
-      Note.textContent = Inherited
-        ? Default
-          ? 'Default value'
-          : 'Not set'
-        : 'Set for this client';
-    }
-    List.appendChild(Row);
-  }
-}
-
-// A reset button has nothing to do while its field is already empty.
-function SyncResetButton(Input: HTMLInputElement): void {
-  const Button = Input.parentElement?.querySelector<HTMLButtonElement>('.field-reset-btn');
-  if (Button) Button.disabled = Input.value === '';
-}
-
-function ResetVariable(Button: HTMLElement): void {
-  if (!Editing) return;
-  const Input = document.querySelector<HTMLInputElement>(Button.getAttribute('data-target') || '');
-  if (!Input) return;
-  Input.value = '';
-  // Through the same event a keystroke sends, so Save picks the change up.
-  Input.dispatchEvent(new Event('input', { bubbles: true }));
-  Input.focus();
 }
 
 // --- FOG host link -------------------------------------------------------------
@@ -575,7 +548,7 @@ function RenderFogField(): void {
   );
 }
 
-// Persisted on change rather than on Save: FOG data lives in its own table and
+// A call of its own: FOG data lives in its own table and
 // has no business travelling through the client update payload.
 async function ChangeFogLink(Raw: string): Promise<void> {
   if (!Mounted || !Editing) return;

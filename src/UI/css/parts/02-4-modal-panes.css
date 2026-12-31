@@ -228,8 +228,7 @@
   height: auto;
 }
 
-.modal-body.is-outdated > .client-info-layout,
-.modal-body.is-outdated > #CLIENT_INFO_SAVE {
+.modal-body.is-outdated > .client-info-layout {
   display: none !important;
 }
 

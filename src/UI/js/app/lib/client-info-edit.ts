@@ -146,13 +146,64 @@ export interface ClientSettingsOriginal {
   Integrated: boolean;
 }
 
-/** Whether the form differs from what it was populated with. */
-export function ClientSettingsDraftChanged(
-  Baseline: ClientSettingsDraft | null,
-  Current: ClientSettingsDraft | null
-): boolean {
-  if (!Baseline || !Current) return false;
-  return JSON.stringify(Baseline) !== JSON.stringify(Current);
+const VARIABLE_PREFIX = 'Variable:';
+
+/** The draft as autosave-form keeps it: one entry per control. */
+export function FlattenClientDraft(Draft: ClientSettingsDraft): Record<string, string> {
+  const { Variables, ...Fields } = Draft;
+  const Values: Record<string, string> = { ...Fields };
+  for (const [VariableID, Value] of Object.entries(Variables ?? {})) {
+    Values[VARIABLE_PREFIX + VariableID] = Value;
+  }
+  return Values;
+}
+
+/** The draft those entries came from. */
+export function UnflattenClientDraft(Values: Record<string, string>): ClientSettingsDraft {
+  const Variables: Record<string, string> = {};
+  for (const [Name, Value] of Object.entries(Values)) {
+    if (Name.startsWith(VARIABLE_PREFIX)) Variables[Name.slice(VARIABLE_PREFIX.length)] = Value;
+  }
+  return {
+    Slug: Values.Slug ?? '',
+    Nickname: Values.Nickname ?? '',
+    GroupID: Values.GroupID ?? '',
+    OfflineGraceSeconds: Values.OfflineGraceSeconds ?? '',
+    RunOnLaunchScriptID: Values.RunOnLaunchScriptID ?? '',
+    RunOnLaunchDelaySeconds: Values.RunOnLaunchDelaySeconds ?? '',
+    Variables: Object.keys(Variables).length ? Variables : null,
+  };
+}
+
+interface SavedClientSettings {
+  Slug?: string | null;
+  Nickname?: string | null;
+  Hostname?: string | null;
+  GroupID?: number | null;
+  OfflineGraceSeconds?: number | null;
+  RunOnLaunchScriptID?: string | null;
+  RunOnLaunchDelaySeconds?: number | null;
+}
+
+/** What the form holds for a client as it is saved. */
+export function ClientDraftOf(
+  Client: SavedClientSettings,
+  Variables: ReadonlyArray<{ VariableID: number | string; Value?: string | null }> | null
+): ClientSettingsDraft {
+  return {
+    Slug: Client.Slug || '',
+    Nickname: Client.Nickname || Client.Hostname || '',
+    GroupID: Client.GroupID == null ? 'null' : String(Client.GroupID),
+    OfflineGraceSeconds:
+      typeof Client.OfflineGraceSeconds === 'number' ? String(Client.OfflineGraceSeconds) : '',
+    RunOnLaunchScriptID: Client.RunOnLaunchScriptID || '',
+    RunOnLaunchDelaySeconds: String(Client.RunOnLaunchDelaySeconds ?? MIN_LAUNCH_DELAY_SECONDS),
+    Variables: Variables
+      ? Object.fromEntries(
+          Variables.map((Entry) => [String(Entry.VariableID), String(Entry.Value ?? '')])
+        )
+      : null,
+  };
 }
 
 /**

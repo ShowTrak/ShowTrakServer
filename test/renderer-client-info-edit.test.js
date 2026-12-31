@@ -3,17 +3,19 @@ const assert = require('node:assert/strict');
 
 // Covers src/UI/js/app/lib/client-info-edit.ts: when a client's view modal is
 // editable, which MACs "Add from Client" offers, and the UpdateClient payload
-// its Save sends. The DOM side (client-info-edit.ts) is a thin adapter over this.
+// its edits send. The DOM side (client-info-edit.ts) is a thin adapter over this.
 //
 // Loaded from dist-test/ (see test/renderer-utils.test.js for why).
 const {
   BuildClientUpdatePayload,
-  ClientSettingsDraftChanged,
+  ClientDraftOf,
   CollectClientMacCandidates,
+  FlattenClientDraft,
   IsClientInfoEditable,
   MissingMacAddresses,
   NormalizeMac,
   OfflineGraceSummary,
+  UnflattenClientDraft,
 } = require('../dist-test/UI/js/app/lib/client-info-edit.js');
 
 // --- Edit gating ---------------------------------------------------------------
@@ -177,11 +179,36 @@ test('an SDK client never sends launch fields or variables', () => {
   assert.equal('Variables' in Payload, false);
 });
 
-test('Save is offered only once the form differs from what it was filled with', () => {
-  assert.equal(ClientSettingsDraftChanged(DRAFT, { ...DRAFT }), false);
-  assert.equal(ClientSettingsDraftChanged(DRAFT, { ...DRAFT, Nickname: 'FOH' }), true);
-  assert.equal(ClientSettingsDraftChanged(DRAFT, { ...DRAFT, Variables: { 1: '' } }), true);
-  assert.equal(ClientSettingsDraftChanged(null, DRAFT), false);
+test('a draft survives being kept one entry per control', () => {
+  for (const Variables of [null, { 1: '', 2: 'x' }]) {
+    const Draft = { ...DRAFT, Variables };
+    assert.deepEqual(UnflattenClientDraft(FlattenClientDraft(Draft)), Draft);
+  }
+});
+
+test('the form of a saved client saves nothing by itself', () => {
+  const Client = {
+    Slug: 'foh',
+    Nickname: null,
+    Hostname: 'FOH-PC',
+    GroupID: null,
+    OfflineGraceSeconds: 0,
+    RunOnLaunchScriptID: null,
+    RunOnLaunchDelaySeconds: null,
+  };
+  const Draft = ClientDraftOf(Client, [
+    { VariableID: 1, Value: null },
+    { VariableID: 2, Value: 'x' },
+  ]);
+  assert.deepEqual(Draft, {
+    Slug: 'foh',
+    Nickname: 'FOH-PC',
+    GroupID: 'null',
+    OfflineGraceSeconds: '0',
+    RunOnLaunchScriptID: '',
+    RunOnLaunchDelaySeconds: '10',
+    Variables: { 1: '', 2: 'x' },
+  });
 });
 
 test('the read-only grace names an override or what the default resolves to', () => {

@@ -3002,7 +3002,7 @@ Loading licence...</pre>
 
             <!-- Every entity gets a left-hand tab rail (one pane visible at a
                  time); which tabs it offers depends on its kind (see
-                 lib/client-info-tabs.ts). The header and Save stay pinned. -->
+                 lib/client-info-tabs.ts). The header stays pinned. -->
             <div id="CLIENT_INFO_LAYOUT" class="client-info-layout">
               <nav
                 id="CLIENT_INFO_NAV"
@@ -3341,7 +3341,7 @@ Loading licence...</pre>
                     <!-- FOG host link. Hidden unless the FOG integration is
                          enabled and reachable; the select is populated from the
                          live FOG host list, falling back to the cached link when
-                         FOG is offline. Applies on change, not on Save. -->
+                         FOG is offline. -->
                     <div class="d-grid gap-1 d-none" id="CLIENT_INFO_FOG_WRAPPER">
                       <div class="form-floating ci-view-only">
                         <input
@@ -3435,7 +3435,7 @@ Loading licence...</pre>
                     data-client-info-tab="files"
                   ></div>
                   <!-- Show variables for this client: one row per variable defined
-                       in the Variable Manager. Saved with the Info fields. -->
+                       in the Variable Manager. Saved as they are changed. -->
                   <div
                     id="CLIENT_INFO_VARIABLES_SECTION"
                     class="d-grid gap-2"
@@ -3458,7 +3458,7 @@ Loading licence...</pre>
                   <!-- Every MAC the client is known by. Wake on LAN fires at all
                        of them, since which NIC the server can reach is unknowable
                        from here. Addresses the client reports arrive by
-                       themselves; edits apply at once, not on Save. -->
+                       themselves; edits apply at once. -->
                   <div id="CLIENT_INFO_WOL_SECTION" class="d-grid gap-2" data-client-info-tab="wol">
                     <div class="rounded-3 p-2 bg-ghost-light">
                       <h6 class="mb-0">MAC Addresses</h6>
@@ -3689,8 +3689,8 @@ Loading licence...</pre>
 
                 <!-- A FreeKiosk terminal's Settings: the terminal form, moved in from
                      the Add modal while open (freekiosk-info-edit.ts), disabled in
-                     Show mode and committed by the footer Save in Edit mode. What
-                     it monitors is set on its section tabs instead
+                     Show mode and saved as it is changed in Edit mode. What it
+                     monitors is set on its section tabs instead
                      (freekiosk-monitoring.ts). -->
                 <div
                   id="FREEKIOSK_INFO_SETTINGS_SECTION"
@@ -3699,8 +3699,7 @@ Loading licence...</pre>
                 ></div>
 
                 <!-- A dummy client's Settings: read-only in Show mode, editable in
-                     Edit mode (dummy-info-edit.ts), committed by the footer Save
-                     like its old editor. Tags apply as they are clicked. -->
+                     Edit mode (dummy-info-edit.ts), saved as it is changed. -->
                 <div
                   id="DUMMY_INFO_SETTINGS_SECTION"
                   class="d-grid gap-2 d-none"
@@ -3806,8 +3805,7 @@ Loading licence...</pre>
                 </div>
 
                 <!-- A monitor's Settings: read-only in Show mode, editable in Edit
-                     mode (monitor-info-edit.ts), and autosaved like the monitor
-                     editor always was. Outside the history section, which is
+                     mode (monitor-info-edit.ts), and saved as it is changed. Outside the history section, which is
                      rebuilt on every live push and would eat half-typed values. -->
                 <div
                   id="MONITOR_INFO_SETTINGS_SECTION"
@@ -3940,19 +3938,6 @@ Loading licence...</pre>
                 <div id="CLIENT_INFO_LOGS_SECTION" data-client-info-tab="logs"></div>
               </div>
             </div>
-
-            <!-- Save commits a client's Info and Variables fields together (MACs,
-                 tags and the FOG link apply as they change), or a dummy's
-                 Settings. Shown only for those (monitors autosave), in Edit mode,
-                 and enabled once something has changed. -->
-            <button
-              type="button"
-              class="btn btn-success mt-2 ci-edit-only d-none"
-              id="CLIENT_INFO_SAVE"
-              disabled
-            >
-              Save
-            </button>
 
             <div
               id="MONITOR_HISTORY_TOOLTIP"

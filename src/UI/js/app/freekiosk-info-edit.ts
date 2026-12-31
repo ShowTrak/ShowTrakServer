@@ -7,19 +7,20 @@
 // terminal's settings; Edit mode enables it, flipping live when the mode
 // changes, and adds the API key, the tag picker, Test Connection and Delete.
 //
-// The save model is the old terminal editor's: everything commits together on
-// the footer Save, which lights up once something has changed; tags apply as
-// they are clicked. Leaving Edit mode with unsaved changes discards them.
+// There is no Save button: each field saves as it is changed, a text box on Enter
+// or when it is left (lib/autosave-form.ts); tags apply as they are clicked.
 //
 // What the terminal monitors is not on this tab: it is set on the section tabs
 // (freekiosk-monitoring.ts), which save as they change. This tab owns only the
 // display mode and the failures before offline among the terminal's Settings,
-// and its Save merges those over the stored settings so it can never undo a
+// and a save merges those over the stored settings so it can never undo a
 // monitoring change made meanwhile.
 import { ChangedFields } from './lib/changed-fields';
+import { CreateAutosaveForm } from './lib/autosave-form';
+import type { AutosaveForm } from './lib/autosave-form';
 import type { FreeKioskTerminalView } from '@showtrak/protocol';
 import { AppMode, Capabilities, FreeKioskTerminals } from './state';
-import { HandleNonFatalError } from './utils';
+import { ErrorMessage, HandleNonFatalError } from './utils';
 import { ConfirmationDialog, Notify } from './selection-init';
 import { ClearTagPicker, RenderReadOnlyTagChips, RenderTagPicker } from './tag-picker';
 import { CloseAllModals } from './modals';
@@ -30,9 +31,13 @@ import {
   BuildFreeKioskPayload,
   FREEKIOSK_EDITOR_TAG_PICKER,
   FillFreeKioskForm,
+  FreeKioskFormValues,
   MoveFreeKioskForm,
+  NoteStoredApiKey,
+  ReadFreeKioskForm,
   SetFreeKioskFormEditable,
   ShowFreeKioskTestResult,
+  WriteFreeKioskForm,
 } from './freekiosk-editor';
 import type { FreeKioskFormSource } from './freekiosk-editor';
 import type { TagPickerMount } from './tag-picker';
@@ -50,7 +55,6 @@ const TAG_PICKER: TagPickerMount = {
     const { OpenFreeKioskTerminalHistory } = await import('./monitoring-history-modal');
     await OpenFreeKioskTerminalHistory(UUID, { Tab: 'settings' });
   },
-  HasUnsavedChanges: () => HasUnsavedChanges(),
 };
 
 interface MountedTerminal {
@@ -59,13 +63,12 @@ interface MountedTerminal {
   Source: FreeKioskFormSource;
   /** What that copy's settings were, to tell a real change from a 30s poll. */
   Signature: string;
-  /** The form's payload as it was last filled; Save is offered once it differs. */
-  Baseline: string | null;
 }
 
 let Mounted: MountedTerminal | null = null;
 let Editing = false;
 let Bound = false;
+let Autosave: AutosaveForm | null = null;
 let MountToken = 0;
 
 function CanEdit(): boolean {
@@ -117,11 +120,6 @@ async function LoadTerminal(UUID: string): Promise<FreeKioskFormSource | null> {
   return CachedTerminal(UUID);
 }
 
-function PayloadSignature(): string | null {
-  const [, Payload] = BuildFreeKioskPayload(true);
-  return Payload ? JSON.stringify(Payload) : null;
-}
-
 // --- Mounting ----------------------------------------------------------------
 
 /** Take over the view modal's Settings tab for this terminal. */
@@ -132,25 +130,26 @@ export async function MountFreeKioskInfoEditor(UUID: string): Promise<void> {
   const Source = await LoadTerminal(String(UUID));
   if (!Source || Token !== MountToken) return;
 
-  Mounted = { UUID: String(UUID), Source, Signature: SettingsSignature(Source), Baseline: null };
+  Mounted = { UUID: String(UUID), Source, Signature: SettingsSignature(Source) };
+  Autosave = CreateTerminalAutosave(Mounted.UUID);
   Editing = CanEdit();
   MoveFreeKioskForm(PANE);
   BindFreeKioskForm();
   $(`#${MODAL_ID}`).toggleClass(EDITING_CLASS, Editing);
-  $('#CLIENT_INFO_SAVE').removeClass('d-none');
   await Fill();
 }
 
-/** Forget the mounted terminal and hand the form back to the Add modal. */
+/** Forget the mounted terminal, saving a box still being typed in, and hand the form back to the Add modal. */
 export function UnmountFreeKioskInfoEditor(): void {
   if (!Mounted) return;
+  void Autosave?.Commit();
+  Autosave = null;
   MountToken++;
   ClearTagPicker();
   Mounted = null;
   Editing = false;
   MoveFreeKioskForm();
   $(`#${MODAL_ID}`).removeClass(EDITING_CLASS);
-  $('#CLIENT_INFO_SAVE').prop('disabled', true).addClass('d-none');
 }
 
 /** Re-evaluate Show/Edit on a mode change; the tab flips in place. */
@@ -158,11 +157,12 @@ export async function ApplyFreeKioskInfoEditMode(): Promise<void> {
   if (!Mounted) return;
   const Next = CanEdit();
   if (Next === Editing) return;
-  if (!Next && HasUnsavedChanges()) {
-    void Notify('Discarded unsaved changes to this terminal.', 'warning');
-  }
+  const Saved = Next ? null : Autosave?.Commit();
   Editing = Next;
   $(`#${MODAL_ID}`).toggleClass(EDITING_CLASS, Editing);
+  // A save still running fills the form itself once it has settled.
+  await Saved;
+  if (!Mounted) return;
   // Editing starts from the stored terminal, key included, not from whatever
   // the last poll happened to carry.
   if (Editing) {
@@ -207,15 +207,12 @@ function EnsureBound(): void {
 
   // Bound on the pane, not the form: in the Add modal the form answers to that
   // modal's own Save.
-  $(PANE).on('input change', () => UpdateSaveButton());
+  $(PANE).on('change', () => void Autosave?.Commit());
   // Moving the terminal to another group changes which tags it inherits.
   $(PANE).on('change', '#FREEKIOSK_GROUPID', () => {
     if (Editing) RenderTags();
   });
 
-  // The footer Save is shared; each editor answers it only while its own entity
-  // is mounted.
-  $('#CLIENT_INFO_SAVE').on('click.freeKioskInfoEdit', () => void SaveTerminal());
   $(PANE).on('click', '#FREEKIOSK_TEST_CONNECTION', () => void TestConnection());
   $(PANE).on('click', '#FREEKIOSK_DELETE', () => void DeleteTerminal());
 }
@@ -229,18 +226,7 @@ async function Fill(): Promise<void> {
   if (!Mounted || Mounted.UUID !== UUID) return;
   SetFreeKioskFormEditable(Editing);
   RenderTags();
-  Mounted.Baseline = PayloadSignature();
-  UpdateSaveButton();
-}
-
-function HasUnsavedChanges(): boolean {
-  if (!Mounted || !Editing) return false;
-  return PayloadSignature() !== Mounted.Baseline;
-}
-
-function UpdateSaveButton(): void {
-  if (!Mounted) return;
-  $('#CLIENT_INFO_SAVE').prop('disabled', !HasUnsavedChanges());
+  Autosave?.Reset();
 }
 
 function SelectedGroupID(): number | null {
@@ -263,50 +249,68 @@ function RenderTags(): void {
   $('#FREEKIOSK_TAGS_VIEW').html(Chips.Html);
 }
 
-// --- Actions -------------------------------------------------------------------
+// --- Saving --------------------------------------------------------------------
 
-async function SaveTerminal(): Promise<void> {
-  if (!Mounted || !Editing) return;
-  const UUID = Mounted.UUID;
-  const [Invalid, Payload] = BuildFreeKioskPayload(true);
-  if (!Payload) {
-    await Notify(Invalid, 'error');
-    return;
-  }
-  // Only what was changed here, so a change made elsewhere meanwhile stands.
-  const Changes = Mounted.Baseline
-    ? ChangedFields(JSON.parse(Mounted.Baseline) as Record<string, unknown>, Payload)
-    : Payload;
-  // Over the latest stored settings (and any monitoring save still in flight),
-  // not the copy this form was filled from.
-  if (Changes.Settings)
-    Changes.Settings = {
-      ...EffectiveFreeKioskSettings(
-        UUID,
-        CachedTerminal(UUID)?.Settings ?? Mounted.Source.Settings
-      ),
-      ...(Changes.Settings as object),
-    };
-  $('#CLIENT_INFO_SAVE').prop('disabled', true);
-  const [Err] = await window.API.UpdateFreeKioskTerminal(UUID, Changes);
-  if (Err) {
-    // The form keeps everything typed, so the operator can correct and retry.
-    await Notify(Err, 'error');
-    UpdateSaveButton();
-    return;
-  }
-  await Notify('FreeKiosk terminal updated.', 'success');
-  const Fresh = await LoadTerminal(UUID);
-  if (!Mounted || Mounted.UUID !== UUID || !Fresh) return;
-  Mounted.Source = Fresh;
-  Mounted.Signature = SettingsSignature(Fresh);
-  await Fill();
+function CreateTerminalAutosave(UUID: string): AutosaveForm {
+  const IsMounted = () => !!Mounted && Mounted.UUID === UUID;
+  return CreateAutosaveForm(
+    {
+      IsMounted,
+      IsEditing: () => Editing,
+      Read: ReadFreeKioskForm,
+      Write(Values) {
+        WriteFreeKioskForm(Values);
+        if ('GroupID' in Values) RenderTags();
+      },
+      Changes(Before, After) {
+        const [Invalid, Next] = BuildFreeKioskPayload(true, After);
+        if (!Next) return { Payload: null, Error: Invalid || 'Failed to save' };
+        const [, Previous] = BuildFreeKioskPayload(true, Before);
+        return { Payload: Previous ? ChangedFields(Previous, Next) : Next };
+      },
+      async Send(Payload) {
+        // Over the latest stored settings (and any monitoring save still in
+        // flight), not the copy this form was filled from.
+        const Stored = CachedTerminal(UUID)?.Settings ?? Mounted?.Source.Settings;
+        const Changes = Payload.Settings
+          ? {
+              ...Payload,
+              Settings: {
+                ...EffectiveFreeKioskSettings(UUID, Stored),
+                ...(Payload.Settings as object),
+              },
+            }
+          : Payload;
+        const [Err, Updated] = await window.API.UpdateFreeKioskTerminal(UUID, Changes);
+        if (Updated && IsMounted()) Mounted!.Source = Updated;
+        return Err ? String(Err) : null;
+      },
+      async Reload() {
+        // The Web UI is not given the key, so there the reply says it all.
+        const Fresh = Capabilities.isWeb ? Mounted?.Source : await LoadTerminal(UUID);
+        if (!Fresh || !IsMounted()) return null;
+        Mounted!.Source = Fresh;
+        Mounted!.Signature = SettingsSignature(Fresh);
+        NoteStoredApiKey(Fresh);
+        return FreeKioskFormValues(Fresh);
+      },
+      Refill: () =>
+        void Fill().catch((Err) => HandleNonFatalError('FreeKioskInfoEdit:Refill', Err)),
+      ReportError: (Message) => void Notify(Message, 'error'),
+    },
+    (Err) => ErrorMessage(Err, 'Failed to update the FreeKiosk terminal')
+  );
 }
+
+// --- Actions -------------------------------------------------------------------
 
 async function TestConnection(): Promise<void> {
   if (!Mounted || !Editing) return;
+  const UUID = Mounted.UUID;
   ShowFreeKioskTestResult('Polling...', 'ok');
-  const [Err, Summary] = await window.API.RunFreeKioskTerminalsNow([Mounted.UUID]);
+  // The server polls the address and key it has, so the ones just typed go first.
+  await Autosave?.Commit();
+  const [Err, Summary] = await window.API.RunFreeKioskTerminalsNow([UUID]);
   if (Err) return ShowFreeKioskTestResult(Err, 'error');
   if (Summary && Summary.Succeeded) return ShowFreeKioskTestResult('Device answered.', 'ok');
   const Reason = Summary?.Results.find((Entry) => !Entry.Success)?.Error;

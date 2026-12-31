@@ -17,7 +17,7 @@
 
         <!-- Every entity gets a left-hand tab rail (one pane visible at a
              time); which tabs it offers depends on its kind (see
-             lib/client-info-tabs.ts). The header and Save stay pinned. -->
+             lib/client-info-tabs.ts). The header stays pinned. -->
         <div id="CLIENT_INFO_LAYOUT" class="client-info-layout">
           <nav
             id="CLIENT_INFO_NAV"
@@ -77,19 +77,6 @@
             <div id="CLIENT_INFO_LOGS_SECTION" data-client-info-tab="logs"></div>
           </div>
         </div>
-
-        <!-- Save commits a client's Info and Variables fields together (MACs,
-             tags and the FOG link apply as they change), or a dummy's
-             Settings. Shown only for those (monitors autosave), in Edit mode,
-             and enabled once something has changed. -->
-        <button
-          type="button"
-          class="btn btn-success mt-2 ci-edit-only d-none"
-          id="CLIENT_INFO_SAVE"
-          disabled
-        >
-          Save
-        </button>
 
         <div
           id="MONITOR_HISTORY_TOOLTIP"

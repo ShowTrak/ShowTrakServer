@@ -5,10 +5,7 @@ const assert = require('node:assert/strict');
 // Client modal and a dummy's Settings tab save.
 //
 // Loaded from dist-test/ (see test/renderer-utils.test.js for why).
-const {
-  BuildDummyPayload,
-  DummySettingsDraftChanged,
-} = require('../dist-test/UI/js/app/lib/dummy-settings.js');
+const { BuildDummyPayload, DummyDraftOf } = require('../dist-test/UI/js/app/lib/dummy-settings.js');
 
 const DRAFT = {
   DummyID: 'DummyClient3',
@@ -47,8 +44,12 @@ test('the ID is required and, being the slug, has no spaces or symbols', () => {
   );
 });
 
-test('Save is offered only once the form differs from what it was filled with', () => {
-  assert.equal(DummySettingsDraftChanged(DRAFT, { ...DRAFT }), false);
-  assert.equal(DummySettingsDraftChanged(DRAFT, { ...DRAFT, Interval: '20000' }), true);
-  assert.equal(DummySettingsDraftChanged(null, DRAFT), false);
+test('the form of a saved dummy holds its settings as its controls do', () => {
+  assert.deepEqual(DummyDraftOf({ DummyID: 'D1', Nickname: 'Desk', GroupID: null }, 20000), {
+    DummyID: 'D1',
+    Nickname: 'Desk',
+    GroupID: 'null',
+    Interval: '20000',
+  });
+  assert.equal(DummyDraftOf({ DummyID: 'D1', GroupID: 3 }, 20000).GroupID, '3');
 });
