@@ -14,6 +14,8 @@ function Harness(Saved) {
     Saved: { ...Saved },
     Sent: [],
     Errors: [],
+    // What is shown on each box.
+    Shown: {},
     Refills: 0,
     Mounted: true,
     Editing: true,
@@ -49,6 +51,12 @@ function Harness(Saved) {
         H.Form = { ...H.Saved };
         H.Autosave.Reset();
       },
+      ShowError(Name, Message) {
+        if (Message === null) delete H.Shown[Name];
+        else H.Shown[Name] = Message;
+        return true;
+      },
+      ClearErrors: () => (H.Shown = {}),
       ReportError: (Message) => H.Errors.push(Message),
     },
     (Err) => Err.message
@@ -84,7 +92,7 @@ test('the form shows what the server made of a value, which is no new edit', asy
   assert.equal(H.Sent.length, 1);
 });
 
-test('a refused value goes back to the saved one, and does not hold up the next save', async () => {
+test('a refused value stays with the reason on it, and holds up no other field', async () => {
   for (const [Slug, Message] of [
     ['taken', 'in use'],
     ['throws', 'gone'],
@@ -92,22 +100,87 @@ test('a refused value goes back to the saved one, and does not hold up the next 
     const H = Harness({ Name: 'A', Slug: 'a' });
     H.Form.Slug = Slug;
     await H.Autosave.Commit();
-    assert.deepEqual(H.Errors, [Message]);
-    assert.equal(H.Form.Slug, 'a');
+    assert.deepEqual(H.Shown, { Slug: Message });
+    assert.equal(H.Form.Slug, Slug);
+    assert.equal(H.Saved.Slug, 'a');
     H.Form.Name = 'B';
     await H.Autosave.Commit();
-    assert.deepEqual(H.Sent[1], { Name: 'B' });
-    assert.equal(H.Errors.length, 1);
+    assert.deepEqual(H.Sent.slice(1), [{ Name: 'B' }]);
+    assert.deepEqual(H.Shown, { Slug: Message });
+    assert.deepEqual(H.Errors, []);
   }
 });
 
-test('a value that cannot be saved is put back without asking the server', async () => {
+test('fixing a refused value takes the reason away, and so does putting it back', async () => {
+  for (const [Slug, Sent] of [
+    ['free', 2],
+    ['a', 1],
+  ]) {
+    const H = Harness({ Name: 'A', Slug: 'a' });
+    H.Form.Slug = 'taken';
+    await H.Autosave.Commit();
+    H.Form.Slug = Slug;
+    await H.Autosave.Commit();
+    assert.deepEqual(H.Shown, {});
+    assert.equal(H.Sent.length, Sent);
+    assert.equal(H.Saved.Slug, Slug);
+  }
+});
+
+test('the reason shows only while the box holds the refused value', async () => {
+  const H = Harness({ Name: 'A', Slug: 'a' });
+  H.Form.Slug = 'taken';
+  await H.Autosave.Commit();
+  H.Form.Slug = 'take';
+  H.Autosave.Typed();
+  assert.deepEqual(H.Shown, {});
+  // Typed back: leaving the box is no change to the browser, so nothing else would.
+  H.Form.Slug = 'taken';
+  H.Autosave.Typed();
+  assert.deepEqual(H.Shown, { Slug: 'in use' });
+});
+
+test('a refused value is sent again only when asked to', async () => {
+  const H = Harness({ Name: 'A', Slug: 'a' });
+  H.Form.Slug = 'throws';
+  await H.Autosave.Commit();
+  await H.Autosave.Commit();
+  assert.equal(H.Sent.length, 1);
+  await H.Autosave.Retry();
+  assert.equal(H.Sent.length, 2);
+  assert.deepEqual(H.Shown, { Slug: 'gone' });
+});
+
+test('a value that cannot be saved says so without asking the server', async () => {
   const H = Harness({ Name: 'A', Slug: 'a' });
   H.Form.Name = '';
+  H.Form.Slug = 'b';
   await H.Autosave.Commit();
-  assert.deepEqual(H.Errors, ['needs a name']);
-  assert.deepEqual(H.Sent, []);
-  assert.equal(H.Form.Name, 'A');
+  assert.deepEqual(H.Shown, { Name: 'needs a name' });
+  // The other field changed with it is saved all the same.
+  assert.deepEqual(H.Sent, [{ Slug: 'b' }]);
+  assert.equal(H.Saved.Name, 'A');
+});
+
+test('a refusal is an alert once its box is gone, and a known one is not repeated', async () => {
+  for (const Close of [(H) => (H.Mounted = false), (H) => (H.Editing = false)]) {
+    const H = Harness({ Name: 'A', Slug: 'a' });
+    H.Form.Slug = 'taken';
+    const Done = H.Autosave.Leave();
+    Close(H);
+    await Done;
+    assert.deepEqual([H.Errors, H.Shown], [['in use'], {}]);
+  }
+  const Empty = Harness({ Name: 'A', Slug: 'a' });
+  Empty.Form.Name = '';
+  await Empty.Autosave.Leave();
+  assert.deepEqual([Empty.Errors, Empty.Shown], [['needs a name'], {}]);
+
+  const Known = Harness({ Name: 'A', Slug: 'a' });
+  Known.Form.Slug = 'taken';
+  await Known.Autosave.Commit();
+  await Known.Autosave.Leave();
+  assert.deepEqual([Known.Errors, Known.Shown, Known.Sent.length], [[], {}, 1]);
 });
 
 test('a save that settles leaves the box being typed in alone', async () => {
@@ -145,8 +218,8 @@ test('edits made while a save runs follow it in order, each sent once', async ()
   Release();
   await Done;
   assert.deepEqual(H.Sent, [{ Slug: 'taken' }, { Name: 'B' }]);
-  assert.deepEqual(H.Errors, ['in use']);
-  assert.deepEqual(H.Form, { Name: 'B', Slug: 'a' });
+  assert.deepEqual(H.Shown, { Slug: 'in use' });
+  assert.deepEqual(H.Form, { Name: 'B', Slug: 'taken' });
   assert.equal(H.Autosave.IsBusy(), false);
 });
 
@@ -200,7 +273,7 @@ test('a change made elsewhere reaches every box but the one being edited', async
   assert.deepEqual(H.Form, { Name: 'Typing', Slug: 'z', New: '' });
   H.Form.New = 'value';
   await H.Autosave.Commit();
-  assert.deepEqual(H.Sent, [{ Name: 'Typing', New: 'value' }]);
+  assert.deepEqual(H.Sent, [{ Name: 'Typing' }, { New: 'value' }]);
 });
 
 test('a dropdown that does not offer the saved value is not an edit', async () => {

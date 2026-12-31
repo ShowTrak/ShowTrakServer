@@ -57,6 +57,7 @@ import {
   UnflattenClientDraft,
 } from './lib/client-info-edit';
 import type { ClientSettingsDraft } from './lib/client-info-edit';
+import { BindAutosaveFields, ClearFieldErrors, ShowFieldError } from './autosave-fields';
 import { CreateAutosaveForm } from './lib/autosave-form';
 import type { AutosaveForm, FormValues } from './lib/autosave-form';
 import {
@@ -149,7 +150,7 @@ export async function MountClientInfoEditor(Client: ClientView): Promise<void> {
 /** Forget the mounted client, saving a box that was still being typed in; the
  *  modal reverts to plain read-only. */
 export function UnmountClientInfoEditor(): void {
-  void Autosave?.Commit();
+  void Autosave?.Leave();
   Autosave = null;
   NextMountToken();
   if (Mounted) ClearTagPicker();
@@ -171,7 +172,7 @@ export function ApplyClientInfoEditMode(): void {
   if (!Mounted) return;
   const Next = CanEdit();
   if (Next === Editing) return;
-  if (!Next) void Autosave?.Commit();
+  if (!Next) void Autosave?.Leave();
   setEditing(Next);
   $(`#${MODAL_ID}`).toggleClass(EDITING_CLASS, Editing);
   PopulateForm();
@@ -241,7 +242,7 @@ function EnsureBound(): void {
     if (Event.target === $Modal[0]) UnmountClientInfoEditor();
   });
 
-  $Modal.on('change.clientInfoEdit', '.ci-draft', () => void Autosave?.Commit());
+  BindAutosaveFields(`#${MODAL_ID}`, '.ci-draft', 'clientInfoEdit', () => Autosave);
   // Variables are managed only on the desktop; the Web UI can only fill them in.
   $('#CLIENT_INFO_OPEN_VARIABLE_MANAGER')
     .toggleClass('d-none', !!Capabilities.isWeb)
@@ -267,6 +268,9 @@ function EnsureBound(): void {
     void RemoveMac(String($(this).attr('data-mac') || ''));
   });
   $('#CLIENT_INFO_MAC_ADD').on('click', () => void AddTypedMac());
+  $('#CLIENT_INFO_MAC_INPUT').on('input', () => {
+    ShowFieldError('#CLIENT_INFO_MAC_INPUT', null);
+  });
   $('#CLIENT_INFO_MAC_INPUT').on('keydown', (Event) => {
     if (Event.key !== 'Enter') return;
     Event.preventDefault();
@@ -421,16 +425,15 @@ function SavedValues(): FormValues {
 }
 
 // The control behind one of the form's values.
-function DraftControl(Name: string): JQuery<HTMLElement> {
-  const VariableID = Name.startsWith('Variable:') ? Name.slice('Variable:'.length) : null;
-  return VariableID === null
-    ? $(DRAFT_CONTROLS[Name as keyof typeof DRAFT_CONTROLS])
-    : $(`#CLIENT_INFO_VARIABLE_${VariableID}`);
+function DraftSelector(Name: string): string {
+  return Name.startsWith('Variable:')
+    ? `#CLIENT_INFO_VARIABLE_${Name.slice('Variable:'.length)}`
+    : DRAFT_CONTROLS[Name as keyof typeof DRAFT_CONTROLS];
 }
 
 function WriteDraft(Values: FormValues): void {
   for (const [Name, Value] of Object.entries(Values)) {
-    const $Control = DraftControl(Name);
+    const $Control = $(DraftSelector(Name));
     $Control.val(Value);
     const Element = $Control[0];
     // A script or group that is no longer offered shows as "None" / "No Group".
@@ -460,16 +463,15 @@ function CreateClientAutosave(UUID: string): AutosaveForm {
           Hostname: Mounted!.Client.Hostname,
           Integrated: Mounted!.Integrated,
         };
-        return {
-          Payload: ChangedClientFields(
-            BuildClientUpdatePayload(UnflattenClientDraft(Before), Original),
-            BuildClientUpdatePayload(UnflattenClientDraft(After), Original)
-          ),
-        };
+        const Next = BuildClientUpdatePayload(UnflattenClientDraft(After), Original);
+        // Only a client that never connected has no hostname to fall back on.
+        if (!Next.Nickname) return { Payload: null, Error: 'Enter a nickname.' };
+        const Previous = BuildClientUpdatePayload(UnflattenClientDraft(Before), Original);
+        return { Payload: ChangedClientFields(Previous, Next) };
       },
       async Send(Payload) {
         const [Err] = await window.API.UpdateClient(UUID, Payload);
-        return Err ? `Failed to update client: ${Err}` : null;
+        return Err ? String(Err) : null;
       },
       async Reload() {
         const Integrated = !!Mounted?.Integrated;
@@ -487,9 +489,11 @@ function CreateClientAutosave(UUID: string): AutosaveForm {
         PopulateForm();
         RenderTags();
       },
-      ReportError: (Message) => void Notify(Message, 'error'),
+      ShowError: (Name, Message) => ShowFieldError(DraftSelector(Name), Message),
+      ClearErrors: () => ClearFieldErrors('#CLIENT_INFO_DETAILS_SECTION'),
+      ReportError: (Message) => void Notify(`Failed to update client: ${Message}`, 'error'),
     },
-    (Err) => `Failed to update client: ${ErrorMessage(Err, 'unknown error')}`
+    (Err) => ErrorMessage(Err, 'Not saved: something went wrong')
   );
 }
 

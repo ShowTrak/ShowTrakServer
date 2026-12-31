@@ -178,6 +178,13 @@ const FORM_CONTROLS = {
   FailureThreshold: '#FREEKIOSK_FAILURE_THRESHOLD',
 } as const;
 
+/** The control that holds one of the form's values. None for the request to remove
+ *  the key, which is a button. */
+export function FreeKioskFormControl(Name: string): string | null {
+  if (Name === 'Setup') return `${SETUP_HOST} [data-key]`;
+  return FORM_CONTROLS[Name as keyof typeof FORM_CONTROLS] ?? null;
+}
+
 /** What the form's controls hold for a terminal as it is saved. */
 export function FreeKioskFormValues(K: FreeKioskFormSource): FormValues {
   const Settings = K.Settings || {};

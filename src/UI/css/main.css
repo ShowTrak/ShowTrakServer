@@ -3773,6 +3773,31 @@ body.mode-edit #APPLICATION_CONTAINER {
   background-color: var(--field-bg-invalid) !important;
 }
 
+/* A value that was refused where it was typed: the box in red, and why under it
+   (autosave-fields.ts). */
+.form-control.is-invalid[aria-invalid],
+.form-select.is-invalid[aria-invalid] {
+  box-shadow: inset 0 0 0 1px var(--danger-text) !important;
+}
+.form-control.is-invalid[aria-invalid] {
+  background-image: none;
+}
+.form-floating:has(> [aria-invalid]) > label {
+  color: var(--danger-text);
+}
+.field-error {
+  margin-top: 4px;
+  padding-left: 12px;
+  font-size: var(--fs-sm);
+  color: var(--danger-text);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+/* Stacked fields have their own gap, which it closes up to its box. */
+.d-grid > .field-error {
+  margin-top: -4px;
+}
+
 .form-control:disabled,
 .form-control.disabled,
 .form-control[readonly],

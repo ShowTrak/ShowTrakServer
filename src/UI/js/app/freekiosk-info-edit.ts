@@ -16,6 +16,7 @@
 // and a save merges those over the stored settings so it can never undo a
 // monitoring change made meanwhile.
 import { ChangedFields } from './lib/changed-fields';
+import { BindAutosaveFields, ClearFieldErrors, ShowFieldError } from './autosave-fields';
 import { CreateAutosaveForm } from './lib/autosave-form';
 import type { AutosaveForm } from './lib/autosave-form';
 import type { FreeKioskTerminalView } from '@showtrak/protocol';
@@ -31,6 +32,7 @@ import {
   BuildFreeKioskPayload,
   FREEKIOSK_EDITOR_TAG_PICKER,
   FillFreeKioskForm,
+  FreeKioskFormControl,
   FreeKioskFormValues,
   MoveFreeKioskForm,
   NoteStoredApiKey,
@@ -142,7 +144,7 @@ export async function MountFreeKioskInfoEditor(UUID: string): Promise<void> {
 /** Forget the mounted terminal, saving a box still being typed in, and hand the form back to the Add modal. */
 export function UnmountFreeKioskInfoEditor(): void {
   if (!Mounted) return;
-  void Autosave?.Commit();
+  void Autosave?.Leave();
   Autosave = null;
   MountToken++;
   ClearTagPicker();
@@ -157,7 +159,7 @@ export async function ApplyFreeKioskInfoEditMode(): Promise<void> {
   if (!Mounted) return;
   const Next = CanEdit();
   if (Next === Editing) return;
-  const Saved = Next ? null : Autosave?.Commit();
+  const Saved = Next ? null : Autosave?.Leave();
   Editing = Next;
   $(`#${MODAL_ID}`).toggleClass(EDITING_CLASS, Editing);
   // A save still running fills the form itself once it has settled.
@@ -207,7 +209,12 @@ function EnsureBound(): void {
 
   // Bound on the pane, not the form: in the Add modal the form answers to that
   // modal's own Save.
-  $(PANE).on('change', () => void Autosave?.Commit());
+  BindAutosaveFields(
+    PANE,
+    'input, select, #FREEKIOSK_API_KEY_CLEAR',
+    'freeKioskInfoEdit',
+    () => Autosave
+  );
   // Moving the terminal to another group changes which tags it inherits.
   $(PANE).on('change', '#FREEKIOSK_GROUPID', () => {
     if (Editing) RenderTags();
@@ -296,6 +303,11 @@ function CreateTerminalAutosave(UUID: string): AutosaveForm {
       },
       Refill: () =>
         void Fill().catch((Err) => HandleNonFatalError('FreeKioskInfoEdit:Refill', Err)),
+      ShowError(Name, Message) {
+        const Selector = FreeKioskFormControl(Name);
+        return !!Selector && ShowFieldError(Selector, Message);
+      },
+      ClearErrors: () => ClearFieldErrors('#FREEKIOSK_FORM'),
       ReportError: (Message) => void Notify(Message, 'error'),
     },
     (Err) => ErrorMessage(Err, 'Failed to update the FreeKiosk terminal')

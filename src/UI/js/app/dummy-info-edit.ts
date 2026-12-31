@@ -20,12 +20,14 @@ import { IsClientInfoEditable } from './lib/client-info-edit';
 import { BuildDummyPayload, DummyDraftOf } from './lib/dummy-settings';
 import type { DummySettingsDraft } from './lib/dummy-settings';
 import { ChangedFields } from './lib/changed-fields';
+import { BindAutosaveFields, ClearFieldErrors, ShowFieldError } from './autosave-fields';
 import { CreateAutosaveForm } from './lib/autosave-form';
 import type { AutosaveForm } from './lib/autosave-form';
 
 const MODAL_ID = 'SHOWTRAK_CLIENT_INFO';
 // Shared with the other view-modal editors: whichever entity is mounted owns it.
 const EDITING_CLASS = 'is-editing';
+const PANE = '#DUMMY_INFO_SETTINGS_SECTION';
 const DEFAULT_INTERVAL_MS = 30000;
 
 const DUMMY_INFO_TAG_PICKER: TagPickerMount = {
@@ -94,7 +96,7 @@ export async function MountDummyInfoEditor(UUID: string): Promise<void> {
 /** Forget the mounted dummy, saving a box still being typed in; the modal reverts to plain read-only. */
 export function UnmountDummyInfoEditor(): void {
   if (!Mounted) return;
-  void Autosave?.Commit();
+  void Autosave?.Leave();
   Autosave = null;
   MountToken++;
   ClearTagPicker();
@@ -108,7 +110,7 @@ export function ApplyDummyInfoEditMode(): void {
   if (!Mounted) return;
   const Next = CanEdit();
   if (Next === Editing) return;
-  if (!Next) void Autosave?.Commit();
+  if (!Next) void Autosave?.Leave();
   Editing = Next;
   $(`#${MODAL_ID}`).toggleClass(EDITING_CLASS, Editing);
   PopulateForm();
@@ -143,7 +145,7 @@ function EnsureBound(): void {
   $('#DUMMY_INFO_INTERVAL').on('input', function () {
     $('#DUMMY_INFO_INTERVAL_LABEL').text(FormatInterval($(this).val()));
   });
-  $('#DUMMY_INFO_SETTINGS_SECTION').on('change', '.di-draft', () => void Autosave?.Commit());
+  BindAutosaveFields(PANE, '.di-draft', 'dummyInfoEdit', () => Autosave);
   // Moving the dummy to another group changes which tags it inherits, so the
   // picker re-derives from the selection rather than waiting for the save.
   $('#DUMMY_INFO_GROUP_SELECT').on('change', () => RenderTags());
@@ -242,6 +244,9 @@ function CreateDummyAutosave(UUID: string): AutosaveForm {
         PopulateForm();
         RenderTags();
       },
+      ShowError: (Name, Message) =>
+        ShowFieldError(DRAFT_CONTROLS[Name as keyof DummySettingsDraft], Message),
+      ClearErrors: () => ClearFieldErrors(PANE),
       ReportError: (Message) => void Notify(Message, 'error'),
     },
     (Err) => ErrorMessage(Err, 'Failed to update the dummy client')

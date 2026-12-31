@@ -2,8 +2,13 @@
 // them by hand, from the client's own network interfaces or from its FOG host.
 // One operation at a time; each ends with a fresh copy of the client.
 import { HandleNonFatalError, Safe } from './utils';
+import { ShowFieldError } from './autosave-fields';
 import { Notify } from './selection-init';
-import { CollectClientMacCandidates, MissingMacAddresses } from './lib/client-info-edit';
+import {
+  CollectClientMacCandidates,
+  MissingMacAddresses,
+  NormalizeMac,
+} from './lib/client-info-edit';
 import { Busy, Editing, Mounted, ReloadClient, setBusy } from './client-info-edit-state';
 
 export function RenderMacList(): void {
@@ -96,14 +101,22 @@ export async function AddTypedMac(): Promise<void> {
   const $Input = $('#CLIENT_INFO_MAC_INPUT');
   const Raw = String($Input.val() || '').trim();
   if (!Raw) return;
+  if (!NormalizeMac(Raw)) {
+    ShowFieldError('#CLIENT_INFO_MAC_INPUT', 'Enter a MAC address, like AA:BB:CC:DD:EE:FF.');
+    return;
+  }
   await WithBusy(async () => {
     const [Err] = await window.API.AddClientMacAddress(Mounted!.UUID, Raw);
     if (Err) {
-      await Notify(String(Err), 'error');
+      ShowFieldError('#CLIENT_INFO_MAC_INPUT', String(Err));
       return;
     }
+    ShowFieldError('#CLIENT_INFO_MAC_INPUT', null);
     $Input.val('');
   });
+  // The box was disabled meanwhile, which took the cursor out of it: back, to fix
+  // what was refused or to type the next one.
+  if (Mounted && Editing && document.activeElement === document.body) $Input.trigger('focus');
 }
 
 // Add each address one by one, through the same channel as a typed address, and

@@ -18,6 +18,7 @@ import { ConfirmationDialog, Notify } from './selection-init';
 import { ClearTagPicker, RenderReadOnlyTagChips, RenderTagPicker } from './tag-picker';
 import type { TagPickerMount } from './tag-picker';
 import { CloseAllModals } from './modals';
+import { BindAutosaveFields, ClearFieldErrors, ShowFieldError } from './autosave-fields';
 import { CreateAutosaveForm } from './lib/autosave-form';
 import type { AutosaveForm, FormValues } from './lib/autosave-form';
 import { FormatInterval } from './lib/monitor-format';
@@ -36,6 +37,7 @@ type MonitoringEditorModule = typeof import('./monitoring-editor');
 const MODAL_ID = 'SHOWTRAK_CLIENT_INFO';
 // Shared with client-info-edit.ts: whichever entity is mounted owns it.
 const EDITING_CLASS = 'is-editing';
+const SETTINGS_PANE = '#MONITOR_INFO_SETTINGS_SECTION';
 
 const MONITOR_INFO_TAG_PICKER: TagPickerMount = {
   WrapperSelector: '#MONITOR_INFO_TAG_PICKER_WRAPPER',
@@ -113,7 +115,7 @@ export async function MountMonitorInfoEditor(TargetID: number): Promise<void> {
 /** Forget the mounted monitor, saving a box still being typed in. */
 export function UnmountMonitorInfoEditor(): void {
   if (!Mounted) return;
-  void Autosave?.Commit();
+  void Autosave?.Leave();
   Autosave = null;
   MountToken++;
   ClearTagPicker();
@@ -128,7 +130,7 @@ export function ApplyMonitorInfoEditMode(): void {
   if (!Mounted) return;
   const Next = CanEdit();
   if (Next === Editing) return;
-  if (!Next) void Autosave?.Commit();
+  if (!Next) void Autosave?.Leave();
   Editing = Next;
   $(`#${MODAL_ID}`).toggleClass(EDITING_CLASS, Editing);
   PopulateFields();
@@ -165,7 +167,7 @@ function EnsureBound(): void {
   $('#MONITOR_INFO_INTERVAL').on('input', function () {
     $('#MONITOR_INFO_INTERVAL_LABEL').text(FormatInterval(ParseMonitorInterval($(this).val())));
   });
-  $('#MONITOR_INFO_SETTINGS_SECTION').on('change', '.mi-draft', () => void Autosave?.Commit());
+  BindAutosaveFields(SETTINGS_PANE, '.mi-draft', 'monitorInfoEdit', () => Autosave);
 
   const $List = $('#MONITOR_INFO_CHECK_LIST');
   $List.on('click', '.monitor-settings-check', function (this: HTMLElement) {
@@ -283,6 +285,9 @@ function CreateMonitorAutosave(TargetID: number): AutosaveForm {
         return MonitorFormValues(Fresh);
       },
       Refill: PopulateFields,
+      ShowError: (Name, Message) =>
+        ShowFieldError(FIELD_CONTROLS[Name as keyof typeof FIELD_CONTROLS], Message),
+      ClearErrors: () => ClearFieldErrors(SETTINGS_PANE),
       ReportError: (Message) => void Notify(Message, 'error'),
     },
     (Err) => ErrorMessage(Err, 'Failed to save')
