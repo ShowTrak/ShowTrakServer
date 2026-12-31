@@ -12736,3 +12736,150 @@ body.popout {
     transition: none;
   }
 }
+/* Editing several things at once (bulk-edit.ts). The frame is the view modal's:
+   a pinned header and Save, a rail, and one pane scrolling between them. */
+#SHOWTRAK_MODAL_BULK_EDIT .modal-body {
+  display: flex;
+  flex-direction: column;
+  height: min(85vh, 46rem);
+  max-height: 85vh;
+  overflow: hidden;
+}
+
+/* The panes are .d-grid, whose display is !important. */
+.bulk-pane.is-inactive-tab {
+  display: none !important;
+}
+.bulk-pane.d-grid,
+.bulk-pane .d-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* A tab holding a change that is not saved yet. */
+#BULK_EDIT_NAV .settings-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+#BULK_EDIT_NAV .settings-nav-item.is-edited::after {
+  content: '';
+  flex: 0 0 auto;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--info);
+}
+
+/* Under each field: the values it has now, or how far a change reaches. */
+.bulk-field-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75rem;
+  padding: 0.15rem 0.25rem 0;
+  font-size: var(--fs-xs);
+  color: var(--text-subtle);
+  text-align: left;
+}
+.bulk-field-note-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bulk-field.is-changed .bulk-field-note-text,
+.bulk-item-note .bulk-field-note-text {
+  color: var(--info-text);
+}
+.bulk-field.is-invalid .bulk-field-note-text {
+  color: var(--danger-text);
+}
+.bulk-field-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  text-decoration: underline;
+}
+.bulk-field-link:hover {
+  color: var(--text-strong);
+}
+.bulk-field .form-check-input:indeterminate {
+  opacity: 0.6;
+}
+
+/* A tag only some of them carry: half of its colour. */
+.bulk-tags .tag-picker-chip.is-some {
+  background: color-mix(in srgb, var(--tag-colour) 12%, rgba(255, 255, 255, 0.05));
+  color: var(--text-soft);
+}
+.bulk-tags .tag-picker-chip.is-changed {
+  box-shadow: inset 0 0 0 1px var(--info);
+}
+
+/* The monitored items: the view modal's cards, with a count on each. */
+.bulk-item-detail {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.bulk-item-toggle[data-state='some'] {
+  background-color: rgb(var(--warning-rgb) / 0.08);
+}
+.bulk-item-conditions tr.is-changed th {
+  color: var(--info-text);
+}
+/* "Differs" has to fit the box a two-digit limit is typed into. */
+.bulk-item-conditions .SHOWTRAK_AUDIO_COND_BOUND input.st-number-input {
+  width: 5.5rem;
+}
+.bulk-item-absent.form-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  font-size: var(--fs-sm);
+  text-align: left;
+}
+.bulk-item-absent .form-check-input {
+  float: none;
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+/* What could not be saved. Scrolls on its own, so Save stays in view. */
+#BULK_EDIT_FAILURES {
+  flex: 0 1 auto;
+  max-height: 9rem;
+  margin-top: 0.5rem;
+  padding: var(--inner-pad);
+  overflow-y: auto;
+  border-radius: var(--inner-r);
+  background: rgb(var(--danger-rgb) / 0.24);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+#BULK_EDIT_FAILURES ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: var(--fs-sm);
+}
+
+#SHOWTRAK_MODAL_BULK_EDIT.is-saving #BULK_EDIT_LAYOUT {
+  opacity: 0.6;
+}
+
+/* No room for a rail beside the pane: it becomes a row of tabs above it. */
+@media (max-width: 768px) {
+  #BULK_EDIT_LAYOUT {
+    flex-direction: column;
+  }
+  #BULK_EDIT_NAV {
+    flex: 0 0 auto;
+    flex-flow: row wrap;
+    overflow: visible;
+  }
+  #BULK_EDIT_NAV .settings-nav-item {
+    width: auto;
+    padding: 0.35rem 0.6rem;
+    font-size: var(--fs-sm);
+  }
+}

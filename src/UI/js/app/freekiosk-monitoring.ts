@@ -60,7 +60,7 @@ export function HoldFreeKioskModalRender(): boolean {
 
 // ---- Markup -------------------------------------------------------------------
 
-function NoteIcon(Note: string | undefined, Placement = 'left'): string {
+export function FreeKioskNoteIcon(Note: string | undefined, Placement = 'left'): string {
   if (!Note) return '';
   return `<span class="monitoring-note freekiosk-metric-note" tabindex="0" role="button" aria-label="More information"
     data-bs-toggle="popover" data-bs-trigger="hover focus" data-bs-placement="${Placement}"
@@ -112,7 +112,8 @@ function InputHtml(
     placeholder="${Safe(Input.Default)}" data-default="${Safe(Input.Default)}" aria-label="${Safe(Label)}" />`;
 }
 
-function ConditionCell(Row: FreeKioskConditionRow): string {
+/** What a reading is expected to be: the operator and its thresholds. */
+export function FreeKioskConditionCell(Row: FreeKioskConditionRow): string {
   if (!Row.Alarmable) return '';
   const Prefix = Row.OperatorText
     ? `<span class="fk-cond-op-text">${Safe(Row.OperatorText)}</span>`
@@ -146,7 +147,7 @@ function RowHtml(
   if (!Monitored) {
     return `
     <tr data-metric="${Safe(Row.Key)}">
-      <th scope="row">${Safe(Row.Label)}${NoteIcon(Row.Note)}</th>
+      <th scope="row">${Safe(Row.Label)}${FreeKioskNoteIcon(Row.Note)}</th>
       <td class="fk-cond-reading">${Safe(Row.ValueText)}</td>
     </tr>`;
   }
@@ -155,11 +156,11 @@ function RowHtml(
     .join(' ');
   return `
     <tr data-metric="${Safe(Row.Key)}" class="${Classes}" ${Row.Breaching && Expected ? `title="${Safe(Expected)}"` : ''}>
-      <th scope="row">${Safe(Row.Label)}${NoteIcon(Row.Note)}</th>
+      <th scope="row">${Safe(Row.Label)}${FreeKioskNoteIcon(Row.Note)}</th>
       <td class="fk-cond-reading">${Safe(Row.ValueText)}${
         Row.Breaching && Expected ? `<small class="fk-cond-expected">${Safe(Expected)}</small>` : ''
       }</td>
-      <td class="fk-cond-rule-cell">${ConditionCell(Row)}</td>
+      <td class="fk-cond-rule-cell">${FreeKioskConditionCell(Row)}</td>
       <td class="SHOWTRAK_AUDIO_COND_CHECK">${
         Row.Alarmable
           ? `<input type="checkbox" class="form-check-input" data-field="On" ${Row.Checked ? 'checked' : ''}
@@ -198,7 +199,7 @@ export function FreeKioskMonitorCardHtml(
     <div class="rounded-3 p-2 bg-ghost SHOWTRAK_AUDIO_CARD freekiosk-mon-card" data-section="${Safe(Card.Section)}">
       <div class="SHOWTRAK_AUDIO_CARD_HEADER">
         <div class="SHOWTRAK_AUDIO_TITLE text-start">
-          <h6 class="mb-0">${Safe(Card.Title)}${NoteIcon(Card.Note, 'right')}</h6>
+          <h6 class="mb-0">${Safe(Card.Title)}${FreeKioskNoteIcon(Card.Note, 'right')}</h6>
           <small class="text-light d-block mb-0 text-start">${Safe(Card.Summary)}</small>
         </div>
         ${Toggle(Card)}

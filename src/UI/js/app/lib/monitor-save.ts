@@ -61,7 +61,7 @@ export function SnapshotMonitorDraft(Draft: MonitorDraft): MonitorDraft {
   ) as MonitorDraft;
 }
 
-function CleanCheck(Check: DraftCheck | LiveCheck): DraftCheck {
+export function CleanCheck(Check: DraftCheck | LiveCheck): DraftCheck {
   const Out: DraftCheck = {
     Name: Check.Name || '',
     Address: String(Check.Address || '').trim(),

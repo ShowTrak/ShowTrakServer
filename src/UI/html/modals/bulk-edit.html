@@ -1,0 +1,33 @@
+<!-- Edit several things at once (right-click in Edit mode). The rail and the
+     panes are drawn when it opens: they depend on what is selected. -->
+<div
+  class="modal fade"
+  id="SHOWTRAK_MODAL_BULK_EDIT"
+  data-bs-backdrop="static"
+  data-bs-keyboard="false"
+  tabindex="-1"
+  aria-labelledby="SHOWTRAK_MODAL_BULK_EDIT_Label"
+  aria-hidden="true"
+>
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-body text-center">
+        <div id="BULK_EDIT_HEADER" class="mb-2"></div>
+        <div id="BULK_EDIT_LAYOUT" class="client-info-layout">
+          <nav
+            id="BULK_EDIT_NAV"
+            class="settings-nav client-info-nav"
+            role="tablist"
+            aria-label="Bulk edit sections"
+          ></nav>
+          <div id="BULK_EDIT_CONTENT" class="client-info-content"></div>
+        </div>
+        <!-- What could not be saved, and for which target. -->
+        <div id="BULK_EDIT_FAILURES" class="d-none" role="alert"></div>
+        <button type="button" class="btn btn-success mt-2" id="BULK_EDIT_SAVE" disabled>
+          Save
+        </button>
+      </div>
+    </div>
+  </div>
+</div>

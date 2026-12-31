@@ -370,6 +370,7 @@ function Coalesce(Fn: () => Promise<void>): () => Promise<void> {
 const CoalescedUpdateFullClientList = Coalesce(UpdateFullClientList);
 
 export {
+  Coalesce,
   ToRendererClientList,
   PushClientPatchesToDesktop,
   PushFullClientList,

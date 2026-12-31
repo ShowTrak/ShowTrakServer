@@ -22,6 +22,7 @@ import { ApplyMonitorInfoEditMode } from './monitor-info-edit';
 import { ApplyMonitoringLock } from './monitoring-lock';
 import { ApplyDummyInfoEditMode } from './dummy-info-edit';
 import { ApplyFreeKioskInfoEditMode } from './freekiosk-info-edit';
+import { ApplyBulkEditMode } from './bulk-edit';
 import { ApplyUpdateManagerButtonLocks } from './update-manager';
 import { ParseViewMode, ResolveStoredViewMode } from './lib/list-view';
 
@@ -304,6 +305,7 @@ export function InitMode() {
       ApplyClientInfoEditMode();
       ApplyMonitorInfoEditMode();
       ApplyDummyInfoEditMode();
+      ApplyBulkEditMode();
       ApplyMonitoringLock();
       ApplyUpdateManagerButtonLocks();
       void ApplyFreeKioskInfoEditMode().catch((err) =>

@@ -389,3 +389,24 @@ test('a burst of list changes sends the full client list at most twice, ending c
   await emit('ClientListChanged');
   assert.equal(pushes.filter((P) => P[0] === 'SetFullClientList').length, 1);
 });
+
+test('a burst of changes to monitors, dummies, terminals or tags sends each list at most twice', async () => {
+  // A bulk edit changes dozens of them within a moment; every push is a whole list.
+  const Lists = [
+    ['MonitoringTargetListChanged', 'SetFullMonitoringTargetList'],
+    ['DummyClientListChanged', 'SetFullDummyClientList'],
+    ['FreeKioskTerminalListChanged', 'SetFullFreeKioskTerminalList'],
+    ['TagListChanged', 'SetTagList'],
+  ];
+  for (const [Event, Channel] of Lists) {
+    reset();
+    pushes.length = 0;
+    for (let I = 0; I < 10; I++) bus.emit(Event);
+    await flush(20);
+    const Sent = pushes.filter((P) => P[0] === Channel).length;
+    assert.ok(Sent >= 1 && Sent <= 2, `${Channel} was sent ${Sent} times`);
+    pushes.length = 0;
+    await emit(Event);
+    assert.equal(pushes.filter((P) => P[0] === Channel).length, 1, `${Channel} after the burst`);
+  }
+});

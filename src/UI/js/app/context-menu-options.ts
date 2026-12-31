@@ -28,6 +28,7 @@ import {
   StopIdentifyingForUUIDs,
 } from './selection-init';
 import { ClearSelection, SelectAll } from './selection';
+import { BulkEditTitleFor, OpenBulkEdit } from './bulk-edit';
 import {
   GetScriptElevationBlock,
   GetScriptSkipReason,
@@ -544,6 +545,21 @@ function IntegratedEventOptions(IntegratedClients: ClientView[]): ContextMenuOpt
 function PushSelectionRows(Options: ContextMenuOption[], Selection: readonly string[]) {
   // Selection management stays last, under its own header.
   Options.push({ Type: 'Header', Title: 'Other' });
+  // Only in Edit mode, and only for more than one thing: a single one is edited
+  // in its own view modal.
+  const EditTitle = BulkEditTitleFor(Selection);
+  if (EditTitle) {
+    Options.push({
+      Type: 'Action',
+      Title: EditTitle,
+      Class: 'text-light',
+      Icon: 'bi-pencil-square',
+      IconColour: '#2ecc71',
+      Action: async function () {
+        await OpenBulkEdit(Selection);
+      },
+    });
+  }
   if (Selection.length > 0) {
     Options.push({
       Type: 'Action',

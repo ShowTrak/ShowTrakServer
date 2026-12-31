@@ -52,6 +52,7 @@ import {
   recordClientHistorySample,
 } from './monitoring-history';
 import {
+  Coalesce,
   PushClientPatchesToDesktop,
   PushFullClientList,
   USBDeviceAdded,
@@ -444,6 +445,13 @@ const PASSTHROUGH: Array<[string, string]> = [
   ['AuditLogAppended', 'AuditLogAppended'],
 ];
 
+// Each of these sends a whole list. A bulk edit changes dozens of entries within
+// a moment, and only the last list of such a burst matters.
+const CoalescedUpdateMonitoringTargetList = Coalesce(UpdateMonitoringTargetList);
+const CoalescedUpdateDummyClientList = Coalesce(UpdateDummyClientList);
+const CoalescedUpdateFreeKioskTerminalList = Coalesce(UpdateFreeKioskTerminalList);
+const CoalescedUpdateTagList = Coalesce(UpdateTagList);
+
 // Wire every BroadcastManager subscriber and the ModeManager relay. Called once
 // from the main-process composition root after the managers are initialized.
 function RegisterBroadcastBridge(): void {
@@ -466,16 +474,16 @@ function RegisterBroadcastBridge(): void {
   BroadcastManager.on('ScriptsUpdated', OnScriptsUpdated);
   BroadcastManager.on('GroupListChanged', CoalescedUpdateFullClientList);
   BroadcastManager.on('ClientListChanged', CoalescedUpdateFullClientList);
-  BroadcastManager.on('MonitoringTargetListChanged', UpdateMonitoringTargetList);
+  BroadcastManager.on('MonitoringTargetListChanged', CoalescedUpdateMonitoringTargetList);
   BroadcastManager.on('MonitoringTargetUpdated', MonitoringTargetUpdated);
-  BroadcastManager.on('DummyClientListChanged', UpdateDummyClientList);
+  BroadcastManager.on('DummyClientListChanged', CoalescedUpdateDummyClientList);
   BroadcastManager.on('DummyClientUpdated', DummyClientUpdated);
-  BroadcastManager.on('FreeKioskTerminalListChanged', UpdateFreeKioskTerminalList);
+  BroadcastManager.on('FreeKioskTerminalListChanged', CoalescedUpdateFreeKioskTerminalList);
   BroadcastManager.on('FreeKioskTerminalUpdated', FreeKioskTerminalUpdated);
   BroadcastManager.on('AdoptionListUpdated', UpdateAdoptionList);
   BroadcastManager.on('ScriptExecutionUpdated', OnScriptExecutionUpdated);
   BroadcastManager.on('AlertRuleListChanged', UpdateAlertRuleList);
-  BroadcastManager.on('TagListChanged', UpdateTagList);
+  BroadcastManager.on('TagListChanged', CoalescedUpdateTagList);
   // Starring or unstarring a check action. The manager emits on every change;
   // without this the list only reached the renderers in the start-up state, so
   // the star and the right-click menu stayed stale until a restart.
