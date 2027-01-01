@@ -1,4 +1,4 @@
-// Audit log: the last 24 hours of status changes, edits and actions.
+// Audit log: the last 30 days of status changes, edits and actions.
 //
 // Kept in its own SQLite file in app data (Storage/AuditLog.sqlite), on its own
 // connection, deliberately apart from the show database: opening or starting a
@@ -9,7 +9,7 @@
 // Writes are queued and flushed in batches (a reconnect storm is one
 // transaction, not hundreds), and anything older than AUDIT_LOG_RETENTION_MS is
 // purged at start and on a timer, so a server left running for weeks never
-// holds more than a day. Nothing is recorded until Start() is called, so a
+// holds more than that. Nothing is recorded until Start() is called, so a
 // module that records edits can be loaded by a test without touching disk.
 import path from 'path';
 import fs from 'fs';
@@ -107,6 +107,7 @@ const SCHEMA = `
     SearchText TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS AuditLogByEntity ON AuditLog (EntityType, EntityID, ID);
+  CREATE INDEX IF NOT EXISTS AuditLogByType ON AuditLog (EntityType, ID);
   CREATE INDEX IF NOT EXISTS AuditLogByTimestamp ON AuditLog (Timestamp);
 `;
 

@@ -207,7 +207,7 @@ class AuditLogPanel {
         !!this.$root.find('.audit-log-type').val();
       $list.html(
         `<div class="audit-log-empty">${
-          Filtered ? 'No entries match.' : 'Nothing recorded in the last 24 hours.'
+          Filtered ? 'No entries match.' : 'Nothing recorded in the last 30 days.'
         }</div>`
       );
     } else {

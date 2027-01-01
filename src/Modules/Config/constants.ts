@@ -182,10 +182,11 @@ export const HISTORY_RETENTION_MS = 12 * 60 * 60 * 1000;
 // (a deleted client stops recording, but its readings still age out).
 export const HISTORY_RETENTION_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 
-// The audit log (status changes, edits, actions) keeps a full day, twice the
-// history window: it is what an operator reads back the morning after. It lives
-// in its own database in app data, never in the show file.
-export const AUDIT_LOG_RETENTION_MS = 24 * 60 * 60 * 1000;
+// The audit log (status changes, edits, actions) keeps 30 days, far longer than
+// the history window: it is what answers "has this happened before?" across a
+// run of shows. It lives on disk in its own database in app data, never in
+// memory or in the show file.
+export const AUDIT_LOG_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 // How often entries older than the retention window are purged.
 export const AUDIT_LOG_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
@@ -195,5 +196,7 @@ export const AUDIT_LOG_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 export const AUDIT_LOG_FLUSH_INTERVAL_MS = 250;
 
 // A hard ceiling on stored entries, whatever their age, so a device flapping
-// many times a second cannot grow the file without bound inside the 24 hours.
-export const AUDIT_LOG_MAX_ENTRIES = 250000;
+// many times a second cannot grow the file without bound inside the 30 days.
+// An entry is around 500 bytes on disk, so this is roughly 500 MB at the most;
+// it leaves room for some 33,000 entries a day before the oldest go early.
+export const AUDIT_LOG_MAX_ENTRIES = 1000000;

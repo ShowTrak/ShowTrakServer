@@ -4,13 +4,14 @@ const os = require('node:os');
 const fs = require('node:fs');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
+const { Database } = require('sqlite3');
 
 const { loadWithMocks } = require('../test-support/load-with-mocks');
 const { AUDIT_LOG_RETENTION_MS } = require('../dist/Modules/Config/constants');
 
 // The audit log store: its own SQLite file (never the show database), batched
 // writes, newest-first paged reads with filters, and the purge that keeps a
-// server running for weeks at one day of entries.
+// server running for months at 30 days of entries.
 
 function loggerStub() {
   const noop = () => {};
@@ -167,7 +168,7 @@ test('reads filter by entity, category and search, and page back by ID', async (
   await AuditLog.Shutdown();
 });
 
-test('entries older than 24 hours are purged and never read', async () => {
+test('entries older than 30 days are purged and never read', async () => {
   const { AuditLog, FilePath } = loadAuditLog();
   await AuditLog.Start({ FilePath });
   const Now = Date.now();
@@ -184,10 +185,28 @@ test('entries older than 24 hours are purged and never read', async () => {
   );
   assert.equal(await AuditLog.Purge(Now), 1);
   assert.equal(await AuditLog.Purge(Now), 0);
-  // An hour later the recent one has not expired yet; a day later it has.
-  assert.equal(await AuditLog.Purge(Now + 60 * 60 * 1000), 0);
+  // 29 days later the recent one has not expired yet; 30 days later it has.
+  assert.equal(await AuditLog.Purge(Now + 29 * 24 * 60 * 60 * 1000), 0);
   assert.equal(await AuditLog.Purge(Now + AUDIT_LOG_RETENTION_MS), 1);
   await AuditLog.Shutdown();
+});
+
+test('filtering by type reads the newest entries from an index, without sorting a month of them', async () => {
+  const { AuditLog, FilePath } = loadAuditLog();
+  await AuditLog.Start({ FilePath });
+  await AuditLog.Shutdown();
+  const Db = new Database(FilePath);
+  const Plan = await new Promise((resolve, reject) =>
+    Db.all(
+      `EXPLAIN QUERY PLAN SELECT * FROM AuditLog
+        WHERE Timestamp >= ? AND EntityType = ? ORDER BY ID DESC LIMIT ?`,
+      [0, 'client', 201],
+      (Err, Rows) => (Err ? reject(Err) : resolve(Rows.map((Row) => Row.detail).join('\n')))
+    )
+  );
+  await new Promise((resolve) => Db.close(resolve));
+  assert.match(Plan, /AuditLogByType/);
+  assert.doesNotMatch(Plan, /TEMP B-TREE/);
 });
 
 test('entries survive a restart, and a restart purges what expired while it was down', async () => {

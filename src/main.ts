@@ -510,7 +510,7 @@ import { StartDatabaseMaintenance } from './main/db-maintenance';
 import { Manager as AuditLog } from './Modules/AuditLog';
 import { RegisterAuditRecorder } from './main/audit-recorder';
 // The audit log (its own database in app data, never the show file) starts
-// before anything can report a status change, and purges itself to 24 hours.
+// before anything can report a status change, and purges itself to 30 days.
 AuditLog.Start().catch((Err: unknown) => Logger.error('Failed to start the audit log:', Err));
 RegisterAuditRecorder();
 RegisterBroadcastBridge();

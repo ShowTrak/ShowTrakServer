@@ -23,7 +23,7 @@
 // drives and folders, see client-info-files) below that.
 //
 // Every kind ends with Logs: its slice of the audit log (status changes, edits
-// and actions over the past 24 hours).
+// and actions over the past 30 days).
 //
 // A tab that stops being available while selected falls back to the first tab
 // rather than leaving an empty pane.
