@@ -316,7 +316,7 @@ export async function HandleMonitoringTargetUpdated(Target: AlertTargetLike) {
           CheckName: checkLabel(Check),
           LastLatencyMs: Check.LastLatencyMs == null ? null : Check.LastLatencyMs,
           LastError: Check.LastError || (Check.Online ? null : 'Check down'),
-          RawData: Target,
+          RawData: WithoutSecrets(Target),
         })
       );
     }

@@ -185,18 +185,22 @@ test('what an alert says about a monitor holds no password', async () => {
   });
   await Manager.Init();
   let LastChecked = 0;
-  const State = (Online, Degraded) => {
+  const State = (Online, Degraded, CheckDegraded = Degraded) => {
     LastChecked += 1;
     const Target = { ...Monitor(), Online, Degraded, LastChecked };
-    Target.Checks[0] = { ...Target.Checks[0], Online, Degraded, LastChecked };
+    Target.Checks[0] = { ...Target.Checks[0], Online, Degraded: CheckDegraded, LastChecked };
     return Manager.HandleMonitoringTargetUpdated(Target);
   };
   await State(true, false);
   await State(true, true);
   await State(false, false);
   await State(true, false);
+  // Already degraded by another check when this one goes wrong too.
+  await State(true, true, false);
+  await State(true, true, true);
   assert.ok(Seen.length >= 3, `${Seen.length} alerts`);
   assert.ok(Seen.some((Context) => Context.RawData.Checks));
   assert.ok(Seen.some((Context) => Context.RawData.Settings));
+  assert.ok(Seen.some((Context) => Context.CheckName && Context.RawData.Checks));
   assert.doesNotMatch(JSON.stringify(Seen), /S3cret/);
 });
