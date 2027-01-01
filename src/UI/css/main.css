@@ -3510,6 +3510,11 @@ body.is-showing-remote-desktop .modal-backdrop {
   margin-bottom: 0;
 }
 
+/* Only there while it has something to say. */
+#UPDATE_MANAGER_STATUS:empty {
+  display: none;
+}
+
 .UPDATE_MANAGER_CLIENT_ITEM {
   border-radius: var(--inner-r);
   padding: 0.35rem 0.55rem;
@@ -3662,25 +3667,6 @@ body.is-showing-remote-desktop .modal-backdrop {
 .UPDATE_MANAGER_DOWNLOAD_PROGRESS {
   height: 0.55rem;
   background: rgba(255, 255, 255, 0.12);
-}
-
-.UPDATE_MANAGER_RELEASE_BADGE {
-  font-size: var(--fs-2xs);
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  color: var(--text-soft);
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.UPDATE_MANAGER_RELEASE_BADGE.DOWNLOADED {
-  color: #d7ffe8;
-  background: rgb(var(--success-text-rgb) / 0.2);
-}
-
-.UPDATE_MANAGER_RELEASE_BADGE.NOT_DOWNLOADED {
-  color: #ffe5e5;
-  background: rgb(var(--danger-rgb) / 0.2);
 }
 
 @media (max-width: 576px) {

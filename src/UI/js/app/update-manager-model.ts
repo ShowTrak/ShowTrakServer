@@ -4,12 +4,17 @@
 // update-manager.ts, which re-exports all of it.
 import { Safe } from './utils';
 import { FormatClientVersionLabel, UpdateManagerClientProgress } from './state';
-import type { ClientView, ScriptExecutionView } from '@showtrak/protocol';
+import type { AppUpdateCriterion, ClientView, ScriptExecutionView } from '@showtrak/protocol';
 import { ArrayOrEmpty, CompareLooseVersions } from '@showtrak/protocol/common';
 import {
   IsManualUpdatePlatform,
   MANUAL_UPDATE_PLATFORM_MESSAGE,
 } from '../../../common/client-platform';
+import {
+  IsClientVersionBefore,
+  MINIMUM_CLIENT_VERSION,
+  MINIMUM_CLIENT_VERSION_LABEL,
+} from '../../../common/client-support';
 
 export function FindClientExecutionForUpdate(UUID: string): ScriptExecutionView | null {
   if (!UpdateManagerClientProgress || !(UpdateManagerClientProgress instanceof Map)) return null;
@@ -140,6 +145,64 @@ export function ListDefaultUpdateTargets(
       IsClientEligibleForSelectedRelease(Client, SelectedTag).eligible &&
       !IsClientNewerThanRelease(Client, SelectedTag)
   ).map((Client) => Client.UUID);
+}
+
+/** The row with a button of its own: it switches this server to Edit mode. */
+export const EDIT_MODE_CRITERION = 'edit-mode';
+
+/** How things are, as far as deploying the selected release goes. */
+export interface DeployConditions {
+  SelectedTag: string;
+  /** The selected release is on this server, ready to be sent. */
+  Downloaded: boolean;
+  /** How many clients could be sent it, and how many of those are ticked. */
+  EligibleCount: number;
+  TargetCount: number;
+  EditMode: boolean;
+}
+
+/**
+ * What a deployment needs, as the rows with checkboxes above the button (the
+ * same as an update of the server has, see main/update-criteria). It can start
+ * once every one is met.
+ */
+export function BuildDeployCriteria(Conditions: DeployConditions): AppUpdateCriterion[] {
+  const { SelectedTag, Downloaded, EligibleCount, TargetCount, EditMode } = Conditions;
+  const Unsupported = IsClientVersionBefore(SelectedTag, MINIMUM_CLIENT_VERSION);
+
+  let Clients = `${ClientCount(TargetCount)} will be updated.`;
+  if (!EligibleCount) Clients = 'No connected client can be updated to this release.';
+  else if (!TargetCount) Clients = 'Tick at least one client in the list below.';
+
+  const Row = (Id: string, Label: string, Met: boolean, Detail = ''): AppUpdateCriterion => ({
+    Id,
+    Label,
+    Met,
+    ...(Detail ? { Detail } : {}),
+  });
+  return [
+    Row(
+      'downloaded',
+      'Release downloaded',
+      Downloaded,
+      Downloaded ? '' : SelectedTag ? `Download ${SelectedTag} first.` : 'Select a release first.'
+    ),
+    // An older one would leave its clients outdated: all this server could still
+    // do with them is update them again.
+    Row(
+      'supported',
+      'Release supported by this server',
+      !!SelectedTag && !Unsupported,
+      Unsupported ? `Clients have to be on ${MINIMUM_CLIENT_VERSION_LABEL} or newer.` : ''
+    ),
+    Row('clients', 'Clients selected', TargetCount > 0, Clients),
+    Row(
+      EDIT_MODE_CRITERION,
+      'Edit mode',
+      EditMode,
+      EditMode ? '' : 'An update restarts ShowTrak Client, so it cannot be sent during a show.'
+    ),
+  ];
 }
 
 export function GetUpdateVersionHint(

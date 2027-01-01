@@ -1121,19 +1121,8 @@ Loading licence...</pre>
                 <label class="form-label text-sm mb-0" for="UPDATE_MANAGER_RELEASE_SELECT">
                   Release
                 </label>
-                <span class="d-flex gap-1 align-items-center">
-                  <span
-                    id="UPDATE_MANAGER_PRERELEASE_FLAG"
-                    class="badge bg-warning text-dark d-none"
-                  >
-                    Pre-release
-                  </span>
-                  <span
-                    id="UPDATE_MANAGER_RELEASE_BADGE"
-                    class="badge UPDATE_MANAGER_RELEASE_BADGE"
-                  >
-                    Not downloaded
-                  </span>
+                <span id="UPDATE_MANAGER_PRERELEASE_FLAG" class="badge bg-warning text-dark d-none">
+                  Pre-release
                 </span>
               </div>
               <select class="form-select" id="UPDATE_MANAGER_RELEASE_SELECT"></select>
@@ -1156,16 +1145,16 @@ Loading licence...</pre>
               </div>
             </div>
 
+            <!-- What a deployment needs first, a row with a checkbox each -->
+            <div id="UPDATE_MANAGER_CRITERIA" class="SHOWTRAK_APP_UPDATE_CRITERIA"></div>
+
             <div class="d-grid gap-2">
               <button type="button" class="btn btn-info" id="UPDATE_MANAGER_DOWNLOAD_LATEST">
                 Download Selected Release
               </button>
-              <button type="button" class="btn btn-success" id="UPDATE_MANAGER_DEPLOY_ALL">
+              <button type="button" class="btn btn-success d-none" id="UPDATE_MANAGER_DEPLOY_ALL">
                 Deploy Release to Selected Clients
               </button>
-              <p id="UPDATE_MANAGER_DEPLOY_HINT" class="text-muted text-sm text-center mb-0 d-none">
-                Switch to Edit mode to deploy a client update.
-              </p>
             </div>
 
             <div class="d-grid gap-1" id="UPDATE_MANAGER_CLIENT_LIST"></div>

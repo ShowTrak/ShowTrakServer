@@ -7,7 +7,8 @@
 // decisions behind the flow (eligibility, the client list's markup and how to
 // patch it) are in update-manager-model.
 import { closeAllModals, openModal } from './lib/modal';
-import { ErrorMessage, Safe } from './utils';
+import { BuildCriteriaHtml } from '@showtrak/protocol/ui/app-updates';
+import { ErrorMessage, HandleNonFatalError, Safe } from './utils';
 import { CriticalConfirmationDialog, Notify, Wait } from './selection-init';
 import {
   GetReleaseOptionLabel,
@@ -35,7 +36,9 @@ import {
 } from './state';
 import type { ClientView, ScriptExecutionView } from '@showtrak/protocol';
 import {
+  BuildDeployCriteria,
   BuildUpdateManagerListModel,
+  EDIT_MODE_CRITERION,
   IsClientEligibleForSelectedRelease,
   ListDefaultUpdateTargets,
   PlanUpdateManagerListPatch,
@@ -64,6 +67,7 @@ export {
   ListDefaultUpdateTargets,
   GetUpdateVersionHint,
   UpdateManagerRowHtml,
+  BuildDeployCriteria,
   BuildUpdateManagerListModel,
   UpdateManagerLayoutKey,
   UpdateManagerRenderedFrom,
@@ -117,28 +121,17 @@ export function GetSelectedUpdateManagerReleaseTag() {
   return String($('#UPDATE_MANAGER_RELEASE_SELECT').val() || '').trim();
 }
 
-export function RenderUpdateManagerReleaseBadge() {
-  const selectedTag = GetSelectedUpdateManagerReleaseTag();
-  const downloadedTag =
-    UpdateManagerReleaseStatus && UpdateManagerReleaseStatus.ReleaseVersion
-      ? String(UpdateManagerReleaseStatus.ReleaseVersion)
-      : '';
-  const isDownloaded = !!(
+/** Whether the release picked in the list is the one downloaded and ready to deploy. */
+function IsSelectedReleaseDownloaded(selectedTag: string): boolean {
+  return !!(
     selectedTag &&
-    downloadedTag &&
-    selectedTag === downloadedTag &&
     UpdateManagerReleaseStatus &&
-    UpdateManagerReleaseStatus.Ready
+    UpdateManagerReleaseStatus.Ready &&
+    String(UpdateManagerReleaseStatus.ReleaseVersion || '') === selectedTag
   );
+}
 
-  const $badge = $('#UPDATE_MANAGER_RELEASE_BADGE');
-  if (!$badge.length) return;
-
-  $badge
-    .removeClass('DOWNLOADED NOT_DOWNLOADED')
-    .addClass(isDownloaded ? 'DOWNLOADED' : 'NOT_DOWNLOADED')
-    .text(isDownloaded ? 'Downloaded' : 'Not downloaded');
-
+function RenderPrereleaseFlag(selectedTag: string) {
   // Flag a pre-release selection, so nobody deploys one without noticing.
   const options = Array.isArray(UpdateManagerReleaseOptions) ? UpdateManagerReleaseOptions : [];
   $('#UPDATE_MANAGER_PRERELEASE_FLAG').toggleClass(
@@ -190,7 +183,8 @@ export function RenderUpdateManagerReleaseOptions() {
     setUpdateManagerSelectedReleaseTag(String($select.val() || targetTag));
   }
 
-  RenderUpdateManagerReleaseBadge();
+  // The release picked may have changed, and with it which button belongs here.
+  ApplyUpdateManagerButtonLocks();
 }
 
 export async function RefreshUpdateManagerReleaseOptions() {
@@ -204,31 +198,55 @@ export async function RefreshUpdateManagerReleaseOptions() {
   RenderUpdateManagerReleaseOptions();
 }
 
+// The checklist as last drawn. Download progress and every redraw of the client
+// list come through here, and a click on its button must not land on a row that
+// was just replaced by the same one.
+let DrawnCriteriaHtml: string | null = null;
+
+/** Draw what a deployment needs above the button, and say whether all of it is met. */
+function RenderDeployCriteria(SelectedTag: string, Downloaded: boolean): boolean {
+  const Clients = Array.isArray(__LastClients) ? __LastClients : [];
+  const Criteria = BuildDeployCriteria({
+    SelectedTag,
+    Downloaded,
+    EligibleCount: Clients.filter(
+      (Client) => IsClientEligibleForSelectedRelease(Client, SelectedTag).eligible
+    ).length,
+    TargetCount: GetSelectedUpdateManagerDeployTargets().length,
+    EditMode: AppMode === 'EDIT',
+  });
+  const Html = BuildCriteriaHtml(Criteria, {
+    [EDIT_MODE_CRITERION]: { Label: 'Switch to Edit Mode', Run: SwitchToEditMode },
+  });
+  if (Html !== DrawnCriteriaHtml) {
+    $('#UPDATE_MANAGER_CRITERIA').html(Html);
+    DrawnCriteriaHtml = Html;
+  }
+  return Criteria.every((Criterion) => Criterion.Met);
+}
+
+// The mode's own push (see InitMode) then ticks the row.
+async function SwitchToEditMode() {
+  try {
+    await window.API.SetMode('EDIT');
+  } catch (Err) {
+    HandleNonFatalError('UpdateManager:SwitchToEditMode', Err);
+  }
+}
+
 export function ApplyUpdateManagerButtonLocks() {
   const selectedTag = GetSelectedUpdateManagerReleaseTag();
   setUpdateManagerSelectedReleaseTag(selectedTag);
-  const SelectedTargets = GetSelectedUpdateManagerDeployTargets();
-  const HasReadyBuild = !!(
-    UpdateManagerReleaseStatus &&
-    UpdateManagerReleaseStatus.Ready &&
-    UpdateManagerReleaseStatus.ReleaseVersion &&
-    selectedTag &&
-    String(UpdateManagerReleaseStatus.ReleaseVersion) === selectedTag
-  );
-  const ShowMode = AppMode !== 'EDIT';
-  const DisableDeploy =
-    ShowMode ||
-    UpdateManagerDownloadInProgress ||
-    UpdateManagerRunning ||
-    !HasReadyBuild ||
-    !selectedTag ||
-    SelectedTargets.length === 0;
-  const DisableDownload = UpdateManagerDownloadInProgress || UpdateManagerRunning;
+  const HasReadyBuild = IsSelectedReleaseDownloaded(selectedTag);
+  const CriteriaMet = RenderDeployCriteria(selectedTag, HasReadyBuild);
+  const Busy = UpdateManagerDownloadInProgress || UpdateManagerRunning;
 
-  $('#UPDATE_MANAGER_DEPLOY_ALL').prop('disabled', DisableDeploy);
-  $('#UPDATE_MANAGER_DEPLOY_HINT').toggleClass('d-none', !ShowMode);
-  $('#UPDATE_MANAGER_DOWNLOAD_LATEST').prop('disabled', DisableDownload);
-  RenderUpdateManagerReleaseBadge();
+  // One button at a time: download the release picked, or deploy it once it is here.
+  $('#UPDATE_MANAGER_DOWNLOAD_LATEST').toggleClass('d-none', HasReadyBuild).prop('disabled', Busy);
+  $('#UPDATE_MANAGER_DEPLOY_ALL')
+    .toggleClass('d-none', !HasReadyBuild)
+    .prop('disabled', Busy || !CriteriaMet);
+  RenderPrereleaseFlag(selectedTag);
 }
 
 // The list as last drawn into #UPDATE_MANAGER_CLIENT_LIST, and when.
@@ -309,6 +327,8 @@ export function RenderUpdateManagerClientListNow() {
   }
 
   RenderedList = UpdateManagerRenderedFrom(Model);
+  // A client that went offline is no longer one to deploy to.
+  ApplyUpdateManagerButtonLocks();
 }
 
 export function UpdateManagerHandleExecutions(Executions: ScriptExecutionView[] = []) {
@@ -341,13 +361,11 @@ export async function RefreshUpdateManagerStatus() {
 
   setUpdateManagerReleaseStatus(Status || null);
   const Version = Status && Status.ReleaseVersion ? Status.ReleaseVersion : 'none downloaded';
-  const DownloadedAt =
-    Status && Status.DownloadedAt ? new Date(Status.DownloadedAt).toLocaleString() : null;
 
   $('#UPDATE_MANAGER_RELEASE').text(`Release: ${Version}`);
   $('#UPDATE_MANAGER_STATUS').text(
-    DownloadedAt
-      ? `Cached on server at ${DownloadedAt}`
+    Status && Status.ReleaseVersion
+      ? ''
       : 'No cached release yet. Run update to download the latest release.'
   );
 
@@ -500,14 +518,16 @@ export async function OpenUpdateManagerModal() {
       await RunUpdateManagerDeployAll();
     });
 
+  $('#UPDATE_MANAGER_CRITERIA')
+    .off('click')
+    .on('click', `[data-criterion="${EDIT_MODE_CRITERION}"]`, () => void SwitchToEditMode());
+
   $('#UPDATE_MANAGER_RELEASE_SELECT')
     .off('change')
     .on('change', function () {
       setUpdateManagerSelectedReleaseTag(String($(this).val() || '').trim());
       ResetUpdateManagerClientSelectionDefaults();
       RenderUpdateManagerClientListNow();
-      RenderUpdateManagerReleaseBadge();
-      ApplyUpdateManagerButtonLocks();
     });
 
   $('#UPDATE_MANAGER_CLIENT_LIST')
