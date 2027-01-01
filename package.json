@@ -103,19 +103,19 @@
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
-    "globals": "^17.15.0",
+    "globals": "^17.15.1",
     "husky": "^9.1.7",
     "jiti": "^2.7.0",
     "prettier": "^3.10.3",
     "typescript": "~5.7",
-    "typescript-eslint": "^8.76.0"
+    "typescript-eslint": "^8.77.0"
   },
   "dependencies": {
     "@showtrak/protocol": "file:./shared",
     "bonjour-service": "^1.4.4",
     "electron-updater": "^6.8.11",
     "express": "^5.3.0",
-    "mqtt": "^5.18.0",
+    "mqtt": "^5.18.1",
     "net-snmp": "^3.29.3",
     "node-osc": "^11.7.2",
     "socket.io": "^4.8.4",
