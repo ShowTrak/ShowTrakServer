@@ -1,6 +1,8 @@
 // Shapes shared by the AlertsManager files: the entities its event handlers
 // receive, the rule payloads it is given, and what each fired action reports.
 
+import type { ExpectedOfflineView } from '../../common/power-action';
+
 // Client/dummy-shaped entity as delivered to the alert event handlers. Fields
 // are optional because the handlers guard on UUID before reading the rest.
 export interface AlertEntityLike {
@@ -13,6 +15,7 @@ export interface AlertEntityLike {
   Degraded?: boolean;
   Outdated?: boolean;
   Unassigned?: boolean;
+  ExpectedOffline?: ExpectedOfflineView | null;
   [key: string]: unknown;
 }
 

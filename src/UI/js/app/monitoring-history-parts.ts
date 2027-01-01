@@ -34,6 +34,7 @@ import {
 } from './lib/status-blocks';
 import { IsMonitorAwaitingFirstCheck } from './lib/monitor-format';
 import { GetClientStatusDisplayText } from './client-list';
+import { IsExpectedOffline } from '../../../common/power-action';
 import type { MonitorHistoryEntity } from './monitoring-history-load';
 import {
   BuildLiveStatusText,
@@ -159,7 +160,8 @@ function BuildClientHistoryParts(Viewed: ClientView | null): TimelineParts {
   const ClientSeries = MonitorHistorySeries.find((S) => S && S.client) || { samples: [] };
   const ClientBlocks = BuildStatusBlocksFromSamples(ClientSeries.samples);
   const Client = Viewed || ({} as Partial<ClientView>);
-  const ClientState = Client.Online ? (Client.Degraded ? 'DEGRADED' : 'ONLINE') : 'OFFLINE';
+  const OfflineState = IsExpectedOffline(Client) ? 'IDLE' : 'OFFLINE';
+  const ClientState = Client.Online ? (Client.Degraded ? 'DEGRADED' : 'ONLINE') : OfflineState;
   const StatusText = GetClientStatusDisplayText(Client);
   Parts.push(
     RenderMonitorHistorySection(

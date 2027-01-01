@@ -2,6 +2,7 @@
 // monitors and their checks, and the metric alarms of FreeKiosk terminals.
 import type { MonitoringCheckView } from '@showtrak/protocol';
 import { IsArray } from '@showtrak/protocol/common';
+import { IsExpectedOffline } from '../../common/power-action';
 import { Manager as MonitoringMethods } from '../MonitoringMethods';
 import { TRIGGERS } from './triggers';
 import type { AlertContext } from './evaluation';
@@ -11,6 +12,7 @@ import {
   EntityDegradedAnnounced,
   EntityDegradedState,
   EntityOnlineState,
+  ExpectedOffline,
   clearBaselineFault,
   noteBaselineFault,
   refreshBaselineFault,
@@ -100,15 +102,20 @@ export async function HandleClientUpdated(Client: AlertEntityLike) {
     ...ClientBase(),
     TriggerType: TRIGGERS.CLIENT_OFFLINE,
     Severity: 'warning',
+    // The script that should have restarted it, when that took too long.
+    ...(Client.ExpectedOffline ? { NotBackAfter: Client.ExpectedOffline.Script } : {}),
     RawData: Client,
   });
 
+  const Expected = IsExpectedOffline(Client);
   if (typeof Prev !== 'boolean') {
     if (!Current) noteBaselineFault(`offline:${Key}`, OfflineContext());
   } else if (Prev !== Current) {
     if (!Current) {
-      await evaluateAgainstRules(OfflineContext());
+      if (Expected) ExpectedOffline.add(Key);
+      else await evaluateAgainstRules(OfflineContext());
     } else {
+      ExpectedOffline.delete(Key);
       clearBaselineFault(`offline:${Key}`);
       await evaluateAgainstRules({
         ...ClientBase(),
@@ -118,7 +125,8 @@ export async function HandleClientUpdated(Client: AlertEntityLike) {
       });
     }
   } else if (!Current) {
-    refreshHeldBaselineFault(`offline:${Key}`, OfflineContext);
+    if (!Expected && ExpectedOffline.delete(Key)) await evaluateAgainstRules(OfflineContext());
+    else refreshHeldBaselineFault(`offline:${Key}`, OfflineContext);
   }
 
   await settleDegradedState(

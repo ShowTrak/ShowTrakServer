@@ -11,6 +11,7 @@ import {
 import { Manager as BroadcastManager } from '../Broadcast';
 import { Manager as UUIDManager } from '../UUID';
 import { ExecutionLog } from './output-log';
+import { ToPublicScriptExecution } from './public-view';
 import {
   DEPLOY_TASK_NAME,
   DescribeFailedDeployment,
@@ -24,7 +25,6 @@ import {
 import type {
   ExecutionOutputView,
   ScriptExecutionTimer,
-  ScriptExecutionView,
   ScriptOutputChunk,
 } from '@showtrak/protocol';
 
@@ -41,6 +41,8 @@ interface DispatchableScript {
   CompatiblePlatforms?: string[];
   /** Run as administrator on the client (see ../ElevationManager). */
   Elevated?: boolean;
+  /** Its Script.json, which says whether it restarts or shuts down the computer. */
+  Config?: unknown;
   /** False when its Script.json could not be read, with the reason in ParseError. */
   isValid?: boolean;
   ParseError?: string;
@@ -51,6 +53,7 @@ import { DescribeBrokenScript, DescribeLeftOut } from '../ScriptManager/client-c
 import { Manager as ClientManager } from '../ClientManager';
 import { DescribeElevationBlock, GetElevationBlockReason } from '../../common/elevation';
 import { NormalizeClientPlatform } from '../../common/client-platform';
+import { PowerActionOf } from '../../common/power-action';
 
 interface ScriptExecution {
   Internal: boolean;
@@ -87,38 +90,6 @@ interface ScriptExecution {
 function LogOf(Request: ScriptExecution): ExecutionLog {
   if (!Request.Log) Request.Log = new ExecutionLog();
   return Request.Log;
-}
-
-// The renderer-safe projection of an execution (the protocol's
-// ScriptExecutionView). A live ScriptExecution carries a Client CLASS INSTANCE
-// and a Node timer handle (TimeoutHandle); neither survives Electron's
-// structured-clone IPC (or the Web UI socket), so anything pushed to a renderer
-// MUST go through this plain-object projection instead of the raw entry.
-// Reads defensively: the value arrives here through the untyped broadcast bus.
-function ToPublicScriptExecution(Exec: ScriptExecution): ScriptExecutionView {
-  const C = Exec.Client;
-  return {
-    Internal: !!Exec.Internal,
-    RequestID: String(Exec.RequestID),
-    Status: Exec.Status,
-    Progress: Exec.Progress,
-    StatusText: Exec.StatusText,
-    Timer: {
-      Start: Exec.Timer ? Exec.Timer.Start : 0,
-      End: Exec.Timer ? Exec.Timer.End : null,
-      Duration: Exec.Timer ? Exec.Timer.Duration : null,
-    },
-    Client: {
-      UUID: C ? C.UUID : null,
-      Nickname: C ? (C.Nickname ?? null) : null,
-      Hostname: C ? (C.Hostname ?? null) : null,
-    },
-    Script: {
-      ID: Exec.Script ? String(Exec.Script.ID ?? '') : '',
-      Name: Exec.Script ? String(Exec.Script.Name ?? '') : '',
-    },
-    Error: Exec.Error ?? null,
-  };
 }
 
 // FIFO-ish list used for UI progress; not a strict job queue
@@ -241,8 +212,23 @@ function GiveUpHeld(Reason: string, UUID?: string): void {
   for (const Entry of GetUnsent(UUID)) if (Entry.Held) FailUnsent(Entry, Reason);
 }
 BroadcastManager.on('ClientUpdated', (Target?: Client) => {
-  if (Target && Target.Online === false) GiveUpHeld('Client is offline', Target.UUID);
+  if (!Target || Target.Online !== false) return;
+  GiveUpHeld('Client is offline', Target.UUID);
+  CompletePowerAction(Target.UUID);
 });
+
+// The client went offline while a script that restarts or shuts down its computer was
+// running there. The script did what it is for, and nobody is left to say so.
+function CompletePowerAction(UUID: string): void {
+  const Running = ScriptExecutions.find(
+    (e) => !e.Internal && e.Client?.UUID === UUID && e.Dispatched && e.Status === 'Pending'
+  );
+  const Action = Running ? PowerActionOf(Running.Script) : null;
+  if (!Running || !Action) return;
+  const Doing = Action === 'Restart' ? 'restarting' : 'shutting down';
+  LogOf(Running).Stage(`Client went offline: ${Doing}`, Date.now());
+  SettleRequest(Running.RequestID, null);
+}
 BroadcastManager.on('ClientDeleted', (UUID: string) =>
   GiveUpHeld('Not started: the client was deleted', UUID)
 );
@@ -346,6 +332,8 @@ function PumpClient(UUID: string | null | undefined): void {
     (Next.Timeout || SCRIPT_EXECUTION_DEFAULT_TIMEOUT_MS) +
       (ThroughHelper ? SCRIPT_ELEVATED_START_ALLOWANCE_MS : 0)
   );
+  const PowerAction = PowerActionOf(Next.Script);
+  if (PowerAction) ClientManager.ExpectPowerAction(UUID, PowerAction, Next.Script.Name);
   if (DispatchHandler) {
     // Said with every run, either way: the server's word at this moment is
     // what counts, not the catalog the client happens to hold.
@@ -439,9 +427,11 @@ const Manager = {
     for (const Request of [...ScriptExecutions]) {
       if (Request.Internal || !Request.Dispatched || Request.Status !== 'Pending') continue;
       if (Request.Client?.UUID !== UUID || Request.Timer.Start >= Before) continue;
+      // Which is the whole point of a script that restarts the computer.
+      const Expected = PowerActionOf(Request.Script) !== null;
       await Manager.Complete(
         Request.RequestID,
-        'ShowTrak Client restarted while this script was running'
+        Expected ? null : 'ShowTrak Client restarted while this script was running'
       );
     }
   },
@@ -488,6 +478,8 @@ const Manager = {
         Request.Timer.End = Date.now();
         Request.Timer.Duration = Request.Timer.End - Request.Timer.Start;
         LogOf(Request).Result(Request.Error, Request.Timer.End);
+        // Cut off, not failed: the computer may be going down all the same.
+        NotePowerActionEnded(Request, true);
       }
       BroadcastManager.emit('ScriptExecutionUpdated', ScriptExecutions);
       // The client is free again; dispatch its next queued script.
@@ -723,6 +715,12 @@ const Manager = {
   },
 };
 
+// From here on the client has a little time left to go offline without that being a fault.
+function NotePowerActionEnded(Request: ScriptExecution, Ran: boolean): void {
+  if (Request.Internal || !PowerActionOf(Request.Script)) return;
+  ClientManager.EndPowerAction(Request.Client.UUID, Ran);
+}
+
 function SettleRequest(RequestID: string, Err: unknown, LeftOut: string | null = null): void {
   const Request = ScriptExecutions.find((execution) => execution.RequestID === RequestID);
   if (Err) Logger.error(`Script execution failed for ${Request?.Client?.UUID}`, Err);
@@ -741,6 +739,7 @@ function SettleRequest(RequestID: string, Err: unknown, LeftOut: string | null =
   Request.Timer.End = Date.now();
   Request.Timer.Duration = Request.Timer.End - Request.Timer.Start;
   LogOf(Request).Result(Request.Error, Request.Timer.End);
+  NotePowerActionEnded(Request, !Request.Error);
   BroadcastManager.emit('ScriptExecutionUpdated', ScriptExecutions);
   // The client is free again; dispatch its next queued script (if any).
   if (!Request.Internal) PumpClient(Request.Client ? Request.Client.UUID : null);

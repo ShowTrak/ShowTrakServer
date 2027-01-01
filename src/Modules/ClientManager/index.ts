@@ -25,6 +25,7 @@ import type {
   ClientTerminalView,
 } from '@showtrak/protocol';
 import type { ClientKeyChangeView } from '../../common/key-change';
+import type { PowerAction } from '../../common/power-action';
 import type { Client } from './client';
 import type {
   ClientSystemCheckKey,
@@ -44,6 +45,7 @@ import type {
   CriticalApplicationPayloadResult,
 } from '../IPCValidation';
 import type { ReportedServices } from './services';
+import * as ExpectedOffline from './expected-offline';
 import * as ManagerCache from './manager-cache';
 import * as ManagerConnection from './manager-connection';
 import * as ManagerTelemetry from './manager-telemetry';
@@ -67,6 +69,10 @@ export interface ClientManagerType {
   // The client's socket closed. Marks it offline once its grace period has run
   // out, unless it heartbeats again first; immediately when the grace is 0.
   Disconnected(UUID: string, Options?: { MinGraceSeconds?: number }): Promise<void>;
+  // A script that restarts or shuts down the computer was just sent to this client, so
+  // going offline is expected of it; and that script has ended (`Ran`: without failing).
+  ExpectPowerAction(UUID: string, Action: PowerAction, Script: string): void;
+  EndPowerAction(UUID: string, Ran: boolean): void;
   SetTransport(
     UUID: string,
     Transport: { Encrypted?: boolean | null; Block?: ClientEncryptionBlock | null }
@@ -225,6 +231,8 @@ export interface ClientManagerType {
 const Manager = ManagerCache.Manager;
 
 Manager.Timeout = ManagerConnection.Timeout;
+Manager.ExpectPowerAction = ExpectedOffline.ExpectPowerAction;
+Manager.EndPowerAction = ExpectedOffline.EndPowerAction;
 Manager.SetTransport = ManagerConnection.SetTransport;
 Manager.RestoreOnline = ManagerConnection.RestoreOnline;
 Manager.NoteAbandonedSecureConnection = ManagerConnection.NoteAbandonedSecureConnection;

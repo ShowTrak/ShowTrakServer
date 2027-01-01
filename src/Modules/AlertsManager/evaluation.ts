@@ -31,6 +31,9 @@ interface AlertContext {
   LastError?: string | null;
   // Why a client is degraded (see ./degraded-reasons).
   Reasons?: string[];
+  // The script that restarted a client, and the one a client is not back after.
+  RestartedBy?: string;
+  NotBackAfter?: string;
   ScriptName?: string;
   ScriptID?: string | null;
   Error?: string | null;
@@ -368,7 +371,7 @@ function describeHealthContext(Context: AlertContext): string | null {
     case TRIGGERS.CLIENT_RECOVERED:
       return `${Client} recovered`;
     case TRIGGERS.CLIENT_REBOOTED:
-      return `${Client} restarted`;
+      return `${Client} restarted${Context.RestartedBy ? ` from ShowTrak (${Context.RestartedBy})` : ''}`;
     case TRIGGERS.CLIENT_VERSION_CHANGED:
       return `${Client} updated from ${Context.PreviousVersion || 'unknown'} to ${Context.Version || 'unknown'}`;
     case TRIGGERS.CLIENT_SLEEPING:
@@ -502,7 +505,10 @@ function describeContext(Context: AlertContext): string {
     return `${Context.EntityName || 'Client'} ${Why ? `degraded (${Why})` : 'is degraded'}`;
   }
   if (Context.TriggerType === TRIGGERS.CLIENT_OFFLINE) {
-    return `${Context.EntityName || 'Client'} is offline`;
+    const Name = Context.EntityName || 'Client';
+    return Context.NotBackAfter
+      ? `${Name} did not come back after a restart from ShowTrak`
+      : `${Name} is offline`;
   }
   if (Context.TriggerType === TRIGGERS.CLIENT_ONLINE) {
     return `${Context.EntityName || 'Client'} came online`;

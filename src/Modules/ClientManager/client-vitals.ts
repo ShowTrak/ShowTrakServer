@@ -28,6 +28,7 @@ import {
   type SystemCheck,
 } from './system-checks';
 import { ResourceAlarmStates } from './client-working-state';
+import { TakeRestart } from './expected-offline';
 import type { Client } from './client';
 
 export function ApplyVitals(Target: Client, Vitals: unknown): void {
@@ -198,6 +199,7 @@ export function ObserveUptime(Target: Client, UptimeSeconds: number | null): voi
   // Round to the minute so a boot time derived a second apart each heartbeat
   // reads (and serializes) as the same instant.
   Target.BootTime = Math.round(Boot / 60000) * 60000;
+  const RestartedBy = TakeRestart(Target.UUID, UptimeSeconds);
   if (!IsReboot(Previous, UptimeSeconds)) return;
   Target._emitHealthEvent({
     TriggerTypes: [TRIGGERS.CLIENT_REBOOTED],
@@ -207,6 +209,8 @@ export function ObserveUptime(Target: Client, UptimeSeconds: number | null): voi
       PreviousBootTime: PreviousBoot,
       PreviousUptimeSeconds: Previous,
       UptimeSeconds,
+      // The script that restarted it, when one of this server's did.
+      ...(RestartedBy === null ? {} : { RestartedBy }),
     },
   });
 }

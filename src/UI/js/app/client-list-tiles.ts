@@ -10,10 +10,12 @@ import { RenderTagBadgeRow } from './lib/tag-badge-view';
 import {
   GetClientCompactStatusLabel,
   GetClientNewKeyText,
+  GetClientOfflineWord,
   GetClientTileStateClass,
   GetTileWarningText,
   VitalsBarScale,
 } from './lib/client-list-layout';
+import { IsExpectedOffline } from '../../../common/power-action';
 import { Safe } from './utils';
 import { RenderListRowCells, RenderClientItemParts, UpdateClientItemRows } from './list-view';
 
@@ -75,7 +77,7 @@ export function RenderClientTile(Client: ClientView): string {
             ${UnassignedBadgeContent()}
 					</h7>`
               : `<h7 class="mb-0" data-type="OFFLINE_SINCE" data-offlinesince="${Safe(LastSeen)}">
-            ${OfflineBadgeContent()}
+            ${OfflineBadgeContent(undefined, GetClientOfflineWord(Client))}
 					</h7>`
           }
 				</div>
@@ -216,18 +218,17 @@ export function UpdateClientTile(Data: ClientView): void {
   // Mirrors GetClientTileStateClass: a client inside its start-up window is
   // greyed rather than green, because a guard is still outstanding.
   const Initialising = !!Data.Initialising && !!Online && !Degraded;
+  const Idle = Initialising || IsExpectedOffline(Data);
   const Identifying = !!Data.Identifying;
   const HasVitals = !!(Online && Vitals);
   const NewKey = GetClientNewKeyText(Data) !== null;
   if (Changed(Refs, 'new-key', String(NewKey))) Refs.Tile.classList.toggle('NEW_KEY', NewKey);
 
-  if (
-    Changed(Refs, 'state', `${!!Online}|${Degraded}|${Initialising}|${Identifying}|${HasVitals}`)
-  ) {
+  if (Changed(Refs, 'state', `${!!Online}|${Degraded}|${Idle}|${Identifying}|${HasVitals}`)) {
     const Tile = Refs.Tile;
     Tile.classList.toggle('ONLINE', !!Online && !Degraded && !Initialising);
     Tile.classList.toggle('DEGRADED', Degraded);
-    Tile.classList.toggle('IDLE', Initialising);
+    Tile.classList.toggle('IDLE', Idle);
     Tile.classList.toggle('IDENTIFYING', Identifying);
     if (HasVitals) {
       SetIndicator(Refs.IndicatorOffline, false);
@@ -269,6 +270,10 @@ export function UpdateClientTile(Data: ClientView): void {
     const LastSeen = String(Data.LastSeen ?? '');
     if (Refs.OfflineSince && Changed(Refs, 'offline-since', LastSeen)) {
       Refs.OfflineSince.setAttribute('data-offlinesince', LastSeen);
+    }
+    const Word = GetClientOfflineWord(Data);
+    if (Refs.OfflineSince && Changed(Refs, 'offline-word', Word)) {
+      Refs.OfflineSince.innerHTML = OfflineBadgeContent(undefined, Word);
     }
     UpdateOfflineIndicators(Refs.Tile);
   }

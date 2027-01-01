@@ -23,6 +23,9 @@ export const EntityDegradedState = new Map<string, boolean>();
 // the settle sweep). CLIENT_RECOVERED only follows one of these: "recovered"
 // from a fault nobody was told about is noise.
 export const EntityDegradedAnnounced = new Set<string>();
+// Clients that went offline because a script restarts or shuts down their computer. No
+// alert was raised for that; one is if a restart takes too long.
+export const ExpectedOffline = new Set<string>();
 export let AlertActionsEnabled = true;
 
 // A fault that was already true the first time we looked at an entity.
@@ -110,6 +113,7 @@ function forgetEntity(Key: string) {
   EntityOnlineState.delete(Key);
   EntityDegradedState.delete(Key);
   EntityDegradedAnnounced.delete(Key);
+  ExpectedOffline.delete(Key);
   PendingBaselineFaults.delete(`offline:${Key}`);
   PendingBaselineFaults.delete(`degraded:${Key}`);
 }

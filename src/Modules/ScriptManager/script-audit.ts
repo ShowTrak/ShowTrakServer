@@ -2,6 +2,7 @@
 // as the Script Manager labels them.
 import { ColourName, Seconds } from '../Shared/audit-names';
 import type { ScriptCatalogEntry, ScriptEditable } from '@showtrak/protocol';
+import type { PowerActionField } from '../../common/power-action';
 
 const CONFIRMATION_NAMES: Record<string, string> = {
   None: 'No confirmation',
@@ -9,10 +10,16 @@ const CONFIRMATION_NAMES: Record<string, string> = {
   Critical: 'Critical warning',
 };
 
+const POWER_ACTION_NAMES: Record<PowerActionField['powerAction'], string> = {
+  None: 'Leaves it on',
+  Restart: 'Restarts it',
+  Shutdown: 'Shuts it down',
+};
+
 const SCRIPT_PLATFORMS = ['Windows', 'macOS', 'Linux'] as const;
 
 export function ScriptAuditView(
-  Script: ScriptEditable
+  Script: ScriptEditable & PowerActionField
 ): Record<string, string | number | boolean | null> {
   const Filter = Script.consoleFilter;
   const View: Record<string, string | number | boolean | null> = {
@@ -24,6 +31,7 @@ export function ScriptAuditView(
     'Before Running': CONFIRMATION_NAMES[Script.confirmation] || Script.confirmation,
     Enabled: Script.enabled,
     'Run as Administrator': Script.elevated === true,
+    'Effect on the Computer': POWER_ACTION_NAMES[Script.powerAction],
     Timeout: Seconds(Script.timeoutMs / 1000),
     'Console Filter':
       Filter && Filter.Mode && Filter.Mode !== 'none'

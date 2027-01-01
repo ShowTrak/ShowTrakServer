@@ -54,6 +54,7 @@ import type {
   RunningApplicationItem,
 } from '@showtrak/protocol';
 import type { ClientKeyChangeView, ClientNewKeyView } from '../../common/key-change';
+import type { ExpectedOfflineView } from '../../common/power-action';
 import { IsOutdatedClient } from '../../common/client-support';
 import { EmptyAudioView, EmptyObservedAudio, type ObservedAudio } from './audio';
 import type { DisplayViewEntry } from './display';
@@ -108,9 +109,8 @@ class Client {
   // Seconds a dropped connection is tolerated before the client reads offline.
   // null inherits CLIENT_OFFLINE_GRACE_SECONDS; see ./offline-grace.
   OfflineGraceSeconds: number | null;
-  // Monitored system checks (CPU, memory, uptime, power, thermal); a null
-  // check is not monitored. Loaded from CriticalSystemChecks; see
-  // ./system-checks for what each condition means.
+  // Monitored system checks; a null check is not monitored. Loaded from
+  // CriticalSystemChecks; ./system-checks says what each condition means.
   SystemChecks: ClientSystemChecks = EmptySystemChecks();
   // Stable, human-friendly OSC/API identifier. Unique across the shared client
   // namespace (real clients + monitors + dummies). Back-filled non-null on boot.
@@ -122,6 +122,7 @@ class Client {
 
   // Connection + health (RAM-only, not persisted).
   Online: boolean = false;
+  ExpectedOffline: ExpectedOfflineView | null = null; // see ./expected-offline
   LastSeen: number;
   Vitals: ClientShapes.ClientVitals = {
     CPU: {},
@@ -305,9 +306,8 @@ class Client {
     // Weight supports manual ordering within groups; defaults to 100 if unspecified
     this.Weight = typeof Data.Weight === 'number' ? Data.Weight : 100;
     this.MacAddress = Data.MacAddress || null;
-    // Populated by the manager's MacAddresses index immediately after
-    // construction (the rows live in a second table, so they cannot ride the
-    // constructor input); see applyCriticalState in ClientManager/index.ts.
+    // The rows live in a second table: applyCriticalState (./manager-monitored)
+    // fills these in right after construction.
     this.MacAddresses = Array.isArray(Data.MacAddresses) ? Data.MacAddresses : [];
     this.Version = Data.Version || null;
     this.IP = Data.IP || null;
@@ -326,8 +326,8 @@ class Client {
   }
 
   // RAM-only fields and notifications
-  SetOnline(Online: boolean) {
-    ClientConnection.ApplyOnline(this, Online);
+  SetOnline(Online: boolean, Expected: ExpectedOfflineView | null = null) {
+    ClientConnection.ApplyOnline(this, Online, Expected);
   }
   SetLastSeen(LastSeen: number) {
     if (this.LastSeen === LastSeen) return;

@@ -18,6 +18,7 @@ import type {
 
 import { SCRIPT_EXECUTION_DEFAULT_TIMEOUT_MS } from '../Config/constants';
 import { IsRecord } from '@showtrak/protocol/common';
+import { ReadPowerAction } from '../../common/power-action';
 
 // The normalised Script.json, its console filter and its confirmation level are
 // the protocol's ScriptConfig, ScriptConsoleFilter and ScriptConfirmationLevel:
@@ -280,8 +281,8 @@ function NormalizeAppearanceKeys(
   }
 }
 
-// The Confirmation (with ConfirmationStyle), Elevated, Enabled and Timeout
-// keys: how the script runs.
+// The Confirmation (with ConfirmationStyle), Elevated, PowerAction, Enabled and
+// Timeout keys: how the script runs.
 function NormalizeRunKeys(
   data: Record<string, unknown>,
   config: Record<string, unknown>,
@@ -317,6 +318,16 @@ function NormalizeRunKeys(
       errors.push(
         '"Elevated" was not true or false; the script runs without administrator rights.'
       );
+    }
+  }
+
+  // PowerAction ----------------------------------------------------------
+  // What it does to the computer. Written only when it restarts or shuts it
+  // down, for the same reason.
+  if ('PowerAction' in config && !ReadPowerAction(data.PowerAction)) {
+    delete config.PowerAction;
+    if (data.PowerAction !== 'None') {
+      errors.push('"PowerAction" was not Restart or Shutdown; taken as leaving the computer on.');
     }
   }
 

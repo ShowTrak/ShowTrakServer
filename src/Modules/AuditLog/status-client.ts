@@ -6,7 +6,10 @@
 import type { AuditSegment } from '@showtrak/protocol';
 import { Device, Entity, Line } from './message';
 import type { SummaryPart } from './message';
+import { IsExpectedOffline } from '../../common/power-action';
+import type { ExpectedOfflineView } from '../../common/power-action';
 import { SYSTEM_CHECK_WARNINGS } from '../ClientManager/system-checks';
+import { Seconds } from '../Shared/audit-names';
 import {
   APPLICATION_WORDS,
   ApplicationItems,
@@ -63,6 +66,7 @@ export interface ClientStatusLike {
   EncryptionBlock?: unknown;
   DuplicateIdentity?: { Addresses?: unknown } | null;
   EncryptionKeyChange?: { Addresses?: unknown } | null;
+  ExpectedOffline?: ExpectedOfflineView | null;
 }
 
 type ClientDomain = 'usb' | 'display' | 'audio' | 'network' | 'storage' | 'services' | 'apps';
@@ -72,6 +76,8 @@ export interface ClientAuditState {
   // Whether this server has seen it online before, so a return reads as a
   // reconnect rather than a first connection.
   EverOnline: boolean;
+  // Offline because a script is restarting it. Said once it is back, or overdue.
+  Restarting?: ExpectedOfflineView | null;
   Degraded: boolean;
   // Kept across a disconnect, so a device unplugged while the machine was down
   // is reported once it reconnects and reports again.
@@ -377,9 +383,44 @@ function DiffDuplicateIdentity(Diff: ClientDiff): void {
   Edit(Diff).Duplicate = Duplicate;
 }
 
+// Going offline because of a script is one line: a shutdown when it is down, a restart
+// when it is over (see DiffOnline).
+function SayOffline(Diff: ClientDiff): void {
+  const Expected = IsExpectedOffline(Diff.Client) ? Diff.Client.ExpectedOffline : null;
+  if (!Expected) Say(Diff, 'warning', [NameEntity(Diff), ' Disconnected']);
+  else if (Expected.Action === 'Restart') Edit(Diff).Restarting = Expected;
+  else {
+    Say(Diff, 'info', [NameEntity(Diff), ' Shut Down'], [`By the script ${Expected.Script}.`]);
+  }
+}
+
+function SayOnline(Diff: ClientDiff): void {
+  const { Restarting, EverOnline } = Diff.State;
+  if (!Restarting) {
+    Say(Diff, 'success', [NameEntity(Diff), EverOnline ? ' Reconnected' : ' Connected']);
+    return;
+  }
+  const Away = Math.max(0, Math.round((Date.now() - Restarting.Since) / 1000));
+  Say(
+    Diff,
+    'success',
+    [NameEntity(Diff), ' Restarted'],
+    [`By the script ${Restarting.Script}.`, `Back after ${Seconds(Away)}.`]
+  );
+}
+
 function DiffOffline(Diff: ClientDiff): void {
   const State = Diff.State;
-  if (State.Online) Say(Diff, 'warning', [NameEntity(Diff), ' Disconnected']);
+  if (State.Online) SayOffline(Diff);
+  else if (State.Restarting && !IsExpectedOffline(Diff.Client)) {
+    Say(
+      Diff,
+      'warning',
+      [NameEntity(Diff), ' Did Not Come Back After a Restart'],
+      [`Restarted by the script ${State.Restarting.Script}.`]
+    );
+    Edit(Diff).Restarting = null;
+  }
   // A disconnect stands every alarm down (the client re-proves them once it
   // is back) and ends any degraded state, so neither is "recovered" later.
   if (State.Online || State.Degraded || State.Alarms.size || 'AlarmSource' in State) {
@@ -393,8 +434,9 @@ function DiffOffline(Diff: ClientDiff): void {
 
 function DiffOnline(Diff: ClientDiff): void {
   if (!Diff.State.Online) {
-    Say(Diff, 'success', [NameEntity(Diff), Diff.State.EverOnline ? ' Reconnected' : ' Connected']);
+    SayOnline(Diff);
     const Next = Edit(Diff);
+    Next.Restarting = null;
     Next.Online = true;
     Next.EverOnline = true;
   }

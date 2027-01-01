@@ -3,6 +3,8 @@
 // the manager's views. Split out of script-manager.ts, which keeps the list,
 // the templates and saving, and re-exports everything here it exported before.
 import type { GroupView, ScriptConfirmationLevel, ScriptEditable } from '@showtrak/protocol';
+import { ReadPowerAction } from '../../../common/power-action';
+import type { PowerActionField } from '../../../common/power-action';
 import { Safe } from './utils';
 import { ConfirmationDialog, Notify } from './selection-init';
 import { NormalizeIconName } from './icon-picker';
@@ -155,6 +157,8 @@ export function PopulateScriptManagerEditor(Data: ScriptEditable) {
   $('#SCRIPT_MANAGER_FIELD_CONFIRM').val(Data.confirmation || 'None');
   $('#SCRIPT_MANAGER_FIELD_ENABLED').prop('checked', !!Data.enabled);
   $('#SCRIPT_MANAGER_FIELD_ELEVATED').prop('checked', Data.elevated === true);
+  const { powerAction } = Data as Partial<PowerActionField>;
+  $('#SCRIPT_MANAGER_FIELD_POWER_ACTION').val(powerAction || 'None');
   const timeoutMs =
     typeof Data.timeoutMs === 'number' && Number.isFinite(Data.timeoutMs) && Data.timeoutMs > 0
       ? Data.timeoutMs
@@ -338,6 +342,7 @@ export function CollectScriptManagerFields() {
     timeoutMs: timeoutSeconds * 1000,
     enabled: $('#SCRIPT_MANAGER_FIELD_ENABLED').is(':checked'),
     elevated: $('#SCRIPT_MANAGER_FIELD_ELEVATED').is(':checked'),
+    powerAction: ReadPowerAction($('#SCRIPT_MANAGER_FIELD_POWER_ACTION').val()) ?? 'None',
     platforms: Platforms,
     arguments: Arguments,
     consoleFilter: {

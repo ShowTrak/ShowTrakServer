@@ -13,6 +13,8 @@ import { Manager as BroadcastManager } from '../Broadcast';
 import { Ok, Fail } from '../Utils';
 import { IsArray } from '@showtrak/protocol/common';
 import { SCRIPT_EXECUTION_DEFAULT_TIMEOUT_MS } from '../Config/constants';
+import { PowerActionOf, ReadPowerAction } from '../../common/power-action';
+import type { PowerActionField } from '../../common/power-action';
 import { RecordEdit, RecordUpdate } from '../AuditLog/edits';
 import { Entity, Line } from '../AuditLog/message';
 import { AuditBefore, AuditStep, DiffSettings } from '../Shared/audit-names';
@@ -60,6 +62,8 @@ interface ScriptEditableInput {
   enabled?: unknown;
   /** Run as administrator on the client. Left out: the script keeps what it has. */
   elevated?: unknown;
+  /** None, Restart or Shutdown. Left out: the script keeps what it has. */
+  powerAction?: unknown;
   platforms?: unknown;
   arguments?: unknown;
   consoleFilter?: unknown;
@@ -107,7 +111,7 @@ interface ScriptManagerType {
   /** Whether the scripts directory was missing since this was last asked. */
   TakeDirectoryReturn(): boolean;
   Get(ID: string): Promise<ScriptCatalogEntry | null>;
-  GetEditable(ID: string): Promise<Result<ScriptEditable>>;
+  GetEditable(ID: string): Promise<Result<ScriptEditable & PowerActionField>>;
   SaveFields(ID: string, Fields: ScriptEditableInput): Promise<Result<ScriptSaveResult>>;
   SetOrder(OrderedIDs: unknown): Promise<Result<true>>;
   CreateBlank(): Promise<Result<{ id: string }>>;
@@ -275,7 +279,7 @@ function ValidateNewID(NewID: unknown): string | null {
 
 // Return the editable fields + the non-config files in a script folder.
 // Standard `[Err, Data]` result order.
-Manager.GetEditable = async (ID: string): Promise<Result<ScriptEditable>> => {
+Manager.GetEditable = async (ID: string): Promise<Result<ScriptEditable & PowerActionField>> => {
   if (!IsSafeFolderID(ID)) return Fail('Invalid script ID');
   const Script = await Manager.Get(ID);
   if (!Script) return Fail('Script not found');
@@ -300,6 +304,7 @@ Manager.GetEditable = async (ID: string): Promise<Result<ScriptEditable>> => {
     timeoutMs: Timeout,
     enabled: !!Script.isEnabled,
     elevated: Script.Elevated === true,
+    powerAction: PowerActionOf(Script) ?? 'None',
     platforms: Script.Platforms || {},
     arguments: Script.Arguments || {},
     consoleFilter:
@@ -373,6 +378,10 @@ Manager.SaveFields = async (
     typeof Fields.elevated === 'boolean'
       ? Fields.elevated
       : !!Existing && Existing.Elevated === true;
+  const PowerAction =
+    Fields.powerAction === undefined
+      ? PowerActionOf(Existing)
+      : ReadPowerAction(Fields.powerAction);
 
   const RawConfig = {
     Name: Fields.name,
@@ -385,6 +394,7 @@ Manager.SaveFields = async (
     Timeout: Fields.timeoutMs,
     Enabled: !!Fields.enabled,
     ...(Elevated ? { Elevated: true } : {}),
+    ...(PowerAction ? { PowerAction } : {}),
     Platforms: {
       Windows: Platforms.Windows,
       macOS: Platforms.macOS,

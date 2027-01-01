@@ -70,6 +70,14 @@ export const ONLINE_DEPLOY_COOLDOWN_MS = 10000;
 // genuine fault and is reported as one.
 export const CLIENT_STARTUP_GRACE_MS = 20000;
 
+// How long after a script that restarts or shuts down the computer its client may go
+// offline and have that taken for the script's doing (see ClientManager/expected-offline).
+export const POWER_ACTION_WINDOW_MS = 2 * 60 * 1000;
+
+// How long a client that went offline to restart may stay away before its offline alert
+// is raised after all.
+export const EXPECTED_RESTART_MS = 5 * 60 * 1000;
+
 // How long the server waits for a client to apply a level change and say so. The
 // client re-samples before acknowledging (~0.4s on macOS), so this is generous.
 export const AUDIO_LEVEL_TIMEOUT_MS = 10000;

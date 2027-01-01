@@ -24,6 +24,11 @@ import {
   type ClientKeyChangeView,
   type ClientNewKeyView,
 } from '../../../../common/key-change';
+import {
+  ExpectedOfflineWord,
+  IsExpectedOffline,
+  type ExpectedOfflineSubject,
+} from '../../../../common/power-action';
 
 /** A single tile in a group's merged order, across every client-like type. */
 export type MergedTileEntry =
@@ -55,7 +60,12 @@ export function GetClientStatusDisplayText(Client: Partial<ClientView> | null | 
   }
   // The machine is there and trying to connect, which "Offline" would hide.
   if (Client && Client.EncryptionBlock) return BlockedStatusWord(Client.EncryptionBlock);
-  return 'Offline';
+  return GetClientOfflineWord(Client);
+}
+
+/** "Offline", or what a script is doing to a client that is offline because of it. */
+export function GetClientOfflineWord(Client: Partial<ClientView> | null | undefined): string {
+  return ExpectedOfflineWord(Client as ExpectedOfflineSubject | null | undefined) ?? 'Offline';
 }
 
 // The machine is there and trying, which "Offline" would hide. Refused is the
@@ -230,7 +240,7 @@ export function GetClientCompactStatusLabel(
   }
   if (Client && Client.Unassigned) return 'Unassigned';
   if (Client && Client.EncryptionBlock) return BlockedStatusWord(Client.EncryptionBlock);
-  return 'Offline';
+  return GetClientOfflineWord(Client);
 }
 
 /**
@@ -241,14 +251,15 @@ export function GetClientCompactStatusLabel(
  * and greying it out let it fade into the layout. A client still inside its
  * start-up window does grey out: it has a guard outstanding, so green would be
  * a claim we cannot yet make, and amber would be a fault we have not
- * established.
+ * established. So does one that a script is restarting or has shut down: it is
+ * offline because somebody asked for that.
  */
 export function GetClientTileStateClass(Client: Partial<ClientView> | null | undefined): string {
   if (!Client) return '';
   if (Client.Degraded) return 'DEGRADED';
   if (Client.Initialising) return 'IDLE';
   if (Client.Online) return 'ONLINE';
-  return '';
+  return IsExpectedOffline(Client as ExpectedOfflineSubject) ? 'IDLE' : '';
 }
 
 /**

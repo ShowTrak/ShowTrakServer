@@ -89,6 +89,25 @@ test('a client still starting up says so rather than claiming to be Online', () 
   assert.equal(Layout.GetClientTileStateClass(Degraded), 'DEGRADED');
 });
 
+test('a client that a script restarts or shut down says so, in grey, until it is overdue', () => {
+  const Away = (Action, Overdue = false) => ({
+    Online: false,
+    ExpectedOffline: { Action, Script: 'Restart Client', Since: 1, Overdue },
+  });
+  for (const [Client, Word, State] of [
+    [Away('Restart'), 'Restarting', 'IDLE'],
+    [Away('Shutdown'), 'Shut Down', 'IDLE'],
+    [Away('Restart', true), 'Offline', ''],
+    // Back and trying to connect: that is what it is doing now.
+    [{ ...Away('Restart'), EncryptionBlock: 'required' }, 'Refused', 'IDLE'],
+    [{ ...Away('Restart'), Online: true }, 'Online', 'ONLINE'],
+  ]) {
+    assert.equal(Layout.GetClientStatusDisplayText(Client), Word);
+    assert.equal(Layout.GetClientCompactStatusLabel(Client), Word);
+    assert.equal(Layout.GetClientTileStateClass(Client), State);
+  }
+});
+
 test('a missing client is Offline rather than blank or a crash', () => {
   for (const Value of [null, undefined, {}]) {
     assert.equal(Layout.GetClientStatusDisplayText(Value), 'Offline');

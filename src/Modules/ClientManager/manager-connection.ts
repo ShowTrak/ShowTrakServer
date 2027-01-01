@@ -18,9 +18,11 @@ import type {
   Result,
 } from '@showtrak/protocol';
 import type { ClientKeyChangeView } from '../../common/key-change';
+import { EXPECTED_RESTART_MS } from '../Config/constants';
 import { Ok, Fail } from '../Utils';
 import { Client } from './client';
 import { SetConnectionReport } from './client-connection';
+import { IsPowerActionExpected, TakeExpectedOffline } from './expected-offline';
 import { NormalizeIntegratedActions } from './integrated-actions';
 import {
   ResolveOfflineGraceSeconds,
@@ -51,14 +53,30 @@ const Logger = CreateLogger('ClientManager');
 
 const ClientsRepo = CreateClientsRepository(DB);
 
+// It went offline to restart. The time for that runs from here; if it is still away at
+// the end of it, that is announced and the alert rules take it for what it is: offline.
+function WatchForReturn(Target: Client): void {
+  const Expected = Target.ExpectedOffline;
+  if (!Expected || Expected.Action !== 'Restart') return;
+  const Timer = setTimeout(() => {
+    // Back since, or its entry was read from the database again.
+    if (Target.ExpectedOffline !== Expected || ClientIndex.get(Target.UUID) !== Target) return;
+    Target.ExpectedOffline = { ...Expected, Overdue: true };
+    Logger.warn(`Client ${Target.UUID} did not come back after a restart`);
+    BroadcastManager.emit('ClientUpdated', Target);
+  }, EXPECTED_RESTART_MS);
+  if (typeof Timer.unref === 'function') Timer.unref();
+}
+
 export async function Timeout(UUID: string): Promise<void> {
   // Get answers a miss itself; a separate Exists first only doubled the lookup.
   if (!ClientIndex.has(UUID) && !(await Manager.Exists(UUID))) return;
   const [Err, TimedOutClient] = await Manager.Get(UUID);
   if (Err) return Logger.error('Failed to get client for timeout:', Err);
   if (!TimedOutClient) return Logger.warn(`Client ${UUID} not found for timeout.`);
-  TimedOutClient.SetOnline(false);
-  return;
+  if (!TimedOutClient.Online) return;
+  TimedOutClient.SetOnline(false, TakeExpectedOffline(UUID));
+  WatchForReturn(TimedOutClient);
 }
 
 // How the client's current connection stands with the client-encryption
@@ -306,8 +324,11 @@ export async function Disconnected(
   Options: { MinGraceSeconds?: number } = {}
 ): Promise<void> {
   const Cached = ClientIndex.get(UUID);
+  // The grace is there for a connection that drops by accident. This is no accident.
   const Seconds = Math.max(
-    ResolveOfflineGraceSeconds(Cached ? Cached.OfflineGraceSeconds : null),
+    IsPowerActionExpected(UUID)
+      ? 0
+      : ResolveOfflineGraceSeconds(Cached ? Cached.OfflineGraceSeconds : null),
     Number(Options.MinGraceSeconds) || 0
   );
   if (Seconds <= 0) return Manager.Timeout(UUID);

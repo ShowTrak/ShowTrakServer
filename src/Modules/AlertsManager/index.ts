@@ -24,6 +24,7 @@ import {
   EntityDegradedAnnounced,
   EntityDegradedState,
   EntityOnlineState,
+  ExpectedOffline,
   PendingBaselineFaults,
   RuleList,
   SetAlertActionsEnabled,
@@ -440,6 +441,7 @@ Manager.Reload = async () => {
   EntityOnlineState.clear();
   EntityDegradedState.clear();
   EntityDegradedAnnounced.clear();
+  ExpectedOffline.clear();
   PendingBaselineFaults.clear();
   ResetFreeKioskAlarmState();
   // The reloaded state is as fresh as a boot, so give it the same settle period

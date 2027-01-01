@@ -190,7 +190,7 @@ An alert for a degraded client says what is wrong and with which monitored item
 ("FOH degraded (Low Disk Space: Media)"). The HTTP request carries the same as
 `Context.Reasons`, a list.
 
-Restarts are quiet: a fault already present when the server starts is held for
+Restarts of the server are quiet: a fault already present when the server starts is held for
 a settle period (3 minutes) and announced once only if it is still present.
 Threshold alarms and hung applications follow the same rule.
 
@@ -211,6 +211,12 @@ and a live `AlertTriggered` event is broadcast.
 - Script library management (upload/update/delete)
 - Targeted or bulk execution dispatch
 - Queue tracking for execution status and visibility
+- A script can say that it restarts or shuts down the computer (Effect on the Computer in
+  the Script Manager, `PowerAction` in Script.json). A client that goes offline while it
+  runs, or within 2 minutes after it, then reads "Restarting" or "Shut Down" and raises no
+  offline alert. One that is not back from a restart within 5 minutes does
+  (`src/Modules/ClientManager/expected-offline.ts`). Only this server reads the setting, so
+  it works with every supported client, and it is remembered only while the server runs.
 - Optional Web UI remote execution gate via settings
 
 ### Web UI (Browser Access)

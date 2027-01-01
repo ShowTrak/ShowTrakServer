@@ -18,6 +18,7 @@ import type {
   TemperaturesSnapshot,
 } from '@showtrak/protocol';
 import type { ClientKeyChangeView, ClientNewKeyView } from '../../common/key-change';
+import type { ExpectedOfflineView } from '../../common/power-action';
 import { EmptyAudioView } from '../ClientManager/audio';
 import { EmptyNetworkStatusView } from '../ClientManager/network';
 import { EmptyStorageView } from '../ClientManager/storage';
@@ -49,6 +50,7 @@ interface PublicClientSource {
   DuplicateIdentity?: ClientDuplicateIdentityView | null;
   EncryptionKeyChange?: ClientKeyChangeView | null;
   NewEncryptionKey?: ClientNewKeyView | null;
+  ExpectedOffline?: ExpectedOfflineView | null;
   Elevation?: ClientElevationView | null;
   // Accepted loosely (like the array telemetry below): the internal Client holds
   // either a full heartbeat Vitals or, before the first heartbeat, empty
@@ -129,6 +131,7 @@ const EMPTY_STORAGE_VIEW = Object.freeze(EmptyStorageView()) as StorageStatusVie
 type PublicClient = ClientView & {
   EncryptionKeyChange: ClientKeyChangeView | null;
   NewEncryptionKey: ClientNewKeyView | null;
+  ExpectedOffline: ExpectedOfflineView | null;
 };
 
 const ToPublicClient = (c: PublicClientSource): PublicClient => ({
@@ -153,6 +156,7 @@ const ToPublicClient = (c: PublicClientSource): PublicClient => ({
   DuplicateIdentity: c.DuplicateIdentity ?? null,
   EncryptionKeyChange: c.EncryptionKeyChange ?? null,
   NewEncryptionKey: c.NewEncryptionKey ?? null,
+  ExpectedOffline: c.ExpectedOffline ?? null,
   // What the Web UI goes by before it offers what takes administrator rights.
   Elevation: c.Elevation ?? null,
   Vitals: (c.Vitals ?? null) as Vitals | null,

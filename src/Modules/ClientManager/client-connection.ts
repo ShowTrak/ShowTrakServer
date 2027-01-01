@@ -5,6 +5,7 @@
 // these.
 import type { ClientEncryptionBlock, IntegratedAction } from '@showtrak/protocol';
 import { IsOutdatedClient } from '../../common/client-support';
+import type { ExpectedOfflineView } from '../../common/power-action';
 import { CreateLogger } from '../Logger';
 import { Manager as BroadcastManager } from '../Broadcast';
 import {
@@ -15,6 +16,7 @@ import {
 } from './client-working-state';
 import { RetireApplicationControl } from './client-applications';
 import { RetireServices } from './client-services';
+import { NoteBackOnline } from './expected-offline';
 import type { Client } from './client';
 
 const Logger = CreateLogger('ClientManager');
@@ -65,14 +67,17 @@ export function RefreshOutdated(Target: Client): void {
   if (Target.Online) BroadcastManager.emit('ClientUpdated', Target);
 }
 
-export function ApplyOnline(Target: Client, Online: boolean) {
+/** `Expected`: it is going offline because of a script that said so, else null. */
+export function ApplyOnline(Target: Client, Online: boolean, Expected: ExpectedOfflineView | null) {
   if (Target.Online === Online) return;
   Target.Online = Online;
+  Target.ExpectedOffline = Online ? null : Expected;
   // Going offline retires the evidence: whatever the client last told us
   // about its hardware describes a session that has ended, and the next
   // connection re-reports everything. Holding it would let a client that
   // rebooted with a dongle removed read as healthy until its first report.
   if (Online) {
+    NoteBackOnline(Target.UUID);
     Target.OnlineSince = Date.now();
   } else {
     Target.OnlineSince = null;

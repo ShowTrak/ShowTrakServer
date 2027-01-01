@@ -1457,6 +1457,28 @@ Loading licence...</pre>
                   </div>
                 </div>
 
+                <div
+                  class="bg-ghost p-2 rounded d-flex justify-content-between align-items-center gap-2"
+                >
+                  <div class="d-grid">
+                    <span>Effect on the Computer</span>
+                    <span class="text-sm text-muted mb-0"
+                      >Whether this script restarts or shuts down the computer it runs on. The
+                      client then shows as restarting or shut down, without an offline alert. A
+                      restart that takes longer than 5 minutes does raise one.</span
+                    >
+                  </div>
+                  <select
+                    id="SCRIPT_MANAGER_FIELD_POWER_ACTION"
+                    class="form-select form-select-sm bg-ghost-light text-light border-0"
+                    style="max-width: 13rem"
+                  >
+                    <option value="None">Leaves it on</option>
+                    <option value="Restart">Restarts it</option>
+                    <option value="Shutdown">Shuts it down</option>
+                  </select>
+                </div>
+
                 <div class="bg-ghost p-2 rounded d-grid gap-1">
                   <label for="SCRIPT_MANAGER_FIELD_TIMEOUT_SECONDS" class="text-sm mb-0"
                     >Timeout (seconds)</label
