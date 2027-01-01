@@ -234,33 +234,6 @@ test('group colour saturation falls back to the standard tint', () => {
   }
 });
 
-// --- Group label ------------------------------------------------------------
-
-test('a long group label is truncated with an ellipsis that fits', () => {
-  // The ellipsis is included in the budget, so the result is never longer than
-  // the group tab it has to fit inside, and a cut at a space does not leave the
-  // space dangling before it.
-  assert.equal(Layout.TruncateGroupLabel('Audio Rack A Left'), 'Audio Rack A...');
-  assert.ok(Layout.TruncateGroupLabel('Audio Rack A Left').length <= 16);
-  assert.equal(Layout.TruncateGroupLabel('Front of Housing Left'), 'Front of Hous...');
-  assert.equal(Layout.TruncateGroupLabel('Front of Housing Left').length, 16);
-  assert.equal(Layout.TruncateGroupLabel('FOH'), 'FOH');
-  assert.equal(Layout.TruncateGroupLabel('Exactly16Chars!!'), 'Exactly16Chars!!');
-});
-
-test('the truncation length is configurable and never produces a bare ellipsis', () => {
-  assert.equal(Layout.TruncateGroupLabel('Projection', 6), 'Pro...');
-  // Even at an absurd max the first character survives, so a label is never
-  // rendered as punctuation alone.
-  assert.equal(Layout.TruncateGroupLabel('Projection', 1), 'P...');
-});
-
-test('an empty or missing group label renders as nothing', () => {
-  for (const Value of ['', '   ', null, undefined]) {
-    assert.equal(Layout.TruncateGroupLabel(Value), '');
-  }
-});
-
 // --- Group order ------------------------------------------------------------
 
 test('groups render in weight order with the ungrouped bucket appended', () => {

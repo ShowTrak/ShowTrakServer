@@ -328,14 +328,6 @@ export function ParseGroupColourScale(Settings: SettingRow[] | null | undefined)
   return Math.min(MAX_GROUP_COLOUR_SATURATION, Math.max(0, Percent)) / 100;
 }
 
-/** Shorten a group title for the vertical group tab. */
-export function TruncateGroupLabel(value: string, maxLen = 16): string {
-  const text = value == null ? '' : String(value).trim();
-  if (!text) return '';
-  if (text.length <= maxLen) return text;
-  return `${text.substring(0, Math.max(1, maxLen - 3)).trimEnd()}...`;
-}
-
 /**
  * The render order for groups, with the synthetic "No Group" bucket appended
  * and pinned to the bottom.

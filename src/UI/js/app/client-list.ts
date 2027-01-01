@@ -31,7 +31,6 @@ import {
   ShouldAnimateBars,
   ShouldRenderGroup,
   ShouldShowWelcomePanel,
-  TruncateGroupLabel,
 } from './lib/client-list-layout';
 import type {
   ClientView,
@@ -145,7 +144,6 @@ export {
   GetClientStatusDisplayText,
   GetClientConnectionDisplayText,
   GetClientCompactStatusLabel,
-  TruncateGroupLabel,
 } from './lib/client-list-layout';
 
 // Registers the script-execution / script-list / full-client-list push
@@ -244,7 +242,6 @@ function RenderGroupSection(
 ): string {
   const { GroupID, Title } = Group;
   const FullGroupTitle = Title == null ? '' : String(Title);
-  const GroupLabel = TruncateGroupLabel(FullGroupTitle);
   const GroupSpan = GetGroupSpan(Group, ColumnCount);
   const GroupTint = GetGroupTintHex(Group);
   const TintClass = GroupTint ? ' group-tinted' : '';
@@ -270,8 +267,8 @@ function RenderGroupSection(
   let Html = `<div class="d-flex justify-content-start group-column-item" data-flip-key="group:${GroupID}" style="grid-column: span ${GroupSpan};">
     <div class="GROUP_TITLE_CLICKABLE m-3 me-0 mb-0 rounded" data-groupid="${GroupID}" title="${Safe(FullGroupTitle)}" aria-label="${Safe(FullGroupTitle)}">
 			<div class="d-flex align-items-center text-center h-100">
-				<span class="GROUP_TITLE py-2">
-          ${Safe(GroupLabel)}
+				<span class="GROUP_TITLE py-1">
+          ${Safe(FullGroupTitle)}
 				</span>
 				${RenderListGroupHeaderCells()}
 			</div>
@@ -438,7 +435,7 @@ export function RenderPendingAdoptionSection() {
     html += `<div id="PENDING_ADOPTION_SECTION" class="d-flex justify-content-start">`;
     html += `  <div class="GROUP_TITLE_CLICKABLE m-3 me-0 mb-0 rounded">`;
     html += `    <div class="d-flex align-items-center text-center h-100">`;
-    html += `      <span class="GROUP_TITLE py-2">DISCOVER</span>`;
+    html += `      <span class="GROUP_TITLE py-1">DISCOVER</span>`;
     html += `    </div>`;
     html += `  </div>`;
     html += `  <div class="bg-ghost rounded m-3 mb-0 d-flex flex-wrap justify-content-start align-items-center w-100 group-drop-zone">`;

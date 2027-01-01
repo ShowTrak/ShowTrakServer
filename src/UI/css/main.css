@@ -6199,6 +6199,16 @@ body:not(.list-mode) .SHOWTRAK_PC.PENDING:not(.IDENTIFYING) {
   border-radius: var(--tile-r) !important;
 }
 
+/* Grid view: the rail is only as tall as its group's tiles, so the name is set
+   small enough for a group with a single row of tiles to show most names, and
+   is cut off (with an ellipsis) only where the rail itself ends. The line is as
+   wide as the rail, which centres the name in it. */
+body:not(.list-mode, .compact-mode) .GROUP_TITLE {
+  font-size: var(--fs-sm);
+  line-height: 26px;
+  letter-spacing: 0.04rem;
+}
+
 /* Grid and Compact views: tiles fill their group's row. Fixed-width tiles
    left whatever did not divide into whole tiles as a gap at the end of every
    group; instead the group lays its tiles on as many columns of at least a
