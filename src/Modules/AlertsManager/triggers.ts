@@ -72,6 +72,13 @@ export const TRIGGER_CATALOG = [
     Name: 'Thermal Throttling',
     Summary: 'throttles to cool down',
   },
+  // A monitored storage volume that has less free than its limit.
+  {
+    ID: 'DISK_SPACE_LOW',
+    Category: 'Resources & Power',
+    Name: 'Disk Space Low',
+    Summary: 'runs low on disk space',
+  },
   {
     ID: 'BATTERY_LOW',
     Category: 'Resources & Power',

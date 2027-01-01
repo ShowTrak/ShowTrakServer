@@ -47,6 +47,7 @@ export interface ClientHealthEvent {
 
 // --- Degraded warnings ---------------------------------------------------------
 
+export const APPLICATION_ISSUE_WARNING = 'Monitored Application Issue';
 export const APPLICATION_NOT_RESPONDING_WARNING = 'Application Not Responding';
 export const APPLICATION_NOT_FOREGROUND_WARNING = 'Application Not In Foreground';
 

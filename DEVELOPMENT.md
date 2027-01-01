@@ -171,7 +171,8 @@ and fire on any of their selected triggers:
 - **Status:** online, offline, degraded, recovered (after an announced degraded
   alert), restarted, client version changed, going to sleep, woke from sleep
 - **Resources & power:** CPU usage high, memory usage high, temperature high,
-  battery low, running on battery, mains power restored
+  disk space low (a monitored volume), battery low, running on battery, mains
+  power restored
 - **Applications:** started/stopped (any, monitored, unmonitored), not responding
   (any, monitored), responding again, monitored application running more than
   once, foreground application changed, monitored application lost the foreground
@@ -184,6 +185,10 @@ and fire on any of their selected triggers:
 - **Audio:** connected/disconnected (any, monitored, unmonitored), default device
   changed, muted, format changed, level out of range
 - **Scripts & kiosks:** script execution failure, FreeKiosk metric alarm
+
+An alert for a degraded client says what is wrong and with which monitored item
+("FOH degraded (Low Disk Space: Media)"). The HTTP request carries the same as
+`Context.Reasons`, a list.
 
 Restarts are quiet: a fault already present when the server starts is held for
 a settle period (3 minutes) and announced once only if it is still present.

@@ -6,6 +6,7 @@ import { Manager as MonitoringMethods } from '../MonitoringMethods';
 import { TRIGGERS } from './triggers';
 import type { AlertContext } from './evaluation';
 import { evaluateAgainstRules } from './dispatch';
+import { DegradedReasons } from './degraded-reasons';
 import {
   EntityDegradedAnnounced,
   EntityDegradedState,
@@ -131,6 +132,7 @@ export async function HandleClientUpdated(Client: AlertEntityLike) {
       TriggerType: TRIGGERS.CLIENT_DEGRADED,
       Severity: 'warning',
       Degraded: true,
+      Reasons: DegradedReasons(Client),
       RawData: Client,
     }),
     () => ({

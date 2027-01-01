@@ -5,6 +5,7 @@ import { TRIGGERS } from './triggers';
 import { ScopeCoversEntity } from '../ScopeMatching';
 import type { ScopeTag } from '../ScopeMatching';
 import { DescribeMonitorError } from '../../common/monitor-error';
+import { DescribeReasons } from './degraded-reasons';
 
 // Rules are evaluated as the in-memory rule normalizeRuleRow produces, which is
 // the protocol's AlertRuleView: the same object the editor receives.
@@ -28,6 +29,8 @@ interface AlertContext {
   Degraded?: boolean;
   LastLatencyMs?: number | null;
   LastError?: string | null;
+  // Why a client is degraded (see ./degraded-reasons).
+  Reasons?: string[];
   ScriptName?: string;
   ScriptID?: string | null;
   Error?: string | null;
@@ -93,6 +96,7 @@ const HEALTH_TRIGGERS: ReadonlySet<string> = new Set([
   TRIGGERS.UPTIME_HIGH,
   TRIGGERS.TEMPERATURE_HIGH,
   TRIGGERS.THERMAL_STATE_HIGH,
+  TRIGGERS.DISK_SPACE_LOW,
   TRIGGERS.BATTERY_LOW,
   TRIGGERS.BATTERY_NOT_CHARGING,
   TRIGGERS.CRITICAL_POWER_ON_BATTERY,
@@ -335,6 +339,18 @@ function describeService(Context: AlertContext, Client: string): string {
   return `${Client}: ${Issue || `${Name} is not in its expected state`}`;
 }
 
+// How much is left and the limit are worded where the volume is judged (see
+// ClientManager/storage).
+function describeLowDiskSpace(Context: AlertContext, Client: string): string {
+  const V = (Context.Volume && typeof Context.Volume === 'object' ? Context.Volume : {}) as Record<
+    string,
+    unknown
+  >;
+  const Name = String(V.Name || V.MountPoint || 'a monitored volume');
+  const Left = typeof Context.Reason === 'string' && Context.Reason ? `: ${Context.Reason}` : '';
+  return `${Client} is low on disk space on ${Name}${Left}`;
+}
+
 function describeDuration(Seconds: unknown): string {
   const n = Number(Seconds);
   if (!Number.isFinite(n) || n < 0) return '';
@@ -376,6 +392,8 @@ function describeHealthContext(Context: AlertContext): string | null {
       return `${Client} is throttling to cool down (thermal state ${
         typeof Context.Value === 'string' ? Context.Value : 'raised'
       })`;
+    case TRIGGERS.DISK_SPACE_LOW:
+      return describeLowDiskSpace(Context, Client);
     case TRIGGERS.BATTERY_LOW:
       return `${Client} battery at ${Value ?? '?'}% (limit ${Threshold ?? '?'}%)`;
     case TRIGGERS.BATTERY_NOT_CHARGING:
@@ -480,7 +498,8 @@ function describeContext(Context: AlertContext): string {
       const Which = Context.CheckName ? `${Context.CheckName}: ` : '';
       return `${Context.EntityName || 'Monitor'} degraded (${Which}${describeMonitorReason(Context)})`;
     }
-    return `${Context.EntityName || 'Client'} is degraded`;
+    const Why = DescribeReasons(Context.Reasons);
+    return `${Context.EntityName || 'Client'} ${Why ? `degraded (${Why})` : 'is degraded'}`;
   }
   if (Context.TriggerType === TRIGGERS.CLIENT_OFFLINE) {
     return `${Context.EntityName || 'Client'} is offline`;

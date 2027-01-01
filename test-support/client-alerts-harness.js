@@ -30,6 +30,7 @@ async function boot({ rules, settings = {} } = {}) {
     '../SettingsManager': { Manager: { GetValue: async (k) => settings[k] } },
   });
   const fired = [];
+  const said = [];
   const Rules = rules.map((T, i) => ({
     RuleID: i + 1,
     Title: T,
@@ -55,6 +56,7 @@ async function boot({ rules, settings = {} } = {}) {
         GetAll: () => [],
         Execute: async (_a, c) => {
           fired.push(`${c.TriggerType}:${c.UUID}`);
+          said.push(c.Description);
           return { Success: true };
         },
       },
@@ -76,6 +78,6 @@ async function boot({ rules, settings = {} } = {}) {
       { Version: '1', ScriptsFingerprint: 'fp', Vitals: {}, ...extra },
       '10.0.0.5'
     );
-  return { Clients, Alerts, bus, fired, beat, settle, db: db.Manager };
+  return { Clients, Alerts, bus, fired, said, beat, settle, db: db.Manager };
 }
 module.exports = { boot, settle };

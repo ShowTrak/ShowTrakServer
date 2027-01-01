@@ -4,10 +4,15 @@
 import { OUTDATED_CLIENT_WARNING } from '../../common/client-support';
 import { Manager as BroadcastManager } from '../Broadcast';
 import { CLIENT_STARTUP_GRACE_MS } from '../Config/constants';
-import { APPLICATION_NOT_FOREGROUND_WARNING, APPLICATION_NOT_RESPONDING_WARNING } from './health';
+import {
+  APPLICATION_ISSUE_WARNING,
+  APPLICATION_NOT_FOREGROUND_WARNING,
+  APPLICATION_NOT_RESPONDING_WARNING,
+} from './health';
 import { SYSTEM_CHECK_WARNINGS } from './system-checks';
 import { StartupGraceTimers } from './client-working-state';
 import { AnnounceServiceFaults } from './client-services';
+import { AnnounceLowDiskSpace } from './client-storage';
 import type { Client } from './client';
 
 function SameStrings(A: readonly string[], B: readonly string[]): boolean {
@@ -46,7 +51,7 @@ export function RefreshClientHealthState(Target: Client): void {
       ? Target.MissingCriticalApplications.length
       : 0;
   const Warnings: string[] = [];
-  if (MissingApplicationCount > 0) Warnings.push('Monitored Application Issue');
+  if (MissingApplicationCount > 0) Warnings.push(APPLICATION_ISSUE_WARNING);
   if (CanEvaluateCriticalApplications) {
     const CriticalRunning = (Target.RunningApplications.Items || []).filter(
       (Entry) => Entry.IsCritical && Entry.IsRunning
@@ -99,7 +104,10 @@ export function RefreshClientHealthState(Target: Client): void {
   // Arm (or stand down) the timer that publishes whatever is still missing
   // when the window closes.
   Target._syncStartupGraceTimer();
-  if (!HoldingStartupWarnings) AnnounceServiceFaults(Target);
+  if (!HoldingStartupWarnings) {
+    AnnounceServiceFaults(Target);
+    AnnounceLowDiskSpace(Target);
+  }
 }
 
 // Whether this connection is still inside its start-up allowance.
