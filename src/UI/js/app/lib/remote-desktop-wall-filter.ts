@@ -162,7 +162,7 @@ export type WallSort = (typeof WALL_SORTS)[number]['Key'];
 // "Stage 2" before "Stage 10", and .9 before .10.
 const Words = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
-const Trouble = (Tile: WallTile): number => (Tile.Offline ? 0 : Tile.Degraded ? 1 : 2);
+const Trouble = (Tile: WallTile): number => (Tile.Offline || Tile.Key ? 0 : Tile.Degraded ? 1 : 2);
 
 const COMPARE: Record<Exclude<WallSort, 'default'>, (A: WallTile, B: WallTile) => number> = {
   name: (A, B) => Words.compare(A.Name, B.Name),

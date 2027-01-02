@@ -5,8 +5,9 @@ import type { ClientView, GroupView, RemoteDesktopWallRequest } from '@showtrak/
 import {
   GetRemoteDesktopBlockReason,
   REMOTE_DESKTOP_MAX_TILES,
+  type RemoteDesktopBlockReason,
 } from '../../../../common/remote-desktop';
-import { BuildGroupRenderOrder } from './client-list-layout';
+import { BuildGroupRenderOrder, type ClientWithKeyChange } from './client-list-layout';
 import {
   GroupKeyOf,
   WALL_SORTS,
@@ -34,20 +35,41 @@ export interface WallTile {
   Degraded: boolean;
   /** What that is, a line each. */
   Warnings: string[];
+  /**
+   * Its encryption key is not the one on record, which is all that keeps its screen from
+   * being seen: 'different'. 'reset' from when the new one was accepted until it is back.
+   */
+  Key: 'different' | 'reset' | null;
 }
 
-type WallClient = Pick<ClientView, 'UUID'> & Partial<ClientView>;
+type WallClient = Pick<ClientView, 'UUID'> & ClientWithKeyChange;
+
+/** Whether the key is all there is in the way. */
+function HasDifferentKey(Client: WallClient, Block: RemoteDesktopBlockReason): boolean {
+  // Let in, and not believed. It says itself whether its screen could be seen: the server
+  // has 'unencrypted' for one that could, if the client were proven.
+  if (Block === 'key-changed') return Client.RemoteDesktop?.Reason === 'unencrypted';
+  // Refused, where encryption is required: nothing else is heard from it.
+  return (
+    Block === 'offline' && Client.EncryptionBlock === 'key' && Client.RemoteDesktopSeen === true
+  );
+}
+
+/** Gone, or here without having said yet what it offers. */
+const IsComingBack = (Block: RemoteDesktopBlockReason): boolean =>
+  Block === 'offline' || Block === 'key-changed' || Block === 'client-too-old';
 
 /**
- * The clients whose screen can be seen, or could be when they went offline, as the
- * main window orders them: by group, then by their place in it. `Picked` is the screens
- * picked on the tiles themselves, by client.
+ * The clients whose screen can be seen, could be when they went offline, or could be with
+ * another key on record, as the main window orders them: by group, then by their place in
+ * it. `Picked` is the screens picked on the tiles themselves, by client.
  */
 export function BuildWallTiles(
   Clients: readonly WallClient[],
   Groups: GroupView[],
   Picked: ReadonlyMap<string, number>,
-  FeatureEnabled: boolean
+  FeatureEnabled: boolean,
+  IsResetting: (UUID: string) => boolean = () => false
 ): WallTile[] {
   const Order = BuildGroupRenderOrder(Groups);
   const Place = new Map<number | null, number>(
@@ -61,9 +83,16 @@ export function BuildWallTiles(
   const Tiles: WallTile[] = [];
   for (const Client of Sorted) {
     const Block = GetRemoteDesktopBlockReason(Client, FeatureEnabled);
+    const Key = !Block
+      ? null
+      : IsResetting(Client.UUID) && IsComingBack(Block)
+        ? 'reset'
+        : HasDifferentKey(Client, Block)
+          ? 'different'
+          : null;
     const Offline = Block === 'offline' && Client.RemoteDesktopSeen === true;
-    if (Block && !Offline) continue;
-    const Degraded = !Offline && Client.Degraded === true;
+    if (Block && !Key && !Offline) continue;
+    const Degraded = !Offline && !Key && Client.Degraded === true;
     const Options = ScreenOptions(Client.DisplayList);
     Tiles.push({
       UUID: Client.UUID,
@@ -83,10 +112,14 @@ export function BuildWallTiles(
       Offline,
       Degraded,
       Warnings: Degraded ? (Client.DegradedWarnings ?? []) : [],
+      Key,
     });
   }
   return Tiles;
 }
+
+/** Whether there is a screen to be seen: a picture, or all of it, live. */
+export const CanBeSeen = (Tile: WallTile): boolean => !Tile.Offline && !Tile.Key;
 
 /** How long a client that went offline keeps its last picture. */
 export const OFFLINE_PICTURE_MS = 30_000;
@@ -114,7 +147,7 @@ export function BuildWallRequest(
   IntervalMs: number,
   Drawn: { Width: number; Height: number; Scale: number }
 ): RemoteDesktopWallRequest | null {
-  const Seen = Tiles.filter((Tile) => !Tile.Offline && Visible.has(Tile.UUID)).slice(
+  const Seen = Tiles.filter((Tile) => CanBeSeen(Tile) && Visible.has(Tile.UUID)).slice(
     0,
     REMOTE_DESKTOP_MAX_TILES
   );

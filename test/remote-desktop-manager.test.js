@@ -60,12 +60,17 @@ test('a connection that is not proven to be the client offers nothing', async ()
   const [Err] = await H.Manager.Open('client-1', WANTED, 'desktop:1', makeSink());
   assert.match(Err, /needs Client Encryption/);
   assert.equal(Stranger.opens.length, 0, 'and is never sent a token');
+  // Said for itself, and not put on record for the client.
+  H.Manager.SetAvailability(Stranger, { Available: false, Reason: 'disabled', Control: false });
+  assert.equal(H.lastView().Reason, 'client-disabled');
+  assert.ok(H.state.views.every(([, , Remember]) => !Remember));
 
   // Nor can it take over, or withdraw, what the client itself offered.
   const Real = makeSocket();
   H.Manager.SetAvailability(Real, OFFER);
   H.Manager.SetAvailability(Stranger, { Available: false, Reason: 'disabled', Control: false });
   assert.equal(H.lastView().Available, true);
+  assert.equal(H.state.views.at(-1)[2], true);
   H.Manager.HandleDisconnect(Stranger);
   assert.equal(H.lastView().Available, true);
   assert.equal((await H.Manager.Open('client-1', WANTED, 'desktop:1', makeSink()))[0], null);

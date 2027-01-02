@@ -40,6 +40,19 @@ test('ClientManager creates, fetches, updates, and deletes clients', async () =>
   const [, rows] = await DB.All('SELECT MultiviewScreen, RemoteDesktopScreen FROM Clients');
   assert.deepEqual({ ...rows[0] }, { MultiviewScreen: 2, RemoteDesktopScreen: null });
 
+  // Whether its screen can be seen is kept, as far as the client itself has said so.
+  const Seen = async (RemoteDesktop, Remember) => {
+    assert.deepEqual(await Manager.SetRemoteDesktop('uuid-1', RemoteDesktop, Remember), [
+      null,
+      true,
+    ]);
+    return (await DB.All('SELECT RemoteDesktopSeen AS Seen FROM Clients'))[1][0].Seen;
+  };
+  assert.equal(await Seen({ Available: true }, true), 1);
+  assert.equal(await Seen({ Available: false, Reason: 'client-disabled' }, false), 1);
+  assert.equal(await Seen(null, false), 1);
+  assert.equal(await Seen({ Available: false, Reason: 'client-disabled' }, true), 0);
+
   const [missErr] = await Manager.Update('nope', { Nickname: 'x' });
   assert.match(String(missErr), /not found/i);
 

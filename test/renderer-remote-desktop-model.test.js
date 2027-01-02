@@ -392,6 +392,47 @@ test('a tile says what is wrong with a client that is degraded, and only while i
   assert.equal(WarningLabel([' ']), 'Degraded');
 });
 
+test('a client whose key is a different one keeps its tile, until the new key has brought it back', () => {
+  const Alone = { EncryptionKeyChange: { Addresses: ['10.0.0.9'], Alone: true } };
+  const Held = { ...Alone, RemoteDesktop: Report({ Available: false, Reason: 'unencrypted' }) };
+  const Refused = { Online: false, RemoteDesktop: null, EncryptionBlock: 'key' };
+  const Shown = (Extra, { Resetting = false, Enabled = true } = {}) => {
+    const Entry = Client({ UUID: 'a', Degraded: true, DegradedWarnings: ['USB'], ...Extra });
+    const [Tile] = BuildWallTiles([Entry], [], new Map(), Enabled, () => Resetting);
+    return Tile ? [Tile.Key, Tile.Offline, Tile.Degraded] : null;
+  };
+  assert.deepEqual(Shown(Held), ['different', false, false]);
+  assert.deepEqual(Shown({ ...Refused, RemoteDesktopSeen: true }), ['different', true, false]);
+  // Its screen could not be seen with any key.
+  assert.equal(Shown({ ...Held, RemoteDesktop: Report({ Available: false }) }), null);
+  assert.equal(Shown(Refused), null);
+  assert.equal(Shown(Held, { Enabled: false }), null);
+  // The client itself is here as well: this is another machine.
+  assert.deepEqual(Shown({ EncryptionKeyChange: { ...Alone.EncryptionKeyChange, Alone: false } }), [
+    null,
+    false,
+    true,
+  ]);
+
+  const Resetting = { Resetting: true };
+  for (const Step of [
+    Held,
+    Refused,
+    { Online: false, RemoteDesktop: null },
+    { RemoteDesktop: null },
+  ]) {
+    assert.equal(Shown(Step, Resetting)[0], 'reset');
+  }
+  assert.deepEqual(Shown({}, Resetting), [null, false, true]);
+  const Off = Report({ Available: false, Reason: 'client-disabled' });
+  assert.equal(Shown({ RemoteDesktop: Off }, Resetting), null);
+  assert.equal(Shown({ RemoteDesktop: null }, { ...Resetting, Enabled: false }), null);
+
+  const Tiles = BuildWallTiles([Client({ UUID: 'a', ...Held })], [], new Map(), true);
+  const Drawn = { Width: 320, Height: 180, Scale: 1 };
+  assert.equal(BuildWallRequest(Tiles, new Set(['a']), 1000, Drawn), null);
+});
+
 // --- Which of them, and in what order ---
 
 const WallTag = (TagID, Slug, Scope) => ({
@@ -550,13 +591,9 @@ test("the popover has what the client's tile in the main window says and this on
     Version: '3.32.1',
     Vitals: { CPU: { UsagePercentage: 1.57 }, Ram: { UsagePercentage: '49.56' } },
   });
-  const Said = (Of, Shows = All) => {
-    const {
-      Rows,
-      Meters,
-      Warnings,
-      Tags: Badges,
-    } = BuildWallDetails(Of, 'Racks', Tags, Shows, 75_000);
+  const Said = (Of, Shows = All, Key = null) => {
+    const Details = BuildWallDetails(Of, { Group: 'Racks', Key }, Tags, Shows, 75_000);
+    const { Rows, Meters, Warnings, Tags: Badges } = Details;
     return {
       Rows: Rows.map(({ Label, Value }) => `${Label}: ${Value}`),
       Meters: Meters.map(({ Label, Percent }) => `${Label} ${Percent}`),
@@ -579,6 +616,11 @@ test("the popover has what the client's tile in the main window says and this on
   assert.deepEqual(Gone.Rows.slice(0, 2), ['Status: Offline 00:01:05', 'IP Address: Unknown']);
   assert.deepEqual([Gone.Meters, Gone.Warnings], [[], []]);
   assert.equal(Said({ ...Online, Initialising: true }).Rows[0], 'Status: Starting Up');
+  assert.match(
+    Said(Online, All, 'different').Warnings.join(),
+    /not the one on record.*reset the key/
+  );
+  assert.deepEqual(Said(Online, All, 'reset').Warnings, []);
 });
 
 // --- The toolbar -------------------------------------------------------------------

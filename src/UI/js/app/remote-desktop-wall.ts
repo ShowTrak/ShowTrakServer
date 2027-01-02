@@ -26,6 +26,7 @@ import { BuildWallDetails, type WallDetails } from './lib/remote-desktop-wall-de
 import {
   BuildWallTiles,
   BuildWallRequest,
+  CanBeSeen,
   OFFLINE_PICTURE_MS,
   ParseWallSettings,
   WALL_MAX_COLUMNS,
@@ -41,6 +42,8 @@ import {
 } from './lib/remote-desktop-wall-filter';
 import { CreateWallFilter, type WallFilterPanel } from './remote-desktop-wall-filter';
 import { WireWallSort } from './remote-desktop-wall-sort';
+import { WireWallBar } from './remote-desktop-wall-bar';
+import { CreateWallKeys } from './remote-desktop-wall-key';
 import { LinkToMainWindow, type FromMainWindow } from './lib/multiview-link';
 import { CreateWallMenu } from './remote-desktop-wall-menu';
 import { CreateWallPopover, type WallPopover } from './remote-desktop-wall-popover';
@@ -53,11 +56,7 @@ const ASK_DELAY_MS = 150;
 // clients.
 const DRAW_EVERY_MS = 250;
 const WAITING = 'Waiting for a picture...';
-// The bar comes up for a mouse this near the window's lower edge, and goes this long after.
-const BAR_NEAR_PX = 80;
-const BAR_LINGERS_MS = 400;
-// At first it is there by itself for a moment, or nobody would know of it.
-const BAR_GREETS_MS = 2500;
+const RECONNECTING = 'Reconnecting...';
 
 const Element = <T extends HTMLElement>(ID: string): T => document.getElementById(ID) as T;
 
@@ -108,6 +107,8 @@ interface TileParts {
   Group: HTMLElement;
   Screen: HTMLSelectElement;
   PopOut: HTMLButtonElement;
+  /** As it was last drawn with (WallTile). */
+  Key: WallTile['Key'];
   /** The screen it shows (a number), once one is known. */
   Of: number | null;
   /** The tile as last drawn, so that nothing is redrawn for nothing. */
@@ -165,12 +166,14 @@ function CreateTile(UUID: string): TileParts {
     Group: Part('group'),
     Screen: Part('screen'),
     PopOut: Part('popout'),
+    Key: null,
     Of: null,
     Drawn: '',
     HasPicture: false,
     OfflineTimer: null,
     Still: 0,
   };
+  Root.append(Keys.CreatePanel(UUID));
   ShowMessage(Tile, WAITING);
   Tile.Open.addEventListener('click', () => Link.Say({ Kind: 'toggle', UUID }));
   // Its two clicks have selected it and let it go again, as in the main window.
@@ -205,13 +208,14 @@ function RenderTile(Tile: WallTile): TileParts {
   Shown.Name.textContent = Tile.Name;
   Shown.Group.textContent = Tile.Group;
   // The colours say how it is, and this says it in words. The popover is for the eyes.
-  const Action = Tile.Offline ? `${Tile.Name} is offline` : Tile.Name;
-  const Words = [Action, ...Tile.Warnings].join('\n');
+  const IsOffline = Tile.Offline && !Tile.Key;
+  const Words = [IsOffline ? `${Tile.Name} is offline` : Tile.Name, ...Tile.Warnings].join('\n');
   Shown.Open.setAttribute('aria-label', Words);
   Shown.Root.classList.toggle('is-degraded', Tile.Degraded);
   Shown.Warning.classList.toggle('d-none', !Tile.Degraded);
   Shown.Warning.textContent = WarningLabel(Tile.Warnings);
-  SetOffline(Shown, Tile.Offline);
+  SetOffline(Shown, IsOffline);
+  SetKey(Shown, Tile);
   Shown.Screen.replaceChildren(
     ...Tile.Screens.map((Screen) => {
       const Option = new globalThis.Option(`Screen ${Screen.Number}`, String(Screen.Number));
@@ -229,8 +233,21 @@ function RenderTile(Tile: WallTile): TileParts {
   Shown.Of = Tile.Screen;
   Shown.Screen.title =
     Tile.Screens.find((Screen) => Screen.Number === Tile.Screen)?.Title ?? 'Screen';
-  Shown.Screen.classList.toggle('d-none', Tile.Offline || Tile.Screens.length < 2);
+  Shown.Screen.classList.toggle('d-none', !CanBeSeen(Tile) || Tile.Screens.length < 2);
   return Shown;
+}
+
+/** With another key there is nothing to show but that, and once it is reset, the wait. */
+function SetKey(Shown: TileParts, { Key, Offline }: WallTile): void {
+  Shown.Root.classList.toggle('is-key-different', Key === 'different');
+  Shown.Root.classList.toggle('is-refused', Key === 'different' && Offline);
+  if (Shown.Key === Key) return;
+  Shown.Key = Key;
+  // Nothing from before is shown, nor what was still on its way.
+  Shown.Still += 1;
+  Shown.HasPicture = false;
+  Shown.Canvas.classList.add('d-none');
+  ShowMessage(Shown, Key === 'reset' ? RECONNECTING : WAITING);
 }
 
 /** Offline, a tile shows its last picture in grey for a while, and then the offline icon. */
@@ -260,7 +277,7 @@ function StopOfflineTimer(Tile: TileParts): void {
 function ShowMessage(Tile: TileParts, Text: string): void {
   const [Full, Short] = Tile.Message.children as unknown as [HTMLElement, HTMLElement];
   Full.textContent = Text;
-  Short.textContent = Text === WAITING ? 'Waiting...' : 'No picture';
+  Short.textContent = Text === WAITING || Text === RECONNECTING ? 'Waiting...' : 'No picture';
   Tile.Message.title = Text;
   Tile.Message.classList.remove('d-none');
   Tile.Root.classList.add('is-stale');
@@ -287,7 +304,7 @@ async function ShowStill(Still: RemoteDesktopStillPush): Promise<void> {
   const Tile = Parts.get(Still.UUID);
   const Wanted = Tiles.find((Entry) => Entry.UUID === Still.UUID);
   // What was still on its way when a client went offline, or the news that it has.
-  if (!Tile || !Wanted || Wanted.Offline) return;
+  if (!Tile || !Wanted || !CanBeSeen(Wanted)) return;
   // One that was already on its way when another screen was picked.
   if (Wanted.Screen && Still.ScreenNumber && Still.ScreenNumber !== Wanted.Screen) return;
   const Mine = ++Tile.Still;
@@ -349,7 +366,7 @@ function DetailsOf(Root: HTMLElement): WallDetails | null {
     Group: IsReadable(Shown.Group),
     Warnings: Tile.Warnings.length < 2 && IsReadable(Shown.Warning),
   };
-  return BuildWallDetails(Client, Tile.Group, Tags, Shows, Date.now());
+  return BuildWallDetails(Client, Tile, Tags, Shows, Date.now());
 }
 
 function WirePopover(): void {
@@ -367,6 +384,8 @@ function EmptyText(): string {
   return 'There are no clients with Remote Desktop on.';
 }
 
+const Keys = CreateWallKeys(() => Render());
+
 let FilterPanel: WallFilterPanel | null = null;
 const Show = () => ({ Groups, Tags, Clients });
 
@@ -377,7 +396,14 @@ function FilterBy(Filter: WallFilter): void {
 
 let Drawn = '';
 function Render(): void {
-  AllTiles = BuildWallTiles([...Clients.values()], Groups, Picked, FeatureEnabled);
+  AllTiles = BuildWallTiles(
+    [...Clients.values()],
+    Groups,
+    Picked,
+    FeatureEnabled,
+    Keys.IsResetting
+  );
+  Keys.Follow(AllTiles);
   Tiles = SortWallTiles(FilterWallTiles(AllTiles, Settings.Filter, Show()), Settings.Sort);
   FilterPanel?.Refresh();
   if (Viewed) {
@@ -568,8 +594,8 @@ function PopOut(UUID: string): void {
 
 function OpenLive(UUID: string): void {
   const Client = Clients.get(UUID);
-  const IsOffline = Tiles.find((Tile) => Tile.UUID === UUID)?.Offline ?? !Client?.Online;
-  if (!Client || View || IsOffline) return;
+  const Tile = Tiles.find((Entry) => Entry.UUID === UUID);
+  if (!Client || View || !(Tile ? CanBeSeen(Tile) : Client.Online)) return;
   if (Client.RemoteDesktop?.Popout) return PopOut(UUID);
   Viewed = UUID;
   Popover?.Hide();
@@ -581,7 +607,7 @@ function OpenLive(UUID: string): void {
     OnMoved: CloseLive,
   });
   RenderLive(Client);
-  View.Connect(Tiles.find((Tile) => Tile.UUID === UUID)?.LiveScreen ?? null);
+  View.Connect(Tile?.LiveScreen ?? null);
   // The tiles cannot be seen meanwhile.
   Ask();
 }
@@ -594,35 +620,6 @@ function CloseLive(): void {
   document.body.classList.remove('is-live');
   AskSoon();
   if (UUID) Parts.get(UUID)?.Open.focus();
-}
-
-// --- The bar at the bottom -----------------------------------------------------------------
-
-function WireBar(): void {
-  const Bar = Element('WALL_BAR');
-  let Leaving: ReturnType<typeof setTimeout> | null = null;
-  const Stay = (): void => {
-    if (Leaving) clearTimeout(Leaving);
-    Leaving = null;
-    Bar.classList.add('is-near');
-  };
-  const LeaveIn = (Ms: number): void => {
-    Leaving ??= setTimeout(() => {
-      Leaving = null;
-      Bar.classList.remove('is-near');
-    }, Ms);
-  };
-  const Follow = (Event: PointerEvent): void => {
-    // The slider keeps the mouse while it is dragged, wherever that goes.
-    const IsDragging = Event.buttons > 0 && Bar.contains(Event.target as Node);
-    if (IsDragging || Event.clientY >= window.innerHeight - BAR_NEAR_PX) Stay();
-    else LeaveIn(BAR_LINGERS_MS);
-  };
-  document.addEventListener('pointermove', Follow);
-  document.addEventListener('pointerdown', Follow);
-  document.documentElement.addEventListener('pointerleave', () => LeaveIn(BAR_LINGERS_MS));
-  Stay();
-  LeaveIn(BAR_GREETS_MS);
 }
 
 // --- Full screen on a Mac -----------------------------------------------------------------
@@ -708,7 +705,7 @@ function WireControls(): void {
 function Init(): void {
   WireControls();
   WireSelection();
-  WireBar();
+  WireWallBar(Element('WALL_BAR'));
   FollowFullScreen();
   WirePopover();
   window.API.OnSetTagList((List) => {

@@ -131,8 +131,8 @@ function load({ enabled = true, clients } = {}) {
     '../ClientManager': {
       Manager: {
         Get: async (UUID) => [null, state.clients.get(UUID) || null],
-        SetRemoteDesktop: async (UUID, View) => {
-          state.views.push([UUID, View]);
+        SetRemoteDesktop: async (UUID, View, Remember) => {
+          state.views.push([UUID, View, Remember]);
         },
       },
     },

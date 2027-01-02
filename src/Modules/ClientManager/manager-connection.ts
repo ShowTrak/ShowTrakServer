@@ -283,18 +283,18 @@ export async function SetTerminal(
 
 // What the client's current connection offers for Remote Desktop (see
 // RemoteDesktopManager). Of this only whether the screen can be seen is stored, for
-// when the client is offline.
+// when the client is offline: `Remember`, for what the client itself has said.
 export async function SetRemoteDesktop(
   UUID: string,
-  RemoteDesktop: ClientRemoteDesktopView | null
+  RemoteDesktop: ClientRemoteDesktopView | null,
+  Remember: boolean
 ): Promise<Result<boolean>> {
   const [Err, Target] = await Manager.Get(UUID);
   if (Err) return Fail(Err);
   if (!Target) return Fail('Client Not Found');
   SetConnectionReport(Target, 'RemoteDesktop', RemoteDesktop);
-  // Null is a client that left, and 'unencrypted' may be another machine in its name:
-  // neither says anything of the client itself.
-  if (RemoteDesktop && RemoteDesktop.Reason !== 'unencrypted') {
+  // Null is a client that left.
+  if (RemoteDesktop && Remember) {
     const [SaveErr] = await SetPersistedField(
       Target,
       'RemoteDesktopSeen',

@@ -99,18 +99,19 @@ async function FeatureEnabled(): Promise<boolean> {
   return (await SettingsManager.GetValue(REMOTE_DESKTOP_SETTING_KEY)) !== false;
 }
 
+const IsProven = ({ Socket }: Offer): boolean => Socket.Proven && !Socket.Blocked;
+
 function ToView(UUID: string): ClientRemoteDesktopView | null {
   const Offer = Offers.get(UUID) || UnprovenOffers.get(UUID);
   if (!Offer) return null;
   const { Availability } = Offer;
   // Whatever the client says, a connection that is not encrypted, or not proven to
-  // be the client's, shows nothing.
-  const Proven = Offer.Socket.Proven && !Offer.Socket.Blocked;
-  const Available = Availability.Available && Proven;
+  // be the client's, shows nothing. 'unencrypted' is then all that is in the way.
+  const Available = Availability.Available && IsProven(Offer);
   const Reason = Availability.Reason === 'disabled' ? 'client-disabled' : Availability.Reason;
   return {
     Available,
-    Reason: Available ? null : !Proven ? 'unencrypted' : Reason || 'unsupported',
+    Reason: Available ? null : Availability.Available ? 'unencrypted' : Reason || 'unsupported',
     Control: Available && Availability.Control,
     ControlReason: Available ? (Availability.ControlReason ?? null) : null,
     SecureDesktop: Available ? (Availability.SecureDesktop ?? null) : null,
@@ -120,7 +121,10 @@ function ToView(UUID: string): ClientRemoteDesktopView | null {
 }
 
 function PublishView(UUID: string): void {
-  ClientManager.SetRemoteDesktop(UUID, ToView(UUID)).catch((Err: unknown) =>
+  const Offer = Offers.get(UUID);
+  // What any other connection says may be another machine's, in the client's name.
+  const Remember = !!Offer && IsProven(Offer);
+  ClientManager.SetRemoteDesktop(UUID, ToView(UUID), Remember).catch((Err: unknown) =>
     Logger.error('Failed to record Remote Desktop availability:', Err)
   );
 }

@@ -100,7 +100,8 @@ export interface ClientManagerType {
   SetTerminal(UUID: string, Terminal: ClientTerminalView | null): Promise<Result<boolean>>;
   SetRemoteDesktop(
     UUID: string,
-    RemoteDesktop: ClientRemoteDesktopView | null
+    RemoteDesktop: ClientRemoteDesktopView | null,
+    Remember: boolean
   ): Promise<Result<boolean>>;
   SetFiles(UUID: string, Files: ClientFilesView | null): Promise<Result<boolean>>;
   SetElevation(UUID: string, Elevation: ClientElevationView | null): Promise<Result<boolean>>;

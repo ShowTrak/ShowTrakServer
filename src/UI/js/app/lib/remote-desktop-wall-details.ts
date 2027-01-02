@@ -3,7 +3,8 @@
 // (remote-desktop-wall-popover.ts draws it).
 import type { ClientView, TagView } from '@showtrak/protocol';
 import { FormatClientVersionLabel } from '../state/client-labels';
-import { GetClientCompactStatusLabel } from './client-list-layout';
+import { GetClientCompactStatusLabel, type ClientWithKeyChange } from './client-list-layout';
+import type { WallTile } from './remote-desktop-wall-model';
 import { FilterDisplayableTags, ResolveEntityTags } from './tag-badges';
 
 /** What can be read on the tile as it is now: the popover leaves it out. */
@@ -24,6 +25,9 @@ export interface WallDetails {
 // Said by the tile itself, by its colours or by having none.
 const PLAIN_STATUS = new Set(['Online', 'Degraded']);
 
+const KEY_HELP =
+  'Its encryption key is not the one on record. If this client was reset or reinstalled, reset the key to accept its new one.';
+
 /** 75 seconds as "00:01:15", as an offline tile in the main window counts. */
 export function FormatOfflineFor(Ms: number): string {
   const Seconds = Math.max(0, Math.floor(Ms / 1000));
@@ -40,8 +44,8 @@ function PercentOf(Reading: { UsagePercentage?: unknown } | null | undefined): n
 }
 
 export function BuildWallDetails(
-  Client: Pick<ClientView, 'UUID'> & Partial<ClientView>,
-  Group: string,
+  Client: Pick<ClientView, 'UUID'> & ClientWithKeyChange,
+  { Group, Key }: Pick<WallTile, 'Group' | 'Key'>,
   Tags: TagView[],
   Shows: WallTileShows,
   Now: number
@@ -70,9 +74,9 @@ export function BuildWallDetails(
     if (Percent !== null) Meters.push({ Label, Percent });
   }
 
-  const Warnings = Client.Online && Client.Degraded ? (Client.DegradedWarnings ?? []) : [];
+  const Faults = Client.Online && Client.Degraded ? (Client.DegradedWarnings ?? []) : [];
   return {
-    Warnings: Shows.Warnings ? [] : Warnings,
+    Warnings: [...(Key === 'different' ? [KEY_HELP] : []), ...(Shows.Warnings ? [] : Faults)],
     Rows,
     Meters,
     Tags: FilterDisplayableTags(

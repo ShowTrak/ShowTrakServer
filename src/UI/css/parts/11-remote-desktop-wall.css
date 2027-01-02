@@ -335,6 +335,56 @@ body.wall {
   visibility: hidden;
 }
 
+/* Another encryption key than the one on record: what is the matter, and the way out. A
+   click beside the button is a click on the tile. */
+.screen-tile-key {
+  position: absolute;
+  inset: 0 0 2.25rem;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  padding: 0.25rem 0.5rem;
+  overflow: hidden;
+  color: rgb(255 255 255 / 0.75);
+  font-size: clamp(0.75rem, 4.5cqw, 1.25rem);
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  pointer-events: none;
+}
+
+.screen-tile.is-key-different .screen-tile-key {
+  display: flex;
+}
+
+.screen-tile-key .bi {
+  font-size: clamp(1rem, 10cqw, 3.5rem);
+  line-height: 1;
+}
+
+.screen-tile-key-title {
+  flex: 0 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.screen-tile-key .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+
+.screen-tile.is-key-different .screen-tile-open {
+  background: var(--tile-status);
+}
+
+.screen-tile.is-key-different :is(.screen-tile-message, .screen-tile-popout) {
+  visibility: hidden;
+}
+
 /* Over the picture. A click on it is a click on the tile. */
 .screen-tile-foot {
   position: absolute;
@@ -352,15 +402,15 @@ body.wall {
 
 /* The status colours of the main window, for what needs looking at. An online client
    has none: there the picture is all there is to see. */
-.screen-tile.is-degraded {
+.screen-tile:is(.is-degraded, .is-key-different) {
   --tile-status: var(--tile-solid-degraded);
 }
 
-.screen-tile.is-offline {
+.screen-tile:is(.is-offline, .is-refused) {
   --tile-status: var(--tile-solid-offline);
 }
 
-.screen-tile:is(.is-degraded, .is-offline) .screen-tile-foot {
+.screen-tile:is(.is-degraded, .is-key-different, .is-offline) .screen-tile-foot {
   background: color-mix(in srgb, var(--tile-status) 92%, transparent);
 }
 
@@ -427,6 +477,13 @@ body.wall {
   white-space: nowrap;
 }
 
+/* No room for an icon above the words and the button. */
+@container (max-width: 16rem) {
+  .screen-tile-key .bi {
+    display: none;
+  }
+}
+
 /* Zoomed out: the name is what there is room for. */
 @container (max-width: 12rem) {
   .screen-tile-group {
@@ -440,9 +497,24 @@ body.wall {
   }
 
   .screen-tile-offline,
-  .screen-tile-message {
+  .screen-tile-message,
+  .screen-tile-key {
     bottom: 1.25rem;
     gap: 0;
+  }
+
+  .screen-tile-key {
+    gap: 0.25rem;
+    padding: 0 0.25rem;
+  }
+
+  .screen-tile-key .btn span {
+    display: none;
+  }
+
+  .screen-tile-key .btn {
+    padding: 0.05rem 0.5rem;
+    font-size: var(--fs-sm);
   }
 
   .screen-tile-message {
@@ -466,6 +538,13 @@ body.wall {
     left: 0.25rem;
     max-width: calc(100% - 0.5rem);
     padding: 0.05rem 0.35rem;
+  }
+}
+
+/* Too small for the words as well: the button says what is the matter. */
+@container (max-width: 8rem) {
+  .screen-tile-key-title {
+    display: none;
   }
 }
 
