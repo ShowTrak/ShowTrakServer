@@ -27,6 +27,8 @@ export interface RemoteDesktopClient extends RemoteDesktopSubject {
   UUID: string;
   RemoteDesktop?: ClientRemoteDesktopView | null;
   DisplayList?: ScreenReport[] | null;
+  /** The screen it opens on, if it is there. */
+  RemoteDesktopScreen?: number | null;
   OperatingSystem?: string | null;
   Identifying?: boolean;
   Nickname?: string | null;
@@ -96,15 +98,30 @@ export function ScreenOptions(
 }
 
 /**
- * Which screen to show: the one wanted if it is still there, else the client's
+ * Which screen to show: the first of those wanted that is there, else the client's
  * primary one, else the first. Null when the client has reported none.
  */
 export function PickScreen(
   Options: readonly ScreenOption[],
-  Wanted: number | null | undefined
+  ...Wanted: (number | null | undefined)[]
 ): number | null {
-  if (Wanted && Options.some((Option) => Option.Number === Wanted)) return Wanted;
+  const There = Wanted.find((Number) => Options.some((Option) => Option.Number === Number));
+  if (There) return There;
   return (Options.find((Option) => Option.Primary) ?? Options[0])?.Number ?? null;
+}
+
+/** What the client editor offers: '' is the primary one. A saved one that is gone stays. */
+export function ScreenChoices(
+  Displays: readonly ScreenReport[] | null | undefined,
+  Saved: number | null | undefined
+): { Value: string; Label: string }[] {
+  const Options = ScreenOptions(Displays);
+  const Gone = Saved && !Options.some((Option) => Option.Number === Saved);
+  return [
+    { Value: '', Label: 'Primary Screen' },
+    ...Options.map(({ Number, Title }) => ({ Value: String(Number), Label: Title })),
+    ...(Gone ? [{ Value: String(Saved), Label: `Screen ${Saved} (Not Connected)` }] : []),
+  ];
 }
 
 /**

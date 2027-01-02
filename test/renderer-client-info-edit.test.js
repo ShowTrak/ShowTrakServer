@@ -110,6 +110,8 @@ const DRAFT = {
   OfflineGraceSeconds: '',
   RunOnLaunchScriptID: '',
   RunOnLaunchDelaySeconds: '10',
+  MultiviewScreen: '',
+  RemoteDesktopScreen: '',
   Variables: null,
 };
 const ORIGINAL = { Slug: 'foh-pc', Hostname: 'FOH-PC-01', Integrated: false };
@@ -121,7 +123,14 @@ test('Save sends the same shape the client editor always did', () => {
     OfflineGraceSeconds: null,
     RunOnLaunchScriptID: null,
     RunOnLaunchDelaySeconds: null,
+    MultiviewScreen: null,
+    RemoteDesktopScreen: null,
   });
+});
+
+test('a screen is sent as its number, the primary one as null', () => {
+  const Payload = BuildClientUpdatePayload({ ...DRAFT, MultiviewScreen: '2' }, ORIGINAL);
+  assert.deepEqual([Payload.MultiviewScreen, Payload.RemoteDesktopScreen], [2, null]);
 });
 
 test('an emptied nickname falls back to the hostname, and No Group is null', () => {
@@ -176,6 +185,7 @@ test('an SDK client never sends launch fields or variables', () => {
   );
   assert.equal('RunOnLaunchScriptID' in Payload, false);
   assert.equal('RunOnLaunchDelaySeconds' in Payload, false);
+  assert.equal('MultiviewScreen' in Payload, false);
   assert.equal('Variables' in Payload, false);
 });
 
@@ -195,6 +205,8 @@ test('the form of a saved client saves nothing by itself', () => {
     OfflineGraceSeconds: 0,
     RunOnLaunchScriptID: null,
     RunOnLaunchDelaySeconds: null,
+    MultiviewScreen: 2,
+    RemoteDesktopScreen: null,
   };
   const Draft = ClientDraftOf(Client, [
     { VariableID: 1, Value: null },
@@ -207,6 +219,8 @@ test('the form of a saved client saves nothing by itself', () => {
     OfflineGraceSeconds: '0',
     RunOnLaunchScriptID: '',
     RunOnLaunchDelaySeconds: '10',
+    MultiviewScreen: '2',
+    RemoteDesktopScreen: '',
     Variables: { 1: '', 2: 'x' },
   });
 });

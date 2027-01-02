@@ -5,16 +5,14 @@ import type {
   ResultTuple,
   ShowTrakAPI,
 } from '@showtrak/protocol';
-import type { ShowOpenedAPI } from './common/show-opened';
-import type { NewKeyAPI } from './common/key-change';
+import type { OwnAPI } from './common/own-api';
 import type { InvokeChannel, SendChannel, SubscribeChannel } from './Modules/IPCRegistry/channels';
 
 // Fails the build when a registry channel is missing from an inline list.
 type AssertAllChannelsListed<T extends never> = T;
 
-// NOTE: This file is a SANDBOXED preload script. Its `require` can only resolve
-// Electron built-ins, NOT local files, so the channel allowlists are inlined here. Any
-// drift from src/Modules/IPCRegistry/channels, either way, is a COMPILE error.
+// NOTE: a SANDBOXED preload script can only `require` Electron built-ins, NOT local files,
+// so the channel allowlists are inlined. Drift from IPCRegistry/channels is a COMPILE error.
 const INVOKE_CHANNEL_LIST = [
   'OpenDiscordInviteLinkInBrowser',
   'OpenShowTrakWebsiteInBrowser',
@@ -242,6 +240,7 @@ const INVOKE_CHANNEL_LIST = [
   'RemoteDesktop:TakeOver',
   'RemoteDesktop:OpenWall',
   'RemoteDesktop:SetWall',
+  'RemoteDesktop:ShowMainWindow',
   'FileTransfer:Prepare',
   'FileTransfer:Start',
   'FileTransfer:Cancel',
@@ -366,7 +365,7 @@ function subscribe<Args extends unknown[], Payload extends unknown[] = Args>(
 const history = (channel: InvokeChannel) => (UUID: string, WindowMs?: number) =>
   invoke<never>(channel, UUID, WindowMs);
 
-const API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI = {
+const API: ShowTrakAPI & OwnAPI = {
   OpenDiscordInviteLinkInBrowser: async () => invoke('OpenDiscordInviteLinkInBrowser'),
   OpenShowTrakWebsiteInBrowser: async () => invoke('OpenShowTrakWebsiteInBrowser'),
   OpenShowTrakGithubInBrowser: async () => invoke('OpenShowTrakGithubInBrowser'),
@@ -712,6 +711,7 @@ const API: ShowTrakAPI & ShowOpenedAPI & NewKeyAPI = {
   PopOutRemoteDesktop: async (UUID, Screen) => invoke('RemoteDesktop:PopOut', UUID, Screen),
   TakeOverRemoteDesktop: async (UUID) => invoke('RemoteDesktop:TakeOver', UUID),
   OpenRemoteDesktopWall: async () => invoke('RemoteDesktop:OpenWall'),
+  ShowMainWindow: async () => invoke('RemoteDesktop:ShowMainWindow'),
   SetRemoteDesktopWall: async (Request) => invoke('RemoteDesktop:SetWall', Request),
   OnRemoteDesktopStill: (Callback) => subscribe('RemoteDesktop:Still', Callback),
   PathOfDroppedFile: (Dropped) => webUtils.getPathForFile(Dropped as File),

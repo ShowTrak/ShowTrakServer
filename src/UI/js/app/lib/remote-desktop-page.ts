@@ -8,7 +8,6 @@ import { ParseQuality } from './remote-desktop-model';
 const QUALITY_STORAGE_KEY = 'showtrak.ui.remoteDesktopQuality';
 /** About as high as that of a Mac. */
 const MENU_BAR_PX = 32;
-const PINNED_STORAGE_KEY = 'showtrak.ui.remoteDesktopPinned';
 
 export function StoredQuality(): RemoteDesktopQuality {
   try {
@@ -23,23 +22,6 @@ export function StoreQuality(Quality: RemoteDesktopQuality): void {
     localStorage.setItem(QUALITY_STORAGE_KEY, Quality);
   } catch {
     /* intentional: it is chosen for now, and not remembered */
-  }
-}
-
-/** Whether the controls stay where they are. */
-export function StoredPinned(): boolean {
-  try {
-    return localStorage.getItem(PINNED_STORAGE_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
-
-export function StorePinned(Pinned: boolean): void {
-  try {
-    localStorage.setItem(PINNED_STORAGE_KEY, String(Pinned));
-  } catch {
-    /* intentional: it is so for now, and not remembered */
   }
 }
 

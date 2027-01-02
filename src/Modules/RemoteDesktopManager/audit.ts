@@ -81,7 +81,7 @@ export function RecordWallOpened(): Promise<void> {
   return AuditStep(() => {
     RecordAction({
       EntityType: 'system',
-      Summary: Line('Opened the wall of client screens'),
+      Summary: Line('Opened Multiview'),
       Severity: 'warning',
     });
   });

@@ -20,14 +20,13 @@ import { HandleNonFatalError } from './utils';
 import { ExecuteScript, TriggerIntegratedEvent } from './modals';
 import {
   ApplyIdentifyStateLocally,
-  ConfirmationDialog,
-  CriticalConfirmationDialog,
   GetIdentifyTargetByUUID,
   Notify,
   ShowExecutionToastIfActive,
   StopIdentifyingForUUIDs,
 } from './selection-init';
 import { ClearSelection, SelectAll } from './selection';
+import { OWN_QUESTIONS, type MenuQuestions } from './menu-questions';
 import { BulkEditTitleFor, OpenBulkEdit } from './bulk-edit';
 import {
   GetScriptElevationBlock,
@@ -51,10 +50,10 @@ import {
   REMOTE_DESKTOP_SETTING_KEY,
 } from '../../../common/remote-desktop';
 
-export // One row in the right-click / mobile context menu. `Type` selects how the row
+// One row in the right-click / mobile context menu. `Type` selects how the row
 // renders (informational label, section header, divider, or actionable item);
 // the remaining fields are only meaningful for `Action` (and `Info`) rows.
-interface ContextMenuOption {
+export interface ContextMenuRow {
   Type: string;
   Title?: string;
   Class?: string;
@@ -67,11 +66,19 @@ interface ContextMenuOption {
   // Why the action cannot be used right now. The row is greyed out and does
   // nothing; this is what it says when pointed at.
   Disabled?: string;
-  // Resolves to `false` when the user backed out of a confirmation.
-  Action?: () => unknown;
   // Runs something against the selected entities, so it may clear the
   // selection afterwards (see UI_CLEAR_SELECTION_AFTER_ACTION).
   ActsOnSelection?: boolean;
+  // Opens something in the main window, which Multiview brings to the front for it.
+  OpensMainWindow?: boolean;
+  // A row that Multiview has its own way of doing.
+  InMultiview?: 'remote-desktop' | 'select-all';
+}
+
+/** A row with what it does. */
+export interface ContextMenuOption extends ContextMenuRow {
+  // Resolves to `false` when the user backed out of a confirmation.
+  Action?: (Ask?: MenuQuestions) => unknown;
 }
 
 // Script and remote-event icons are tinted with their assigned colour.
@@ -305,7 +312,7 @@ function PushScriptOptions(ClientOptions: ContextMenuOption[], RemoteClients: Cl
       IconColour: ColourFromIndex(Script.Colour),
       SkippedOn,
       ActsOnSelection: true,
-      Action: async function () {
+      Action: async function (Ask = OWN_QUESTIONS) {
         if (ElevationBlock) return false;
         const Plural = Targets.length == 1 ? '' : 's';
         // A script that runs with administrator rights says so when it asks.
@@ -313,7 +320,7 @@ function PushScriptOptions(ClientOptions: ContextMenuOption[], RemoteClients: Cl
         // Servers predating levels only send the boolean.
         const Level = Script.ConfirmationLevel || (Script.Confirmation ? 'Standard' : 'None');
         if (Level === 'Critical') {
-          const Confirmation = await CriticalConfirmationDialog({
+          const Confirmation = await Ask.ConfirmCritical({
             title: Script.Name,
             message: `Are you sure you want to run "${Script.Name}"${AsAdministrator} on ${Targets.length} client${Plural}?`,
             items: Targets.map((UUID) => {
@@ -324,7 +331,7 @@ function PushScriptOptions(ClientOptions: ContextMenuOption[], RemoteClients: Cl
           });
           if (!Confirmation) return false;
         } else if (Level === 'Standard') {
-          const Confirmation = await ConfirmationDialog(
+          const Confirmation = await Ask.Confirm(
             `Are you sure you want to run "${Script.Name}"${AsAdministrator} on ${Targets.length} client${Plural}?`,
             { ConfirmLabel: 'Run Script' }
           );
@@ -352,6 +359,7 @@ function LiveTerminalOption(TerminalUUID: string): ContextMenuOption {
   return {
     Type: 'Action',
     Title: 'Live Terminal',
+    OpensMainWindow: true,
     Class: 'text-light',
     Icon: 'bi-terminal',
     IconColour: '#9aa4b2',
@@ -368,6 +376,7 @@ function RemoteDesktopOption(Client: ClientView): ContextMenuOption {
   return {
     Type: 'Action',
     Title: 'Remote Desktop',
+    InMultiview: 'remote-desktop',
     Class: 'text-light',
     Icon: 'bi-display',
     IconColour: '#9aa4b2',
@@ -390,6 +399,7 @@ function FilesOption(Client: ClientView): ContextMenuOption {
   return {
     Type: 'Action',
     Title: 'Files',
+    OpensMainWindow: true,
     Class: 'text-light',
     Icon: 'bi-folder',
     IconColour: '#9aa4b2',
@@ -425,6 +435,7 @@ function PushOutdatedOptions(ClientOptions: ContextMenuOption[], Clients: Client
   ClientOptions.push({
     Type: 'Action',
     Title: 'Update Manager',
+    OpensMainWindow: true,
     Class: 'text-light',
     Icon: 'bi-hdd-network',
     IconColour: '#3498db',
@@ -552,6 +563,7 @@ function PushSelectionRows(Options: ContextMenuOption[], Selection: readonly str
     Options.push({
       Type: 'Action',
       Title: EditTitle,
+      OpensMainWindow: true,
       Class: 'text-light',
       Icon: 'bi-pencil-square',
       IconColour: '#2ecc71',
@@ -576,6 +588,7 @@ function PushSelectionRows(Options: ContextMenuOption[], Selection: readonly str
   Options.push({
     Type: 'Action',
     Title: 'Select All',
+    InMultiview: 'select-all',
     Class: 'text-light',
     Shortcut: 'Ctrl/Cmd+A',
     Icon: 'bi-check-all',

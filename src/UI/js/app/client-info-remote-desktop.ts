@@ -8,10 +8,14 @@
 // client. Coming back connects again. A client that was popped out is shown by its
 // own window, whatever becomes of the dialog: the tab brings that to the front.
 //
-// The menu item that opens the wall of client screens is wired here too: it
+// The button that opens Multiview, the wall of client screens, is wired here too: it
 // comes and goes with the same setting.
 import type { ClientView } from '@showtrak/protocol';
-import { REMOTE_DESKTOP_SETTING_KEY } from '../../../common/remote-desktop';
+import {
+  IsSettingOn,
+  REMOTE_DESKTOP_PIN_SETTING_KEY,
+  REMOTE_DESKTOP_SETTING_KEY,
+} from '../../../common/remote-desktop';
 import {
   GetActiveClientInfoTab,
   OnClientInfoTabShown,
@@ -43,8 +47,7 @@ let Shown: ClientView | null = null;
 let Awaited = false;
 
 export function RemoteDesktopEnabled(): boolean {
-  const Setting = Settings.find((Entry) => Entry && Entry.Key === REMOTE_DESKTOP_SETTING_KEY);
-  return !Setting || Setting.Value !== false;
+  return IsSettingOn(Settings, REMOTE_DESKTOP_SETTING_KEY);
 }
 
 function Modal(): HTMLElement | null {
@@ -59,7 +62,7 @@ function IsTabActive(): boolean {
 // like the menu item. (The server ends any open session itself.)
 function SyncFeature(): void {
   SetClientInfoTabHidden('remote-desktop', !RemoteDesktopEnabled());
-  $('#REMOTE_DESKTOP_WALL_ITEM').toggleClass('d-none', !RemoteDesktopEnabled());
+  $('#SHOWTRAK_REMOTE_DESKTOP_WALL_BUTTON').toggleClass('d-none', !RemoteDesktopEnabled());
 }
 
 function EnsureView(): RemoteDesktopView | null {
@@ -76,6 +79,7 @@ function EnsureView(): RemoteDesktopView | null {
   });
   View = new RemoteDesktopView(Host, {
     FeatureEnabled: RemoteDesktopEnabled,
+    PinnedByDefault: () => IsSettingOn(Settings, REMOTE_DESKTOP_PIN_SETTING_KEY),
     OnMonitor: (Pixels) => Fit?.SetMonitor(Pixels),
   });
   return View;
@@ -135,6 +139,10 @@ function RenderInfoField(Client: ClientView): void {
   const { Text, Title } = GetClientRemoteDesktopDisplay(Client, RemoteDesktopEnabled());
   $('#CLIENT_INFO_REMOTE_DESKTOP').val(Text).attr('title', Title);
   $('#CLIENT_INFO_REMOTE_DESKTOP_WRAPPER').toggleClass('d-none', !!Client.Integrated);
+  $('#CLIENT_INFO_SCREENS_WRAPPER').toggleClass(
+    'd-none',
+    !!Client.Integrated || !RemoteDesktopEnabled()
+  );
 }
 
 /** Follow the client the view modal is showing (called on every render of it). */
@@ -188,7 +196,7 @@ function WireClosing(): void {
   });
 }
 
-// The wall of client screens, from the cogs menu.
+// Multiview, from the bottom bar.
 async function OpenWall(): Promise<void> {
   const [Err] = await window.API.OpenRemoteDesktopWall();
   if (Err) Notify(String(Err), 'error');

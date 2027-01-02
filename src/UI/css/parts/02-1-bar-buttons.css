@@ -1,7 +1,8 @@
 /* Settings (cog) and show file buttons */
 #NAVBAR_CORE_BUTTON.settings-btn,
 #FILE_MENU_BUTTON.settings-btn,
-#ADD_MONITORING_TARGET_BTN.settings-btn {
+#ADD_MONITORING_TARGET_BTN.settings-btn,
+#SHOWTRAK_REMOTE_DESKTOP_WALL_BUTTON.settings-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -117,7 +118,8 @@ body.mode-edit #ADD_MONITORING_TARGET_DROPDOWN {
 }
 #NAVBAR_CORE_BUTTON.settings-btn:hover,
 #FILE_MENU_BUTTON.settings-btn:hover,
-#ADD_MONITORING_TARGET_BTN.settings-btn:hover {
+#ADD_MONITORING_TARGET_BTN.settings-btn:hover,
+#SHOWTRAK_REMOTE_DESKTOP_WALL_BUTTON.settings-btn:hover {
   color: #fff;
 }
 #NAVBAR_CORE_BUTTON.settings-btn .bi,
@@ -125,6 +127,14 @@ body.mode-edit #ADD_MONITORING_TARGET_DROPDOWN {
 #ADD_MONITORING_TARGET_BTN.settings-btn .bi {
   font-size: 16px;
   line-height: 1;
+}
+
+#SHOWTRAK_REMOTE_DESKTOP_WALL_BUTTON.settings-btn.d-none {
+  display: none !important;
+}
+#SHOWTRAK_REMOTE_DESKTOP_WALL_BUTTON svg {
+  width: 17px;
+  height: 17px;
 }
 
 /* Alerts button next to settings */

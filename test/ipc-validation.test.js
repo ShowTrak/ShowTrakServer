@@ -49,6 +49,13 @@ test('IPCValidation.ClientUpdatePayload validates supported fields only', () => 
   assert.equal(Object.prototype.hasOwnProperty.call(payload, 'Ignored'), false);
 
   assert.throws(() => IPCValidation.ClientUpdatePayload({}), /supported fields/i);
+  assert.deepEqual(
+    IPCValidation.ClientUpdatePayload({ MultiviewScreen: 2, RemoteDesktopScreen: null }),
+    { MultiviewScreen: 2, RemoteDesktopScreen: null }
+  );
+  for (const Screen of [0, 1.5, 65, 'left']) {
+    assert.throws(() => IPCValidation.ClientUpdatePayload({ MultiviewScreen: Screen }), /1 to 64/);
+  }
 });
 
 test('IPCValidation.CriticalUSBDevicePayload validates and normalizes serials', () => {

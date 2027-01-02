@@ -21,6 +21,9 @@ const UPDATABLE_CLIENT_COLUMNS: ReadonlySet<string> = new Set([
   'RunOnLaunchScriptID',
   'RunOnLaunchDelaySeconds',
   'OfflineGraceSeconds',
+  'RemoteDesktopSeen',
+  'MultiviewScreen',
+  'RemoteDesktopScreen',
   'Slug',
 ]);
 

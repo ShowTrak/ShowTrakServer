@@ -32,7 +32,10 @@ type PersistedField =
   | 'IP'
   | 'RunOnLaunchScriptID'
   | 'RunOnLaunchDelaySeconds'
-  | 'OfflineGraceSeconds';
+  | 'OfflineGraceSeconds'
+  | 'RemoteDesktopSeen'
+  | 'MultiviewScreen'
+  | 'RemoteDesktopScreen';
 
 // What a client is judged to be outdated by (common/client-support).
 const DECIDES_SUPPORT = new Set<PersistedField>(['Version', 'OperatingSystem']);

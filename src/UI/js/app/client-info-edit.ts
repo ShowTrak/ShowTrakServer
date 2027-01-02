@@ -57,6 +57,7 @@ import {
   UnflattenClientDraft,
 } from './lib/client-info-edit';
 import type { ClientSettingsDraft } from './lib/client-info-edit';
+import { ScreenChoices } from './lib/remote-desktop-model';
 import { BindAutosaveFields, ClearFieldErrors, ShowFieldError } from './autosave-fields';
 import { CreateAutosaveForm } from './lib/autosave-form';
 import type { AutosaveForm, FormValues } from './lib/autosave-form';
@@ -347,6 +348,16 @@ function PopulateForm(): void {
     typeof Client.OfflineGraceSeconds === 'number' ? String(Client.OfflineGraceSeconds) : ''
   );
 
+  for (const Field of SCREEN_FIELDS) {
+    const Saved = Client[Field];
+    $(DRAFT_CONTROLS[Field])
+      .empty()
+      .append(
+        ScreenChoices(Client.DisplayList, Saved).map(({ Value, Label }) => new Option(Label, Value))
+      )
+      .val(String(Saved ?? ''));
+  }
+
   RenderFogField();
   RenderVariables();
   Autosave?.Reset();
@@ -380,6 +391,14 @@ function RenderReadOnlyFields(): void {
   $('#CLIENT_INFO_OFFLINE_GRACE_VIEW').val(
     OfflineGraceSummary(Client.OfflineGraceSeconds, InheritedGrace)
   );
+
+  for (const Field of SCREEN_FIELDS) {
+    const Value = String(Client[Field] ?? '');
+    const Shown = ScreenChoices(Client.DisplayList, Client[Field]).find(
+      (Choice) => Choice.Value === Value
+    );
+    $(`${DRAFT_CONTROLS[Field]}_VIEW`).val(Shown?.Label ?? '');
+  }
 }
 
 const DRAFT_CONTROLS = {
@@ -389,7 +408,10 @@ const DRAFT_CONTROLS = {
   OfflineGraceSeconds: '#CLIENT_INFO_OFFLINE_GRACE',
   RunOnLaunchScriptID: '#CLIENT_INFO_RUNONLAUNCH_SCRIPT',
   RunOnLaunchDelaySeconds: '#CLIENT_INFO_RUNONLAUNCH_DELAY',
+  MultiviewScreen: '#CLIENT_INFO_MULTIVIEW_SCREEN',
+  RemoteDesktopScreen: '#CLIENT_INFO_REMOTE_DESKTOP_SCREEN',
 } as const;
+const SCREEN_FIELDS = ['MultiviewScreen', 'RemoteDesktopScreen'] as const;
 
 function CollectDraft(): ClientSettingsDraft {
   let Variables: Record<string, string> | null = null;
@@ -410,6 +432,8 @@ function CollectDraft(): ClientSettingsDraft {
     OfflineGraceSeconds: String($('#CLIENT_INFO_OFFLINE_GRACE').val() ?? ''),
     RunOnLaunchScriptID: String($('#CLIENT_INFO_RUNONLAUNCH_SCRIPT').val() || ''),
     RunOnLaunchDelaySeconds: String($('#CLIENT_INFO_RUNONLAUNCH_DELAY').val() ?? ''),
+    MultiviewScreen: String($('#CLIENT_INFO_MULTIVIEW_SCREEN').val() ?? ''),
+    RemoteDesktopScreen: String($('#CLIENT_INFO_REMOTE_DESKTOP_SCREEN').val() ?? ''),
     Variables,
   };
 }

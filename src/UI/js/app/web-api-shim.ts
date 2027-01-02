@@ -643,6 +643,7 @@ function liveFeedMethods(socket: WebUiSocket, rpc: Rpc, sub: Sub) {
     TakeOverRemoteDesktop: async (UUID) => rpc('RemoteDesktop:TakeOver', UUID),
     OpenRemoteDesktopWall: async () => rpc('RemoteDesktop:OpenWall'),
     SetRemoteDesktopWall: async (Request) => rpc('RemoteDesktop:SetWall', Request),
+    ShowMainWindow: async () => rpc('RemoteDesktop:ShowMainWindow'),
     OnRemoteDesktopStill: noSub,
     PathOfDroppedFile: (_File) => '',
     PrepareFileTransfer: async (UUID, Purpose, Paths) =>

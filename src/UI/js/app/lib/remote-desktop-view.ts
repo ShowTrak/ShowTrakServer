@@ -47,9 +47,7 @@ import {
   ErrorOf,
   IsAtTopOfScreen,
   ReadPaste,
-  StoredPinned,
   StoredQuality,
-  StorePinned,
   StoreQuality,
   ToggleFullScreen,
 } from './remote-desktop-page';
@@ -63,6 +61,8 @@ const SAY_MS = 5000;
 export interface RemoteDesktopViewHooks {
   /** Whether Remote Desktop is on in this server's settings. */
   FeatureEnabled(): boolean;
+  /** Whether the toolbar stays in view until its pin is used, by the same settings. */
+  PinnedByDefault(): boolean;
   /** The page is this client's own window: the viewer has all of it. */
   IsPopout?: boolean;
   /** The session goes on in another window. */
@@ -97,7 +97,8 @@ export class RemoteDesktopView {
   private Notice: string | null = null;
   private Figures: RemoteDesktopFigures | null = null;
   private Quality = StoredQuality();
-  private Pinned = StoredPinned();
+  /** What the pin was last set to in this view. Null: as the settings have it. */
+  private PinnedHere: boolean | null = null;
   private Preset: RemoteDesktopPreset | null = null;
   private Screen: number | null = null;
   /** The monitor that number stood for: it keeps being shown when the numbers change. */
@@ -199,7 +200,7 @@ export class RemoteDesktopView {
     return this.Control.State === 'on';
   }
 
-  /** Show a screen: the one given, the one shown last, or the primary one. */
+  /** Show a screen: the one given, the one shown last, or the client's default. */
   Connect(ScreenNumber: number | null = this.Screen): void {
     this.Open(ScreenNumber).catch((Err: unknown) =>
       HandleNonFatalError('RemoteDesktop:Connect', Err)
@@ -300,7 +301,8 @@ export class RemoteDesktopView {
     if (this.Disposed) return 'over';
     const Mine = ++this.Token;
     this.Rest('connecting', null);
-    this.Remember(PickScreen(ScreenOptions(this.Client?.DisplayList), ScreenNumber));
+    const Options = ScreenOptions(this.Client?.DisplayList);
+    this.Remember(PickScreen(Options, ScreenNumber, this.Client?.RemoteDesktopScreen));
     this.Control.Refused = null;
     this.Desktop = null;
     this.Preset = null;
@@ -524,8 +526,7 @@ export class RemoteDesktopView {
       this.Ask(window.API[Call](Client.UUID));
     });
     OnClick(Parts.Pin, () => {
-      this.Pinned = !this.Pinned;
-      StorePinned(this.Pinned);
+      this.PinnedHere = !this.IsPinned;
       this.Render();
     });
     OnClick(Parts.PopOut, () => void this.PopOut());
@@ -689,6 +690,10 @@ export class RemoteDesktopView {
     });
   }
 
+  private get IsPinned(): boolean {
+    return this.PinnedHere ?? this.Hooks.PinnedByDefault();
+  }
+
   private Layout(): void {
     if (this.Picture) PlacePicture(this.Parts, this.Picture);
   }
@@ -708,7 +713,7 @@ export class RemoteDesktopView {
       Identifying: !!this.Client?.Identifying,
       CanPopOut: !this.Hooks.IsPopout,
       FullScreen,
-      Pinned: this.Pinned,
+      Pinned: this.IsPinned,
       Asked: this.Control.State === 'asked',
       LetGoKeys: LetGoLabel(this.Platform),
     };
@@ -726,7 +731,7 @@ export class RemoteDesktopView {
     }
     // The picture has the whole window, or the whole screen.
     this.Parts.Root.classList.toggle('is-whole', FullScreen || this.Hooks.IsPopout === true);
-    this.Island.SetPinned(this.Pinned);
+    this.Island.SetPinned(Extra.Pinned);
     DrawPicture(this.Parts, Model, this.Picture !== null);
     DrawNote(this.Parts, Model, this.Client?.Nickname || this.Client?.Hostname || '');
     DrawToolbar(this.Parts, Model, Extra);

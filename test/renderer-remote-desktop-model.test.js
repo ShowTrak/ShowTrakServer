@@ -14,17 +14,24 @@ const {
   ParseQuality,
   FollowScreen,
   PickScreen,
+  ScreenChoices,
   QualityLabel,
   QUALITIES,
   ScreenOptions,
 } = require('../dist-test/UI/js/app/lib/remote-desktop-model');
 const { REMOTE_DESKTOP_QUALITY_NAMES } = require('../dist-test/common/remote-desktop');
 const {
-  BuildWallModel,
+  BuildWallTiles,
   BuildWallRequest,
-  IntervalLabel,
   ParseWallSettings,
+  WarningLabel,
 } = require('../dist-test/UI/js/app/lib/remote-desktop-wall-model');
+const {
+  BuildWallChoices,
+  FilterWallTiles,
+  SortWallTiles,
+  TogglePick,
+} = require('../dist-test/UI/js/app/lib/remote-desktop-wall-filter');
 
 const Report = (Extra = {}) => ({
   Available: true,
@@ -90,6 +97,25 @@ test('the screen shown is the one wanted, else the primary one, else the first',
   assert.equal(PickScreen(Options, null), 2);
   assert.equal(PickScreen(ScreenOptions([Display(4, 10, 10)]), null), 4);
   assert.equal(PickScreen([], 1), null);
+  // Several wanted: the first that is there.
+  assert.equal(PickScreen(Options, undefined, 3, 1), 1);
+});
+
+test('the client editor offers the screens, and keeps a saved one that is not connected', () => {
+  const Displays = [Display(1, 10, 10, { Label: 'LG' }), Display(2, 10, 10)];
+  const Primary = { Value: '', Label: 'Primary Screen' };
+  const Known = [
+    { Value: '1', Label: 'Screen 1 (10x10) - LG' },
+    { Value: '2', Label: 'Screen 2 (10x10)' },
+  ];
+  assert.deepEqual(ScreenChoices(Displays, null), [Primary, ...Known]);
+  assert.deepEqual(ScreenChoices(Displays, 2), [Primary, ...Known]);
+  assert.deepEqual(ScreenChoices(Displays, 3), [
+    Primary,
+    ...Known,
+    { Value: '3', Label: 'Screen 3 (Not Connected)' },
+  ]);
+  assert.deepEqual(ScreenChoices(null, null), [Primary]);
 });
 
 test('the monitor being shown is followed when the numbers move up', () => {
@@ -288,46 +314,196 @@ const CLIENTS = [
     DisplayList: [Display(1, 10, 10, { Primary: true }), Display(2, 10, 10)],
   }),
   Client({ UUID: 'old', Hostname: 'OLD', GroupID: 3, RemoteDesktop: null }),
-  Client({ UUID: 'off', Hostname: 'OFF', GroupID: 99, Online: false }),
+  Client({
+    UUID: 'wayland',
+    GroupID: 3,
+    RemoteDesktop: Report({ Available: false, Reason: 'wayland' }),
+    RemoteDesktopSeen: true,
+  }),
+  Client({ UUID: 'off', Hostname: 'OFF', GroupID: 7, Weight: 3, Online: false }),
+  Client({
+    UUID: 'left',
+    Hostname: 'LEFT',
+    GroupID: 99,
+    Weight: 5,
+    Online: false,
+    RemoteDesktop: null,
+    RemoteDesktopSeen: true,
+  }),
   Client({ UUID: 'sdk', Hostname: 'SDK', Integrated: true, RemoteDesktop: null }),
 ];
 
-test('the wall has the order of the main window, and lists apart what it cannot show', () => {
-  const Model = BuildWallModel(CLIENTS, GROUPS, { a1: 2, b1: 5 }, true);
+test('the wall has the clients with Remote Desktop, in the order of the main window', () => {
+  const Tiles = BuildWallTiles(CLIENTS, GROUPS, new Map(Object.entries({ a1: 2, b1: 5 })), true);
   assert.deepEqual(
-    Model.Tiles.map(({ UUID, Name, Group, Screen }) => [UUID, Name, Group, Screen]),
+    Tiles.map(({ UUID, Name, Group, Screen, Offline }) => [UUID, Name, Group, Screen, Offline]),
     [
-      ['a1', 'a1', 'First', 2],
-      ['b1', 'B1', 'Second', 1],
-      ['b2', 'B2', 'Second', 1],
-      ['loose', 'LOOSE', 'No Group', 1],
+      ['a1', 'a1', 'First', 2, false],
+      ['b1', 'B1', 'Second', 1, false],
+      ['b2', 'B2', 'Second', 1, false],
+      ['loose', 'LOOSE', 'No Group', 1, false],
+      // Offline, and its screen could be seen when it was last here.
+      ['left', 'LEFT', 'No Group', 1, true],
     ]
   );
-  // A program that uses the SDK has no screen, and is not listed as lacking one.
-  assert.deepEqual(Model.Unavailable, [
-    {
-      UUID: 'old',
-      Name: 'OLD',
-      Group: 'First',
-      Reason: 'Remote Desktop needs ShowTrak Client 3.32.1 or newer.',
-    },
-    { UUID: 'off', Name: 'OFF', Group: 'No Group', Reason: 'This client is offline.' },
+  assert.deepEqual(BuildWallTiles(CLIENTS, GROUPS, new Map(), false), []);
+});
+
+test("a tile shows the client's Multiview screen, and opens its Remote Desktop screen", () => {
+  const DisplayList = [1, 2, 3].map((Number) => Display(Number, 10, 10, { Primary: Number === 1 }));
+  const Shown = (Extra, Picked) => {
+    const Entry = Client({ UUID: 'a', DisplayList, ...Extra });
+    const [Tile] = BuildWallTiles([Entry], [], new Map(Picked ? [['a', Picked]] : []), true);
+    return [Tile.Screen, Tile.LiveScreen];
+  };
+  assert.deepEqual(Shown({}), [1, 1]);
+  assert.deepEqual(Shown({ MultiviewScreen: 2, RemoteDesktopScreen: 3 }), [2, 3]);
+  assert.deepEqual(Shown({ RemoteDesktopScreen: 3 }), [1, 3]);
+  // None of its own for Remote Desktop: what is on the tile.
+  assert.deepEqual(Shown({ MultiviewScreen: 2 }), [2, 2]);
+  // Picked on the tile: that is the one meant, for both.
+  assert.deepEqual(Shown({ MultiviewScreen: 2, RemoteDesktopScreen: 3 }, 1), [1, 1]);
+  // Not connected at the moment.
+  assert.deepEqual(Shown({ MultiviewScreen: 9, RemoteDesktopScreen: 9 }), [1, 1]);
+});
+
+test('a tile says what is wrong with a client that is degraded, and only while it is online', () => {
+  const Faulty = { Degraded: true, DegradedWarnings: ['QLab is not running'] };
+  const Tiles = BuildWallTiles(
+    [
+      Client({ UUID: 'bad', ...Faulty }),
+      Client({ UUID: 'gone', Online: false, RemoteDesktopSeen: true, ...Faulty }),
+      Client({ UUID: 'fine', Degraded: false, DegradedWarnings: [] }),
+    ],
+    [],
+    new Map(),
+    true
+  );
+  assert.deepEqual(
+    Tiles.map(({ UUID, Degraded, Warnings }) => [UUID, Degraded, Warnings]),
+    [
+      ['bad', true, ['QLab is not running']],
+      ['gone', false, []],
+      ['fine', false, []],
+    ]
+  );
+  assert.equal(WarningLabel(['Low Disk Space']), 'Low Disk Space');
+  assert.equal(WarningLabel(['Low Disk Space', 'USB', 'CPU']), 'Low Disk Space +2');
+  assert.equal(WarningLabel([' ']), 'Degraded');
+});
+
+// --- Which of them, and in what order ---
+
+const WallTag = (TagID, Slug, Scope) => ({
+  TagID,
+  Slug,
+  Colour: 0,
+  Icon: 'tag',
+  Scope: { Workspace: false, Groups: [], Clients: [], Tags: [], ...Scope },
+});
+const WALL_SHOW = {
+  Groups: [
+    { GroupID: 7, Title: 'Second', Slug: 'second', Weight: 2 },
+    { GroupID: 3, Title: 'First', Slug: 'first', Weight: 1 },
+  ],
+  Tags: [
+    WallTag(1, 'qlab', { Clients: ['b1', 'loose'] }),
+    WallTag(2, 'racks', { Groups: [7] }),
+    WallTag(3, 'both', { Tags: [1, 2] }),
+    WallTag(4, 'nobody', {}),
+  ],
+  Clients: new Map(CLIENTS.map((Entry) => [Entry.UUID, Entry])),
+};
+const None = { Groups: [], Tags: [], Clients: [] };
+const AllWallTiles = () => BuildWallTiles(CLIENTS, WALL_SHOW.Groups, new Map(), true);
+
+test('the filter shows what any of the picked groups, tags and clients has', () => {
+  const Shown = (Filter, Show = WALL_SHOW) =>
+    FilterWallTiles(AllWallTiles(), { ...None, ...Filter }, Show).map((Tile) => Tile.UUID);
+  const All = ['a1', 'b1', 'b2', 'loose', 'left'];
+  assert.deepEqual(Shown({}), All);
+  assert.deepEqual(Shown({ Groups: ['second'] }), ['b1', 'b2']);
+  // In no group, or in one that is gone.
+  assert.deepEqual(Shown({ Groups: [''] }), ['loose', 'left']);
+  assert.deepEqual(Shown({ Tags: ['qlab'] }), ['b1', 'loose']);
+  assert.deepEqual(Shown({ Tags: ['both'] }), ['b1', 'b2', 'loose']);
+  assert.deepEqual(Shown({ Tags: ['qlab'], Groups: ['first'], Clients: ['left'] }), [
+    'a1',
+    'b1',
+    'loose',
+    'left',
   ]);
-  assert.equal(BuildWallModel(CLIENTS, GROUPS, {}, false).Tiles.length, 0);
+  // Picked in another show: there is nothing of it here.
+  assert.deepEqual(Shown({ Groups: ['foh'], Tags: ['video'], Clients: ['elsewhere'] }), All);
+  // Here, and its screen cannot be seen: the others do not come back for that.
+  assert.deepEqual(Shown({ Clients: ['old'] }), []);
+  assert.deepEqual(Shown({ Tags: ['nobody'] }), []);
+});
+
+test('what can be picked says how many clients it has, and what a client is shown by', () => {
+  const Filter = TogglePick(TogglePick(None, 'Tags', 'qlab', true), 'Clients', 'a1', true);
+  const { Groups, Tags, Clients, Picked } = BuildWallChoices(AllWallTiles(), Filter, WALL_SHOW);
+  const Line = ({ Label, Detail, On, Fixed }) => [Label, Detail, On, Fixed];
+  assert.deepEqual(Groups.map(Line), [
+    ['First', '1', false, false],
+    ['Second', '2', false, false],
+    ['No Group', '2', false, false],
+  ]);
+  assert.deepEqual(Tags.map(Line), [
+    ['QLAB', '2', true, false],
+    ['RACKS', '2', false, false],
+    ['BOTH', '3', false, false],
+  ]);
+  assert.deepEqual(Clients.map(Line), [
+    ['a1', '', true, false],
+    ['B1', 'QLAB', true, true],
+    ['B2', '', false, false],
+    ['LOOSE', 'QLAB', true, true],
+    ['LEFT', '', false, false],
+  ]);
+  assert.equal(Picked, 2);
+  assert.deepEqual(
+    TogglePick(TogglePick(Filter, 'Tags', 'qlab', false), 'Clients', 'a1', false),
+    None
+  );
+});
+
+test('the tiles can be put in another order', () => {
+  const Tile = (UUID, Fields) => ({
+    UUID,
+    Name: UUID,
+    Group: 'No Group',
+    GroupKey: '',
+    IP: '',
+    ...Fields,
+  });
+  const Order = (Tiles, Sort) => SortWallTiles(Tiles, Sort).map((Entry) => Entry.UUID);
+  const Tiles = [
+    Tile('Stage 10', { Group: 'Video', GroupKey: 'v', IP: '10.0.0.9' }),
+    Tile('stage 2', { Offline: true, IP: '10.0.0.10' }),
+    Tile('Audio', { Group: 'Video', GroupKey: 'v', Degraded: true }),
+    Tile('Lights', { Group: 'Lights', GroupKey: 'l', IP: '9.0.0.1' }),
+  ];
+  assert.deepEqual(Order(Tiles, 'default'), ['Stage 10', 'stage 2', 'Audio', 'Lights']);
+  assert.deepEqual(Order(Tiles, 'name'), ['Audio', 'Lights', 'stage 2', 'Stage 10']);
+  assert.deepEqual(Order(Tiles, 'group'), ['Lights', 'Audio', 'Stage 10', 'stage 2']);
+  assert.deepEqual(Order(Tiles, 'problems'), ['stage 2', 'Audio', 'Stage 10', 'Lights']);
+  assert.deepEqual(Order(Tiles, 'ip'), ['Lights', 'Stage 10', 'stage 2', 'Audio']);
 });
 
 test('only the tiles on screen are asked for, at the size they are drawn', () => {
-  const { Tiles } = BuildWallModel(CLIENTS, GROUPS, { a1: 2 }, true);
+  const Tiles = BuildWallTiles(CLIENTS, GROUPS, new Map([['a1', 2]]), true);
   const Drawn = { Width: 300, Height: 169, Scale: 1.5 };
-  assert.deepEqual(BuildWallRequest(Tiles, new Set(['b1', 'a1', 'gone']), 5, Drawn), {
+  assert.deepEqual(BuildWallRequest(Tiles, new Set(['b1', 'a1', 'left', 'gone']), 500, Drawn), {
     Tiles: [
       { UUID: 'a1', ScreenNumber: 2 },
       { UUID: 'b1', ScreenNumber: 1 },
     ],
-    IntervalSeconds: 5,
+    IntervalMs: 500,
     // In steps, so that a window being resized does not ask anew for each pixel.
     MaxWidth: 480,
-    MaxHeight: 256,
+    // As high as it is wide: a picture is cut to fill its tile, not fitted into it.
+    MaxHeight: 480,
   });
   assert.equal(BuildWallRequest(Tiles, new Set(), 5, Drawn), null);
   assert.equal(BuildWallRequest(Tiles, new Set(['a1']), 5, { ...Drawn, Width: 0 }), null);
@@ -338,21 +514,71 @@ test('only the tiles on screen are asked for, at the size they are drawn', () =>
 
 test('what the wall remembers is checked when it is read', () => {
   const Default = {
-    IntervalSeconds: 2,
-    Size: 'medium',
-    ShowUnavailable: false,
-    Screens: {},
+    Columns: 4,
+    Filter: { Groups: [], Tags: [], Clients: [] },
+    Sort: 'default',
   };
   assert.deepEqual(ParseWallSettings(null), Default);
   assert.deepEqual(ParseWallSettings('{nonsense'), Default);
   assert.deepEqual(
-    ParseWallSettings('{"IntervalSeconds":0.1,"Size":"huge","Screens":{"a":0,"b":"2"}}'),
+    ParseWallSettings(
+      '{"IntervalSeconds":2,"Columns":13,"Screens":{"a":0,"b":"2"},"Sort":"x","Filter":{"Tags":[1]}}'
+    ),
     Default
   );
-  const Kept = { IntervalSeconds: 30, Size: 'large', ShowUnavailable: true, Screens: { a: 2 } };
+  const Kept = {
+    Columns: 12,
+    Filter: { Groups: ['foh', ''], Tags: ['qlab'], Clients: ['a'] },
+    Sort: 'problems',
+  };
   assert.deepEqual(ParseWallSettings(JSON.stringify(Kept)), Kept);
-  assert.equal(IntervalLabel(1), 'Every second');
-  assert.equal(IntervalLabel(10), 'Every 10 seconds');
+});
+
+test("the popover has what the client's tile in the main window says and this one does not", () => {
+  const { BuildWallDetails } = require('../dist-test/UI/js/app/lib/remote-desktop-wall-details');
+  const All = { Name: true, Group: true, Warnings: true };
+  const Scope = (Clients) => ({ Workspace: false, Groups: [], Clients, Tags: [] });
+  const Tags = [
+    { TagID: 1, Slug: 'foh', Scope: Scope(['a']) },
+    { TagID: 2, Slug: 'secret', Scope: Scope(['a']), Display: 'hidden' },
+    { TagID: 3, Slug: 'other', Scope: Scope(['b']) },
+  ];
+  const Online = Client({
+    Nickname: 'Media 1',
+    Hostname: 'PC-7',
+    IP: '10.0.0.5',
+    Version: '3.32.1',
+    Vitals: { CPU: { UsagePercentage: 1.57 }, Ram: { UsagePercentage: '49.56' } },
+  });
+  const Said = (Of, Shows = All) => {
+    const {
+      Rows,
+      Meters,
+      Warnings,
+      Tags: Badges,
+    } = BuildWallDetails(Of, 'Racks', Tags, Shows, 75_000);
+    return {
+      Rows: Rows.map(({ Label, Value }) => `${Label}: ${Value}`),
+      Meters: Meters.map(({ Label, Percent }) => `${Label} ${Percent}`),
+      Warnings,
+      Tags: Badges.map((Tag) => Tag.Slug),
+    };
+  };
+  assert.deepEqual(Said(Online), {
+    Rows: ['Hostname: PC-7', 'IP Address: 10.0.0.5', 'Version: v3.32.1'],
+    Meters: ['CPU 2', 'RAM 50'],
+    Warnings: [],
+    Tags: ['foh'],
+  });
+  // What the tile has no room for just now is said here.
+  const Faulty = { ...Online, Nickname: 'PC-7', Degraded: true, DegradedWarnings: ['A', 'B'] };
+  const Small = Said(Faulty, { Name: false, Group: false, Warnings: false });
+  assert.deepEqual(Small.Rows.slice(0, 3), ['Name: PC-7', 'Group: Racks', 'IP Address: 10.0.0.5']);
+  assert.deepEqual(Small.Warnings, ['A', 'B']);
+  const Gone = Said({ ...Faulty, Online: false, LastSeen: 10_000, IP: null });
+  assert.deepEqual(Gone.Rows.slice(0, 2), ['Status: Offline 00:01:05', 'IP Address: Unknown']);
+  assert.deepEqual([Gone.Meters, Gone.Warnings], [[], []]);
+  assert.equal(Said({ ...Online, Initialising: true }).Rows[0], 'Status: Starting Up');
 });
 
 // --- The toolbar -------------------------------------------------------------------

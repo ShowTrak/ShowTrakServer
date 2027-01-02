@@ -1,80 +1,101 @@
 // Remote Desktop's wall of client screens: which clients have a tile and in what
-// order, which are listed apart and why, what the server is asked for, and what
-// is remembered. Pure, so the rules can be tested without a DOM
-// (remote-desktop-wall.ts draws it).
+// order, what the server is asked for, and what is remembered. Pure, so the rules
+// can be tested without a DOM (remote-desktop-wall.ts draws it).
 import type { ClientView, GroupView, RemoteDesktopWallRequest } from '@showtrak/protocol';
 import {
-  DescribeRemoteDesktopBlock,
   GetRemoteDesktopBlockReason,
   REMOTE_DESKTOP_MAX_TILES,
 } from '../../../../common/remote-desktop';
 import { BuildGroupRenderOrder } from './client-list-layout';
+import {
+  GroupKeyOf,
+  WALL_SORTS,
+  type WallFilter,
+  type WallSort,
+} from './remote-desktop-wall-filter';
 import { PickScreen, ScreenOptions, type ScreenOption } from './remote-desktop-model';
 
 export interface WallTile {
   UUID: string;
   Name: string;
   Group: string;
+  GroupID: number | null;
+  /** The group, as the filter knows it. */
+  GroupKey: string;
+  IP: string;
   Screens: ScreenOption[];
   /** The screen shown. Null when the client has reported none: the server picks. */
   Screen: number | null;
-}
-
-export interface WallAbsentee {
-  UUID: string;
-  Name: string;
-  Group: string;
-  Reason: string;
-}
-
-export interface WallModel {
-  Tiles: WallTile[];
-  Unavailable: WallAbsentee[];
+  /** The one a double click opens. */
+  LiveScreen: number | null;
+  /** It keeps its place, with nothing to ask it for. */
+  Offline: boolean;
+  /** Online, with something monitored on it that is not right. */
+  Degraded: boolean;
+  /** What that is, a line each. */
+  Warnings: string[];
 }
 
 type WallClient = Pick<ClientView, 'UUID'> & Partial<ClientView>;
 
-/** The clients as the main window orders them: by group, then by their place in it. */
-export function BuildWallModel(
+/**
+ * The clients whose screen can be seen, or could be when they went offline, as the
+ * main window orders them: by group, then by their place in it. `Picked` is the screens
+ * picked on the tiles themselves, by client.
+ */
+export function BuildWallTiles(
   Clients: readonly WallClient[],
   Groups: GroupView[],
-  Screens: Readonly<Record<string, number>>,
+  Picked: ReadonlyMap<string, number>,
   FeatureEnabled: boolean
-): WallModel {
+): WallTile[] {
   const Order = BuildGroupRenderOrder(Groups);
   const Place = new Map<number | null, number>(
     Order.map((Group, Index) => [Group.GroupID ?? null, Index])
   );
   const GroupIndex = (Client: WallClient) => Place.get(Client.GroupID ?? null) ?? Order.length - 1;
-  const Sorted = Clients.filter(
-    // Something that uses the SDK is a program, not a computer with a screen.
-    (Client) => !Client.Integrated && Client.OperatingSystem !== 'Integrated'
-  ).sort((A, B) => GroupIndex(A) - GroupIndex(B) || (A.Weight || 0) - (B.Weight || 0));
+  const Sorted = [...Clients].sort(
+    (A, B) => GroupIndex(A) - GroupIndex(B) || (A.Weight || 0) - (B.Weight || 0)
+  );
 
-  const Model: WallModel = { Tiles: [], Unavailable: [] };
+  const Tiles: WallTile[] = [];
   for (const Client of Sorted) {
-    const Name = Client.Nickname || Client.Hostname || Client.UUID;
-    const Group = Order[GroupIndex(Client)]?.Title || 'No Group';
     const Block = GetRemoteDesktopBlockReason(Client, FeatureEnabled);
-    if (Block) {
-      Model.Unavailable.push({
-        UUID: Client.UUID,
-        Name,
-        Group,
-        Reason: DescribeRemoteDesktopBlock(Block),
-      });
-      continue;
-    }
+    const Offline = Block === 'offline' && Client.RemoteDesktopSeen === true;
+    if (Block && !Offline) continue;
+    const Degraded = !Offline && Client.Degraded === true;
     const Options = ScreenOptions(Client.DisplayList);
-    Model.Tiles.push({
+    Tiles.push({
       UUID: Client.UUID,
-      Name,
-      Group,
+      Name: Client.Nickname || Client.Hostname || Client.UUID,
+      Group: Order[GroupIndex(Client)]?.Title || 'No Group',
+      GroupID: Client.GroupID ?? null,
+      GroupKey: GroupKeyOf(Order[GroupIndex(Client)]),
+      IP: Client.IP ?? '',
       Screens: Options,
-      Screen: PickScreen(Options, Screens[Client.UUID]),
+      Screen: PickScreen(Options, Picked.get(Client.UUID), Client.MultiviewScreen),
+      LiveScreen: PickScreen(
+        Options,
+        Picked.get(Client.UUID),
+        Client.RemoteDesktopScreen,
+        Client.MultiviewScreen
+      ),
+      Offline,
+      Degraded,
+      Warnings: Degraded ? (Client.DegradedWarnings ?? []) : [],
     });
   }
-  return Model;
+  return Tiles;
+}
+
+/** How long a client that went offline keeps its last picture. */
+export const OFFLINE_PICTURE_MS = 30_000;
+
+/** What is said on the tile of a degraded client: the first reason, and how many more. */
+export function WarningLabel(Warnings: readonly string[]): string {
+  const [First, ...More] = Warnings.map((Warning) => Warning.trim()).filter(Boolean);
+  if (!First) return 'Degraded';
+  return More.length ? `${First} +${More.length}` : First;
 }
 
 // --- What is asked for -----------------------------------------------------------
@@ -90,33 +111,50 @@ const SIZE_STEP = 32;
 export function BuildWallRequest(
   Tiles: readonly WallTile[],
   Visible: ReadonlySet<string>,
-  IntervalSeconds: number,
+  IntervalMs: number,
   Drawn: { Width: number; Height: number; Scale: number }
 ): RemoteDesktopWallRequest | null {
-  const Seen = Tiles.filter((Tile) => Visible.has(Tile.UUID)).slice(0, REMOTE_DESKTOP_MAX_TILES);
+  const Seen = Tiles.filter((Tile) => !Tile.Offline && Visible.has(Tile.UUID)).slice(
+    0,
+    REMOTE_DESKTOP_MAX_TILES
+  );
   if (!Seen.length || Drawn.Width <= 0 || Drawn.Height <= 0) return null;
   const Pixels = (Side: number) => Math.ceil((Side * Drawn.Scale) / SIZE_STEP) * SIZE_STEP;
   return {
     Tiles: Seen.map((Tile) => ({ UUID: Tile.UUID, ScreenNumber: Tile.Screen })),
-    IntervalSeconds,
+    IntervalMs,
     MaxWidth: Pixels(Drawn.Width),
-    MaxHeight: Pixels(Drawn.Height),
+    // A picture fills its tile, and what is too tall is cut off: it has to be sharp at the
+    // tile's full width, so no less height is asked for than that.
+    MaxHeight: Pixels(Math.max(Drawn.Width, Drawn.Height)),
   };
 }
 
 // --- What is remembered ------------------------------------------------------------
 
-export const WALL_INTERVALS: readonly number[] = [1, 2, 5, 10, 30];
-export type WallTileSize = 'small' | 'medium' | 'large';
-export const WALL_TILE_SIZES: readonly WallTileSize[] = ['small', 'medium', 'large'];
+/** The most tiles side by side: the far end of the zoom slider. */
+export const WALL_MAX_COLUMNS = 12;
 
 export interface WallSettings {
-  IntervalSeconds: number;
-  Size: WallTileSize;
-  /** Whether the list of clients that cannot show their screen is open. */
-  ShowUnavailable: boolean;
-  /** Screens picked by hand, by client. */
-  Screens: Record<string, number>;
+  /** How many tiles are side by side. */
+  Columns: number;
+  /** Which clients are shown, and in what order. */
+  Filter: WallFilter;
+  Sort: WallSort;
+}
+
+const IsColumns = (Value: unknown): Value is number =>
+  Number.isInteger(Value) && (Value as number) >= 1 && (Value as number) <= WALL_MAX_COLUMNS;
+
+function ParseFilter(Stored: unknown): WallFilter {
+  const Read = (Stored && typeof Stored === 'object' ? Stored : {}) as Record<string, unknown>;
+  const Keys = (List: unknown): string[] =>
+    Array.isArray(List) ? List.filter((Key): Key is string => typeof Key === 'string') : [];
+  return {
+    Groups: Keys(Read.Groups),
+    Tags: Keys(Read.Tags),
+    Clients: Keys(Read.Clients),
+  };
 }
 
 /** The remembered settings, each checked: the default for any that is not one. */
@@ -128,21 +166,9 @@ export function ParseWallSettings(Stored: string | null): WallSettings {
   } catch {
     /* intentional: unreadable is the same as nothing remembered */
   }
-  const Screens: Record<string, number> = {};
-  if (Read.Screens && typeof Read.Screens === 'object') {
-    for (const [UUID, Screen] of Object.entries(Read.Screens)) {
-      if (Number.isInteger(Screen) && Screen > 0) Screens[UUID] = Screen as number;
-    }
-  }
   return {
-    IntervalSeconds: WALL_INTERVALS.find((Seconds) => Seconds === Read.IntervalSeconds) ?? 2,
-    Size: WALL_TILE_SIZES.find((Size) => Size === Read.Size) ?? 'medium',
-    ShowUnavailable: Read.ShowUnavailable === true,
-    Screens,
+    Columns: IsColumns(Read.Columns) ? Read.Columns : 4,
+    Filter: ParseFilter(Read.Filter),
+    Sort: WALL_SORTS.find(({ Key }) => Key === Read.Sort)?.Key ?? 'default',
   };
-}
-
-/** "Every second", "Every 5 seconds" */
-export function IntervalLabel(Seconds: number): string {
-  return Seconds === 1 ? 'Every second' : `Every ${Seconds} seconds`;
 }

@@ -107,7 +107,7 @@ test('a channel on no allowlist is denied however permissive the settings', asyn
   ]);
   // And Remote Desktop is a client's whole screen, mouse and keyboard.
   const RemoteDesktop = INVOKE_CHANNELS.filter((Channel) => Channel.startsWith('RemoteDesktop:'));
-  assert.equal(RemoteDesktop.length, 9);
+  assert.equal(RemoteDesktop.length, 10);
   for (const Channel of [
     'SetSetting',
     'Settings:Get',

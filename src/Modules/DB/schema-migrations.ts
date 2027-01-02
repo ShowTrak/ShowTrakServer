@@ -283,4 +283,14 @@ export const Migrations: SchemaMigration[] = [
     SQL: "UPDATE `AlertHistory` SET Context = json_remove(Context, '$.RawData') \
           WHERE json_valid(Context) AND json_type(Context, '$.RawData') IS NOT NULL",
   },
+  // Whether a client's screen could be seen when it was last here (Remote Desktop):
+  // Multiview keeps a place for it while it is offline.
+  {
+    Version: 61,
+    SQL: 'ALTER TABLE `Clients` ADD COLUMN RemoteDesktopSeen INTEGER NOT NULL DEFAULT 0',
+  },
+  // Which of a client's screens Multiview shows, and which one Remote Desktop opens.
+  // Null is its primary one.
+  { Version: 62, SQL: 'ALTER TABLE `Clients` ADD COLUMN MultiviewScreen INTEGER' },
+  { Version: 63, SQL: 'ALTER TABLE `Clients` ADD COLUMN RemoteDesktopScreen INTEGER' },
 ];

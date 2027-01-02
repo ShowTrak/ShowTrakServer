@@ -284,7 +284,7 @@ test('a wall that cannot be seen is said to be so', async () => {
   windows.set(Event.sender, Window);
   const Wall = {
     Tiles: [{ UUID, ScreenNumber: null }],
-    IntervalSeconds: 1,
+    IntervalMs: 1000,
     MaxWidth: 320,
     MaxHeight: 180,
   };

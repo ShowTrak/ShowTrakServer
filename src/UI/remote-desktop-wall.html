@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- The wall of client screens: a window of its own (js/app/remote-desktop-wall.ts).
+<!-- Multiview, the wall of client screens: a window of its own (js/app/remote-desktop-wall.ts).
      Not a part of index.html, and not served to browsers. -->
 <html lang="en">
   <head>
@@ -13,38 +13,67 @@
     <link rel="stylesheet" href="./vendors/bootstrap/css/bootstrap.min.css" />
     <link rel="stylesheet" href="./vendors/bootstrap-icons/font/bootstrap-icons.min.css" />
     <link rel="stylesheet" href="./css/main.css" />
-    <title>Client Screens - ShowTrak Server</title>
+    <title>Multiview - ShowTrak Server</title>
   </head>
   <body class="wall">
-    <div class="side-title">Client Screens</div>
+    <div class="side-title">Multiview</div>
 
     <main class="wall-page" id="WALL_PAGE">
-      <div class="wall-bar">
-        <span class="wall-count" id="WALL_COUNT"></span>
-        <select
-          class="form-select form-select-sm wall-interval"
-          id="WALL_INTERVAL"
-          aria-label="How often the pictures are renewed"
-          title="How often the pictures are renewed"
-        ></select>
-        <div class="st-segmented-toggle" role="group" aria-label="Size">
-          <button type="button" class="st-segmented-toggle-btn" data-tile-size="small">
-            Small
-          </button>
-          <button type="button" class="st-segmented-toggle-btn" data-tile-size="medium">
-            Medium
-          </button>
-          <button type="button" class="st-segmented-toggle-btn" data-tile-size="large">
-            Large
-          </button>
+      <div class="wall-empty" id="WALL_EMPTY">
+        <p id="WALL_EMPTY_TEXT"></p>
+        <button type="button" class="btn btn-sm btn-light d-none" id="WALL_SHOW_ALL">
+          Show All
+        </button>
+      </div>
+      <div class="wall-grid" id="WALL_GRID"></div>
+      <!-- Out of sight until the mouse comes near the window's lower edge. -->
+      <div class="wall-bar" id="WALL_BAR">
+        <button
+          type="button"
+          class="wall-bar-btn wall-filter-btn"
+          id="WALL_FILTER_BTN"
+          popovertarget="WALL_FILTER"
+        ></button>
+        <div
+          class="wall-pop wall-filter"
+          id="WALL_FILTER"
+          popover
+          role="dialog"
+          aria-label="Filter"
+        >
+          <div class="wall-filter-top">
+            <input
+              type="search"
+              class="form-control form-control-sm"
+              id="WALL_FILTER_SEARCH"
+              placeholder="Search"
+              aria-label="Search groups, tags and clients"
+            />
+            <button type="button" class="btn btn-sm btn-light" id="WALL_FILTER_CLEAR">
+              Show All
+            </button>
+          </div>
+          <div class="wall-filter-list" id="WALL_FILTER_LIST"></div>
+        </div>
+        <button
+          type="button"
+          class="wall-bar-btn wall-sort-btn"
+          id="WALL_SORT_BTN"
+          popovertarget="WALL_SORT"
+        ></button>
+        <div
+          class="wall-pop wall-sort"
+          id="WALL_SORT"
+          popover
+          role="radiogroup"
+          aria-label="Sort by"
+        ></div>
+        <div class="wall-zoom" role="group" aria-label="Zoom">
+          <button type="button" class="wall-bar-btn" id="WALL_ZOOM_OUT"></button>
+          <input type="range" id="WALL_ZOOM" min="1" step="1" aria-label="Zoom" title="Zoom" />
+          <button type="button" class="wall-bar-btn" id="WALL_ZOOM_IN"></button>
         </div>
       </div>
-      <div class="wall-empty" id="WALL_EMPTY"></div>
-      <div class="wall-grid" id="WALL_GRID"></div>
-      <details class="wall-unavailable d-none" id="WALL_UNAVAILABLE">
-        <summary id="WALL_UNAVAILABLE_COUNT"></summary>
-        <ul class="wall-unavailable-list" id="WALL_UNAVAILABLE_LIST"></ul>
-      </details>
     </main>
 
     <section class="wall-live" id="WALL_LIVE" aria-label="One client, live">
@@ -55,6 +84,9 @@
       <div class="wall-live-view" id="WALL_LIVE_VIEW"></div>
     </section>
 
+    <div id="SHOWTRAK_CONTEXT_MENU"></div>
+
+    <script src="./vendors/jquery/index.js" defer></script>
     <script src="./js/app/remote-desktop-wall.js" defer></script>
   </body>
 </html>

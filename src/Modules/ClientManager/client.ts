@@ -84,9 +84,6 @@ import * as ClientConnection from './client-connection';
 import * as ClientWorkingState from './client-working-state';
 import type * as ClientShapes from './client-shapes';
 
-// One MAC a client is known by, as carried in RAM and serialized to the UI, is
-// the protocol's ClientMacAddressView.
-
 class Client {
   // Persisted identity + ordering (mirrors DB/rows.ts ClientRow).
   UUID: string;
@@ -118,6 +115,11 @@ class Client {
   // A reserved slot with no hardware behind it yet: always offline, so the UI
   // labels it instead and offline alerts skip it.
   Unassigned: boolean;
+  // Whether its screen could be seen when it was last here.
+  RemoteDesktopSeen: boolean;
+  // Which of its screens each shows; null is its primary one.
+  MultiviewScreen: number | null;
+  RemoteDesktopScreen: number | null;
   Timestamp: number;
 
   // Connection + health (RAM-only, not persisted).
@@ -319,6 +321,9 @@ class Client {
     this.Slug = Data.Slug || null;
     // Stored as sqlite 0/1, so coerce rather than trust the raw row value.
     this.Unassigned = !!Data.Unassigned;
+    this.RemoteDesktopSeen = !!Data.RemoteDesktopSeen;
+    this.MultiviewScreen = Data.MultiviewScreen ?? null;
+    this.RemoteDesktopScreen = Data.RemoteDesktopScreen ?? null;
     this.Timestamp = Data.Timestamp;
 
     this.LastSeen = Date.now();
@@ -727,14 +732,6 @@ class Client {
       'RunOnLaunchScriptID',
       RunOnLaunchScriptID,
       'run-on-launch script'
-    );
-  }
-  SetRunOnLaunchDelaySeconds(RunOnLaunchDelaySeconds: number | null): Promise<Result<void>> {
-    return SetPersistedField(
-      this,
-      'RunOnLaunchDelaySeconds',
-      RunOnLaunchDelaySeconds,
-      'run-on-launch delay'
     );
   }
   SetOfflineGraceSeconds(OfflineGraceSeconds: number | null): Promise<Result<void>> {

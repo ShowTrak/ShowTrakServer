@@ -7,7 +7,11 @@
 // (main/remote-desktop-popout).
 import type { ClientView } from '@showtrak/protocol';
 import { HandleNonFatalError } from '@showtrak/protocol/ui/errors';
-import { REMOTE_DESKTOP_SETTING_KEY } from '../../../common/remote-desktop';
+import {
+  IsSettingOn,
+  REMOTE_DESKTOP_PIN_SETTING_KEY,
+  REMOTE_DESKTOP_SETTING_KEY,
+} from '../../../common/remote-desktop';
 import { ApplyClientPatch } from './lib/client-patches';
 import { RemoteDesktopView } from './lib/remote-desktop-view';
 
@@ -17,11 +21,13 @@ const FirstScreen = Number(Query.get('screen')) || null;
 
 let Client: ClientView | null = null;
 let FeatureEnabled = true;
+let PinnedByDefault = true;
 let Started = false;
 let InControl = false;
 
 const View = new RemoteDesktopView(document.getElementById('POPOUT_VIEW')!, {
   FeatureEnabled: () => FeatureEnabled,
+  PinnedByDefault: () => PinnedByDefault,
   IsPopout: true,
   OnControl: (On) => {
     InControl = On;
@@ -55,8 +61,8 @@ window.API.ClientPatches((Patches) => {
   Render();
 });
 window.API.UpdateSettings((Settings) => {
-  const Setting = Settings.find((Entry) => Entry && Entry.Key === REMOTE_DESKTOP_SETTING_KEY);
-  FeatureEnabled = !Setting || Setting.Value !== false;
+  FeatureEnabled = IsSettingOn(Settings, REMOTE_DESKTOP_SETTING_KEY);
+  PinnedByDefault = IsSettingOn(Settings, REMOTE_DESKTOP_PIN_SETTING_KEY);
   Render();
 });
 // Last: the server answers with the settings and the client.

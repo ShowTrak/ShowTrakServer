@@ -29,6 +29,9 @@ export interface ClientRow {
   // Reserved slot standing in for hardware that has not arrived yet. Cleared
   // when the slot is filled via ReplaceClientUUID.
   Unassigned: number; // 0 | 1
+  RemoteDesktopSeen: number; // 0 | 1
+  MultiviewScreen: number | null; // null = the primary one
+  RemoteDesktopScreen: number | null; // null = the primary one
   Slug: string | null; // back-filled non-null on first boot; nullable pre-migration
   Timestamp: number;
 }

@@ -58,6 +58,8 @@ export const SETTINGS_HELP_PAGES: Readonly<Record<string, string>> = {
   Machine: 'settings#machine-settings',
   Layout: 'settings#layout',
   Features: 'settings#features',
+  // An article of its own.
+  'Remote Desktop': 'remote-desktop',
   Network: 'settings#network',
   Monitoring: 'settings#monitoring',
   'SDK / Integration API': 'settings#sdk--integration-api',

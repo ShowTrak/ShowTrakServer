@@ -51,6 +51,7 @@ const INVOKE_CHANNELS = [
   'RemoteDesktop:TakeOver',
   'RemoteDesktop:OpenWall',
   'RemoteDesktop:SetWall',
+  'RemoteDesktop:ShowMainWindow',
   'FileTransfer:Prepare',
   'FileTransfer:Start',
   'FileTransfer:Cancel',

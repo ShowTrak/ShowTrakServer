@@ -1,4 +1,4 @@
-// The wall of client screens: a window of its own, opened from the main one, that
+// Multiview, the wall of client screens: a window of its own, opened from the main one, that
 // shows a small picture of many clients side by side. The pictures are asked for by
 // RemoteDesktopManager while the page says what it is showing (SetRemoteDesktopWall);
 // this is the window, and what it is told of the clients.
@@ -39,7 +39,7 @@ const WALL_CHANNELS = new Set<string>([
 
 function Create(): ElectronBrowserWindow {
   return CreateSideWindow({
-    Title: 'Client Screens',
+    Title: 'Multiview',
     Page: 'remote-desktop-wall.html',
     Place: RecallPlace(PLACE_NAME) ?? { width: 1280, height: 800 },
     PlaceName: PLACE_NAME,

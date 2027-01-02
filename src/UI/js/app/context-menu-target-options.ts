@@ -5,7 +5,8 @@ import type { ContextMenuOption } from './context-menu-options';
 import { FreeKioskCommandsCache, FreeKioskTerminals, Settings } from './state';
 import { GetFreeKioskDisplayMode } from './freekiosk';
 import { HandleNonFatalError } from './utils';
-import { ConfirmationDialog, Notify } from './selection-init';
+import { Notify } from './selection-init';
+import { OWN_QUESTIONS } from './menu-questions';
 import {
   GetFavouritesForChecks,
   GetFavouritesForSelection,
@@ -37,9 +38,9 @@ function FavouriteOption(
     Icon: `bi-${Favourite.Icon || 'lightning'}`,
     IconColour: Action && Action.Destructive ? '#e74c3c' : '#9b59b6',
     ActsOnSelection: true,
-    Action: async function () {
+    Action: async function (Ask = OWN_QUESTIONS) {
       if (Action && Action.Destructive) {
-        const Confirmed = await ConfirmationDialog(`${Favourite.Label} on ${What}?`, {
+        const Confirmed = await Ask.Confirm(`${Favourite.Label} on ${What}?`, {
           ConfirmLabel: Favourite.Label,
         });
         if (!Confirmed) return false;
@@ -207,9 +208,9 @@ export function FreeKioskOptions(KioskUUIDs: string[]): ContextMenuOption[] {
       Icon: `bi-${Command.Icon}`,
       IconColour: Command.Destructive ? '#e74c3c' : '#9b59b6',
       ActsOnSelection: true,
-      Action: async function () {
+      Action: async function (Ask = OWN_QUESTIONS) {
         if (Command.Destructive) {
-          const Confirmed = await ConfirmationDialog(
+          const Confirmed = await Ask.Confirm(
             `${Command.Label} on ${KioskUUIDs.length === 1 ? 'this terminal' : Plural}?`,
             { ConfirmLabel: Command.Label }
           );

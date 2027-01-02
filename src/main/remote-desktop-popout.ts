@@ -103,7 +103,7 @@ export async function OpenPopoutWindow(
   Open.add(UUID);
   setPopoutWindow(UUID, Window);
   // Before it is shown.
-  const Shape = ShapeOf(Client.DisplayList, ScreenNumber);
+  const Shape = ShapeOf(Client.DisplayList, ScreenNumber ?? Client.RemoteDesktopScreen);
   if (Shape) ShapeWindow(Window, Shape);
   RemoteDesktopManager.SetPoppedOut(UUID, true);
   return [null, true];

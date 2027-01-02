@@ -136,6 +136,9 @@ export interface ClientSettingsDraft {
   /** '' is no script. */
   RunOnLaunchScriptID: string;
   RunOnLaunchDelaySeconds: string;
+  /** A screen's number; '' is the primary one. */
+  MultiviewScreen: string;
+  RemoteDesktopScreen: string;
   /** VariableID -> typed value; '' inherits. Null when no rows are shown. */
   Variables: Record<string, string> | null;
 }
@@ -171,6 +174,8 @@ export function UnflattenClientDraft(Values: Record<string, string>): ClientSett
     OfflineGraceSeconds: Values.OfflineGraceSeconds ?? '',
     RunOnLaunchScriptID: Values.RunOnLaunchScriptID ?? '',
     RunOnLaunchDelaySeconds: Values.RunOnLaunchDelaySeconds ?? '',
+    MultiviewScreen: Values.MultiviewScreen ?? '',
+    RemoteDesktopScreen: Values.RemoteDesktopScreen ?? '',
     Variables: Object.keys(Variables).length ? Variables : null,
   };
 }
@@ -183,6 +188,8 @@ interface SavedClientSettings {
   OfflineGraceSeconds?: number | null;
   RunOnLaunchScriptID?: string | null;
   RunOnLaunchDelaySeconds?: number | null;
+  MultiviewScreen?: number | null;
+  RemoteDesktopScreen?: number | null;
 }
 
 /** What the form holds for a client as it is saved. */
@@ -198,6 +205,8 @@ export function ClientDraftOf(
       typeof Client.OfflineGraceSeconds === 'number' ? String(Client.OfflineGraceSeconds) : '',
     RunOnLaunchScriptID: Client.RunOnLaunchScriptID || '',
     RunOnLaunchDelaySeconds: String(Client.RunOnLaunchDelaySeconds ?? MIN_LAUNCH_DELAY_SECONDS),
+    MultiviewScreen: String(Client.MultiviewScreen ?? ''),
+    RemoteDesktopScreen: String(Client.RemoteDesktopScreen ?? ''),
     Variables: Variables
       ? Object.fromEntries(
           Variables.map((Entry) => [String(Entry.VariableID), String(Entry.Value ?? '')])
@@ -213,7 +222,7 @@ export function ClientDraftOf(
  * - An empty nickname falls back to the hostname.
  * - The slug travels only when changed, and an emptied slug field leaves the
  *   existing slug standing (a slug never auto-changes once set).
- * - Launch fields and variables never travel for an SDK client, which the
+ * - Launch fields, screens and variables never travel for an SDK client, which the
  *   server rejects them for.
  * - An emptied variable is null ("inherit the default"), never '', which would
  *   pin the client to an empty value and stop it tracking the default.
@@ -247,6 +256,8 @@ export function BuildClientUpdatePayload(
     }
     Payload.RunOnLaunchScriptID = ScriptID;
     Payload.RunOnLaunchDelaySeconds = Delay;
+    Payload.MultiviewScreen = Number(Draft.MultiviewScreen) || null;
+    Payload.RemoteDesktopScreen = Number(Draft.RemoteDesktopScreen) || null;
 
     if (Draft.Variables) {
       const Variables: Record<string, string | null> = {};

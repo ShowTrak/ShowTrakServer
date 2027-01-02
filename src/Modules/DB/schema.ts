@@ -44,6 +44,9 @@ Schema.push({
             RunOnLaunchDelaySeconds INTEGER, \
             OfflineGraceSeconds INTEGER, \
             Unassigned INTEGER NOT NULL DEFAULT 0, \
+            RemoteDesktopSeen INTEGER NOT NULL DEFAULT 0, \
+            MultiviewScreen INTEGER, \
+            RemoteDesktopScreen INTEGER, \
             Slug TEXT, \
             Timestamp BIGINT(11) NOT NULL \
     )',

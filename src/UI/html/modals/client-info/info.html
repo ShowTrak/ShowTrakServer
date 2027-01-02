@@ -298,6 +298,45 @@
     <select class="form-select ci-draft" id="CLIENT_INFO_OFFLINE_GRACE"></select>
     <label for="CLIENT_INFO_OFFLINE_GRACE">Disconnect Grace Period</label>
   </div>
+  <!-- Which of its screens Multiview shows and Remote Desktop
+       opens. Hidden for SDK clients, with Remote Desktop switched
+       off, and on the Web UI, which has neither. -->
+  <div class="d-grid gap-2 d-none" id="CLIENT_INFO_SCREENS_WRAPPER">
+    <div class="form-floating ci-view-only">
+      <input
+        type="text"
+        class="form-control disabled"
+        id="CLIENT_INFO_MULTIVIEW_SCREEN_VIEW"
+        disabled
+      />
+      <label for="CLIENT_INFO_MULTIVIEW_SCREEN_VIEW">Multiview Screen</label>
+    </div>
+    <div class="form-floating ci-edit-only">
+      <select
+        class="form-select ci-draft"
+        id="CLIENT_INFO_MULTIVIEW_SCREEN"
+      ></select>
+      <label for="CLIENT_INFO_MULTIVIEW_SCREEN">Multiview Screen</label>
+    </div>
+    <div class="form-floating ci-view-only">
+      <input
+        type="text"
+        class="form-control disabled"
+        id="CLIENT_INFO_REMOTE_DESKTOP_SCREEN_VIEW"
+        disabled
+      />
+      <label for="CLIENT_INFO_REMOTE_DESKTOP_SCREEN_VIEW"
+        >Remote Desktop Screen</label
+      >
+    </div>
+    <div class="form-floating ci-edit-only">
+      <select
+        class="form-select ci-draft"
+        id="CLIENT_INFO_REMOTE_DESKTOP_SCREEN"
+      ></select>
+      <label for="CLIENT_INFO_REMOTE_DESKTOP_SCREEN">Remote Desktop Screen</label>
+    </div>
+  </div>
   <!-- FOG host link. Hidden unless the FOG integration is
        enabled and reachable; the select is populated from the
        live FOG host list, falling back to the cached link when

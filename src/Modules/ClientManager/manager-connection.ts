@@ -21,6 +21,7 @@ import type { ClientKeyChangeView } from '../../common/key-change';
 import { EXPECTED_RESTART_MS } from '../Config/constants';
 import { Ok, Fail } from '../Utils';
 import { Client } from './client';
+import { SetPersistedField } from './client-persist';
 import { SetConnectionReport } from './client-connection';
 import { IsPowerActionExpected, TakeExpectedOffline } from './expected-offline';
 import { NormalizeIntegratedActions } from './integrated-actions';
@@ -281,7 +282,8 @@ export async function SetTerminal(
 }
 
 // What the client's current connection offers for Remote Desktop (see
-// RemoteDesktopManager). Runtime state only: nothing is stored.
+// RemoteDesktopManager). Of this only whether the screen can be seen is stored, for
+// when the client is offline.
 export async function SetRemoteDesktop(
   UUID: string,
   RemoteDesktop: ClientRemoteDesktopView | null
@@ -290,6 +292,18 @@ export async function SetRemoteDesktop(
   if (Err) return Fail(Err);
   if (!Target) return Fail('Client Not Found');
   SetConnectionReport(Target, 'RemoteDesktop', RemoteDesktop);
+  // Null is a client that left, and 'unencrypted' may be another machine in its name:
+  // neither says anything of the client itself.
+  if (RemoteDesktop && RemoteDesktop.Reason !== 'unencrypted') {
+    const [SaveErr] = await SetPersistedField(
+      Target,
+      'RemoteDesktopSeen',
+      RemoteDesktop.Available,
+      'Remote Desktop',
+      { markUnsaved: false }
+    );
+    if (SaveErr) return Fail(SaveErr);
+  }
   return Ok(true);
 }
 

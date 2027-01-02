@@ -111,7 +111,7 @@ test('how to open a session', () => {
 
 test('what the wall shows', () => {
   const Wall = Manager.RemoteDesktopWall;
-  const Good = { Tiles: [{ UUID }], IntervalSeconds: 2, MaxWidth: 320, MaxHeight: 180 };
+  const Good = { Tiles: [{ UUID }], IntervalMs: 2000, MaxWidth: 320, MaxHeight: 180 };
   assert.equal(Wall(null), null);
   assert.deepEqual(Wall(Good), {
     Tiles: [{ UUID, ScreenNumber: null }],
@@ -119,10 +119,10 @@ test('what the wall shows', () => {
     MaxWidth: 320,
     MaxHeight: 180,
   });
-  // Never quicker than once a second, nor larger than a tile.
-  const Greedy = Wall({ ...Good, IntervalSeconds: 0.001, MaxWidth: 99999, MaxHeight: 1 });
-  assert.deepEqual([Greedy.IntervalMs, Greedy.MaxWidth, Greedy.MaxHeight], [1000, 1280, 64]);
-  assert.equal(Wall({ ...Good, IntervalSeconds: 1e9 }).IntervalMs, 300_000);
+  // Never quicker than ten a second, nor larger than a tile.
+  const Greedy = Wall({ ...Good, IntervalMs: 1, MaxWidth: 99999, MaxHeight: 1 });
+  assert.deepEqual([Greedy.IntervalMs, Greedy.MaxWidth, Greedy.MaxHeight], [100, 1280, 64]);
+  assert.equal(Wall({ ...Good, IntervalMs: 1e9 }).IntervalMs, 30_000);
   for (const Bad of [
     7,
     {},
@@ -131,7 +131,7 @@ test('what the wall shows', () => {
     { ...Good, Tiles: [{ UUID: '' }] },
     { ...Good, Tiles: [{ UUID, ScreenNumber: -1 }] },
     { ...Good, Tiles: Array.from({ length: 201 }, () => ({ UUID })) },
-    { ...Good, IntervalSeconds: 'soon' },
+    { ...Good, IntervalMs: 'soon' },
     { ...Good, MaxWidth: NaN },
     { ...Good, MaxHeight: 0 },
   ]) {

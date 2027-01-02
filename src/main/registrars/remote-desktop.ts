@@ -22,7 +22,7 @@ import {
   Manager as RemoteDesktopManager,
   type RemoteDesktopSink,
 } from '../../Modules/RemoteDesktopManager';
-import { getPopoutWindow } from '../app-window';
+import { getMainWindow, getPopoutWindow, hasMainWindow } from '../app-window';
 import { RPC } from '../rpc';
 import {
   CreateStreamTracker,
@@ -214,6 +214,18 @@ function registerPopout(): void {
 }
 
 function registerWall(): void {
+  // Something was opened in it from the wall's menu.
+  RPC.handle(
+    'RemoteDesktop:ShowMainWindow',
+    async (event: unknown): Promise<ResultTuple<boolean>> => {
+      if (!StreamSenderOf(event)) return [DESKTOP_ONLY, null];
+      if (!hasMainWindow()) return [null, false];
+      const Side = require('../side-window') as typeof import('../side-window');
+      Side.BringToFront(getMainWindow()!);
+      return [null, true];
+    }
+  );
+
   RPC.handle('RemoteDesktop:OpenWall', async (event: unknown): Promise<ResultTuple<boolean>> => {
     if (!StreamSenderOf(event)) return [DESKTOP_ONLY, null];
     if (!(await RemoteDesktopManager.IsEnabled())) {

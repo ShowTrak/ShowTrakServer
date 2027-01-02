@@ -22,6 +22,7 @@ import { ClientDisplayName } from '../AuditLog/status';
 import { AuditBefore, AuditStep, GroupTitle, ScriptName, Seconds } from '../Shared/audit-names';
 import { Manager, addClientToCache, removeClientFromCache, ClientIndex } from './manager-cache';
 import { CLIENT_SIDE_INDEXES, applyCriticalState } from './manager-monitored';
+import { SetPersistedField } from './client-persist';
 import { ClientAuditBase, PendingHostname } from './manager-audit';
 
 const Logger = CreateLogger('ClientManager');
@@ -36,6 +37,8 @@ interface ClientAuditFields {
   RunOnLaunch: string | null;
   LaunchDelay: string | null;
   OfflineGrace: string | null;
+  MultiviewScreen: string;
+  RemoteDesktopScreen: string;
 }
 
 const CLIENT_AUDIT_FIELDS: readonly FieldSpec<ClientAuditFields>[] = [
@@ -45,7 +48,11 @@ const CLIENT_AUDIT_FIELDS: readonly FieldSpec<ClientAuditFields>[] = [
   { Key: 'RunOnLaunch', Label: 'Run on Launch' },
   { Key: 'LaunchDelay', Label: 'Launch Delay' },
   { Key: 'OfflineGrace', Label: 'Disconnect Grace Period' },
+  { Key: 'MultiviewScreen', Label: 'Multiview Screen' },
+  { Key: 'RemoteDesktopScreen', Label: 'Remote Desktop Screen' },
 ];
+
+const ScreenName = (Screen: number | null): string => (Screen ? `Screen ${Screen}` : 'Primary');
 
 async function ClientAuditFieldsOf(Target: Client): Promise<ClientAuditFields> {
   return {
@@ -57,6 +64,8 @@ async function ClientAuditFieldsOf(Target: Client): Promise<ClientAuditFields> {
     // Null inherits the Preferences value.
     OfflineGrace:
       Target.OfflineGraceSeconds === null ? 'Default' : Seconds(Target.OfflineGraceSeconds),
+    MultiviewScreen: ScreenName(Target.MultiviewScreen),
+    RemoteDesktopScreen: ScreenName(Target.RemoteDesktopScreen),
   };
 }
 
@@ -125,8 +134,11 @@ async function ApplyClientUpdate(
     if (SetErr) return Fail(SetErr);
   }
   if (Object.prototype.hasOwnProperty.call(Fields, 'RunOnLaunchDelaySeconds')) {
-    const [SetErr] = await Client.SetRunOnLaunchDelaySeconds(
-      Fields.RunOnLaunchDelaySeconds as number | null
+    const [SetErr] = await SetPersistedField(
+      Client,
+      'RunOnLaunchDelaySeconds',
+      Fields.RunOnLaunchDelaySeconds as number | null,
+      'run-on-launch delay'
     );
     if (SetErr) return Fail(SetErr);
   }
@@ -134,6 +146,14 @@ async function ApplyClientUpdate(
     const [SetErr] = await Client.SetOfflineGraceSeconds(
       Fields.OfflineGraceSeconds as number | null
     );
+    if (SetErr) return Fail(SetErr);
+  }
+  for (const [Field, Noun] of [
+    ['MultiviewScreen', 'Multiview screen'],
+    ['RemoteDesktopScreen', 'Remote Desktop screen'],
+  ] as const) {
+    if (!Object.prototype.hasOwnProperty.call(Fields, Field)) continue;
+    const [SetErr] = await SetPersistedField(Client, Field, Fields[Field] as number | null, Noun);
     if (SetErr) return Fail(SetErr);
   }
   // Variable overrides live in their own table rather than on the client row, so

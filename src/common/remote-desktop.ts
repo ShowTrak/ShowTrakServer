@@ -38,6 +38,18 @@ export interface RemoteDesktopReport {
 
 /** The setting that switches the feature on or off for this server. */
 export const REMOTE_DESKTOP_SETTING_KEY = 'SYSTEM_ALLOW_REMOTE_DESKTOP';
+/** The setting for whether the viewer's toolbar starts out pinned. */
+export const REMOTE_DESKTOP_PIN_SETTING_KEY = 'UI_REMOTE_DESKTOP_PIN_TOOLBAR';
+/** The setting for how often Multiview renews its pictures. */
+export const MULTIVIEW_INTERVAL_SETTING_KEY = 'MULTIVIEW_INTERVAL_MS';
+
+/** Both are on until they are known to be off. */
+export function IsSettingOn(
+  Settings: readonly { Key?: string | null; Value?: unknown }[],
+  Key: typeof REMOTE_DESKTOP_SETTING_KEY | typeof REMOTE_DESKTOP_PIN_SETTING_KEY
+): boolean {
+  return Settings.find((Entry) => Entry && Entry.Key === Key)?.Value !== false;
+}
 
 /**
  * What each quality is called, wherever one is named (the protocol's
@@ -59,10 +71,19 @@ export const REMOTE_DESKTOP_MAX_INPUT_EVENTS = 256;
 /** The most characters one text event (a paste) carries. Longer text goes in several. */
 export const REMOTE_DESKTOP_MAX_TEXT_CHARS = 4096;
 
+/** The highest number a client's screen can have. */
+export const REMOTE_DESKTOP_MAX_SCREEN = 64;
 /** The most tiles one wall asks pictures for. */
 export const REMOTE_DESKTOP_MAX_TILES = 200;
-export const REMOTE_DESKTOP_MIN_INTERVAL_SECONDS = 1;
-export const REMOTE_DESKTOP_MAX_INTERVAL_SECONDS = 300;
+/** Milliseconds between two pictures of one client in Multiview. */
+export const MULTIVIEW_INTERVAL_MS = { Min: 100, Max: 30_000, Default: 1000 } as const;
+
+/** The nearest interval that is allowed; the default for what is no number at all. */
+export function MultiviewInterval(Wanted: unknown): number {
+  const Ms = typeof Wanted === 'number' ? Math.round(Wanted) : NaN;
+  if (!Number.isFinite(Ms)) return MULTIVIEW_INTERVAL_MS.Default;
+  return Math.min(MULTIVIEW_INTERVAL_MS.Max, Math.max(MULTIVIEW_INTERVAL_MS.Min, Ms));
+}
 
 /** What is known about a client when asking whether its screen can be shown. */
 export interface RemoteDesktopSubject extends KeyChangeSubject {

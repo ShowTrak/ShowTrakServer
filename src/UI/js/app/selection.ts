@@ -96,7 +96,15 @@ export function IsSelected(UUID: string) {
   return SelectedSet().has(String(UUID));
 }
 
+let SelectionListener: (() => void) | null = null;
+
+/** Called after every change of the selection (Multiview shows it too). */
+export function OnSelectionChanged(Listener: () => void): void {
+  SelectionListener = Listener;
+}
+
 export function UpdateSelectionCount() {
+  SelectionListener?.();
   // Drive the mobile bottom-bar controls (clear-selection + Actions), which are
   // only shown while at least one client is selected.
   try {
@@ -151,7 +159,10 @@ export function Deselect(UUID: string) {
 
 // Select every UUID in the list that has a tile on the page; one pass over the
 // page, one count update and one search refresh however many there are.
-function SelectMany(UUIDs: readonly string[], Tiles: Map<string, HTMLElement[]> = TileMap()) {
+export function SelectMany(
+  UUIDs: readonly string[],
+  Tiles: Map<string, HTMLElement[]> = TileMap()
+) {
   const Added: string[] = [];
   for (const Raw of UUIDs) {
     const UUID = String(Raw);

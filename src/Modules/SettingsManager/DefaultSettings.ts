@@ -17,7 +17,10 @@ import {
   MIN_OFFLINE_GRACE_SECONDS,
   MAX_OFFLINE_GRACE_SECONDS,
 } from '../ClientManager/offline-grace';
-import type { SettingDefinition, SettingGroup } from '@showtrak/protocol';
+import { MULTIVIEW_INTERVAL_MS } from '../../common/remote-desktop';
+import type { SettingDefinition } from '@showtrak/protocol';
+
+export { Groups } from './groups';
 
 // The settings table is the protocol's settings framework (shared with ShowTrak
 // Timers): SettingDefinition entries in SettingGroup groups. Notes on how this
@@ -186,18 +189,6 @@ export const DefaultSettings: SettingDefinition[] = [
   },
   {
     Group: 'Features',
-    Key: 'SYSTEM_ALLOW_REMOTE_DESKTOP',
-    Title: 'Remote Desktop',
-    Description:
-      "Allows seeing and controlling a client's screen from this server (Client 3.32.1 or newer, over an encrypted connection only). Switching it off ends any open session. Each client can also refuse it, or allow viewing only, in its own window.",
-    Type: 'BOOLEAN',
-    DefaultValue: true,
-    OnUpdateEvent: 'RemoteDesktopSettingChanged',
-    // As above: opening a show file must never switch this on.
-    Scope: 'INSTALL',
-  },
-  {
-    Group: 'Features',
     Key: 'SYSTEM_ALLOW_FILES',
     Title: 'File Management',
     Description:
@@ -244,6 +235,43 @@ export const DefaultSettings: SettingDefinition[] = [
       'Show a cancellable countdown on clients before a launch script runs. The script runs either way.',
     Type: 'BOOLEAN',
     DefaultValue: true,
+  },
+  {
+    Group: 'Remote Desktop',
+    Key: 'SYSTEM_ALLOW_REMOTE_DESKTOP',
+    Title: 'Allow Remote Desktop',
+    Description:
+      "Allows seeing and controlling a client's screen from this server (Client 3.32.1 or newer, over an encrypted connection only). Switching it off ends any open session. Each client can also refuse it, or allow viewing only, in its own window.",
+    Type: 'BOOLEAN',
+    DefaultValue: true,
+    OnUpdateEvent: 'RemoteDesktopSettingChanged',
+    // As the Live Terminal: opening a show file must never switch this on.
+    Scope: 'INSTALL',
+  },
+  {
+    Group: 'Remote Desktop',
+    Key: 'UI_REMOTE_DESKTOP_PIN_TOOLBAR',
+    Title: 'Pin Toolbar by Default',
+    Description:
+      'Keeps the toolbar in view while you view or control a client. When this is off, it appears when you move the pointer to the top of the picture. The pin button changes it for that view only.',
+    Type: 'BOOLEAN',
+    DefaultValue: true,
+    ShowWhen: ['SYSTEM_ALLOW_REMOTE_DESKTOP'],
+    Scope: 'INSTALL',
+  },
+  {
+    Group: 'Remote Desktop',
+    Key: 'MULTIVIEW_INTERVAL_MS',
+    Title: 'Multiview Update Interval',
+    Description:
+      'How often Multiview asks each client for a new picture. Shorter intervals use more of the network and of each client.',
+    Type: 'INTEGER',
+    DefaultValue: MULTIVIEW_INTERVAL_MS.Default,
+    Min: MULTIVIEW_INTERVAL_MS.Min,
+    Max: MULTIVIEW_INTERVAL_MS.Max,
+    Unit: 'ms',
+    ShowWhen: ['SYSTEM_ALLOW_REMOTE_DESKTOP'],
+    Scope: 'INSTALL',
   },
   {
     Group: 'Network',
@@ -705,41 +733,4 @@ export const DefaultSettings: SettingDefinition[] = [
       Type: 'BOOLEAN',
       DefaultValue: true,
     })),
-];
-
-export const Groups: SettingGroup[] = [
-  { Name: 'Machine', Title: 'Machine Settings' },
-  { Name: 'Layout', Title: 'Layout' },
-  { Name: 'Features', Title: 'Features' },
-  { Name: 'Network', Title: 'Network' },
-  { Name: 'Monitoring', Title: 'Monitoring' },
-  { Name: 'SDK / Integration API', Title: 'SDK / Integration API' },
-  { Name: 'Alerts', Title: 'Alerts' },
-  { Name: 'Web UI', Title: 'Web UI' },
-  {
-    Name: 'Web UI Permissions',
-    Title: 'Web UI Permissions',
-    Parent: 'Web UI',
-    ShowWhen: ['WEBUI_ENABLED'],
-  },
-  // ShowTrak Remote connects through the SDK namespace, so it is off with it.
-  {
-    Name: 'ShowTrak Remote',
-    Title: 'ShowTrak Remote',
-    ShowWhen: ['SDK_API_ENABLED'],
-  },
-  { Name: 'FOG Project', Title: 'FOG Project' },
-  {
-    Name: 'FOG Configuration',
-    Title: 'FOG Configuration',
-    Parent: 'FOG Project',
-    ShowWhen: ['FOG_ENABLED'],
-  },
-  {
-    Name: 'FOG Permitted Actions',
-    Title: 'FOG Permitted Actions',
-    Parent: 'FOG Project',
-    ShowWhen: ['FOG_ENABLED'],
-  },
-  { Name: 'FreeKiosk', Title: 'FreeKiosk' },
 ];

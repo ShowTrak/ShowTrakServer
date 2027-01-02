@@ -202,16 +202,24 @@ function RenderIntegerSetting($target: JQuery, Setting: SettingView): void {
             unit ? `<span class="text-sm text-muted text-nowrap">${unit}</span>` : ''
           }</div>
 				</div>`);
+  const Allowed = (Raw: unknown): number => {
+    let Value = parseInt(String(Raw), 10);
+    if (isNaN(Value)) Value = Number(Setting.Value); // keep previous until valid
+    if (hasMin && Value < Setting.Min!) Value = Setting.Min!;
+    if (hasMax && Value > Setting.Max!) Value = Setting.Max!;
+    return Value;
+  };
   $(`#SETTING_${Setting.Key}`)
-    .off('input')
+    .off('input change')
+    // Done typing: what the field says is what is saved.
+    .on('change', function () {
+      $(this).val(Allowed($(this).val()));
+    })
     .on('input', function () {
       const el = $(this);
       const Raw = el.val();
       DebounceSettingSave(Setting.Key, 600, async () => {
-        let NewValue = parseInt(String(Raw), 10);
-        if (isNaN(NewValue)) NewValue = Number(Setting.Value); // keep previous until valid
-        if (hasMin && NewValue < Setting.Min!) NewValue = Setting.Min!;
-        if (hasMax && NewValue > Setting.Max!) NewValue = Setting.Max!;
+        const NewValue = Allowed(Raw);
         if (NewValue === Setting.Value) return;
         StoreSettingValue(Setting, NewValue);
         const [Err] = await window.API.SetSetting(Setting.Key, NewValue);

@@ -138,6 +138,22 @@
           </li>
         </ul>
       </div>
+      <!-- Multiview: the screens of all clients, in a window of its own. Not on the Web UI,
+           nor while Remote Desktop is off (client-info-remote-desktop.ts). The icon set has
+           no monitor split in four, so it is drawn here. -->
+      <button
+        type="button"
+        id="SHOWTRAK_REMOTE_DESKTOP_WALL_BUTTON"
+        class="settings-btn no-drag d-none"
+        title="Multiview"
+        aria-label="Multiview"
+      >
+        <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path
+            d="M2 1h5.45v4.95H0V3a2 2 0 0 1 2-2ZM8.55 1H14a2 2 0 0 1 2 2v2.95H8.55ZM0 7.05h7.45V12H2a2 2 0 0 1-2-2ZM8.55 7.05H16V10a2 2 0 0 1-2 2H8.55ZM6.5 12h3v1.6H11a.7.7 0 0 1 0 1.4H5a.7.7 0 0 1 0-1.4h1.5Z"
+          />
+        </svg>
+      </button>
       <!-- FOG tasks. Hidden unless the FOG integration is enabled and reachable;
            shown/hidden by UpdateFogButtonVisibility in 20-fog.ts. -->
       <button
@@ -177,18 +193,6 @@
           <li>
             <button type="button" class="dropdown-item" id="ADD_TARGET_BROWSE_ACTION">
               LAN Discovery Wizard
-            </button>
-          </li>
-          <!-- Remote Desktop's wall of client screens, in a window of its own.
-               Not on the Web UI, nor while Remote Desktop is off
-               (client-info-remote-desktop.ts). -->
-          <li class="d-none" id="REMOTE_DESKTOP_WALL_ITEM">
-            <button
-              type="button"
-              class="dropdown-item"
-              id="SHOWTRAK_REMOTE_DESKTOP_WALL_BUTTON"
-            >
-              Client Screens
             </button>
           </li>
           <li>

@@ -15,6 +15,7 @@ import {
   registerStorageConditionValidators,
   registerSystemCheckValidators,
 } from './client-condition-validators';
+import { REMOTE_DESKTOP_MAX_SCREEN } from '../../common/remote-desktop';
 import type { IPCValidationManager } from './index';
 
 // Minimum delay (seconds) enforced before a run-on-launch script fires. The
@@ -246,6 +247,19 @@ function registerClientUpdateValidator(Manager: IPCValidationManager): void {
         }
         normalized.OfflineGraceSeconds = num;
       }
+    }
+
+    // Which screen Multiview shows and Remote Desktop opens: null/empty is the primary
+    // one. It need not be connected at the moment.
+    for (const Field of ['MultiviewScreen', 'RemoteDesktopScreen']) {
+      if (!Object.prototype.hasOwnProperty.call(value, Field)) continue;
+      hasAnyField = true;
+      const raw = value[Field];
+      const num = raw === null || raw === undefined || raw === '' ? null : Number(raw);
+      if (num !== null && (!Number.isInteger(num) || num < 1 || num > REMOTE_DESKTOP_MAX_SCREEN)) {
+        fail(`${Field} must be a whole number from 1 to ${REMOTE_DESKTOP_MAX_SCREEN}`);
+      }
+      normalized[Field] = num;
     }
 
     // Show variable overrides: VariableID -> value, null to go back to

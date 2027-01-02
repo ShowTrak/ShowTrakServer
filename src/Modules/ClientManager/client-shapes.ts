@@ -101,5 +101,8 @@ export interface ClientConstructorInput {
   RunOnLaunchDelaySeconds?: number | null;
   OfflineGraceSeconds?: number | null;
   Unassigned?: unknown;
+  RemoteDesktopSeen?: unknown;
+  MultiviewScreen?: number | null;
+  RemoteDesktopScreen?: number | null;
   Slug?: string | null;
 }

@@ -13,7 +13,7 @@ const assert = require('node:assert/strict');
 const { loadClientManager } = require('../test-support/client-manager-harness');
 
 test('ClientManager creates, fetches, updates, and deletes clients', async () => {
-  const { Manager, events } = await loadClientManager();
+  const { Manager, DB, events } = await loadClientManager();
 
   // Create a client and confirm it lands in cache + DB.
   const [createErr] = await Manager.Create('uuid-1');
@@ -35,6 +35,11 @@ test('ClientManager creates, fetches, updates, and deletes clients', async () =>
   assert.equal(updated.Nickname, 'Booth PC');
 
   // Updating a missing client fails.
+  await Manager.Update('uuid-1', { MultiviewScreen: 2, RemoteDesktopScreen: 3 });
+  await Manager.Update('uuid-1', { RemoteDesktopScreen: null });
+  const [, rows] = await DB.All('SELECT MultiviewScreen, RemoteDesktopScreen FROM Clients');
+  assert.deepEqual({ ...rows[0] }, { MultiviewScreen: 2, RemoteDesktopScreen: null });
+
   const [missErr] = await Manager.Update('nope', { Nickname: 'x' });
   assert.match(String(missErr), /not found/i);
 

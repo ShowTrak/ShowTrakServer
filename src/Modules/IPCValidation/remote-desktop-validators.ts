@@ -11,10 +11,10 @@ import type {
 } from '@showtrak/protocol';
 import {
   REMOTE_DESKTOP_MAX_INPUT_EVENTS,
-  REMOTE_DESKTOP_MAX_INTERVAL_SECONDS,
+  MultiviewInterval,
+  REMOTE_DESKTOP_MAX_SCREEN,
   REMOTE_DESKTOP_MAX_TEXT_CHARS,
   REMOTE_DESKTOP_MAX_TILES,
-  REMOTE_DESKTOP_MIN_INTERVAL_SECONDS,
 } from '../../common/remote-desktop';
 import { fail, isPlainObject } from './primitives';
 import type { IPCValidationManager } from './index';
@@ -46,8 +46,13 @@ function Notches(value: unknown): number | null {
 
 function ScreenNumberOrNull(value: unknown): number | null {
   if (value === null || value === undefined) return null;
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 64) {
-    fail('ScreenNumber must be a whole number from 1 to 64');
+  if (
+    typeof value !== 'number' ||
+    !Number.isInteger(value) ||
+    value < 1 ||
+    value > REMOTE_DESKTOP_MAX_SCREEN
+  ) {
+    fail(`ScreenNumber must be a whole number from 1 to ${REMOTE_DESKTOP_MAX_SCREEN}`);
   }
   return value;
 }
@@ -119,7 +124,7 @@ export = function registerRemoteDesktopValidators(Manager: IPCValidationManager)
     if (!isPlainObject(value)) fail('The wall must be an object');
     const Wanted: Record<keyof RemoteDesktopWallRequest, unknown> = {
       Tiles: value.Tiles,
-      IntervalSeconds: value.IntervalSeconds,
+      IntervalMs: value.IntervalMs,
       MaxWidth: value.MaxWidth,
       MaxHeight: value.MaxHeight,
     };
@@ -131,8 +136,7 @@ export = function registerRemoteDesktopValidators(Manager: IPCValidationManager)
       if (!isPlainObject(Tile)) fail('Each tile must be an object');
       return { UUID: Manager.UUID(Tile.UUID), ScreenNumber: ScreenNumberOrNull(Tile.ScreenNumber) };
     });
-    const Seconds = Number(Wanted.IntervalSeconds);
-    if (!Number.isFinite(Seconds)) fail('IntervalSeconds must be a number');
+    if (!Number.isFinite(Wanted.IntervalMs)) fail('IntervalMs must be a number');
     const Pixels = (Side: unknown, fieldName: string) => {
       const Size = Math.round(Number(Side));
       if (!Number.isFinite(Size) || Size < 1) fail(`${fieldName} must be a number of pixels`);
@@ -141,13 +145,7 @@ export = function registerRemoteDesktopValidators(Manager: IPCValidationManager)
     };
     return {
       Tiles,
-      IntervalMs: Math.round(
-        1000 *
-          Math.min(
-            REMOTE_DESKTOP_MAX_INTERVAL_SECONDS,
-            Math.max(REMOTE_DESKTOP_MIN_INTERVAL_SECONDS, Seconds)
-          )
-      ),
+      IntervalMs: MultiviewInterval(Wanted.IntervalMs),
       MaxWidth: Pixels(Wanted.MaxWidth, 'MaxWidth'),
       MaxHeight: Pixels(Wanted.MaxHeight, 'MaxHeight'),
     };
